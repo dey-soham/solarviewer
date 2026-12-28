@@ -28,7 +28,7 @@ _SIGNS = {
 }
 
 IMAGE_NEEDED = f"Open an image first: {menu_path_and_key('open')}, or drop one on the window"
-REGION_NEEDED = "Draw a region first, with the tool Region (B) beside the image"
+REGION_NEEDED = "Draw a region first, with the tool Region (B)"
 REGIONS_NEEDED = f"There are no regions on this image: draw one, or take those of a file ({menu_path('load regions')})"
 SELECTION_NEEDED = "Select a region first: draw one, or click one on the picture"
 SELECTED_NEEDED = "Select a region, a line or an annotation first: click it on the picture"

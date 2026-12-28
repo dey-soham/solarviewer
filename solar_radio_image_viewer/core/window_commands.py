@@ -52,14 +52,15 @@ ALSO = {
     "Mean": "average",
     "Rename tab…": "title caption",
     "Display": "colours brightness histogram contrast range overlays",
-    "Measure": "statistics numbers mean average rms sum std minimum maximum peak position brightest pixel",
-    "Info": "header metadata file path",
+    "Measure": "statistics numbers values mean average rms sum std minimum maximum peak position brightest pixel",
+    "Info": "header metadata file path observation date time",
     "Range": "brightness scale histogram contrast levels limits intensity vmin vmax min max gamma",
     "Colours": "colormap stretch palette contrast brightness",
     "On the picture": "overlays beam grid disk contours scale bar",
     "Reading": "units brightness temperature kelvin flux frame coordinates solar xy",
-    "Whole image": "statistics numbers mean average rms sum std minimum maximum peak position where brightest pixel "
+    "Whole image": "statistics numbers values mean average rms sum std minimum maximum peak position where brightest pixel "
                    "dynamic range signal to noise snr",
+    "Flux density": "integrated total",
     "What is this?": "what do the words mean explain peak rms noise dynamic range flux density",
     "Min": "minimum lowest range level limit colour",
     "Max": "maximum highest range level limit colour",
@@ -91,6 +92,7 @@ FIRST = {
     "Measure": ("statistics", "stats", "numbers"),
     "Whole image": ("mean", "average", "rms", "sum", "std", "standard deviation", "peak"),
     "The histogram of the values": ("histogram",),
+    "Range": ("min max", "vmin vmax", "minimum maximum"),
 }
 # Menus of which every entry is listed otherwise: as a choice, or a recent file
 OTHERWISE = ("stokes", "stretch", "colormap", "recent files")
@@ -108,13 +110,18 @@ WHILE_IT_PLAYS = ("Timeline", PAGE_TIME, "Open tab", PANEL, *(menu_path(name).sp
 OF_A_SERVER = ("open from server", "reconnect", "disconnect")
 
 
+def _once(one):
+    """The name that ``one``, of MOVED, had, as the finder compares it."""
+    return one.name.lower().rstrip("…").replace("–", "-")
+
+
 def _as_they_were():
     """What 1.4 called them, and where it had them: {the name of a command, or
     what is called so now: (the names, the places)}, both as tuples."""
     names, places = {}, {}
     for one in MOVED:
         now = one.now.name if isinstance(one.now, Now) else one.now
-        names.setdefault(now, []).append(one.name.lower().rstrip("…").replace("–", "-"))
+        names.setdefault(now, []).append(_once(one))
         places.setdefault(now, []).append(one.place.lower())
     return {now: (tuple(names[now]), tuple(places[now])) for now in names}
 
@@ -275,7 +282,7 @@ def _of_what_is_shown(window, entries):
         text.rstrip("…") for entry in entries if entry.place != "Stretch" for text in (entry.text, entry.name)}
     return [
         Entry(one.new_name, one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
-              also=one.name.lower(), was=one.place.lower(), first=FIRST.get(one.new_name, ()), shows=True)
+              also=one.name.lower(), first=FIRST.get(one.new_name, ()), once=(_once(one),), was=one.place.lower(), shows=True)
         for one in MOVED if isinstance(one.now, Now) and one.new_name.rstrip("…") not in there
     ]
 
@@ -387,7 +394,7 @@ def _of_choices(pane):
             continue
         entries.append(Entry(
             name, "Stretch", lambda key=key: pane.choose_stretch(key), tip, why_not=needed,
-            state="in use" if key == pane.stretch_combo.currentText() else ""))
+            state="in use" if key == pane.stretch_combo.currentText() else "", also=COMMANDS["stretch"].also))
     return entries
 
 
