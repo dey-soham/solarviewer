@@ -22,7 +22,7 @@ from ..tools.roi_stats import Region
 from ..ui.background import Cancelled, one_wait, run_in_thread
 from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import LastSession, when
-from ..ui.errors import IMAGE_NEEDED, ask, show_error
+from ..ui.errors import IMAGE_NEEDED, ask, message_box, show_error
 from ..ui.messages import toast
 from ..ui.open_image import choose_session
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
@@ -374,24 +374,22 @@ class SessionsMixin:
         return any(pane.imagename or pane.session_waiting for pane in self.all_panes())
 
     def _ask_open_here(self, name, session):
-        """Whether the ``session`` replaces what is open (True), or its tabs
-        are added (False); None for neither."""
-        title = f"Open {name}?"
-        box = QMessageBox(QMessageBox.Question, title, title, parent=self)
-        box.setInformativeText(
-            f"It has {summary(session)}. Open here closes the tabs that are open now; "
-            "Add to the open tabs keeps them."
+        """Whether the ``session`` takes the place of what is open (True), or
+        comes in tabs of its own (False); None for neither."""
+        box = message_box(
+            self, QMessageBox.Question, f"Open {name}?",
+            f"It has {summary(session)}. What is open now stays, unless you replace it.",
+            buttons=QMessageBox.NoButton,
         )
-        add = box.addButton("Add to the open tabs", QMessageBox.ActionRole)
-        here = box.addButton("Open here", QMessageBox.AcceptRole)
-        box.addButton(QMessageBox.Cancel)
-        box.setDefaultButton(here)
-        for button in (add, here):  # (a box as narrow as its text would cut theirs)
-            button.ensurePolished()
-            button.setMinimumWidth(button.sizeHint().width())
+        beside = box.addButton("Open in new tabs", QMessageBox.AcceptRole)
+        here = box.addButton("Replace what is open", QMessageBox.ActionRole)
+        stop = box.addButton("Cancel", QMessageBox.RejectRole)
+        stop.setObjectName("GhostButton")
+        box.setDefaultButton(beside)
+        box.setEscapeButton(stop)
         box.exec_()
         box.deleteLater()  # (it would stay with the window, unseen)
-        return {here: True, add: False}.get(box.clickedButton())
+        return {here: True, beside: False}.get(box.clickedButton())
 
     def _restore(self, session, files, here, name):
         """Open the tabs of ``session``: the one in front first, each image
