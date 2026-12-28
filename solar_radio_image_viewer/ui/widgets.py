@@ -726,6 +726,25 @@ class PercentEdit(QLineEdit):
         self._write()
 
 
+class FittedCombo(QComboBox):
+    """A list that is as wide as the longest of its texts needs. (Qt measures the ink
+    of a text, and paints it with the room about its letters as well: of a date the
+    last digit was cut.)"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+
+    def sizeHint(self):
+        texts, metrics = [self.itemText(at) for at in range(self.count())], self.fontMetrics()
+        inked = max((metrics.boundingRect(text).width() for text in texts), default=0)
+        painted = max((metrics.horizontalAdvance(text) for text in texts), default=0) + 2
+        return super().sizeHint() + QSize(max(0, painted - inked), 0)
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+
 class _UnitPlacer(QObject):
     """Keeps an inline unit at the right end of its entry as either gets
     another size."""
