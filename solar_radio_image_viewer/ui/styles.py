@@ -510,6 +510,10 @@ def _grounds(p):
     QFrame#ImageWell QPushButton#LinkButton {{
         color: {DARK_TOKENS['accent_text']};
     }}
+    /* (one that fills its place in a window from edge to edge) */
+    QFrame#ImageWell[flat="true"] {{
+        border-radius: 0px;
+    }}
 
     QFrame#MessageBanner {{
         background-color: {p['info_soft']};
