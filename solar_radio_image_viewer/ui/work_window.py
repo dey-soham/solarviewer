@@ -86,7 +86,7 @@ from .icons import IconLabel, set_icon
 from .messages import Banner, JobLine, job_bar
 from .saving import show_in_folder, told_path
 from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS
-from .widgets import ElidedLabel, ScrollPage, link_button, segmented
+from .widgets import ElidedLabel, NameLabel, ScrollPage, link_button, segmented
 
 OPENS_AT = QSize(1200, 760)  # the largest it opens
 LEAST = QSize(720, 440)
@@ -120,8 +120,7 @@ class Rows(QGridLayout):
         """``field`` (a widget or a layout) after its ``name``, or, if it is as
         ``wide`` as all the rows, under it. ``note`` is a line of small text under
         the field, about it. Returns the name's label."""
-        label, row = QLabel(name), self.rowCount()
-        label.setObjectName("Label")
+        label, row = NameLabel(name), self.rowCount()
         if note is not None:
             label.setMinimumHeight(CONTROL_HEIGHT)  # (it stands beside the field, not between that and the note)
             label.setBuddy(field)
