@@ -344,7 +344,7 @@ class RemoteModeMixin:
         except ImportError as e:
             show_error(
                 self,
-                "Could not open the connection dialog",
+                "Could not open the window that connects to a server",
                 "Connecting to a server needs the Python package paramiko. Install it with:\n\n"
                 "pip install paramiko",
                 str(e),
@@ -352,7 +352,7 @@ class RemoteModeMixin:
         except Exception:
             show_error(
                 self,
-                "Could not open the connection dialog",
+                "Could not open the window that connects to a server",
                 OPEN_FAILED,
                 traceback.format_exc(),
             )
