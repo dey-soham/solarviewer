@@ -21,8 +21,8 @@ from importlib import import_module
 from pathlib import Path
 from typing import NamedTuple
 
-from PyQt5.QtCore import QEvent, QObject, QSettings, Qt, QTimer, QUrl, pyqtSignal
-from PyQt5.QtGui import QDesktopServices, QKeySequence
+from PyQt5.QtCore import QEvent, QObject, QSettings, QSize, Qt, QTimer, QUrl, pyqtSignal
+from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -31,14 +31,12 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QShortcut,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from ..processing.composite_words import offset_text
-from ..processing.image_meta import header_time, utc_time
+from ..processing.image_meta import header_time, offset_text, utc_time
 from .activity import Spinner, activity
 from .busy import busy
 from .controls import Switch
@@ -52,6 +50,7 @@ from .download_parts import (
     _duration_text,
     _escape,
     _label,
+    _muted,
     _short_home,
     _size_text,
     abandon,
@@ -61,6 +60,7 @@ from .download_parts import (
 )
 from .errors import ask, message_box, show_error
 from .messages import toast
+from .qt_exit import close_on_interrupt
 from .saving import show_in_folder
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
 from .widgets import ScrollPage, discard, kicker, link_button
@@ -94,8 +94,14 @@ def link(target, text):
 def facts(text):
     """``text``, facts with "·" between them, for a label that wraps: a line
     never begins with the "·", nor breaks within a short fact."""
-    parts = [part.replace(" ", "\u00a0") if len(part) <= 16 else part for part in text.split(" · ")]
+    parts = [part.replace(" ", "\u00a0") if len(part) <= 20 else part for part in text.split(" · ")]
     return "\u00a0· ".join(parts)
+
+
+def aside(text):
+    """"· text" in rich text, muted, after the fact that it belongs to: it never
+    begins a line."""
+    return _muted(f"\u00a0· {text}", theme_manager.palette["text_3"])
 
 
 def read_time(text, form):
@@ -404,11 +410,11 @@ class DownloadSide(WorkSide):
     def _note_of_two_lines():
         """Small text under a field, with room for two lines: what comes after it
         does not move with what it says."""
-        note = _label(role="Hint")
+        note = _label("two\nlines", role="Hint")
         note.setWordWrap(True)
         note.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         note.ensurePolished()  # (its font is the style sheet's)
-        note.setMinimumHeight(2 * note.fontMetrics().lineSpacing())
+        note.setMinimumHeight(note.sizeHint().height())
         return note
 
     def time_field(self, name, edited, tip="", band=None, now=None, fmt=TIME_FORMAT):
@@ -651,15 +657,19 @@ class DownloadSide(WorkSide):
             ways = [link("folder", "Show in folder")]
             if self.viewer is not None:
                 ways.insert(0, link("open here", "Open" if len(files) == 1 else "Open one"))
-            text = " · ".join([plural(len(files), self.RESULTS), *ways])
+            text = "\u00a0· ".join([plural(len(files), self.RESULTS), *ways])
         self._put("Already here", text)
 
-    def _short_of_space(self, size_mb):
-        """What to say when the disk has no room for ``size_mb``, else ""."""
-        free = self._here[1]["free_mb"] if self._here and self._here[0] == self._here_key else None
-        if free is None or not size_mb or size_mb < free:
-            return ""
-        return f"The folder's disk has only {_size_text(free)} free. " + link("elsewhere", "Save in another folder")
+    def _folder_trouble(self, size_mb):
+        """What is wrong with the folder, and the way out, or "": nothing can be
+        saved in it, or its disk has no room for ``size_mb``."""
+        said = self._folder_problem()
+        if not said:
+            free = self._here[1]["free_mb"] if self._here and self._here[0] == self._here_key else None
+            if free is None or not size_mb or size_mb < free:
+                return ""
+            said = f"The folder's disk has only {_size_text(free)} free"
+        return f"{_escape(said)}. {link('elsewhere', 'Save in another folder')}"
 
     def _folder_problem(self):
         """Why nothing can be saved in the folder, or ""."""
@@ -668,7 +678,7 @@ class DownloadSide(WorkSide):
             folder = os.path.dirname(folder)
         if folder and os.path.isdir(folder) and os.access(folder, os.W_OK):
             return ""
-        return f"Cannot write in {_short_home(self.base_dir)}: choose another folder"
+        return f"Cannot write in {_short_home(self.base_dir)}"
 
     # ----------------------------------------------------------- download
     def _show_ended(self):
@@ -1032,6 +1042,8 @@ class GetData(WorkSides):
     """The window. ``viewer`` is the main window it is for, None where it runs on
     its own; ``opener`` the window it was opened from."""
 
+    least = QSize(720, 460)  # (nothing scrolls in it as it opens)
+
     def __init__(self, viewer=None, opener=None):
         # A window of its own, not owned by the viewer, so either can be in
         # front and it shows in the task switcher
@@ -1044,7 +1056,6 @@ class GetData(WorkSides):
         self._told = None  # (the notice of the main window, what it says of a download that has ended)
         self._closing = False
         self.head.add_step(self._ways())
-        QShortcut(QKeySequence("Ctrl+Tab"), self, lambda: self.show_side(1 - self.choice.index()))
         set_hand_cursor(self.head)
 
     # --------------------------------------------------------- its sides
@@ -1063,6 +1074,10 @@ class GetData(WorkSides):
         if side is not None:
             self._side_changed()
         return side
+
+    def step_tab(self, step):
+        """Ctrl+Tab and Ctrl+Shift+Tab (ui.app_keys): the other side."""
+        self.show_side((self.choice.index() + step) % len(SIDES))
 
     def _side_changed(self):
         side = self.side()
@@ -1316,7 +1331,10 @@ def show_get_data(number, opener=None, moment=None, until=None, source=None):
     again brings that one to the front, as it was left but for these. Without an
     ``opener`` it is an application of its own. Returns the window, None if its
     loading was cancelled."""
-    app = QApplication.instance() or QApplication(sys.argv)
+    if opener is None:
+        from .app import create_app  # (the look and the keys that all windows have)
+
+        app = create_app()
     viewer = main_window_of(opener)
     keeper = viewer or opener
     window = getattr(keeper, "get_data_window", None)
@@ -1337,5 +1355,6 @@ def show_get_data(number, opener=None, moment=None, until=None, source=None):
             side.go_to(moment, until)
     bring_up(window)
     if opener is None:
+        close_on_interrupt(window)
         sys.exit(app.exec_())
     return window

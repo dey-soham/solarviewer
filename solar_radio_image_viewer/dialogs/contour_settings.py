@@ -287,14 +287,15 @@ def _hint(text=""):
     return label
 
 
-def _line(*widgets):
-    """``widgets`` in one row, the first as wide as there is room."""
+def _line(*widgets, alike=False):
+    """``widgets`` in one row, the first as wide as there is room, or each like the
+    others."""
     line = QWidget()
     row = QHBoxLayout(line)
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(SPACE_S)
     for position, widget in enumerate(widgets):
-        row.addWidget(widget, 0 if position else 1)
+        row.addWidget(widget, 1 if alike or not position else 0)
     return line
 
 
@@ -546,11 +547,11 @@ class ContourSettingsDialog(LiveWindow):
         self.use_default_rms_box.toggled.connect(self._noise_box_chosen)
         self.rms_fields = box_spins(self.changed)
         self._box_rows = [
-            block.add_row(name, _line(*fields))
+            block.add_row(name, _line(*fields, alike=True))
             for name, fields in (("X, from and to", self.rms_fields[:2]), ("Y, from and to", self.rms_fields[2:]))
         ]
         self.rms_hint = _hint()
-        block.body.addWidget(self.rms_hint)
+        block.add_row("", self.rms_hint)
 
     def _key(self):
         block = self.add_block("Key", "key")
