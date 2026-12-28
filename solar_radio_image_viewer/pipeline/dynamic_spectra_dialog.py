@@ -1687,6 +1687,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._viewer_timer.setSingleShot(True)
         self._viewer_timer.timeout.connect(self._viewer_started)
         self._setup_ui()
+        self._bring_settings(False)  # (before they are drawn for the first time)
         self._load_settings()
         self._wire()
         set_hand_cursor(self)
@@ -1730,6 +1731,7 @@ class DynamicSpectraDialog(WorkWindow):
         """The large part: the card of an earlier job, one page at a time, and
         under it the log of the last run, folded."""
         whole = QWidget()
+        self.set_result(whole)  # (first: a widget is dressed anew each time that it is moved with what holds it)
         column = QVBoxLayout(whole)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
@@ -1744,10 +1746,16 @@ class DynamicSpectraDialog(WorkWindow):
         column.addWidget(self.resume_bar)
 
         self.pages = QStackedWidget()
-        self.empty_page = EmptyPage()
+        column.addWidget(self.pages, 1)
+
+        def page(new):
+            self.pages.addWidget(new)
+            return new
+
+        self.empty_page = page(EmptyPage())
         self.empty_page.form.pathRequested.connect(self.data_chosen)
         self._offered = None  # what the empty page says now
-        self.get_page = Page("You will get")
+        self.get_page = page(Page("You will get"))
         self.scan_spinner, self.scan_label = self.get_page.spinner, self.get_page.text
         self._remarks = QVBoxLayout()
         self._remarks.setSpacing(SPACE_S)
@@ -1758,13 +1766,13 @@ class DynamicSpectraDialog(WorkWindow):
         column_of_page.addWidget(self.coverage, 3)
         column_of_page.addWidget(self.get_facts)
         column_of_page.addStretch(1)
-        self.connect_page = Page("The server")
+        self.connect_page = page(Page("The server"))
         self.connect_page.spinner.show()
         stop = self.connect_page.add_action("Stop", self._stop_connecting)
         stop.setToolTip("Give up connecting")
         self.connect_page.offer(stop)
         self.connect_page.column.addStretch(1)
-        self.trouble_page = Page("The data could not be read")
+        self.trouble_page = page(Page("The data could not be read"))
         self.software_btn = self.trouble_page.add_action("Give the path of one…", lambda: self._show_field("container"))
         self.software_btn.setToolTip("The field Container, under How it runs")
         self.again_btn = self.trouble_page.add_action("Try again", self._scan_soon)
@@ -1772,7 +1780,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.sign_in_btn = self.trouble_page.add_action("Sign in again…", self._connect_dialog)
         self.sign_in_btn.setToolTip("The server may want a password or a code")
         self.trouble_page.column.addStretch(1)
-        self.run_page = Page()
+        self.run_page = page(Page())
         self.status_label = self.run_page.text
         self.run_page.note.setToolTip("How long it has taken so far")
         self.run_sign_in_btn = self.run_page.add_action("Sign in again…", self._connect_dialog)
@@ -1789,9 +1797,6 @@ class DynamicSpectraDialog(WorkWindow):
         self.run_page.column.addWidget(self.run_facts)
         self.run_page.column.addWidget(self.plot_picture, 1)
         self.run_page.column.addStretch(0)
-        for page in (self.empty_page, self.connect_page, self.get_page, self.trouble_page, self.run_page):
-            self.pages.addWidget(page)
-        column.addWidget(self.pages, 1)
 
         self.log_view = QPlainTextEdit()
         self.log_view.setObjectName("Console")
@@ -1814,7 +1819,6 @@ class DynamicSpectraDialog(WorkWindow):
         self._left = column
         self.log_section.heading.toggled.connect(self._log_folded)
         self._log_folded(self.log_section.is_open())
-        self.set_result(whole)
 
     def _setting(self, key, field, note=None, block=None):
         """``field`` is that of the setting ``key``, which can be wrong; the line
@@ -2908,7 +2912,8 @@ class DynamicSpectraDialog(WorkWindow):
         """The settings come with the data, or once reading it takes a moment (not
         with each letter of a path), and beside the titles of the blocks stands
         what is set in them."""
-        self.show_row(self.data_name, not self._away())
+        if self.data_name.isHidden() != self._away():
+            self.show_row(self.data_name, not self._away())
         if self.pages.currentWidget() in (self.empty_page, self.connect_page):
             self._bring_settings(False)
         elif not self._scanning or time.monotonic() - self._scan_begun >= SETTINGS_AFTER_S:
