@@ -670,6 +670,7 @@ class RenderingMixin(ScreenPlotMixin):
         self._marks_from = None
 
         limits = None if stored_xlim is None or stored_ylim is None else (stored_xlim, stored_ylim)
+        self._last_norm_params = (vmin_val, vmax_val, stretch, gamma)  # (the layout asks for them, too)
         ax = self.draw_plot(norm, cmap, stretch, vmin_val, vmax_val, limits, interpolation)
 
         self.init_region_editor(ax)
@@ -684,8 +685,7 @@ class RenderingMixin(ScreenPlotMixin):
         # Save state for next update
         self._last_rendered_state = state
 
-        self._last_norm_params = (vmin_val, vmax_val, stretch, gamma)
-        # What that range is of, as drawn (a view being converted names
+        # What the range is of, as drawn (a view being converted names
         # its new unit before the new image is loaded)
         self._shown_key = self.range_key()
         window = self.settings_windows.get("plot style")
