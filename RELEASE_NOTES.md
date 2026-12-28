@@ -7,12 +7,12 @@
 *   **Better throughout**: every window, message, icon and word was gone through again, in the dark theme and the light one.
 
 ### Coming From an Earlier Version
-*   **Where Is It Now?** in the menu Help lists what the commands were called and what they are called now. Type the old name; a click on the row points at the place in the window. **Find a command…** (Ctrl+K) takes the old names as well.
+*   **Where Is It Now?** in the menu Help lists what the commands were called, in 1.3 and in 1.4, and what they are called now. Type the old name; a click on the row points at the place in the window. **Find a command…** (Ctrl+K) takes the old names as well.
 *   **Menus**: There are nine, by what you want to do: File, Edit, View, Image, Measure, Time, Combine, Tools and Help. None has more than fifteen rows, each shows the keys, and what cannot act now says why.
-*   **Keys**: All are as they were. New are D for the difference, Ctrl+F to find an image, Ctrl+V for a path you copied, Ctrl+0, Ctrl++ and Ctrl+- to zoom, I to put the panel away and ? for the list of keys. While the whole image is shown, Left and Right go to the image before and after.
+*   **Keys**: All are as they were but one: Space, which drew the picture again in 1.3, plays the images; Enter still draws it again. New are D for the difference, Ctrl+F to find an image, Ctrl+V for a path you copied, Ctrl+0, Ctrl++ and Ctrl+- to zoom, I to put the panel away and ? for the list of keys. While the whole image is shown, Left and Right go to the image before and after.
 *   **Files and Numbers**: Figures, exported images, region files and tables are what 1.4 wrote. The numbers of a region have plainer names on the screen (Peak, Noise, Dynamic range) and keep their old ones in files and scripts.
 *   **What Comes Out Differently**: A dynamic spectrum that is cleaned keeps the front of its bursts, and its figure shows the mean of the samples in each pixel instead of one of them. A new video has larger letters and one range for all of its images; with settings saved by 1.4 it is the same, byte for byte.
-*   **Sessions and Settings** of 1.4 are read. A composite saved by 2.0 with an image that stays at every step, or with a colormap of its own, cannot be read by 1.4.
+*   **Sessions and Settings** of 1.3 and 1.4 are read, and an earlier version can be used beside this one with the same settings. A composite saved by 2.0 with an image that stays at every step, or with a colormap of its own, cannot be read by 1.4.
 
 ### The Window
 *   **More Room for the Image**: It takes 37% of a window of 1440 × 900 pixels, 28% before, and stands still while you step, zoom or play. Its time and frequency are in the line over it, not in a title on the picture; saved figures have their title as before.
@@ -73,6 +73,13 @@
 *   **Drift** gives heights in solar radii beside the rate and the speeds, and can be saved as a table.
 *   **At This Time** leads from the pointer to the image of that time, to Solar activity and to Helioviewer. An image of another day is no longer shown for it; the window says of when the images are.
 *   **Save Figure…** offers sizes for a paper or a slide, with a preview. The names of the times no longer run into each other in a figure one column wide.
+
+### Dynamic Spectra From Measurement Sets
+*   **You Will Get**: Once the data is chosen, the window (**Create dynamic spectra** before) says how many times and channels the spectrum will have, how large the files are, where they go and how long it takes, with a picture of what the data covers and what your ranges take of it.
+*   **Seven Settings** are enough for most: where it runs, the data, the bins of time and frequency, the baselines, the product and the file. The others are in three blocks that say what is set in them. Terms are explained where they stand.
+*   **While It Runs** it says in plain words what it is at and how long it will still take; the log is one click away. Then the plot is there, and **Open it**.
+*   **On a Server** a job goes on when the window is closed. The next time a card says how it stands, and offers what suits: **Follow it**, **Get the result** or **See why**.
+*   **Files** are those of 1.4 for the same settings, byte for byte.
 
 ### Light Curves and Spectra
 *   **The Window That Was Called Time Series** (Ctrl+Shift+T) says in its first line what is measured, and **Change…** beside it sets images, frequencies, times and regions. Its pages are Light curves, Spectrum, Dynamic spectrum, Along a line and Position of the source, and only those that these images can give are there.

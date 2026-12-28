@@ -285,9 +285,8 @@ SECTIONS = (
     ), also="overview thumbnails contact sheet gallery grid mosaic small pictures sort find the burst select",
         places=("All images (O)",)),
     Section("display", "Images", "Range and colours", (
-        Para("Each colour stands for a value, as the colorbar shows: from the lowest of the range to the highest. A "
-             "narrow range brings out what is faint, and leaves what is bright without its detail. The file stays as it "
-             "is."),
+        Para("The colours go from the lowest value of the range to the highest, as the colorbar shows. A narrow range "
+             "brings out what is faint, and leaves what is bright without its detail. The file stays as it is."),
         Heading("Range"),
         Bullets((
             Item("{Page Display > Range}: press **1–99%** (`F6`), which leaves out the lowest and the highest hundredth "
@@ -765,9 +764,9 @@ SECTIONS = (
     ), also="remote ssh sftp cluster server saved servers gateway jump host port user login sign in password private key two factor code "
             "cache reconnect disconnect", places=("File > Server",)),
     Section("spectrum-viewer", "Other windows", "Dynamic spectrum viewer", (
-        Para("A dynamic spectrum is how bright the Sun is at each frequency over time. Open one like an image, and it has "
-             "a window of its own, with menus of its own: those named here are that window's. From your own observation "
-             "you [[create-spectra|make one]]."),
+        Para("A dynamic spectrum shows how bright the Sun is at each radio frequency over time. Bursts are the bright "
+             "streaks in it. Open one like an image, and it has a window of its own, with menus of its own: those named "
+             "here are that window's. From your own observation you [[create-spectra|make one]]."),
         Heading("Look at it"),
         Bullets((
             Item("The wheel zooms at the pointer, over an axis along that axis alone. `R` shows all of it again.",
@@ -778,7 +777,7 @@ SECTIONS = (
         Heading("Take interference out"),
         Bullets((
             "**Remove interference and background** takes out transmitters on the ground, and the steady background of "
-            "each channel, from **Gentle** to **Strong**.",
+            "each channel, from **Gentle** to **Strong**. The steep front of a burst is left in.",
             "With the tool **Mask** (`M`) drag a box over what to hide. With **Keep** (`K`) drag one over what is no "
             "interference, such as a burst.",
             "{ds:Clean > Compare with the original|Ctrl+Shift+C} has both side by side, and "
@@ -814,8 +813,10 @@ SECTIONS = (
                      "autocorrelations correlation"),
     Section("calibration-logs", "Other windows", "Calibration tables and logs", (
         Heading("Calibration tables"),
-        Item("{Tools > Calibration tables} shows the gains with which CASA corrects each antenna. Open the folder of a "
-             "table, or drop it on the window. It needs the package python-casacore.", "Tools > Calibration tables"),
+        Para("A calibration table holds the gains with which CASA corrects each antenna: how much too strong or weak it "
+             "is, and how far its phase is off."),
+        Item("{Tools > Calibration tables} shows them. Open the folder of a table, or drop it on the window. It needs the "
+             "package python-casacore.", "Tools > Calibration tables"),
         Bullets((
             "**Amplitude**, **Phase** or **Both** (`T`, `B`), **Over frequency**, **Over time**, **By antenna**, or as a "
             "**Waterfall** (`1` to `4`).",
@@ -823,8 +824,9 @@ SECTIONS = (
             "The plots zoom and move as the images do.",
         )),
         Heading("Log files"),
-        Item("{Tools > Log files} shows a log as a table, and follows it while it is written: that of CASA, of the "
-             "SIMPL pipeline, of SolarViewer, or any other text.", "Tools > Log files"),
+        Para("A log is what a program wrote while it worked: what it did, when, and what went wrong."),
+        Item("{Tools > Log files} shows one as a table, and follows it while it is written: that of CASA, of the SIMPL "
+             "pipeline, of SolarViewer, or any other text.", "Tools > Log files"),
         Bullets((
             "Type to search. **Errors** and **Warnings** keep those lines, and `Ctrl+.` goes to the next error.",
             "`Esc` shows all lines again; the one that is selected stays in view.",

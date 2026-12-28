@@ -110,19 +110,38 @@ def font_params():
     return dict(_font_params)
 
 
+class _FewFonts(list):
+    """All the ``fonts`` there are, of which the thread that makes this goes through a ``few``."""
+
+    def __init__(self, fonts, few):
+        super().__init__(fonts)
+        self._few, self._thread = few, threading.get_ident()
+
+    def __iter__(self):
+        return iter(self._few) if threading.get_ident() == self._thread else super().__iter__()
+
+
 def find_fonts(sizes):
     """Have Matplotlib find the fonts of text of those ``sizes`` (points), TeX too, and
-    make its reader of it. It goes through all fonts of the computer for each of them, two
-    dozen times: 0.2 s, with the first plot or, on another thread, before it."""
+    make its reader of it, on another thread before the first plot needs them. It would go
+    through all fonts of the computer three dozen times, 0.2 s: here through those that are
+    called as one of its own or ours is, among which it finds the same."""
+    from matplotlib import get_data_path
     from matplotlib.backends.backend_agg import RendererAgg
-    from matplotlib.font_manager import FontProperties
+    from matplotlib.font_manager import FontProperties, fontManager
     from matplotlib.ticker import ScalarFormatter
 
-    ScalarFormatter()  # (that of an axis asks for them in a way of its own)
-    renderer = RendererAgg(1, 1, 72)
-    for size in sizes:
-        for text, is_tex in (("0", False), (r"$0^\mathrm{h}$", True)):
-            renderer.get_text_width_height_descent(text, FontProperties(size=size), is_tex)
+    fonts = fontManager.ttflist
+    names = {font.name for font in fonts if font.fname.startswith((get_data_path(), _ASSETS))}
+    fontManager.ttflist = _FewFonts(fonts, [font for font in fonts if font.name in names])
+    try:
+        ScalarFormatter()  # (that of an axis asks for them in a way of its own)
+        renderer = RendererAgg(1, 1, 72)
+        for size in sizes:
+            for text, is_tex in (("0", False), (r"$0^\mathrm{h}$", True)):
+                renderer.get_text_width_height_descent(text, FontProperties(size=size), is_tex)
+    finally:
+        fontManager.ttflist = fonts
 
 
 USUAL_DIAMETER = 32.0  # arcmin, the Sun's for an image without a date

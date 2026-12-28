@@ -14,12 +14,15 @@ from .companions import spread
 from .composite_choices import (
     A_FILE,
     LOOKING,
+    UNITS,
     Choice,
     Option,
     clock_of,
+    clocks,
     from_it,
-    how_long,
+    in_unit,
     listed,
+    listed_clocks,
     names_of,
     of_open_images,
     order_of_three,
@@ -163,9 +166,9 @@ def _three(kind, around, page, title=""):
     """Three times of the image that is ``around``."""
     options = []
     for name, found in three_times(around):
-        clocks = ", ".join(f"{around.own.time + timedelta(seconds=one.seconds):%H:%M:%S}" for one in found)
+        when = ", ".join(listed_clocks(*(around.own.time + timedelta(seconds=one.seconds) for one in found)))
         where = "in one range" if page.images == 1 else "in a new tab"
-        options.append(Option(name, f"{clocks}, {where}", layers=tuple(found)))
+        options.append(Option(name, f"{when}, {where}", layers=tuple(found)))
     return Choice(kind, "", title, options=tuple(options), chosen=(0,))
 
 
@@ -262,8 +265,9 @@ def _of_times(shown, stepped):
 
 def _times_of(shown, there):
     """What the difference is now, and how it goes on; "" if one has no time."""
-    known = shown.time and there.time
-    return f"{shown.clock} minus {there.time:%H:%M:%S}, and so {STEP}" if known else ""
+    if not (shown.time and there.time):
+        return ""
+    return f"{' minus '.join(clocks(shown.time, there.time))}, and so on"
 
 
 def _found(stepped, asked):
@@ -284,7 +288,9 @@ def _first(shown, stepped):
     first, _why = _found(stepped, None)
     if first is None or first.path == stepped.series.frames[stepped.index].path:
         return THE_FIRST
-    return f"{first.time:%H:%M:%S}, the first in time, {STEP}" if first.time else f"The first in time, {STEP}"
+    if not first.time:
+        return f"The first in time, {STEP}"
+    return f"{clocks(first.time, shown.time or first.time)[0]}, the first in time, {STEP}"
 
 
 def _some_before(shown, stepped):
@@ -336,9 +342,10 @@ def ago_text(asked):
     """How far back a running difference goes: "10 s", "1.5 min", "5 images"."""
     if not asked.seconds:
         return f"{asked.steps} image{'' if asked.steps == 1 else 's'}"
-    for size in (3600, 60):
-        if asked.seconds >= size and abs(round(asked.seconds / size, 1) * size - asked.seconds) < 1e-6:
-            return how_long(asked.seconds)
+    for size, unit in UNITS[:-1]:
+        count = round(asked.seconds / size, 1)
+        if count >= 1 and abs(count * size - asked.seconds) < 1e-6:
+            return in_unit(count, unit)
     return f"{asked.seconds:g} s"
 
 

@@ -109,7 +109,7 @@ class Pointer(QObject):
         self._window, self._shown, self._shades = window, [], []
         self.card = self._ring = self._watched = None
 
-    def point_at_command(self, action, name, place, keys, said="", back=None):
+    def point_at_command(self, action, name, place, keys, said="", back=None, returns=TO_THE_LIST):
         """Show the entry ``action`` in its menu. False if it is not in one now."""
         self.leave()
         path = _menus_of(action)
@@ -145,7 +145,7 @@ class Pointer(QObject):
         around = self._shown[1].geometry()
         for picture in self._shown[2:]:
             around |= picture.geometry()
-        self._say(name, place, keys, said, back)
+        self._say(name, place, keys, said, back, returns)
         below = QPoint(around.left(), around.bottom() + SPACE_M)
         if below.y() + self.card.height() > room.bottom() - SPACE_S:
             below = QPoint(around.right() + SPACE_M, around.top())
@@ -184,7 +184,7 @@ class Pointer(QObject):
         self.card = self._ring = None
 
     # ------------------------------------------------------------------ inside
-    def _say(self, name, place, keys, said, back, returns=TO_THE_LIST):
+    def _say(self, name, place, keys, said, back, returns):
         def leave_and_return():
             self.leave()
             back()

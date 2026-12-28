@@ -296,6 +296,13 @@ class _AxisLayout:
         return float(widths.min()) if widths.size else 1.0
 
 
+def drawable(block):
+    """``block`` (times, channels) for a pg.ImageItem. That gives Qt the length numpy
+    says a row has, which can be anything when there is only one, and nothing was
+    drawn: one channel stands there twice."""
+    return np.repeat(block, 2, axis=1) if block.shape[1] == 1 else block
+
+
 class TimeAxisItem(pg.AxisItem):
     """The time axis: MJD seconds, labelled in UTC at round times of the
     clock (13:05, 13:10), with the date when they run into another day.
@@ -324,15 +331,18 @@ class FrequencyAxisItem(pg.AxisItem):
         super().__init__(*args, **kwargs)
         self.logarithmic = False
         self.factor = 1.0
+        self.only = None  # where the one channel is, if there is no other
         self.enableAutoSIPrefix(False)  # (the unit is in the label: no "x0.001")
 
-    def set_scale(self, logarithmic, factor):
-        self.logarithmic, self.factor = logarithmic, factor
+    def set_scale(self, logarithmic, factor, only=None):
+        self.logarithmic, self.factor, self.only = logarithmic, factor, only
         self.setScale(factor)  # (a linear axis's values: MHz times this)
         self.picture = None
         self.update()
 
     def tickValues(self, minVal, maxVal, size):
+        if self.only is not None:  # (how wide it is no file says)
+            return [(1.0, [self.only])]
         if not self.logarithmic:
             return super().tickValues(minVal, maxVal, size)
         low, high = sorted((minVal, maxVal))
@@ -341,6 +351,9 @@ class FrequencyAxisItem(pg.AxisItem):
         return [(1.0, [float(np.log10(v)) for v in values])]
 
     def tickStrings(self, values, scale, spacing):
+        if self.only is not None:  # (four digits: that much room there is)
+            only = (10.0**self.only if self.logarithmic else self.only) * self.factor
+            return [f"{only:.{max(0, 3 - int(np.floor(np.log10(only))) if only > 0 else 0)}f}"] * len(values)
         if not self.logarithmic:
             return super().tickStrings(values, scale, spacing)
         return [f"{10.0 ** v * self.factor:.6g}" for v in values]
@@ -545,7 +558,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.flag_plot.setMaximumWidth(0)
         self.flag_plot.hide()
 
-        # The name of the time axis, with the date ("Time on 2022-03-28 (UTC)")
+        # The name of the time axis, with the date ("UTC · 2022-03-28")
         self.date_label = pg.LabelItem("", justify="center")
         self.share_label = pg.LabelItem("", justify="center")
         for column, label in ((0, self.date_label), (2, self.share_label)):
@@ -776,12 +789,13 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 block = block[::-1, :]
             if fflip:
                 block = block[:, ::-1]
-            item.setImage(block, autoLevels=False)
+            item.setImage(drawable(block), autoLevels=False)
             item.setLookupTable(self._transparent_lut)
             item.setLevels([0, 255])
             item.setRect(pg.QtCore.QRectF(x0, y0, x1 - x0, y1 - y0))
         self._draw_overlay(blocks)
-        self.freq_axis_item.set_scale(self._log_freq, 1000.0 if self._freq_unit == "kHz" else 1.0)
+        only = float(freq_layout.centers[0]) if len(freq_layout.centers) == 1 else None
+        self.freq_axis_item.set_scale(self._log_freq, 1000.0 if self._freq_unit == "kHz" else 1.0, only)
         self._draw_boxes()
         self._draw_selected_box()
         self._draw_share()
@@ -947,7 +961,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 block = block[::-1, :]
             if fflip:
                 block = block[:, ::-1]
-            item = pg.ImageItem(block, autoLevels=False)
+            item = pg.ImageItem(drawable(block), autoLevels=False)
             item.setLookupTable(lut)
             item.setLevels([0, 255])
             item.setAutoDownsample(self._auto_downsample)
