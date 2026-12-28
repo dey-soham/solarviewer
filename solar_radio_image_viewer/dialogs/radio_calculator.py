@@ -281,6 +281,11 @@ class _Part(Block):
         self._sum = text
         self.set_aside("" if self.is_open() else true_minus(text) or self._units)
 
+    def sum_up_by(self, words, *edits):
+        """``words`` with the numbers in the ``edits``, once there is one in each."""
+        numbers = [_told(edit.text()) for edit in edits]
+        self.sum_up(words.format(*numbers) if all(numbers) else "")
+
     def edit(self, name, unit, tip, typed, value=math.nan, figures=4):
         """A field for a number; ``typed(field)`` is called as the user types."""
         edit = _Value(name, unit, tip, value, figures)
@@ -332,6 +337,12 @@ class _Part(Block):
 def _number(value):
     """``value``, or NaN for None."""
     return math.nan if value is None else value
+
+
+def _told(number):
+    """A ``number`` as it stands in a field, as one says it: its thousands apart."""
+    whole, point, rest = number.partition(".")
+    return f"{int(whole):,}{point}{rest}" if whole.isdigit() else number
 
 
 def _mhz(frequency):
@@ -481,7 +492,7 @@ class _Plasma(_Part):
         ):
             if edit is not given:
                 self.fill(edit, value, words)
-        self.sum_up(self.height.text() and f"{self.height.text()} R☉")
+        self.sum_up_by("{} R☉", self.height)
 
     def _take_frequency(self, frequency):
         self.frequency.setValue(_number(frequency))
@@ -645,8 +656,7 @@ class _Beam(_Part):
             self.fill(self.temperature, value * kelvin)
         else:
             self.fill(self.flux, value / kelvin)
-        there = self.flux.text() and self.temperature.text()
-        self.sum_up(there and f"{self.flux.text()} Jy/beam is {self.temperature.text()} K")
+        self.sum_up_by("{} Jy/beam is {} K", self.flux, self.temperature)
 
     def _take_frequency(self, frequency):
         self.frequency.setValue(_number(frequency))
@@ -805,8 +815,7 @@ class _Lengths(_Part):
         for edit, unit in units.items():
             if edit is not given:
                 self.fill(edit, radii * unit)
-        there = self.angle.text() and self.length.text()
-        self.sum_up(there and f"{self.angle.text()} arcsec is {self.length.text()} km")
+        self.sum_up_by("{} arcsec is {} km", self.angle, self.length)
 
 
 class _Field(_Part):
@@ -836,8 +845,7 @@ class _Field(_Part):
             self.fill(self.frequency, value * GYRO_MHZ)
         else:
             self.fill(self.strength, value / GYRO_MHZ)
-        there = self.strength.text() and self.frequency.text()
-        self.sum_up(there and f"{self.strength.text()} G at {self.frequency.text()} MHz")
+        self.sum_up_by("{} G at {} MHz", self.strength, self.frequency)
 
     def _take_frequency(self, frequency):
         self.frequency.setValue(_number(frequency))
@@ -861,8 +869,7 @@ class _Flux(_Part):
             self.fill(self.jansky, value * JANSKYS_IN_SFU)
         else:
             self.fill(self.sfu, value / JANSKYS_IN_SFU)
-        there = self.sfu.text() and self.jansky.text()
-        self.sum_up(there and f"{self.sfu.text()} sfu is {self.jansky.text()} Jy")
+        self.sum_up_by("{} sfu is {} Jy", self.sfu, self.jansky)
 
 
 class RadioCalculatorDialog(_KeepsItsSize, ReadingOrder, QDialog):
@@ -948,7 +955,7 @@ class RadioCalculatorDialog(_KeepsItsSize, ReadingOrder, QDialog):
             return
         self._image = image
         examples = "" if image.name else "No image is open: these are examples. "
-        self.says.setText(f"{examples}Type any value, the others follow.")
+        self.says.setText(f"{examples}Type any value, the others follow")
         for part in self.parts:
             for line in part.from_image:
                 line.offer(image)
