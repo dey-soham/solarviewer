@@ -778,8 +778,7 @@ class SpectrumLane(TimeRow):
 
     def paint_row(self, painter, width, height, left, right, start, end, palette):
         body = QRectF(left, 0, right - left, height - LANE_GAP)
-        tall = body.height() >= 2 * GUTTER_LINE - 1  # (for both lines of the gutter)
-        self.paint_gutter(painter, QRectF(0, 0, left - SPACE_S, body.height()), tall, palette)
+        self.paint_gutter(painter, QRectF(0, 0, left - SPACE_S, body.height()), self._is_tall(height, palette), palette)
         painter.setFont(text_font(FONT_CAPTION))
         if self.has_time():
             self.paint_time(painter, body, start, end, palette)
@@ -787,6 +786,14 @@ class SpectrumLane(TimeRow):
             tone = "warning" if self.state == UNREACHABLE else "text_3"
             painter.setPen(QColor(palette[tone]))
             painter.drawText(body.adjusted(SPACE_S, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self.message)
+
+    def _is_tall(self, height, palette):
+        """Whether there is room for both lines of the gutter: in all the lanes
+        or in none, as on the screen some are a pixel taller than others."""
+        heights = [height]
+        if palette is theme_manager.palette:
+            heights += [lane.height() for lane in self.tab.spectrum_lanes.values() if lane.isVisible() and lane.full()]
+        return min(heights) - LANE_GAP >= 2 * GUTTER_LINE - 1
 
     def paint_gutter(self, painter, rect, tall, palette):
         top, bottom, scale = self.band()
@@ -1094,15 +1101,13 @@ class ContactSheet(QWidget):
         columns = max(fits, key=lambda c: (fits[c][0] - (c - 1) * SHEET_GAP) / c)
         width, rows = fits[columns]
         y = 0
-        column = (width - (columns - 1) * SHEET_GAP) / columns
+        step = (width + SHEET_GAP) / columns  # from one column to the next
         for row in rows:
-            height = round(self._height(row, width, columns)) + CAPTION_HEIGHT
-            x = 0
+            height = int(self._height(row, width, columns)) + CAPTION_HEIGHT
+            at = 0
             for tile in row:
-                span = self._span(tile, columns)
-                tile_width = round(span * column + (span - 1) * SHEET_GAP)
-                tile.setGeometry(round(x), y, tile_width, height)
-                x += tile_width + SHEET_GAP
+                left, at = round(at * step), at + self._span(tile, columns)
+                tile.setGeometry(left, y, round(at * step) - SHEET_GAP - left, height)
             y += height + SHEET_GAP
 
     def resizeEvent(self, event):
@@ -1458,6 +1463,7 @@ class RadioSpectraTabMixin:
 
     def _show_spectra_page(self):
         self._say_spectra_notes()
+        self.pages.offer("Radio spectra", bool(self._any_lane_in_use() or self._lanes_coming or self.on_its_way()))
         if not self._any_lane_in_use():
             page = self.spectra_empty
         else:
@@ -1479,7 +1485,7 @@ class RadioSpectraTabMixin:
             self._lanes_coming = set()
         self._spectra_again = {}
         self._spectra_paths = {}
-        self.spectra_empty.setText(SPECTRA_EMPTY)
+        self.spectra_empty.setText(self._day_text or SPECTRA_EMPTY)
         for lane in self.spectrum_lanes.values():
             lane.clear()
         if self._spectrum_viewer is not None and not keep_viewer:
