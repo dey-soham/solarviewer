@@ -187,13 +187,13 @@ class DocumentTabBar(QTabBar):
             cross = self.tabButton(index, QTabBar.RightSide) or self.tabButton(index, QTabBar.LeftSide)
             if cross is not None:
                 cross.setVisible(index in (self.currentIndex(), self._pointed_at))
+                cross.setToolTip("Close this tab (Ctrl+W)" if index == self.currentIndex() else "Close this tab")
 
     def tabInserted(self, index):
         super().tabInserted(index)
         cross = self.tabButton(index, QTabBar.RightSide) or self.tabButton(index, QTabBar.LeftSide)
         if cross is not None:
             cross.setAccessibleName("Close tab")
-            cross.setToolTip("Close this tab (Ctrl+W: the one shown)")
         self._show_crosses()
 
     def tabRemoved(self, index):
@@ -220,6 +220,7 @@ class DocumentTabBar(QTabBar):
             if tab.isValid() and cut > 2:  # (more than the space beside a tab)
                 fade = QLinearGradient(edge, 0, edge + inwards * FADE, 0)
                 fade.setColorAt(0, self._paper)
+                fade.setColorAt(0.4, self._paper)  # (a sliver of a letter looks like dirt)
                 fade.setColorAt(1, clear)
                 left = 0 if edge == 0 else self.width() - FADE
                 QPainter(self).fillRect(QRect(left, 0, FADE, self.height()), fade)
