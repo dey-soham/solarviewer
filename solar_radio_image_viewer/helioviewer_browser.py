@@ -94,7 +94,7 @@ TITLE = "Images of the Sun (Helioviewer)"
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 MOST_RANGE = timedelta(hours=HelioAxis.MAX_SPAN)  # the longest range: what the time band can show
 ONE_SPAN = timedelta(hours=1)  # each side of the time: how far around it one image is looked for, and stepped from
-BOTH = "both"  # Start and End were both typed into
+
 DIFF_MODES = tuple(mode for mode, _name, _said in DIFFERENCES)
 SOON_MS = 200  # an instrument passed on the way to another is not asked for
 DIFF_CACHE = 48  # difference pixmaps kept, by (frame, mode, base)
@@ -102,16 +102,20 @@ PNG_BYTES_PER_PIXEL = 1.2  # about what a screenshot takes on the wire
 WIDTH_STEP = 100  # px between the widths frames are asked at
 FAR_S = 3600  # an image this far from the time asked for is said to be far
 SAME_TIME_S = 1  # an image this near is at the time
+SAME_SPAN_S = 60  # an image this near the middle of a range leaves it where it is
 SAME_SUN = timedelta(hours=12)  # the radio image is not drawn on a picture further from it: the Sun has turned
 CORONA_FROM = 4000  # arcsec across: an instrument with a wider field sees the corona, round an occulted disk
 DEFAULT_INSTRUMENT = "AIA 171"
-PICTURE_LEAST = 240  # px, the least height of the picture: its labels still have room
+NARROW = 1080  # px wide: a window under that has a short line under the picture
+MAKE_A_MOVIE = "Make a movie"
+PICTURE_LEAST = 380, 240  # px, the least width and height of the picture: its labels still have room
 MESSAGE_WIDTH = 420  # px, the widest line of a message in the picture's place
 LINK_TIPS = {"Try again": "Ask again for what did not come", "Load the rest": "Download the images that are not in yet"}
 KEY = "helioviewer/browser/{}"
 LWA_ORIGIN = "ovro-lwa"  # Frame.origin of the movie's frames: no Helioviewer geometry, link or archive image
 YOUR_IMAGE = "Radio image"  # the label of a mark that is the open image's time
 # Why a control is off for them
+NO_PICTURE = "There is no picture yet"
 NO_DIFFERENCE = (
     "Not for OVRO-LWA: its frames switch between original and refraction corrected images, "
     "so a difference would show the switch, not the Sun"
@@ -454,6 +458,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.lwa_mode = False  # the frames shown are OVRO-LWA's
         self.lwa_entry = None  # and of which of its entries
         self._lwa_known = False  # the frames of the movie load under way are known, and shown
+        self.lwa_notes: List[str] = []
+        self._warned_of_one = False  # what the banner says is about one image that did not come
         self._lwa_request = None  # what ``_load_lwa`` was asked for the frames shown
         self._way = 0  # the way one steps, +1 or -1: the next image that way is fetched ahead
         self._ahead = False  # what is being fetched is that one
@@ -480,7 +486,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         # and the time of interest in it (its image is the one shown first)
         self._filled = (None, None)
         self._length: Optional[timedelta] = None
-        self._typed = None  # the one field typed into, BOTH, or None
+
         self._focus: Optional[datetime] = None
         # Threads
         self.loader = loader if loader is not None else FrameLoader(parent=self)
@@ -533,8 +539,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.band, self.playback = self.strip.band, self.strip.playback
         self.band.current_changed.connect(self.show_frame)
         self.band.cursor_set.connect(self.time_chosen)
-        self.band.play_toggle.connect(self.toggle_play)
-        self.band.fps_step.connect(self.playback.step_fps)
+
         self.playback.fps_changed.connect(self._fps_changed)
         self.strip.saved.connect(lambda: self.export_animation())
         self.strip.closed.connect(self.one_image)
@@ -589,6 +594,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
         self.save_menu = self.save_menu_of_frames()
         self.save_split = self.head.add_step(SplitButton("Save", "save", self.save_current_frame, self.save_menu))
+        self.save_split.arrow.setToolTip("Movie, FITS file, script and more")
         self.save_split.button.setToolTip("The picture as it is shown, as a PNG file (Ctrl+S)")
         self.beside_btn = self.head.add_step("Beside it", self.use_beside, icon="columns-2")
         self.use_menu = self.use_in_viewer_menu()
@@ -611,7 +617,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         """The picture, and the line under it."""
         self.message = self._build_message()
         self.well = QStackedWidget()
-        self.well.setMinimumHeight(PICTURE_LEAST)
+        self.well.setMinimumSize(*PICTURE_LEAST)
         view.setProperty("flat", "true")
         self.well.addWidget(view)
         self.well.addWidget(self.message)
@@ -625,8 +631,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         row = QHBoxLayout(self.bar)
         row.setContentsMargins(SPACE_S, 0, SPACE_S, 0)
         row.setSpacing(SPACE_S)
-        self.movie_btn = QPushButton("Make a movie")
+        self.movie_btn = QPushButton(MAKE_A_MOVIE)
         self.movie_btn.setObjectName("GhostButton")
+        self.movie_btn.setAccessibleName(MAKE_A_MOVIE)
         set_icon(self.movie_btn, "film")
         self.movie_btn.clicked.connect(lambda: self.make_movie())
         self.readout = hvw.Readout(view)
@@ -657,6 +664,13 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         column.addWidget(self.well, 1)
         column.addWidget(self.bar)
         return middle
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # In a narrow window the button's words and the scale give way to what the pointer reads
+        narrow = self.width() < NARROW
+        self.movie_btn.setText("" if narrow else MAKE_A_MOVIE)
+        self.readout.show_scale(not narrow)
 
     def _build_message(self):
         """What stands in the picture's place when there is none."""
@@ -695,14 +709,14 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             field.editingFinished.connect(self._fields_committed)
             attach_date_picker(
                 field, lambda _text: self._fields_committed(), band=partial(self._other_end, field),
-                now=("Now", "The range ends now", self._until_now) if field is self.end_edit else None,
+                now=("Until now", "Moves the whole range, so that it ends now", self._until_now) if field is self.start_edit else None,
             )
         self.column = PictureColumn(view, self.start_edit, self.end_edit, (
             ("Solar activity", "Flares, radio bursts and active regions at this time", self.show_solar_activity),
             ("Radio spectra", "Dynamic spectra of e-Callisto and others at this time, to download", self.show_radio_spectra),
             ("Science data", "The instruments' own data at this time, to download", self.show_science_data),
         ))
-        self.toggles = self.column.shown
+
         self.column.field.chosen.connect(self._field_chosen)
         self.column.difference.chosen.connect(self.set_diff_mode)
         self.column.difference.base_wanted.connect(self.set_base_here)
@@ -756,7 +770,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             ("D", self.cycle_diff_mode),
             ("G", self.toggle_box),
             ("Ctrl+S", self.save_current_frame), ("Ctrl+E", lambda: self.export_animation()),
-            ("Ctrl+L", self.load),
+            ("Ctrl+L", self._load_key),
             ("Ctrl+F", self.find_instrument),
             ("Alt+Left", lambda: self.step_range(-1)), ("Alt+Right", lambda: self.step_range(1)),
             ("Esc", self._escape),
@@ -821,13 +835,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.settings.setValue(KEY.format("start"), start.strftime(TIME_FORMAT))
         self.settings.setValue(KEY.format("end"), end.strftime(TIME_FORMAT))
 
-    def _last_time(self) -> datetime:
-        """The time looked at when the window was open last, or now."""
+    def _take_last_range(self) -> datetime:
+        """The range there was when the window was open last; returns the time
+        looked at then, or now."""
         start = parse_field(str(self.settings.value(KEY.format("start"), "") or ""))
         end = parse_field(str(self.settings.value(KEY.format("end"), "") or ""))
         now = datetime.now(timezone.utc).replace(tzinfo=None, second=0, microsecond=0)
         if start is None or end is None or range_problem(start, end):
             return now
+        if saved(KEY.format("custom"), False, self.settings):
+            self._check_span(CUSTOM)
+        self.set_range(start, end)
         return min(middle(start, end), now)
 
     def _apply_target(self):
@@ -875,7 +893,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def _show_start(self):
         """Nothing is open: a day and an instrument, and Show."""
-        self.start_page.set_time(self._last_time())
+        self.start_page.set_time(self._take_last_range())
         self.start_page.fill(self.sources, self._wanted_instrument())
         self.head.hide()
         self.pages.setCurrentWidget(self.start_page)
@@ -897,13 +915,18 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         if when.time() == time() and len(text.strip()) <= 10:
             when = datetime.combine(when.date(), time(12))  # (a day alone: its middle)
             when = min(when, datetime.utcnow().replace(microsecond=0))
-        self.head.show()
-        self.pages.setCurrentIndex(0)
         self.select_named(name)
         self._asked = when
         self.set_time(when)
-        self.view.setFocus()
         self.load()
+        self.view.setFocus()
+
+    def _load_key(self):
+        """Ctrl+L: Show on the page it opens with, else to look again."""
+        if self._at_start():
+            self.start_page.show_button.click()
+        else:
+            self.load()
 
     # ------------------------------------------------------------ the image open in the viewer
 
@@ -911,7 +934,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         """Read the open image's time, field, region and contours, if it is
         another one than before, or shown otherwise."""
         pane = use.pane_of(self.opener()) if self.opener() is not None else None
-        if pane is None or getattr(pane, "current_image_data", None) is None:
+        if pane is None or not getattr(pane, "imagename", ""):
             state = found = None
         else:
             try:
@@ -961,7 +984,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _radio_label(self) -> str:
         name = self.open_image.name if self.open_image is not None else ""
         when = f"{self.mark[1]:%H:%M}" if self.mark is not None else ""
-        return " ".join(filter(None, (name or "Radio map", when)))
+        return " ".join(filter(None, (name or "Your image", when)))
 
     def _offer_fields(self):
         source = self.selected_source()
@@ -1017,10 +1040,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             stop()
             self._show_jobs()
 
-    def say(self, text, link=None, tone="info"):
+    def say(self, text, link=None, tone=""):
         """A short note over the foot of the picture, gone after a few seconds;
-        ``link`` is ``(label, callable)`` for a link in it."""
-        toast(self, text, link=link, tone=tone)
+        ``link`` is ``(label, callable)`` for a link in it: to what was made."""
+        toast(self, text, link=link, tone=tone or ("success" if link else "info"))
 
     # ------------------------------------------------------------ the range
 
@@ -1063,7 +1086,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.start_edit.setText(start.strftime(TIME_FORMAT))
         self.end_edit.setText(end.strftime(TIME_FORMAT))
         self._filled = (start, end)
-        self._typed = None
         self._focus = focus
         if not range_problem(start, end):
             self._length = end - start
@@ -1089,9 +1111,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def _take_typed(self) -> Optional[str]:
         """What the user typed into Start and End since they were last
-        filled. One field alone is a time a span can go around; when it
-        crosses the other end, that end moves along and the range keeps its
-        length: the text returned says so. None when nothing readable changed."""
+        filled. When one alone crosses the other, that end moves along and the
+        range keeps its length: the text returned says so. None when nothing
+        readable changed."""
         fields = (self.start_edit, self.end_edit)
         now = self._fields()
         changed = [field for field, when, was in zip(fields, now, self._filled) if when is not None and when != was]
@@ -1100,7 +1122,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         note = ""
         start, end = now
         one = changed[0] if len(changed) == 1 else None
-        self._typed = one if one is not None and self._typed in (None, one) else BOTH
         if one is not None and start is not None and end is not None and end <= start and self._length:
             try:
                 if one is self.start_edit:
@@ -1206,7 +1227,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         move = direction * (end - start)
         focus = self._time_shown() or self._focus
         try:
-            if direction > 0 and start + move > datetime.utcnow():
+            if direction > 0 and end + timedelta(seconds=1) >= datetime.utcnow():
                 self.say("There are no later images yet")
                 return
             self.set_range(start + move, end + move, focus=None if focus is None else focus + move)
@@ -1251,8 +1272,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             self.band.set_current(self.band.nearest_time(when, ready_only=False))
             self._tell()
             return
-        self.set_time(when)
-        self.load()
+        self.look_for(when)
 
     def from_image(self):
         """Back to the time of the image open in the viewer (or of what else
@@ -1265,8 +1285,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self._asked = None
         self.go_to(self.mark[1])
 
-    def go_to_nearest(self, when):
-        """The range had no image: to the archive's nearest one."""
+    def look_for(self, when):
+        """The image nearest to ``when``, asked for afresh."""
         self.set_time(when)
         self.load()
 
@@ -1506,10 +1526,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def load(self):
         """Ask which images there are about the time looked at (for a movie: in
         its range), and fetch the nearest one (for a movie: all, that one first)."""
+        if self._gone():
+            return  # (asked for as the window opened, and it was closed at once)
         self._soon.stop()
         if self._at_start():
-            self.start_page.show_button.click()
-            return
+            self.head.show()
+            self.pages.setCurrentIndex(0)
         self._take_typed()  # Return in a field loads before the field says it was edited
         got = self.range_fields()
         if got is None:
@@ -1521,13 +1543,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             self.tree.setFocus()
             return
         self.settings.setValue(KEY.format("step"), self.step_seconds() if self.step_seconds() is not None else "")
-        shown = self._time_shown()
-        if shown is not None and start <= shown <= end and self._focus is None:
-            at = shown
-        elif shown is not None and start <= shown <= end and self.loaded is not None and self._same_range(start, end):
-            at = shown  # (another instrument of the same range: it stays at the time looked at)
-        else:
-            at = self._focus if self._focus is not None and start <= self._focus <= end else None
+        at = self._focus if self._focus is not None else self._time_shown()
+        if self.movie and at is not None and not start <= at <= end:
+            at = None
         self._remember(start, end)
         if self.instruments_problem and self.sources_thread is None:
             self.load_instruments()
@@ -1543,8 +1561,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             at = at or middle(start, end)
             self._load_helioviewer(source, at, *self._range_of_one(at, source))
 
-    def _same_range(self, start, end) -> bool:
-        return self.plan is not None and self.plan.start <= start and end <= self.plan.end or not self.movie
+
 
     def _range_of_one(self, at, source, wider=1) -> Tuple[datetime, datetime]:
         """Where one image is looked for, and stepped from: about ``at``, wide
@@ -1658,7 +1675,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         kept = self._kept_plan(request) if not self._shows(request) else None
         if kept is not None:
             self._take_plan(request, kept, ask=False)
-            self._warn(f"{plain}: this is the nearest {name} image kept on this computer", advice, more)
+            wanted = request.at or middle(request.start, request.end)
+            retry = self.load if self.movie else lambda: self.look_for(wanted)  # (not about the image kept)
+            self._warn(f"{plain}: this is the nearest {name} image kept on this computer", advice, more, retry)
         elif self.frames:
             self._load_given_up()
             self._warn(f"{plain}: the {name} images were not found, this is the last one", advice, more)
@@ -1670,10 +1689,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         loaded = self.loaded
         return loaded is not None and bool(self.frames) and (loaded.source.source_id, loaded.layers) == (request.source.source_id, request.layers)
 
-    def _warn(self, text, advice="", details=None):
-        """What went wrong, over a picture that is still there."""
-        self.banner.say(text, "warning", ("Try again", self.load))
+    def _warn(self, text, advice="", details=None, retry=None, one=False):
+        """What went wrong, over a picture that is still there; ``one`` when it
+        is about one image, and over with the next that comes."""
+        self.banner.say(text, "warning", ("Try again", retry or self.load))
         self.banner.setToolTip("\n".join(filter(None, (advice, details))))
+        self._warned_of_one = one
 
     def _kept_plan(self, request) -> Optional[Plan]:
         """The images of a request that failed that are in the cache, as a plan;
@@ -1742,6 +1763,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.band.set_current(nearest.index)
         if self.current is None:
             self.show_frame(nearest.index)
+        self._focus = None  # (it is there: what one looks at counts from now on)
         if self._play_soon:
             self._play_soon = False
             self.playback.play()
@@ -1779,7 +1801,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.band.set_plan(plan)
         text = f"Helioviewer has no {source.name} images {'in this range' if self.movie else 'of this time'}." + (f"\n{where}." if where else "")
         if where:
-            self._show_message(text, "Go to it", lambda: self.go_to_nearest(nearest))
+            self._show_message(text, "Go to it", lambda: self.look_for(nearest))
         else:
             self._show_message(text)
         self._say_movie()
@@ -1861,9 +1883,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self._play_soon = play
         if self.selected_source() is None or not isinstance(self.selected_source(), catalog.Source):
             return
-        shown = self._time_shown()
-        if shown is not None:
-            self._focus = shown
         start, end = self._fields()
         if self._matches(start, end):
             self._show_look()
@@ -1872,6 +1891,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
                 self._load_goes(self.plan.start, self.plan.end)
         else:
             self.load()
+
+    def _about_shown(self):
+        """The span of a movie goes about the image looked at: also once one has
+        stepped on from the time that the window was opened at."""
+        shown, span, source = self._time_shown(), self.span_seconds(), self.selected_source()
+        start, end = self._fields()
+        if shown is None or span == CUSTOM or None in (start, end) or not isinstance(source, catalog.Source):
+            return
+        there = start <= shown < end if span is None else abs((shown - middle(start, end)).total_seconds()) <= max(source.cadence, SAME_SPAN_S)
+        if not there:
+            self.set_range(*self.range_about(shown))
 
     def _matches(self, start, end) -> bool:
         """Whether the list of times known is that of the movie."""
@@ -1928,9 +1958,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             count = max(1, int((end - start).total_seconds() // gap))
             many = f"About {count:,} images"
         said = f"{many}, one every {cadence_text(gap)}, {megabytes(count, view.width, view.height)}"
-        block.tell(f"{span_text(start, end)}\n{said}", "" if self.movie else "Make a movie")
-        self.movie_btn.setToolTip(f"{said}, of {span_text(start, end)}\n(Space; the block Movie at the right has the span)")
-        self._say_strip()
+        if self.movie:  # (its strip says it)
+            block.tell("")
+            self._say_strip()
+            return
+        block.tell(f"{span_text(start, end)}\n{said}", "Make a movie")
+        self.movie_btn.setToolTip(f"A movie of {span_text(start, end)}\n{said}\n(Space; the block Movie at the right has the span)")
 
     def _view_of_movie(self) -> View:
         """The view that a movie would have now."""
@@ -1951,7 +1984,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         text, tone, notes = name, None, []
         if self.lwa_mode:
             count = len(self.frames)
-            text = f"{name} · {span_text(self.frames[0].observed, self.frames[-1].observed)} · {count:,} frame{'s' if count != 1 else ''} at their own times"
+            text = f"{name} · {span_text(self.frames[0].observed, self.frames[-1].observed)} · {count:,} frames at their own times"
+            if count == 1:
+                text = f"{name} · {self.frames[0].observed:%Y-%m-%d %H:%M:%S} UTC · 1 frame at its own time"
             notes = list(self.lwa_notes)
         elif self.plan is not None and self.frames:
             text = plan_summary(name, self.plan, self.loader.memory_bytes)
@@ -2089,7 +2124,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         if back and missing.index != shown.index:
             self.band.set_current(shown.index)
         if why and self.view.frame is not None:
-            self._warn(why)
+            self._warn(why, retry=lambda: self.go_to(missing.observed), one=True)
         elif self.view.frame is None:
             self._show_message(f"{why}." if why else "Stopped", "Try again" if why else "Look again", self.retry_failed)
 
@@ -2210,6 +2245,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.band.set_current(nearest.index)
         if self.current is None:
             self.show_frame(nearest.index)
+        self._focus = None
 
     def _on_lwa_range(self, loader, first, last):
         """One day's movie: Start and End become its first and last frames,
@@ -2306,8 +2342,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         if not self.lwa_mode:
             self.loader.set_current(index)
         self._tell()
-        if not self.movie and self._fetch_shown(index):
-            return
+        if not self.movie:
+            self._about_shown()
+            if self._fetch_shown(index):
+                return
         pixmap = self._pixmap_of(frame)
         if pixmap is None:
             self._show_missing(frame, self.band.original(index).state)
@@ -2317,6 +2355,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             if note or self.view.frame is None:
                 self._show_message(note)
             return  # (no note: the image to subtract is on its way from disk, the frame before stays until then)
+        if self._warned_of_one:
+            self.banner.hide()
         self._shown = (self.source_name(), frame)
         self.view.set_name(self.source_name(), f"{frame.observed:%Y-%m-%d %H:%M:%S} UTC", *self._minus(index))
         self.view.set_frame(frame if frame.pixmap is shown else dataclasses.replace(frame, pixmap=shown), difference=shown is not pixmap)
@@ -2391,7 +2431,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         if not hasattr(self, "pages"):
             return
         shown, lwa_shown = self._in_view(), self.lwa_mode and bool(self.frames)
-        nothing = "" if shown else "There is no picture yet"
+        nothing = "" if shown else NO_PICTURE
         for button in (self.save_split.button, self.save_split.arrow, self.strip.save_button, self.movie_btn):
             self._offer(button, nothing)
         self.column.field.setVisible(not lwa_shown)
@@ -2423,8 +2463,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self._say_difference()
 
     def cycle_diff_mode(self):
-        if self.lwa_mode:
-            self.say(NO_DIFFERENCE)
+        if self.lwa_mode or self.current is None:
+            self.say(NO_DIFFERENCE if self.lwa_mode else NO_PICTURE)
             return
         modes = self.column.difference.modes()
         self.set_diff_mode(modes[(modes.index(self.diff_mode_name) + 1) % len(modes)])
@@ -2574,7 +2614,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         elif self.lwa_mode:
             self.say(NO_REGION)
         elif not self._in_view() or self.view.frame_geometry is None:
-            self.say("Wait for the image, then draw a box on it")
+            self.say(NO_PICTURE)
         else:
             self.playback.pause()
             self.view.start_reframe()
@@ -2610,7 +2650,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             "beside": ("Open beside my image", "columns-2", "The two images in one tab, side by side"),
             "tab": ("Open in SolarViewer", "sun", "The archive's image of this time, with its coordinates, in a tab of its own"),
         }[way]
-        nothing = "OVRO-LWA's pictures have no coordinates to place them by" if self.lwa_mode else "" if self._in_view() else "There is no picture yet"
+        nothing = "OVRO-LWA's pictures have no coordinates to place them by" if self.lwa_mode else "" if self._in_view() else NO_PICTURE
         if way != self._use_way:
             self._use_way = way
             self.use_split.button.setText(words)

@@ -144,11 +144,8 @@ def state_of(pane):
     return id(data), pane.imagename, repr(look), region and (tuple(region.corners), region.away), view
 
 
-def look_at(pane) -> Optional[OpenImage]:
-    """The :class:`OpenImage` in ``pane``, None without one."""
-    data = getattr(pane, "current_image_data", None)
-    if data is None:
-        return None
+def look_at(pane) -> OpenImage:
+    """The :class:`OpenImage` of the image that is open in ``pane``."""
     found = OpenImage(when=time_of(pane))
     try:
         found.name, found.kind = pane.own_name(), pane.image_kind()

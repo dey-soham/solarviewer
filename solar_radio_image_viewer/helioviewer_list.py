@@ -50,7 +50,7 @@ FOOT = 40  # px, the line under the list: level with the one under the picture
 SOURCE_ROLE, GROUP_ROLE, DIM_ROLE = Qt.UserRole, Qt.UserRole + 1, Qt.UserRole + 2
 SHOWS_ROLE, NOTE_ROLE, OVER_ROLE = Qt.UserRole + 3, Qt.UserRole + 4, Qt.UserRole + 5
 HOW_TO_LAY_OVER = "Ctrl+click lays it over the instrument shown"
-LWA_SHOWS = "Radio, 12 bands from 34 to 84 MHz"
+LWA_SHOWS = "Radio, 34 to 84 MHz in 12 bands"
 
 
 def cadence_text(seconds) -> str:
@@ -341,12 +341,12 @@ class InstrumentList(QFrame):
         self.tree.viewport().update()
 
     def _say_all(self):
-        left_out = sum(bool(item.data(0, DIM_ROLE)) for _group, item in self.items())
-        self.foot.setVisible(left_out > 0 and not self.filter_edit.text().strip())
-        self.all_link.setText("Only those of this day" if self._all else f"Show {left_out} more, without images of this day")
+        dim = [bool(item.data(0, DIM_ROLE)) for _group, item in self.items()]
+        self.foot.setVisible(any(dim) and not self.filter_edit.text().strip())
+        self.all_link.setText("Only those of this day" if self._all else f"Show all {len(dim)} instruments")
         self.all_link.setToolTip(
             "Leave out the instruments without images of this day" if self._all
-            else "The instruments that have no images of this day, with when they have"
+            else f"The other {sum(dim)} have no images of this day; when they have some stands with them"
         )
 
     def _toggle_all(self):
@@ -389,7 +389,8 @@ class InstrumentList(QFrame):
 
     def selected_source(self):
         """The ``Source`` selected, or OVRO-LWA's entry tuple, or None."""
-        return next((item.data(0, SOURCE_ROLE) for item in self.tree.selectedItems()), None)
+        # (also while the words in the field leave it out: Qt's selectedItems does not count what is hidden)
+        return next((item.data(0, SOURCE_ROLE) for _group, item in self.items() if item.isSelected()), None)
 
     def selected_name(self) -> str:
         source = self.selected_source()

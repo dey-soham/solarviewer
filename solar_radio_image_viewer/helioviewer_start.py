@@ -6,7 +6,7 @@ one's time, and nobody comes here.)
 
 from datetime import datetime
 
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import pyqtSignal
 from PyQt5.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout
 
 from . import helioviewer_catalog as catalog
@@ -87,10 +87,13 @@ class StartPage(QFrame):
 
         page = QVBoxLayout(self)
         page.setContentsMargins(SPACE_XL, SPACE_XL, SPACE_XL, SPACE_XL)
+        across = QHBoxLayout()  # (in a layout, not aligned: its height follows from the lines the words take)
+        across.addStretch()
+        across.addWidget(middle)
+        across.addStretch()
         page.addStretch(2)
-        page.addWidget(middle, 0, Qt.AlignHCenter)
+        page.addLayout(across)
         page.addStretch(3)
-        self._middle = middle
 
     def fill(self, sources, chosen):
         """The instruments to choose from, ``chosen`` first."""
@@ -102,7 +105,8 @@ class StartPage(QFrame):
             for source in group:
                 self.box.addItem(source.name, source.name)
                 self.box.setItemData(self.box.count() - 1, source.shows, NOTE_ROLE)
-        self.box.setCurrentIndex(max(self.box.findData(chosen), self.box.findData(catalog.named(sources, "AIA 171") and "AIA 171")))
+        usual = next((self.box.findData(name) for name in (chosen, "AIA 171") if self.box.findData(name) >= 0), 1)
+        self.box.setCurrentIndex(usual)
 
     def set_time(self, when: datetime):
         self.time_edit.setText(f"{when:%Y-%m-%d %H:%M:%S}")

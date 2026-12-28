@@ -21,7 +21,6 @@ from pathlib import Path
 from PyQt5.QtCore import QSettings, Qt, QRect
 from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QPen
 from PyQt5.QtWidgets import (
-    QAction,
     QApplication,
     QDialog,
     QFileDialog,
@@ -40,6 +39,7 @@ from .ui.busy import busy
 from .ui.controls import Switch
 from .ui.errors import show_error
 from .ui.geometry import fit_to_screen
+from .ui.messages import toast
 from .ui.saving import ask_save_path, show_in_folder
 from .ui.styles import MONO_FAMILY, SPACE_S
 from .ui.widgets import button_bar, dialog_layout, kicker, segmented
@@ -704,7 +704,7 @@ class HelioviewerExportMixin:
     that puts the frame into the viewer).
     """
 
-    _use_menu = _save_menu = _full_size = None
+    _use_menu = _save_menu = None
 
     # --- what the host has
 
@@ -1036,53 +1036,46 @@ class HelioviewerExportMixin:
 
     # --- the viewer
 
-    _use_actions = None  # name -> QAction, of both menus
-
-    def _menu(self, title):
-        menu = QMenu(title, self)
-        menu.setToolTipsVisible(True)  # (they say why an entry is off)
-        menu.aboutToShow.connect(self._refresh_use_menu)
-        if self._use_actions is None:
-            self._use_actions = {}
-            # (in both menus: the size of the FITS file that the viewer, or a folder, gets)
-            full = self._use_actions["full"] = QAction("Full size", self)  # (how many pixels that is: _refresh_use_menu)
-            full.setCheckable(True)
-            full.setChecked(_settings().value("helioviewer/fits_full_size", False, type=bool))
-            full.toggled.connect(lambda on: _settings().setValue("helioviewer/fits_full_size", on))
-        return menu
-
     def use_in_viewer_menu(self):
         """The ways of the current frame into the viewer, as a FITS file, other
-        than the main one. Made once; its entries follow the frame and the
-        viewer when it opens."""
-        if self._use_menu is None:
-            from . import helioviewer_use as use
-
-            menu = self._use_menu = self._menu("Use in viewer")
-            self._use_actions["contour"] = menu.addAction("As contours on my image", lambda: self._use(use.add_contour_layer))
-            self._use_actions["beside"] = menu.addAction("Beside my image", lambda: self._use(use.open_beside))
-            self._use_actions["tab"] = menu.addAction("In a tab of its own", lambda: self._use(use.open_as_new_tab))
-            menu.addSeparator()
-            menu.addAction(self._use_actions["full"])
+        than the main one. Made once, as the other menu; the entries follow the
+        frame and the viewer when it opens."""
+        self._make_menus()
         return self._use_menu
 
     def save_menu_of_frames(self):
         """What can be saved of the frames, and how."""
-        if self._save_menu is None:
-            from . import helioviewer_use as use
-
-            menu = self._save_menu = self._menu("Save")
-            actions = self._use_actions
-            actions["picture"] = menu.addAction("Picture…\tCtrl+S", self.save_current_frame)
-            actions["movie"] = menu.addAction("Movie…\tCtrl+E", lambda: self.export_animation())
-            actions["pictures"] = menu.addAction("Every image as a picture…", self.batch_download)
-            menu.addSeparator()
-            actions["save"] = menu.addAction("FITS file…", lambda: self._use(use.save_fits))
-            menu.addAction(actions["full"])
-            menu.addSeparator()
-            actions["script"] = menu.addAction("Script for the science data (SunPy)…", self.science_data_script)
-            actions["link"] = menu.addAction("Copy the link to helioviewer.org", self.copy_helioviewer_link)
+        self._make_menus()
         return self._save_menu
+
+    def _make_menus(self):
+        if self._use_menu is not None:
+            return
+        from . import helioviewer_use as use
+
+        into, save = self._use_menu, self._save_menu = QMenu("Use in viewer", self), QMenu("Save", self)
+        actions = self._use_actions = {
+            "contour": into.addAction("As contours on my image", lambda: self._use(use.add_contour_layer)),
+            "beside": into.addAction("Beside my image", lambda: self._use(use.open_beside)),
+            "tab": into.addAction("In a tab of its own", lambda: self._use(use.open_as_new_tab)),
+        }
+        into.addSeparator()
+        full = actions["full"] = into.addAction("Full size")  # (how many pixels that is: _refresh_use_menu)
+        full.setCheckable(True)
+        full.setChecked(_settings().value("helioviewer/fits_full_size", False, type=bool))
+        full.toggled.connect(lambda on: _settings().setValue("helioviewer/fits_full_size", on))
+        actions["picture"] = save.addAction("Picture…\tCtrl+S", self.save_current_frame)
+        actions["movie"] = save.addAction("Movie…\tCtrl+E", lambda: self.export_animation())
+        actions["pictures"] = save.addAction("Every image as a picture…", self.batch_download)
+        save.addSeparator()
+        actions["save"] = save.addAction("FITS file…", lambda: self._use(use.save_fits))
+        save.addAction(full)  # (of that file too)
+        save.addSeparator()
+        actions["script"] = save.addAction("Script for the science data (SunPy)…", self.science_data_script)
+        actions["link"] = save.addAction("Copy the link to helioviewer.org", self.copy_helioviewer_link)
+        for menu in (into, save):
+            menu.setToolTipsVisible(True)  # (they say why an entry is off)
+            menu.aboutToShow.connect(self._refresh_use_menu)
 
     def _refresh_use_menu(self):
         from . import helioviewer_use as use
@@ -1114,6 +1107,12 @@ class HelioviewerExportMixin:
             actions[key].setToolTip(why_not or tip)
 
     def _use(self, action):
+        """Do ``action`` of ``helioviewer_use`` with the frame shown. What puts
+        it into the viewer returns something: that window comes forward then,
+        and says it."""
+        from . import helioviewer_use as use
+        from .noaa_events.widgets import bring_up
+
         frame = self.current_export_frame()
         if frame is None:
             self.say(self._no_image())
@@ -1123,7 +1122,15 @@ class HelioviewerExportMixin:
             return
         full = self._use_actions["full"]
         whole = full.isChecked() or not full.isEnabled()  # (off: the archive's own are no larger)
+        said, opener = [], self._host("opener")
         try:
-            action(self._host("opener"), frame, self._instrument_name(), whole=whole, say=self.say, dialog_parent=self)
+            done = action(opener, frame, self._instrument_name(), whole=whole, say=lambda *words: said.append(words), dialog_parent=self)
+            viewer = use.main_window(opener) if done and action is not use.save_fits else None
+            if viewer is not None:
+                bring_up(viewer)
+                toast(viewer, *(words[0] for words in said[-1:]))
+            else:
+                for words in said:
+                    self.say(*words)
         finally:
             self._after_job()

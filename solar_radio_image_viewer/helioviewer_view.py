@@ -1161,9 +1161,9 @@ class FrameView(ImageZoomView):
 
 class Readout(QWidget):
     """What the pointer is at: Solar X/Y and the distance from disk centre in
-    solar radii; at the right the picture's scale and width, in true arcsec
-    too. While a box is drawn, how large it is and where; a note when the limb
-    drawn misses the disk."""
+    solar radii; at the right the picture's scale, in true arcsec too. While a
+    box is drawn, how large it is and where; a note when the limb drawn misses
+    the disk."""
 
     def __init__(self, view: FrameView, parent=None):
         super().__init__(parent)
@@ -1171,7 +1171,7 @@ class Readout(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
-        self.coords = ElidedLabel(NO_POINTER, role="SecondaryText")
+        self.coords = ElidedLabel(NO_POINTER, role="SecondaryText", mode=Qt.ElideRight)
         layout.addWidget(self.coords, 1)
         self.note = QLabel("")
         self.note.setObjectName("Hint")
@@ -1187,7 +1187,12 @@ class Readout(QWidget):
         view.limb_unknown.connect(self.note.hide)
         view.frame_changed.connect(self.show_frame)
         self._pointer_text = NO_POINTER
-        self._image_shown = True
+        self._image_shown = self._scale_shown = True
+
+    def show_scale(self, shown: bool):
+        """The picture's scale at the right, or its room for the rest."""
+        self._scale_shown = shown
+        self.aside.setVisible(shown and not self.view.reframing)
 
     def set_image_shown(self, shown: bool):
         """With a message in the image's place there is nothing to point at."""
@@ -1214,9 +1219,9 @@ class Readout(QWidget):
             if not self.view.reframing:
                 self.coords.setFullText(self._pointer_text)
             return
-        self.aside.setText(f"{scale_text(g.true_scale)}″/px · {arcsec_text(g.fov_true)}")
+        self.aside.setText(f"{scale_text(g.true_scale)}″/px")
         self.aside.setToolTip(
-            f"The picture's scale and its width, in arcsec{' as seen from ' + self.view.observer if self.view.observer else ''}.\n"
+            f"The picture's scale. It is {arcsec_text(g.fov_true)} wide{', as seen from ' + self.view.observer if self.view.observer else ''}.\n"
             f"Helioviewer was asked for {scale_text(g.image_scale)}″/px and {arcsec_text(g.fov)}: in its arcsec the Sun's radius is always 959.63″"
         )
 
@@ -1235,7 +1240,7 @@ class Readout(QWidget):
         self.coords.setFullText(DRAW_A_BOX if region is None else region.text())
 
     def _reframe_ended(self):
-        self.aside.show()
+        self.show_scale(self._scale_shown)
         self.coords.setFullText(self._pointer_text)
 
     def show_limb_check(self, measured, expected):

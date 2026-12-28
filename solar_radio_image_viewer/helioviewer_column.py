@@ -15,10 +15,11 @@ from . import helioviewer_api as hv
 from . import helioviewer_catalog as catalog
 from .helioviewer_timeline import Playback
 from .helioviewer_view import observer_name
-from .ui.controls import Section, Slider
+from .ui.controls import Section
 from .ui.item_delegates import KIND_ROLE, NOTE_ROLE
 from .ui.overlay_row import OverlayRow
-from .ui.styles import SPACE_L, SPACE_S, SPACE_XL
+from .ui.slider_field import SliderField
+from .ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL
 from .ui.widgets import ScrollPage, link_button
 from .ui.work_window import COLUMN, REACH, Block, Rows
 
@@ -60,7 +61,7 @@ SHOWN = (  # (overlay, its name, icon, tip)
     ("limb", "Solar disk", "solar-disk", "The Sun's outline and, in a wide field, circles of 2 and 3 solar radii"),
     ("grid", "Solar grid", "solar-grid", "Lines of heliographic longitude and latitude, 15° apart"),
     ("axes", "Axes and scale bar", "scale-bar", "Solar X and Y along the edges, a scale bar, and which way north is"),
-    ("label", "Name and time", "type", "The instrument and the time at which the picture was taken"),
+    ("label", "Name and time", "clock", "The instrument and the time at which the picture was taken"),
 )
 FROM_EARTH = ("contours", "radio", "events", "grid")  # what is known as the Earth sees it
 
@@ -219,9 +220,10 @@ class SecondBlock(Block):
         self.box = _box("Second instrument", "Laid over the one shown, at the image nearest in time (or Ctrl+click it in the list)")
         self.box.activated.connect(lambda _i: self.chosen.emit(self.box.currentData()))
         self.add_row("Lay over it", self.box)
-        self.slider = Slider(20, 100, OVERLAY_OPACITY, lambda value: f"{value}%")
+        self.slider = SliderField(20, 100, 5, "%", "Strength")
+        self.slider.set_value(OVERLAY_OPACITY)
         self.slider.setToolTip("How strongly the second instrument shows")
-        self.slider.valueChanged.connect(self.strength)
+        self.slider.changed.connect(self.strength)
         self._strength_name = self.add_row("Strength", self.slider)
         self.fill([], None)
 
@@ -242,8 +244,7 @@ class SecondBlock(Block):
             _add(self.box, source.name, source)
         _choose(self.box, source)
         self.set_aside(source.name if source is not None else "none")
-        for widget in (self.slider, self._strength_name):
-            widget.setVisible(source is not None)
+        self._rows.show_row(self._strength_name, source is not None)
 
 
 class MovieBlock(Block):
@@ -261,12 +262,9 @@ class MovieBlock(Block):
         self.span = _box("Span", "How far the movie reaches, before and after the image you look at")
         for name, _said, seconds in SPANS:
             _add(self.span, name, seconds)
-        self.span.activated.connect(lambda _i: self.span_chosen.emit())
+        self.span.activated.connect(self._span_activated)
         self.add_row("Span", self.span)
-        self._times = [
-            (self.add_row("From", start_edit), start_edit),
-            (self.add_row("To", end_edit), end_edit),
-        ]
+        self._times = [self.add_row("From", start_edit), self.add_row("To", end_edit)]
         self.step = _box("Images", "Every image that the archive has, or the ones nearest to round times")
         for name, seconds in STEPS:
             _add(self.step, name, seconds)
@@ -285,13 +283,16 @@ class MovieBlock(Block):
         self.button.clicked.connect(self.go)
         self.body.addWidget(self.button, 0, Qt.AlignLeft)
 
+    def _span_activated(self):
+        self.show_span(self.span_seconds())
+        self.span_chosen.emit()
+
     def show_span(self, seconds):
         self.span.blockSignals(True)
         self.span.setCurrentIndex(next(i for i, row in enumerate(SPANS) if row[2] == seconds))
         self.span.blockSignals(False)
-        for name, field in self._times:
-            name.setVisible(seconds == CUSTOM)
-            field.setVisible(seconds == CUSTOM)
+        for name in self._times:
+            self._rows.show_row(name, seconds == CUSTOM)
 
     def show_step(self, seconds):
         self.step.blockSignals(True)
@@ -328,22 +329,23 @@ class PictureColumn(QFrame):
         self.setFixedWidth(COLUMN)
         body = QWidget()
         column = QVBoxLayout(body)
-        column.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
+        column.setContentsMargins(SPACE_L - REACH, SPACE_L, SPACE_L, SPACE_L)
         column.setSpacing(SPACE_XL)
         self.field, self.shown = FieldSection(), OverlaySection(view)
         self.difference, self.movie, self.second = DifferenceBlock(), MovieBlock(start_edit, end_edit), SecondBlock()
         for part in (self.field, self.shown):
+            part.setContentsMargins(REACH, 0, 0, 0)  # (in line with the words of the blocks, whose arrows stand before them)
             column.addWidget(part)
         blocks = QVBoxLayout()
-        blocks.setContentsMargins(-REACH, 0, 0, 0)  # (the arrow stands in the margin, the words in line)
         blocks.setSpacing(SPACE_S)
         for part in (self.difference, self.movie, self.second):
             blocks.addWidget(part)
         column.addLayout(blocks)
         column.addStretch(1)
         self.ways = Section("At this time")
+        self.ways.setContentsMargins(REACH, 0, 0, 0)
         row = QHBoxLayout()
-        row.setSpacing(SPACE_L)
+        row.setSpacing(SPACE_M)  # (all three in one line)
         self.way_links = []
         for words, tip, slot in ways:
             link = link_button(words, slot, flush=True)

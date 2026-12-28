@@ -168,15 +168,7 @@ def _tell(pane, text):
             logger.debug("No status message: %s", e)
 
 
-def _come_forward(pane, text):
-    """The viewer's window in front with the ``pane`` that has the picture now,
-    which says so."""
-    from .noaa_events.widgets import bring_up
-    from .ui.messages import toast
 
-    window = pane.window()
-    bring_up(window)
-    toast(pane, text)
 
 
 def _not_opened(loaded, path):
@@ -211,7 +203,8 @@ def open_as_new_tab(opener, frame, name, whole=False, say=None, dialog_parent=No
             say(_not_opened(loaded, path))
         return None
     _tell(pane, source_note(frame, name))
-    _come_forward(pane, f"{describe(frame, name)} is open in a tab of its own")
+    if say:
+        say(f"Opened {describe(frame, name)} in a new tab")
     return pane
 
 
@@ -241,7 +234,8 @@ def open_beside(opener, frame, name, whole=False, say=None, dialog_parent=None):
         return None
     new = next((p for p in page.panes if p not in before), page.active_pane)
     _tell(new, source_note(frame, name))
-    _come_forward(pane, f"{describe(frame, name)} is beside your image")
+    if say:
+        say(f"Opened {describe(frame, name)} beside the radio image")
     return new
 
 
@@ -262,8 +256,9 @@ def put_under(opener, frame, name, whole=False, say=None, dialog_parent=None, ki
         return False
     pane.make_choice(Choice(kind, "", describe(frame, name), options=(Option(name, path=str(path)),), chosen=(0,)))
     if pane.composite is None:
-        return False  # (cancelled, or said why)
-    _come_forward(pane, f"{describe(frame, name)} is under your image")
+        return False  # (cancelled, or the viewer said why)
+    if say:
+        say(f"Put {describe(frame, name)} under the radio image")
     return True
 
 
@@ -297,7 +292,8 @@ def add_contour_layer(opener, frame, name, whole=False, say=None, dialog_parent=
         switch.setChecked(True)  # (draws the layers it has, this one loaded)
     elif hasattr(pane, "on_checkbox_changed"):
         pane.on_checkbox_changed()
-    _come_forward(pane, f"The contours of {describe(frame, name)} are on your image")
+    if say:
+        say(f"Added {describe(frame, name)} as a contour layer")
     return layer
 
 
