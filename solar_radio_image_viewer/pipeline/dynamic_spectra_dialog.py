@@ -840,12 +840,12 @@ def describe_summary(summary, p=None):
     rows = [("Layout", layout)]
     if summary.get("failed"):
         n = len(summary["failed"])
-        rows.append(("Skipped", f"{n:,} of {count + n:,} cannot be used and "
-                                f"{'are left out, such as' if n > 1 else 'is left out:'} {summary['failed'][0]}"))
+        rows.append(("Skipped", f"{n:,} of {count_sets(count + n)} cannot be used and "
+                                f"{'are left out, such as' if n > 1 else 'is left out,'} {summary['failed'][0]}"))
     same = summary["overlapping"]
     if same:
-        rows.append(("Overlap", f"{len(same):,} of {count:,} cover the channels and times of another, and the spectrum "
-                                f"mixes them{', such as' if len(same) > 2 else ':'} {same[0]} and {same[1]}"))
+        rows.append(("Overlap", f"{len(same):,} of {count_sets(count)} cover the channels and times of another, "
+                                f"and the spectrum mixes them{', such as' if len(same) > 2 else ':'} {same[0]} and {same[1]}"))
     if summary["fmin"] is not None and summary["fmax"] is not None:
         rows.append(("Frequency", f"{summary['fmin']:.3f} to {summary['fmax']:.3f} MHz"))
     if summary["tmin"] is not None and summary["tmax"] is not None:
