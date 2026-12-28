@@ -39,8 +39,8 @@ who knows one of them knows them all:
 - What is wrong with a setting is said in ``self.banner``, a ui.messages.Banner,
   and what the program works out for itself over the result (ui.activity finds
   it by itself, given a widget of the window).
-- Esc and the window's own X leave it. While a job goes on they ask first, and
-  where ``would_be_lost()`` says that something would be lost.
+- Esc, Ctrl+W and the window's own X leave it. While a job goes on they ask
+  first, and where ``would_be_lost()`` says that something would be lost.
 - It opens as large as ``size`` says, at most OPENS_AT and no larger than the
   screen has room for, and the next time as it was left (``remembers`` is the
   name for that, and for which blocks were open).
@@ -49,11 +49,13 @@ There is no title in it (the window's own says it), no tab and no third level:
 what does not fit in seven rows and a few blocks belongs in another window.
 
 ``ViewWindow`` is the form for a viewer, which makes nothing: ``set_subject()``
-says what is open in it, ``add_step()`` puts its next steps at the right of the
-same line, ``set_view()`` fills the rest, and there is no foot.
+says what is open in it, after what chooses that (``head.add_lead()``: a day and
+its arrows), ``add_step()`` puts its next steps at the right of the same line,
+``set_view()`` fills the rest, and there is no foot. Ctrl+W closes it.
 """
 
 from PyQt5.QtCore import QSettings, QSize, Qt
+from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QDialog,
     QFrame,
@@ -63,6 +65,7 @@ from PyQt5.QtWidgets import (
     QLayout,
     QMainWindow,
     QPushButton,
+    QShortcut,
     QSizePolicy,
     QToolButton,
     QVBoxLayout,
@@ -75,7 +78,7 @@ from .errors import ask
 from .geometry import fit_to_screen
 from .icons import icon_pixmap, set_icon
 from .messages import Banner, JobLine, job_bar
-from .saving import show_in_folder
+from .saving import show_in_folder, told_path
 from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, themed
 from .widgets import ElidedLabel, ScrollPage, link_button
 
@@ -157,7 +160,7 @@ class WindowHead(QFrame):
         super().__init__(parent)
         self.setObjectName("WindowHead")
         self.setFixedHeight(HEAD)
-        self.subject = ElidedLabel(role="Strong", least=8)
+        self.subject = ElidedLabel(role="Strong")
         self.subject.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.change_button = link_button("Change…", self._change)
         self.change_button.setAutoDefault(False)
@@ -177,6 +180,11 @@ class WindowHead(QFrame):
         self._changes = change
         self.change_button.setText(verb)
         self.change_button.setVisible(change is not None)
+
+    def add_lead(self, widget):
+        """``widget`` before the subject, after any other: what chooses it."""
+        self._row.insertWidget(self._row.indexOf(self.subject), widget)
+        return widget
 
     def add_step(self, step, slot=None, icon=None, main=False):
         """A next step at the right end: a widget, or the words of a button
@@ -247,8 +255,10 @@ class _Foot(QFrame):
         self.done = QWidget()
         sign = QLabel()
         themed(sign, lambda palette: sign.setPixmap(icon_pixmap("circle-check", 16, palette["success"])))
-        self.said = ElidedLabel(role="Strong", least=8)
-        self.said.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self.said = ElidedLabel(role="Strong")
+        self.where = ElidedLabel(role="Label", mode="path")
+        for label in (self.said, self.where):
+            label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.folder_link = link_button("Show in folder", lambda: show_in_folder(self.path))
         self.folder_link.setAutoDefault(False)
         self.close_line = QToolButton()
@@ -262,7 +272,7 @@ class _Foot(QFrame):
         done = QHBoxLayout(self.done)
         done.setContentsMargins(0, 0, 0, 0)
         done.setSpacing(SPACE_S)
-        for widget in (sign, self.said, self.folder_link, self.close_line):
+        for widget in (sign, self.said, self.where, self.folder_link, self.close_line):
             done.addWidget(widget)
         done.addStretch(1)
 
@@ -325,7 +335,11 @@ class _Foot(QFrame):
         self.job.end()
         self.path = path
         self.said.setFullText(text)
-        self.folder_link.setVisible(bool(path))
+        self.said.ensurePolished()  # (its font is the style sheet's)
+        self.said.setMinimumWidth(min(self.said.sizeHint().width(), COLUMN))  # (the path gives way first)
+        self.where.setFullText(told_path(path))
+        for widget in (self.where, self.folder_link):
+            widget.setVisible(bool(path))
         name, self._deed = go_on or ("", None)
         self.next_button.setText(name)
         self.cancel_button.setText("Close")
@@ -352,10 +366,16 @@ def _under(banner, rest):
     return column
 
 
+def closes_with_its_key(window):
+    """Ctrl+W closes ``window``, as it does a tab of the main one."""
+    QShortcut(QKeySequence("Ctrl+W"), window, window.close)
+
+
 class _KeepsItsSize:
-    """Of a window: it opens as large as it was left."""
+    """Of a window: it opens as large as it was left, and its key closes it."""
 
     def _open_as_left(self, name, size):
+        closes_with_its_key(self)
         self._size_key = f"windows/{name}"
         self.setMinimumSize(LEAST)
         left = saved(self._size_key, QSize())
@@ -504,9 +524,9 @@ class WorkWindow(_KeepsItsSize, QDialog):
 
     def finish(self, text, path="", next=None):
         """The job is done: ``text`` ("Video saved") stands in the foot until
-        it is closed or a setting changes, with "Show in folder" if it made
-        ``path``. The accent goes to ``next``, (a verb, what it does), or to
-        Close."""
+        it is closed or a setting changes, with the ``path`` of what it made, if
+        anything, and "Show in folder". The accent goes to ``next``, (a verb,
+        what it does), or to Close."""
         self._job_over()
         self.foot.finished(text, path, next).setFocus()
 

@@ -156,10 +156,9 @@ ROLES = {
     "SplitQuietArrow": "its arrow",
     "FoldHeading": "a QToolButton: a heading that folds what is under it (ui.controls.Section)",
     "PickerTitle": "the month and year over the date picker",
-    "PickerArrow": "its earlier and later buttons",
     "Value": "the QLineEdit at the right of a slider: words, until the pointer comes to change them",
     # What is on or off, and one of a few
-    "Switch": "on or off, at once: ui.controls.Switch, or a QCheckBox drawn as one",
+    "Switch": "on or off, at once: ui.controls.Switch (it paints itself)",
     "SmallCheck": "a QCheckBox in small type",
     "Chip": "a QCheckBox on a ground of its own: one of a row where any number can be on (ui.widgets.chips)",
     "Segmented": "a QWidget holding a row of checkable buttons, one of them on (ui.widgets.segmented)",
@@ -197,7 +196,6 @@ ROLES = {
     "OverlayCard": "a QFrame, the card of what is being waited for (ui/background.py), in a QDialog that is",
     "Clear": "nothing but what is in it",
     "Popover": "ui.card.Popover, a small window over the page (it paints its ground)",
-    "PickerRule": "the line over the date picker's time",
     "CommandPalette": "the QFrame of the command palette: a field over a list its delegate paints",
     "FocusRing": "the QFrame round the control that Tab came to (ui/focus_ring.py)",
     # Lists, rows, text
@@ -450,6 +448,17 @@ def _of(selectors, state=""):
     return ", ".join(selector.strip() + state for selector in selectors.split(","))
 
 
+# The picture of an arrow of 14 px, which stands in its middle. So many pixels
+# are a whole number of the screen's own at every scale in steps of 5 %: of a
+# picture that is not, Qt leaves out a row, and the arrow is flat.
+ARROW_BOX = 20
+
+
+def _arrow(name, ink):
+    """The ``image`` of an arrow of ``ink``, ARROW_BOX pixels square."""
+    return f"url({icon_url(name, ink, 14, box=ARROW_BOX)})"
+
+
 def _circles(name, width, height, *circles):
     """The address of a drawing ``name`` of so many pixels for a rule's
     ``image``: ``circles``, each (x, radius, fill, more attributes), in the
@@ -531,7 +540,7 @@ def _grounds(p):
         border: none;
         border-left: 1px solid {p['line']};
     }}
-    QFrame#Rule, QFrame#VRule, QFrame#PickerRule {{
+    QFrame#Rule, QFrame#VRule {{
         background-color: {p['line']};
         border: none;
     }}
@@ -723,8 +732,7 @@ def _words(p):
 # Buttons that have no ground until the pointer is on them
 _QUIET = (
     "QToolButton, QPushButton#GhostButton, QPushButton#NavButton, QPushButton#IconOnlyNBGButton, "
-    "QPushButton#PickerTitle, QPushButton#PickerArrow, QPushButton#StatusButton, "
-    "QPushButton#StripButton, "
+    "QPushButton#PickerTitle, QPushButton#StatusButton, QPushButton#StripButton, "
     "QPushButton#SplitQuiet, QToolButton#SplitQuietArrow, QPushButton#PathSegment"
 )
 # The main action: by its role, and in Qt's own boxes the button that Enter presses
@@ -735,8 +743,7 @@ _LINKS = "QPushButton#LinkButton, QPushButton#SmallLink"
 
 def _buttons(p):
     """What is pressed: no outline, and one of them filled with the accent."""
-    arrow = f"url({icon_url('chevron-down', p['text_2'], 14)})"
-    arrow_off = f"url({icon_url('chevron-down', p['text_off'], 14)})"
+    arrow, arrow_off = _arrow("chevron-down", p["text_2"]), _arrow("chevron-down", p["text_off"])
     return f"""
     /* ===== Buttons ===== */
     QPushButton, QToolButton#SplitArrow {{
@@ -769,8 +776,9 @@ def _buttons(p):
     }}
     QPushButton::menu-indicator {{
         image: {arrow};
-        width: 14px;
-        height: 14px;
+        width: {ARROW_BOX}px;
+        height: {ARROW_BOX}px;
+        margin: 0px -3px;  /* (it takes the room of the arrow) */
         subcontrol-position: right center;
         subcontrol-origin: padding;
         right: {SPACE_S}px;
@@ -903,10 +911,6 @@ def _buttons(p):
     QPushButton#PickerTitle:disabled {{
         color: {p['text']};
     }}
-    QPushButton#PickerArrow {{
-        padding: 0px;
-        font-size: {FONT_SECTION}pt;
-    }}
     QPushButton#StatusButton {{
         padding: 0px {SPACE_S}px;
         min-height: 20px;
@@ -952,8 +956,8 @@ def _buttons(p):
     }}
     QToolButton::menu-arrow {{
         image: {arrow};
-        width: 14px;
-        height: 14px;
+        width: {ARROW_BOX}px;
+        height: {ARROW_BOX}px;
     }}
     QToolButton::menu-arrow:disabled {{
         image: {arrow_off};
@@ -1119,6 +1123,9 @@ def _choices(p):
         max-height: 24px;
         font-weight: {WEIGHT_MEDIUM};
     }}
+    QWidget#Segmented QPushButton#IconOnlyNBGButton {{
+        padding: 0px {SPACE_XS}px;  /* (as wide as any icon button) */
+    }}
     {_of(words, ":hover")} {{
         color: {p['text']};
         background-color: transparent;
@@ -1190,7 +1197,7 @@ def _fields(p):
     A list that drops down is pressed, not typed into: it looks as a button."""
 
     def arrow(name, ink):
-        return f"url({icon_url(name, p[ink], 14)})"
+        return _arrow(name, p[ink])
 
     return f"""
     /* ===== Fields ===== */
@@ -1270,13 +1277,13 @@ def _fields(p):
     }}
     {_of(_STEPPED, "::up-arrow")} {{
         image: {arrow('chevron-up', 'text_3')};
-        width: 14px;
-        height: 14px;
+        width: {ARROW_BOX}px;
+        height: {ARROW_BOX}px;
     }}
     {_of(_STEPPED, "::down-arrow")} {{
         image: {arrow('chevron-down', 'text_3')};
-        width: 14px;
-        height: 14px;
+        width: {ARROW_BOX}px;
+        height: {ARROW_BOX}px;
     }}
     {_of(_STEPPED, "::up-arrow:hover")} {{
         image: {arrow('chevron-up', 'text')};
@@ -1325,8 +1332,8 @@ def _fields(p):
     }}
     QComboBox::down-arrow {{
         image: {arrow('chevron-down', 'text_2')};
-        width: 14px;
-        height: 14px;
+        width: {ARROW_BOX}px;
+        height: {ARROW_BOX}px;
     }}
     QComboBox::down-arrow:disabled {{
         image: {arrow('chevron-down', 'text_off')};
@@ -1349,11 +1356,10 @@ def _fields(p):
 
 
 def _ticks(p):
-    """Check boxes, round buttons, switches."""
-    tick = f"url({icon_url('check', p['on_accent'], 14, 3)})"
+    """Check boxes and round buttons."""
 
-    def knob(on, ink):
-        return "url({})".format(_circles(f"knob-{on:d}-{p[ink][1:]}", 32, 18, (23 if on else 9, 6.5, p[ink], "")))
+    def tick(name, ink):
+        return f"url({icon_url(name, p[ink], 14, 3, box=16)})"
 
     boxes = "QCheckBox::indicator, QRadioButton::indicator, QAbstractItemView::indicator"
     return f"""
@@ -1383,36 +1389,36 @@ def _ticks(p):
     {_of(boxes, ":pressed")} {{
         background-color: {p['fill_press']};
     }}
+    /* (no line: what is drawn in it is 16 px then, a whole number of the screen's own at 125 %) */
     {_of(boxes, ":checked")}, {_of(boxes, ":indeterminate")} {{
+        width: 16px;
+        height: 16px;
+        border: none;
         background-color: {p['accent']};
-        border-color: {p['accent']};
-        image: {tick};
+        image: {tick('check', 'on_accent')};
     }}
     QRadioButton::indicator:checked {{
-        image: url({icon_url('dot', p['on_accent'], 14)});
+        image: {tick('dot', 'on_accent')};
     }}
     QCheckBox::indicator:indeterminate, QAbstractItemView::indicator:indeterminate {{
-        image: url({icon_url('minus', p['on_accent'], 14, 3)});
+        image: {tick('minus', 'on_accent')};
     }}
     {_of(boxes, ":checked:hover")} {{
         background-color: {p['accent_over']};
-        border-color: {p['accent_over']};
     }}
     {_of(boxes, ":checked:pressed")} {{
         background-color: {p['accent_press']};
-        border-color: {p['accent_press']};
     }}
     {_of(boxes, ":disabled")} {{
         border-color: {p['line']};
         background-color: transparent;
     }}
     {_of(boxes, ":checked:disabled")} {{
-        border-color: {p['fill_hover']};
         background-color: {p['fill_hover']};
-        image: url({icon_url('check', p['text_off'], 14, 3)});
+        image: {tick('check', 'text_off')};
     }}
     QRadioButton::indicator:checked:disabled {{
-        image: url({icon_url('dot', p['text_off'], 14)});
+        image: {tick('dot', 'text_off')};
     }}
     QCheckBox#SmallCheck {{
         font-size: {FONT_CAPTION}pt;
@@ -1447,27 +1453,6 @@ def _ticks(p):
     QCheckBox#Chip:disabled, QCheckBox#Chip:checked:disabled {{
         color: {p['text_off']};
         background-color: {p['fill']};
-    }}
-
-    /* A check box in the role Switch looks as ui.controls.Switch, which paints itself */
-    QCheckBox#Switch::indicator {{
-        width: 32px;
-        height: 18px;
-        border: none;
-        border-radius: 9px;
-        background-color: {p['edge']};
-        image: {knob(False, 'knob')};
-    }}
-    QCheckBox#Switch::indicator:checked {{
-        background-color: {p['accent']};
-        image: {knob(True, 'knob')};
-    }}
-    QCheckBox#Switch::indicator:disabled {{
-        background-color: {p['fill_hover']};
-        image: {knob(False, 'text_off')};
-    }}
-    QCheckBox#Switch::indicator:checked:disabled {{
-        image: {knob(True, 'text_off')};
     }}
 """
 
@@ -1523,7 +1508,7 @@ def _tabs(p):
     """Pages, by their names; the images' own tabs."""
 
     def arrow(name, ink="text_2"):
-        return f"url({icon_url(name, p[ink], 14)})"
+        return _arrow(name, p[ink])
 
     return f"""
     /* ===== Tabs: a line under the one that is open ===== */
@@ -1563,8 +1548,8 @@ def _tabs(p):
         padding: 0px;
     }}
     QToolButton#ScrollLeftButton::left-arrow, QToolButton#ScrollRightButton::right-arrow {{
-        width: 14px;
-        height: 14px;
+        width: {ARROW_BOX}px;
+        height: {ARROW_BOX}px;
     }}
     QToolButton#ScrollLeftButton::left-arrow {{
         image: {arrow('chevron-left')};
@@ -1617,10 +1602,6 @@ def _tabs(p):
 def _lists(p):
     """Lists, trees and tables: rows on the surface, a line under those of a table."""
     lists = "QListWidget, QListView, QTreeWidget, QTreeView, QTableWidget, QTableView"
-
-    def branch(name):
-        return f"url({icon_url(name, p['text_2'], 14)})"
-
     return f"""
     /* ===== Lists, trees, tables ===== */
     {lists} {{
@@ -1649,15 +1630,15 @@ def _lists(p):
         background-color: {p['accent_soft']};
         color: {p['text']};
     }}
+    /* (as large as the step from a row to those under it, 16 px: SourceTree) */
     QTreeView::branch {{
         background-color: transparent;
-        margin: 0px 3px;  /* (an arrow of 14 in a step of 20) */
     }}
     QTreeView::branch:has-children:closed {{
-        image: {branch('chevron-right')};
+        image: url({icon_url('chevron-right', p['text_2'], 14, box=16)});
     }}
     QTreeView::branch:has-children:open {{
-        image: {branch('chevron-down')};
+        image: url({icon_url('chevron-down', p['text_2'], 14, box=16)});
     }}
     /* (the part of a header past its last section) */
     QHeaderView {{
@@ -1684,14 +1665,15 @@ def _lists(p):
     QHeaderView::up-arrow, QHeaderView::down-arrow {{
         subcontrol-origin: padding;
         subcontrol-position: center right;
-        width: 14px;
-        height: 14px;
+        width: {ARROW_BOX}px;
+        height: {ARROW_BOX}px;
+        margin: 0px -3px;
     }}
     QHeaderView::up-arrow {{
-        image: {branch('chevron-up')};
+        image: {_arrow('chevron-up', p['text_2'])};
     }}
     QHeaderView::down-arrow {{
-        image: {branch('chevron-down')};
+        image: {_arrow('chevron-down', p['text_2'])};
     }}
     QTableCornerButton::section {{
         background-color: transparent;
@@ -2070,7 +2052,7 @@ def _qt_dialogs(p):
         filedialog-parent-directory-icon: {icon('arrow-up')};
         filedialog-new-directory-icon: {icon('folder-plus')};
         filedialog-listview-icon: {icon('list')};
-        filedialog-detailedview-icon: {icon('table')};
+        filedialog-detailedview-icon: {icon('rows-3')};
         directory-icon: {icon('folder')};
         file-icon: {icon('file')};
     }}
@@ -2241,15 +2223,6 @@ def _qt_deleted(obj):
 
 # Global theme manager instance
 theme_manager = ThemeManager()
-
-
-def get_icon_path(icon_name):
-    """The file name of ``icon_name`` ('settings.png') in the current theme:
-    the ``_light`` version in the light theme."""
-    if theme_manager.is_dark:
-        return icon_name
-    name, ext = icon_name.rsplit(".", 1)
-    return f"{name}_light.{ext}"
 
 
 def themed(widget, style):

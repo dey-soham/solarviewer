@@ -25,6 +25,8 @@ from ..processing.series_frames import shared_frequencies
 
 # Images this close in time (s) count as taken together (e.g. one per frequency)
 SAME_TIME = 1.0
+FAR = 120  # s from the time asked for, or
+FAR_STEPS = 5  # times as long as from one image to the next: one farther away is of another time
 ROUNDED = 0.1  # s, as a header's time can be (WSClean writes tenths)
 MOST_LOOKS = 20  # how often headers are read for one time
 MOST_TRIED = 5  # headers, for one that has a time: that of a file that was cut short has none
@@ -36,6 +38,7 @@ class Found(NamedTuple):
     index: int  # among the images
     seconds: float  # between the beginning of its exposure and that time
     frequency: Optional[float]  # MHz
+    span: Optional[tuple] = None  # where it is far from that time: the first and the last time of all images
 
 
 def by_names(files, reference, headers):
@@ -98,7 +101,8 @@ class Images:
 
     def __init__(self, files, times, freqs):
         self.files = files
-        self._first = min((when for when in times if when is not None), default=None)
+        known = [when for when in times if when is not None]
+        self._first, self._last = min(known, default=None), max(known, default=None)
         self._times = np.array([math.nan if when is None else self._seconds(when) for when in times])
         self._late = np.full(len(files), math.nan)  # s from the time in its header to its time here
         self._lasts = np.zeros(len(files))  # s, its exposure
@@ -211,7 +215,8 @@ class Images:
             # (frequencies that take turns: within half a step, each has one of any time)
             about_then = off <= max(least + SAME_TIME, self._steps[freq] / 2)
             if about_then or off <= NAMED and not sure[index]:
-                those.append(Found(index, seconds, freq))
+                far = off > max(FAR, FAR_STEPS * self._steps[freq])
+                those.append(Found(index, seconds, freq, (self._first, self._last) if far else None))
             if about_then:
                 break
         return those

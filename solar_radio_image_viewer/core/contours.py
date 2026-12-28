@@ -64,7 +64,7 @@ class ContoursMixin:
     ``_build_display_wcs``, ``_cached_csys_record``,
     ``_cached_fits_header``, ``_cached_wcs_obj``, ``contour_layers``,
     ``contour_options``, ``current_image_data``, ``current_rms_box``,
-    ``imagename``, ``_load_target_size``,
+    ``imagename``, ``_load_target_size``, ``_observation_datetime``,
     ``on_checkbox_changed``, ``_overlay_rows``, ``own_label``, ``own_name``,
     ``_plane_read``, ``settings_window``, ``settings_windows``,
     ``show_contours_checkbox``, ``show_status_message``, ``shown_composite``,
@@ -286,7 +286,7 @@ class ContoursMixin:
             self._contours_drawing = False
 
         if handles and options.get("show_legend", True):
-            legend = contour_legend(ax, handles, options)
+            legend = contour_legend(ax, handles, options, self._observation_datetime())
             legend._own_contour = all(layer["source"] == "same" for layer in layers)
         if self._contour_notes:
             self.show_status_message(self.contour_note())
