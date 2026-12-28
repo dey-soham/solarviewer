@@ -11,8 +11,6 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
-from astropy.io import fits
-
 UNFINISHED = ".unfinished"  # ends the name of a file while it is written
 # How a CDF file (version 3) begins, as it is and packed as a whole
 CDF, PACKED_CDF = b"\xcd\xf3\x00\x01\x00\x00\xff\xff", b"\xcd\xf3\x00\x01\xcc\xcc\x00\x01"
@@ -74,6 +72,8 @@ def check_whole(path):
         start = file.read(512)
     try:
         if start.startswith(b"SIMPLE"):
+            from astropy.io import fits  # (which takes longer to load than the windows that save a table)
+
             with fits.open(path, disable_image_compression=True) as hdus:
                 if not holds_its_data(hdus):
                     raise cut
