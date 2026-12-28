@@ -12,9 +12,8 @@ from ..dialogs import whats_new
 from ..processing.example_data import FREQUENCIES, example_folder, make_example
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.empty_canvas import EmptyCanvas, Recent, Small, Start, about_file, picture_of
-from ..ui.errors import show_error
 from ..ui.file_facts import facts_of, folder_text, joined
-from ..ui.messages import toast
+from ..ui.messages import fault, toast
 from ..ui.recent_files import remember_image
 from ..ui.saving import not_written
 from .places import COMMANDS
@@ -100,7 +99,7 @@ class StartPageMixin:
             return starts  # (not in the application's window: only that)
         return [
             *starts,
-            Start("server", "From the server…" if server else "From a server…",
+            Start("server", f"Open from {server.partition('@')[2]}…" if server else COMMANDS["connect"].name,
                   f"{server.partition('@')[2]} is connected" if server else "Over SSH, without copying them first",
                   window.open_from_server, "Ctrl+Shift+R"),
             Start("cloud-download", "Get data…", "Images and spectra from public archives",
@@ -115,12 +114,15 @@ class StartPageMixin:
         if not hasattr(window, "choose_session"):
             return []
         news = f"What's new in {whats_new.VERSION}" if whats_new.unread() else "What's new"
+        old = Start("", "Where is it now?", "Where what you know from an earlier version is now, by its old name",
+                    window.show_where_is_it)
         return [
             Start("", "First steps", "Cards on the window itself show the main things, one after the other",
                   window.show_first_steps),
             Start("", "Keyboard shortcuts", "Every key and mouse gesture, with a field to find one (F1)",
                   window.show_keyboard_shortcuts),
             Start("", news, "The main new things, and where they are", window.show_whats_new),
+            *[old] * whats_new.used_before(),
         ]
 
     def _connected_to(self):
@@ -182,7 +184,7 @@ class StartPageMixin:
         except Cancelled:
             return
         except OSError as e:
-            show_error(self, "No example", f"It is made the first time. {not_written(e.filename or example_folder(), e)}", e)
+            fault(self, "The example could not be made", not_written(e.filename or example_folder(), e))
             return
         remember_image(example.spectrum)
         window = self.window()

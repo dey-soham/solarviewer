@@ -14,6 +14,8 @@ import logging
 import math
 import os
 import re
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
 from typing import NamedTuple
@@ -47,7 +49,7 @@ from ..processing.plasma import (
     plasma_frequency,
     speed_text,
 )
-from ..processing.radio_calculator import JANSKYS_IN_SFU, resolution, seconds_between, seconds_of
+from ..processing.radio_calculator import JANSKYS_IN_SFU, resolution, seconds_between, seconds_of, sun_on
 from ..processing.series_pool import series_pool
 from ..ui.date_picker import TIME_FORMAT, attach_date_picker
 from ..ui.file_facts import day_text
@@ -68,7 +70,7 @@ TITLE = "Solar radio calculator"
 NAMES, FIELDS = 132, 302  # px: the longest name of a value, and what the values stand in
 INSIDE = 11  # px: from the edge of a field to its text, with which the results are in line
 WIDE = SPACE_L + NAMES + SPACE_M + FIELDS + SPACE_L
-HIGH = 570  # px: the first of the sums open, and the names of the others
+HIGH = 596  # px: any one of the sums open, and the names of the others
 LOOK_MS = 150  # an image has been there for so long: it is not one of many gone through
 LATE_MS = 400  # then what is said of the time before is greyed until the Sun is worked out
 DAY_FORMAT = "%Y-%m-%d"
@@ -76,6 +78,7 @@ DAY_FORMAT = "%Y-%m-%d"
 # astronomy, and none of their results is too large for a number
 LEAST, MOST = 1e-30, 1e30
 _BEGUN = re.compile(r"[+-]?\d*\.?\d*([eE][+-]?\d*)?")  # a number, or what is typed on the way to one
+_TIME_BEGUN = re.compile(r"[\d:.]*")  # and to a time
 
 FORMULARY = "NRL Plasma Formulary"
 _DENSITY_TIP = f"Electrons in a cm³, from f = 8.98 kHz × √n ({FORMULARY})"
@@ -538,14 +541,18 @@ class _Drift(_Part):
             time.setAccessibleName(f"{name}: time")
             time.setToolTip("As it is read off a spectrum, 13:25:10.5, or in seconds")
             time.textEdited.connect(lambda _text: self._follow())
+            time.editingFinished.connect(self._follow)
             self.times.append(time)
             self.frequencies.append(self.edit(
                 f"{name}: frequency", "MHz", "The burst's frequency then", lambda _edit: self._follow(), figures=6
             ))
         on_a_spectrum = _small_link("Measure them on a dynamic spectrum…", self._measure)
         on_a_spectrum.setToolTip("Opens the dynamic spectrum viewer: Drift there takes two clicks on the burst")
+        self.how = hint()  # a time is typed
+        set_tone(self.how, "error")
+        self.how.hide()
         rows.add("Start", _side_by_side(self.times[0], self.frequencies[0]))
-        rows.add("End", _side_by_side(self.times[1], self.frequencies[1]), note=_line(on_a_spectrum))
+        rows.add("End", _side_by_side(self.times[1], self.frequencies[1]), note=stacked(self.how, _line(on_a_spectrum)))
 
     def _add_rate(self, rows):
         self.rate = self.edit(
@@ -572,9 +579,11 @@ class _Drift(_Part):
             seconds = seconds_between(*(edit.text() for edit in self.times))
             if seconds is not None and not LEAST <= abs(seconds) <= MOST:
                 seconds = 0.0
+            unread = [edit for edit in self.times if self._is_no_time(edit)]
             for edit in self.times:  # (both if it is the time between them that is wrong)
-                wrong = edit.text().strip() and (seconds == 0 or seconds_of(edit.text()) is None)
-                set_tone(edit, "error" if wrong else None)
+                set_tone(edit, "error" if seconds == 0 or edit in unread else None)
+            self.how.setText("Type a time as 13:25:10.5, or in seconds" if unread else "There is no time between the two")
+            self.how.setVisible(seconds == 0 or bool(unread))
             apart = f"{seconds:.6g}" if seconds else ""
             self.found.say("apart", apart, "s", f"{apart} s")
             drift = drift_rate(0.0, frequency, seconds or 0.0, end, corona.name, corona.times)
@@ -590,6 +599,12 @@ class _Drift(_Part):
             kilometres, unit, light = whole.partition(" km/s")
             self.found.say(number, kilometres, f"{unit.strip()}{light}", whole)
         self.sum_up(rate and f"{rate} MHz/s")
+
+    @staticmethod
+    def _is_no_time(edit):
+        """Whether what is in ``edit`` is none, nor the beginning of one that is being typed."""
+        text = edit.text().strip()
+        return bool(text) and seconds_of(text) is None and not (edit.hasFocus() and _TIME_BEGUN.fullmatch(text))
 
     def _take_frequency(self, frequency):
         self.frequency.setValue(_number(frequency))
@@ -663,8 +678,20 @@ class _Beam(_Part):
         self._follow()
 
 
+_beside = ThreadPoolExecutor(1, "sun-on-a-day")  # (one: the days that are typed come one after the other)
+
+
+def _ask_for_the_sun(when):
+    """The future that has the SunOn of ``when``. Where sunpy is loaded, as with any image
+    that has a time, that is a matter of 50 ms. Else a process loads it, which takes a second
+    or two: each of them, and the questions go round them."""
+    if "sunpy.coordinates.sun" in sys.modules:
+        return _beside.submit(sun_on, when)
+    return series_pool.submit(sun_on.__module__, sun_on.__name__, when)
+
+
 class _Sun(_Part):
-    """The Sun on a day, seen from the Earth. It is worked out in another process, while
+    """The Sun on a day, seen from the Earth. It is worked out beside the window, while
     one of the parts that show something of it is open."""
 
     changed = pyqtSignal()  # ``sun`` and ``when`` are others
@@ -750,7 +777,7 @@ class _Sun(_Part):
             self._asked = when
             self._is_late.start()
             try:
-                job = series_pool.submit("solar_radio_image_viewer.processing.radio_calculator", "sun_on", when)
+                job = _ask_for_the_sun(when)
             except Exception as e:  # (the program is being closed)
                 logger.info("The Sun was not asked for: %s", e)
                 return

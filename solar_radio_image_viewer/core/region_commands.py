@@ -22,14 +22,10 @@ from ..processing.workers import reason
 from ..tools.image_stats import FLUX, IN_A_REGION
 from ..tools.roi_stats import go_by_name, pixel_count
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import (
-    REGIONS_NEEDED,
-    SELECTION_NEEDED,
-    say_image_needed,
-    show_error,
-)
-from ..ui.messages import toast
+from ..ui.errors import REGIONS_NEEDED, SELECTION_NEEDED, say_image_needed
+from ..ui.messages import THE_IMAGE, fault, toast
 from ..ui.product_names import product_words
+from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
 from ..utils.words import counted
@@ -62,7 +58,7 @@ def region_image(pane):
         place = pane.shown_place()
     except ValueError as e:
         if pane.current_wcs is not None:
-            why = f"has coordinates that cannot be used: {e}"
+            why = f"has coordinates that cannot be used: {why_failed(e)}"
     return Image(
         os.path.basename(pane.source_path().rstrip("/")),
         pane.current_image_data.shape,
@@ -237,11 +233,15 @@ class RegionCommandsMixin:
         path, kind = self.ask_where_and_how(pane, title, name, *kinds)
         if path is None:
             return None
+
+        def again():
+            self._export_regions(pane, these, list(kinds.values()), title, suffix)
+
         if kinds[kind] == (TABLE,):
-            return (TABLE,) if self._save_table(pane, path) else None
+            return (TABLE,) if self._save_table(pane, path, again) else None
         program, frame = kinds[kind]
         specs = [spec_of(region) for region in these]
-        with self._saving(pane, "the region" if len(specs) == 1 else "the regions", path):
+        with self._saving(pane, path, again):
             text = run_in_thread(
                 self, f"Writing {os.path.basename(path)}…", region_text, program, frame, specs, image
             )
@@ -284,14 +284,14 @@ class RegionCommandsMixin:
         try:
             found = run_in_thread(self, f"Reading {name}…", read_regions, path, region_image(pane), MOST)
         except Cancelled:
-            self.statusBar().showMessage("Cancelled", 8000)
+            self.statusBar().showMessage(f"Stopped: {name} was not read", 8000)
             return None
         except (OSError, ValueError) as e:
-            why = f"{name}: {reason(e)}"
+            what, why = f"{name} could not be read", reason(e)
             if refused is None:
-                show_error(self, "No region imported", why)
+                fault(self, what, why, ("Open another…", self.choose_regions), about=THE_IMAGE)
             else:
-                refused.append((why, None))
+                refused.append((f"{what}: {why}", None))
             return False
         pane.add_regions(found.regions)
         count = len(found.regions)
@@ -336,13 +336,13 @@ class RegionCommandsMixin:
         QApplication.clipboard().setText(as_text(regions_sheet(pane)))
         toast(self, f"Table of {counted(len(pane.regions), 'region')} copied")
 
-    def _save_table(self, pane, path):
+    def _save_table(self, pane, path, again):
         """Where all the regions of ``pane`` are and their numbers, as the CSV
-        file ``path``. Whether it was written."""
+        file ``path``; ``again()`` saves them elsewhere. Whether it was written."""
         from ..analysis.output import write_csv
 
         sheet = regions_sheet(pane)
-        with self._saving(pane, "the table", path):
+        with self._saving(pane, path, again):
             with whole_file(path) as partial:
                 write_csv(partial, sheet)
             self._saved("Table", path)

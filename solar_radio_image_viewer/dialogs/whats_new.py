@@ -19,7 +19,6 @@ from ..ui.app import SETTINGS
 from ..ui.geometry import bring_forward, go_aside
 from ..ui.icons import logo_pixmap
 from ..ui.messages import toast
-from ..ui.recent_files import recent_images
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS
 from ..ui.tab_order import ReadingOrder
 from ..ui.widgets import ScrollPage, button_bar, key_caps, link_button, linked
@@ -29,6 +28,8 @@ from .news_pictures import WIDTH, Picture
 
 VERSION = "2.0"  # the one this is about
 READ = "whats_new/read"  # the setting: the version whose page was opened last
+BEFORE = "whats_new/used_before"  # ... whether an earlier version was used here when this one was first started
+TOLD = "whats_new/told"  # ... the version of which the window has said that its menus are others
 LOGO = 48  # pixels
 COMES_MS = 100  # from one look whether what was asked for is there to the next
 COMES_WITHIN = 80  # looks
@@ -66,7 +67,7 @@ NEW = (
           Now("All images", "The folder in small pictures; another press brings the image back", "timeline.strip.all_button",
               ("O",)), "all images", "play"),
     Thing("Numbers beside the picture", "They come as you draw a region, and change as you drag it. Fit a source, and its "
-          "size without the beam stands there as well.",
+          "size without the blur of the beam stands there as well.",
           Now("Region", "Drag over a source: its numbers come at the right, and Fit a source stands under them",
               "rect_action", ("B",)), "measure", "region"),
     Thing("Light curves and spectra", "How the flux, peak, size and place of a source change through a folder, at every "
@@ -100,7 +101,7 @@ ALSO = (
 # What 1.3 gave wrong, for whoever measured with it
 CHANGED = (
     "Positions in images with a roll of their own (HMI, SOHO, STEREO) after a conversion between RA/Dec and Solar XY",
-    "Gaussian fits in Solar XY: the position angle, and with it the size without the beam. The flux of Stokes Q, U and V "
+    "Gaussian fits in Solar XY: the position angle, and with it the size without the blur of the beam. The flux of Stokes Q, U and V "
     "was 0",
     "Contours in σ: up to 9% too low, and more where the noise box had been moved",
     "Contours of a STEREO or Solar Orbiter image over one taken from Earth",
@@ -118,10 +119,25 @@ CHANGED = (
 )
 
 
+def used_before():
+    """Whether an earlier version was used here. The first window finds that out, before it
+    writes anything itself: there are settings, then."""
+    settings = QSettings(*SETTINGS)
+    settings.setFallbacksEnabled(False)  # (those that a Mac has for every program are none)
+    if not settings.contains(BEFORE):
+        settings.setValue(BEFORE, bool(settings.allKeys()))
+    return settings.value(BEFORE, False, type=bool)
+
+
 def unread():
-    """Whether to point to it: SolarViewer was used before, and this
-    version's page has not been opened."""
-    return QSettings(*SETTINGS).value(READ, "") != VERSION and bool(recent_images())
+    """Whether to point to it: an earlier version was used, and this one's page has not
+    been opened."""
+    return QSettings(*SETTINGS).value(READ, "") != VERSION and used_before()
+
+
+def untold():
+    """Whether the window is to say that its menus are others: once, if nothing else has."""
+    return unread() and QSettings(*SETTINGS).value(TOLD, "") != VERSION
 
 
 def _words(text, role="Label"):

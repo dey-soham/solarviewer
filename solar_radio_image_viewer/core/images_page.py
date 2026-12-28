@@ -180,7 +180,7 @@ class Numbers(QWidget):
             self._parts, self.tables = parts, [_Table(self._keys, letters) for letters in parts]
             for table in self.tables:
                 self.layout().addWidget(table)
-                table.show()  # (left to Qt, it came after the next painting, and the page jumped)
+                table.show()  # (at once: Qt would do it after the next painting)
         known = [numbers for numbers, _unit in self._pictures if numbers]
         of_flux = flux_unit(*(numbers[FLUX] for numbers in known if FLUX in numbers))
         shown = self._shown = [

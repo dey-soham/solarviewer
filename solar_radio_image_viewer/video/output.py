@@ -73,7 +73,7 @@ def existing_files(output_file, frames=0, csv=False):
 def cannot_save(output_file):
     """Why a video can't be saved as ``output_file`` (an absolute path), or
     None. Its folder need not be there yet."""
-    from ..ui.saving import told_path  # (widgets: not for the processes that draw)
+    from ..ui.saving import no_writing_in, told_path  # (widgets: not for the processes that draw)
 
     if os.path.isdir(output_file):
         return f"{told_path(output_file)} is a folder"
@@ -81,7 +81,7 @@ def cannot_save(output_file):
     if not os.path.isdir(folder):
         return f"{told_path(folder)} is a file, not a folder"
     if not os.access(folder, os.W_OK | os.X_OK):
-        return f"Files cannot be written in {told_path(folder)}"
+        return no_writing_in(folder)
     return None
 
 

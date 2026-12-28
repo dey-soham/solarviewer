@@ -21,7 +21,9 @@ import numpy as np
 from PyQt5.QtCore import QBuffer, QByteArray, QIODevice, QThread, Qt, pyqtSignal
 from PyQt5.QtGui import QImage, QImageReader
 
-from .utils.network import patience
+from .ui.saving import why_not_written
+from .utils.network import not_reached, patience, refused
+from .utils.reasons import because, why_failed
 from .utils.sizes import progress_text, size_text
 from .version import __version__
 
@@ -76,6 +78,11 @@ class LwaProblem(Exception):
     """What went wrong, as a sentence for the user."""
 
 
+def _not_saved(day, error, path):
+    """The movie of ``day`` could not be written to ``path``."""
+    return LwaProblem(f"The {day} movie could not be saved: {why_not_written(error, path)}")
+
+
 class _Stopped(Exception):
     pass
 
@@ -108,7 +115,7 @@ def _get(url, **kwargs):
     try:
         return requests.get(url, timeout=patience(TIMEOUT), headers=headers, **kwargs)
     except requests.RequestException as e:
-        raise LwaProblem("Could not reach OVRO-LWA") from e
+        raise LwaProblem(not_reached("OVRO-LWA", e)) from e
 
 
 def movie_url(day):
@@ -120,7 +127,7 @@ def movie_url(day):
     if response.status_code == 404:
         return None
     if response.status_code != 200:
-        raise LwaProblem(f"The OVRO-LWA portal answered HTTP {response.status_code}")
+        raise LwaProblem(refused("The OVRO-LWA portal", response.status_code))
     try:
         answer = response.json()
     except ValueError as e:
@@ -150,7 +157,7 @@ def listing(day):
     if response.status_code == 404:
         return []
     if response.status_code != 200:
-        raise LwaProblem(f"OVRO-LWA's frame list answered HTTP {response.status_code}")
+        raise LwaProblem(refused("The OVRO-LWA portal", response.status_code))
     return parse_listing(response.text)
 
 
@@ -473,7 +480,7 @@ class LwaMovieLoader(QThread):
         except Exception as e:
             logger.exception("OVRO-LWA load failed")
             if self.running:
-                self.failed.emit(f"The OVRO-LWA movie could not be loaded: {e}")
+                self.failed.emit(because("The OVRO-LWA movie could not be loaded", why_failed(e)))
 
     # ---------------------------------------------------------- the steps
 
@@ -517,10 +524,7 @@ class LwaMovieLoader(QThread):
                 movies.append(movie)
         if not movies:
             if unreachable:
-                raise LwaProblem(
-                    f"Could not reach OVRO-LWA, and no copy of its movie for {self._dates_text()} is saved here. "
-                    "Check the connection and try again."
-                )
+                raise LwaProblem(f"{self._unasked}. No copy of its movie for {self._dates_text()} is kept on this computer.")
             raise LwaProblem(f"OVRO-LWA has no movie for {self._dates_text()}.")
 
         ready, failed, left_out = set(), [], []
@@ -564,7 +568,7 @@ class LwaMovieLoader(QThread):
 
         notes = list(left_out)
         if unreachable:
-            notes.append(f"Could not ask OVRO-LWA about {', '.join(map(str, unreachable))}.")
+            notes.append(f"OVRO-LWA could not be asked about {', '.join(map(str, unreachable))}.")
         if any(m.offline for m in ready):
             notes.append("OVRO-LWA could not be reached: these are the copies saved earlier.")
         notes += [f"The newer {m.day} movie could not be downloaded: this is the copy saved earlier." for m in ready if m.stale]
@@ -645,13 +649,14 @@ class LwaMovieLoader(QThread):
         record = cache.load_lwa_movie_record(day)
         try:
             url = movie_url(day)
-        except LwaProblem:
+        except LwaProblem as e:
             if record is not None and cache.cached_lwa_movie(day, record["url"]):
                 movie = Movie(day, url=record["url"], offline=True)
                 if record.get("proof") == "confirmed":
                     movie.planned = [datetime.fromisoformat(t) for t in record["times"]]
                 return movie
             unreachable.append(day)
+            self._unasked = str(e)
             return None
         if url is None:
             return None
@@ -806,7 +811,7 @@ class LwaMovieLoader(QThread):
                 movie.offline = True
                 use_saved()
                 return
-            raise LwaProblem(f"Could not reach OVRO-LWA to download the {day} movie. Check the connection and try again.")
+            raise
         with response:
             if response.status_code == 304 and have:
                 use_saved()
@@ -825,7 +830,7 @@ class LwaMovieLoader(QThread):
                 cache.drop_lwa_partial_record(day)
                 raise _Cut()
             else:
-                raise LwaProblem(f"OVRO-LWA answered HTTP {response.status_code} for the {day} movie")
+                raise LwaProblem(refused("OVRO-LWA", response.status_code))
             etag = response.headers.get("ETag", "")
             modified = response.headers.get("Last-Modified", "")
             length = int(response.headers.get("Content-Length") or 0)
@@ -836,7 +841,7 @@ class LwaMovieLoader(QThread):
             try:
                 f = open(partial, mode)
             except OSError as e:
-                raise LwaProblem(f"Could not save the {day} movie: {e}") from e
+                raise _not_saved(day, e, path) from e
             with f:
                 try:
                     for chunk in response.iter_content(CHUNK_BYTES):
@@ -849,13 +854,13 @@ class LwaMovieLoader(QThread):
                 except requests.RequestException as e:
                     raise _Cut() from e
                 except OSError as e:
-                    raise LwaProblem(f"Could not save the {day} movie: {e}") from e
+                    raise _not_saved(day, e, path) from e
         if total and done < total:
             raise _Cut()
         try:
             partial.replace(path)
         except OSError as e:
-            raise LwaProblem(f"Could not save the {day} movie: {e}") from e
+            raise _not_saved(day, e, path) from e
         record = {
             "url": movie.url, "etag": etag, "last_modified": modified, "bytes": done,
             "saved": datetime.now().isoformat(timespec="seconds"),

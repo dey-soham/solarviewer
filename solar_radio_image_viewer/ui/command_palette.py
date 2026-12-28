@@ -249,8 +249,8 @@ def _points(words, entry):
     told = " ".join(telling) or typed
     if typed in entry.first or told in entry.first:
         return 130 + AFTER * entry.shows, AS_TYPED
-    if entry.name_alone in (typed, told):
-        return 125, AS_TYPED
+    if entry.name_alone in (typed, told):  # (word for word: "Stokes I and V" is not Stokes V)
+        return 125 + (entry.name_alone == typed), AS_TYPED
     if typed in entry.once:
         return 115 + AFTER * entry.shows, AS_TYPED
     place, menu = entry.places
@@ -295,7 +295,7 @@ def found(query, entries, used=(), files=None):
     ("contuors") or a form ("subtraction"), come before those that merely have its
     letters, which are left out where something is, and for several words. What is in
     another window comes after all that, unless it alone was called what is typed."""
-    words = _low(query).split()
+    words = _low(query).replace("…", " ").replace("...", " ").split()  # (a name copied from a menu has them)
     lately = {key: rank for rank, key in enumerate(used)}
     if not words:
         return _once_each(sorted(entries, key=lambda entry: (

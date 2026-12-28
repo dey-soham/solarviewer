@@ -43,10 +43,11 @@ from ..processing.figure_colours import colour_figure, figure_palette, look
 from ..processing.figure_files import ALSO, INCH, KINDS, MOST_PIXELS, OF_PIXELS, NoRoom, Page, kind_of
 from ..processing.figure_names import break_titles
 from ..ui.activity import begin_activity
+from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy, is_busy
 from ..ui.controls import show_state
-from ..ui.messages import toast
-from ..ui.saving import ask_save_path, why_not_written
+from ..ui.messages import NOT_SAVED, toast
+from ..ui.saving import ELSEWHERE, ask_save_path, could_not_save
 from ..ui.styles import (
     FONT_CAPTION,
     RADIUS_LG,
@@ -59,8 +60,10 @@ from ..ui.styles import (
 )
 from ..ui.widgets import DecimalSpinBox, segmented
 from ..ui.work_window import Rows, WorkWindow
+from ..utils.reasons import because
 from ..utils.whole_files import whole_file
 
+DRAWING = "Drawing the figure…"
 ON_SCREEN, OTHER = "screen", "other"
 # Sizes: (name, width, height, text). In mm (0: as large as on the screen, as
 # tall as needed) and points (0: as on the screen)
@@ -369,13 +372,27 @@ def _written(window, name):
     if not path:
         return False
     try:
-        with busy(f"Saving {os.path.basename(path)}…", window), whole_file(path) as unfinished:
-            window.page.write(unfinished, kind_of(path), window.choices.dpi, window.choices.transparent)
+        with whole_file(path) as unfinished:
+            write_page(window, path, unfinished)
+    except Cancelled:
+        window.stopped(NOT_SAVED)
+        return False
     except (OSError, ValueError) as e:
-        window.fail(f"The figure could not be saved: {why_not_written(e, path)}.", ("Save elsewhere…", window.go))
+        window.fail(because(*could_not_save(path, e)), (ELSEWHERE, window.go))
         return False
     toast(window.parent(), "Figure saved", path=path)
     return True
+
+
+def write_page(window, path, file):
+    """Write the figure of the FigureWindow ``window`` to ``file``, as the kind of file
+    that ``path`` is. To pack a large image takes seconds: Stop raises Cancelled."""
+    choices, saving = window.choices, f"Saving {os.path.basename(path)}…"
+    with busy(saving, window):
+        pack = window.page.drawn(kind_of(path), choices.dpi, choices.transparent)
+    data = run_in_thread(window, saving, pack)
+    with open(file, "wb") as whole:  # (not on the thread: stopped, it would still write it)
+        whole.write(data)
 
 
 class FigureWindow(WorkWindow):
@@ -684,7 +701,7 @@ class FigureWindow(WorkWindow):
     def _begin(self, steps):
         self._stop_drawing()
         self._steps = steps
-        self._activity = begin_activity("Drawing the figure", self, blocking=False, over=self.preview)
+        self._activity = begin_activity(DRAWING, self, blocking=False, over=self.preview)
         self._go_on()
 
     def _go_on(self, for_so_long=AT_ONCE_S):
@@ -692,23 +709,25 @@ class FigureWindow(WorkWindow):
         if is_busy():
             self._steps_timer.start(PAUSE_MS)
             return
-        ends = time.perf_counter() + for_so_long
+        steps, ends = self._steps, time.perf_counter() + for_so_long
         try:
             with look(self.choices.dark):
-                while time.perf_counter() < ends:
-                    next(self._steps)
+                while self._steps is steps and time.perf_counter() < ends:
+                    next(steps)
+            if self._steps is steps:
+                self._steps_timer.start(0)
         except StopIteration:
             self._stop_drawing()
         except Exception:
             self._stop_drawing()
             raise
-        else:
-            self._steps_timer.start(0)
 
     def _stop_drawing(self):
         self._steps_timer.stop()
         if self._steps is not None:
-            self._steps = self._steps.close()
+            steps, self._steps = self._steps, None
+            if not steps.gi_running:  # (what closes the window may come while a bit is drawn: _go_on ends with that)
+                steps.close()
             self._activity.finish()
 
     def is_drawing(self):
@@ -728,7 +747,7 @@ class FigureWindow(WorkWindow):
         if self._out_of_date:
             if self._steps is None:
                 self._draw_page()
-            with busy("Drawing the figure", self), look(self.choices.dark):
+            with busy(DRAWING, self), look(self.choices.dark):
                 while self._out_of_date:
                     next(self._steps, None)
         return self.page
@@ -745,12 +764,17 @@ class FigureWindow(WorkWindow):
         if self._up_to_date() is None:
             return
         kind, dpi, transparent = self.choices.kind, self.choices.dpi, self.choices.transparent
-        data = QMimeData()
-        with busy("Copying the figure", self):
+        data, copying = QMimeData(), "Copying the figure…"
+        with busy(copying, self):
             of_picture = dpi if kind in OF_PIXELS else min(dpi, self.page.most_dpi())
             data.setImageData(as_image(self.page.pixels(of_picture, transparent), of_picture))
-            if kind not in OF_PIXELS:
-                data.setData(MIME[kind], self.page.as_file(kind, dpi, transparent))
+            pack = None if kind in OF_PIXELS else self.page.drawn(kind, dpi, transparent)
+        if pack is not None:
+            try:
+                data.setData(MIME[kind], run_in_thread(self, copying, pack))
+            except Cancelled:
+                self.stopped("Stopped: nothing was copied")
+                return
         QApplication.clipboard().setMimeData(data)
         self.choices.keep(self.of.setting)
         if kind in OF_PIXELS:

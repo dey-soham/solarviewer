@@ -24,6 +24,7 @@ from ..ui.download_parts import abandon
 from ..ui.styles import SPACE_S, SPACE_XS, theme_manager
 from ..ui.widgets import FittedCombo
 
+from ..utils.network import not_reached
 from .cache import _noaa_cache
 from .day_events import burst_name
 from .large_view import LEAST_SPECTRUM, LargeView
@@ -113,7 +114,7 @@ class StationPlot:
             )
         axes.set_xlim(*map(self._day, self.span))
         axes.set_ylim(*self.band)
-        name_times(axes)
+        name_times(axes, seconds)
         axes.set_ylabel("Frequency (MHz)")
         if title:
             axes.set_title(self.title, wrap=True)
@@ -187,8 +188,8 @@ class CallistoSpectrumWorker(StoppableThread):
         except LookupError as e:
             self.nothing_there = True
             self.failed.emit(str(e))
-        except ArchiveUnreachable:
-            self.failed.emit("Could not reach the e-CALLISTO archive")
+        except ArchiveUnreachable as e:
+            self.failed.emit(not_reached("The e-CALLISTO archive", e))
         except OSError as e:
             logger.info("e-CALLISTO spectrum: %s", e)
             self.failed.emit("The e-CALLISTO files could not be fetched")

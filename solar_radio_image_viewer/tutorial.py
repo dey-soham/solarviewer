@@ -258,7 +258,8 @@ SECTIONS = (
         Heading("Several frequencies"),
         Bullets((
             "The strip has the images of one frequency. {Time > Next higher frequency|Alt+Up} and {Time > Next lower "
-            "frequency|Alt+Down} go to the same time at the next one, and the page **Time** lists them all.",
+            "frequency|Alt+Down} go to the same time at the next one, and so do the arrow keys up and down while the "
+            "whole image is shown. The page **Time** lists them all.",
             "They can be in one folder, or each in a folder that is named for it, as FREQ_110.74MHz. For a file with "
             "several channels in it, see [[planes]].",
         )),
@@ -300,7 +301,8 @@ SECTIONS = (
             "Or drag an end of the bar under the histogram, or type the two values. A double-click on the histogram "
             "takes the full range.",
             Item("Each image has a range of its own by the rule that is chosen. **Same range for all images** gives them "
-                 "one, so that their brightness can be compared as you go through them.",
+                 "one, so that their brightness can be compared as you go through them. To have the numbers of this image "
+                 "for all of them, press `Enter` in one of the two fields first.",
                  "Image > Range > Same range for all images"),
         )),
         Heading("Colours"),
@@ -337,7 +339,7 @@ SECTIONS = (
             "**Scale bar**: how long a solar radius or a minute of arc is, and where north and east are.",
         )),
         Item("**Title, labels and fonts…**, at the head of these, has the title, the names of the axes, the size of the "
-             "text and the ground of the picture.", "Image > Title, labels and fonts…"),
+             "text and the background of the picture.", "Image > Title, labels and fonts…"),
         Tip("What is switched on stays as you go to other images, and is in a figure you save, too ([[exporting]])."),
     ), also="overlays overlay sun grid limb ephemeris position centre newkirk saito leblanc density model fundamental harmonic "
             "heliographic compass customize plot axes ticks margins"),
@@ -659,7 +661,7 @@ SECTIONS = (
             Item("{File > Save video…} begins with the images of the folder, shown that way, or with the part of the "
                  "strip that is marked.", "File > Save video…"),
             "What most videos need is at the right: the **Times**, the part that it **Shows**, the **Brightness** "
-            "(**Same for all**, or **Each its own**), the **Speed**, the **Size**, and what stands **Around the image**.",
+            "(**One for all**, or **Each its own**), the **Speed**, the **Size**, and what stands **Around the image**.",
             "Press **Save video**. The name and the format, MP4 or GIF among them, are chosen under **Save as**.",
         )),
         Bullets((

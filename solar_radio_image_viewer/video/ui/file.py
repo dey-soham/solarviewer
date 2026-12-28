@@ -35,8 +35,6 @@ from .progress import Job
 
 VIDEO_FOLDER = "video/folder"  # (setting) of the last video
 NAME_OF_1_4 = "output_video"  # as it proposed
-# What a difference adds to the name of its video
-MINUS = {"running": "minus the image before", "base": "minus the base", "ratio": "divided by the base"}
 
 
 def encoded_size(frame, ext, options):
@@ -298,7 +296,7 @@ class FileMixin:
             says_it = unit == "MHz" and number in of  # (the folder has the frequency in its name)
             stokes = self.stokes_combo.currentText()
             parts = [of, "" if says_it else plan.source, "" if stokes == "I" else f"Stokes {stokes}"]
-        parts += [of_times(plan.updates.get("frame_times") or plan.span), MINUS.get(self._difference(), "")]
+        parts += [of_times(plan.updates.get("frame_times") or plan.span), self._difference_said()]
         name = " ".join(filter(None, parts))
         for long, short in (*SHORTER, (" · ", " ")):
             name = re.sub(long, short, name)
@@ -306,7 +304,7 @@ class FileMixin:
         return name.strip(" .")[:120] or "Video"
 
     def browse_output_file(self, *_):
-        """Choose the folder, the name and the format."""
+        """Choose the folder, the name and the format. Returns whether that was done."""
         filters = {ext: f"{text} (*{ext})" for text, ext in OUTPUT_FORMATS}
         # (Save video asks before it replaces a file)
         filepath, chosen = QFileDialog.getSaveFileName(
@@ -320,6 +318,7 @@ class FileMixin:
         if filepath:
             ext = next((e for e, f in filters.items() if f == chosen), self.format_combo.currentData())
             self.output_file_edit.setText(with_extension(filepath, ext))
+        return bool(filepath)
 
     def _on_format_changed(self, _index):
         """Give the video's file the ending of the chosen format."""

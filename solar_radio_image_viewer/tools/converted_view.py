@@ -10,7 +10,6 @@ it is shown, for all that reads the pixels.
 """
 
 import logging
-import math
 import os
 import traceback
 from contextlib import suppress
@@ -20,7 +19,7 @@ from typing import NamedTuple, Optional
 from ..processing.image_meta import (
     brightness_unit, casa_obs_time, file_signature, fits_header, is_fits, own_view, sky_frame
 )
-from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit, why_not_in
+from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit, in_other_unit, why_not_in
 from ..processing.planes import image_planes
 from ..processing.sky_view import keeps_view
 from ..processing.stokes import product_unit, uses_rms
@@ -28,8 +27,10 @@ from ..processing.temp_files import private_folder
 from ..processing.workers import call_function, reason
 from ..ui.background import Cancelled, load_ahead, run_in_background
 from ..ui.busy import busy
-from ..ui.errors import show_error
+from ..ui.messages import AS_BEFORE, THE_IMAGE, fault
 from ..ui.recent_files import in_own_cache, last_image_folder
+from ..utils.reasons import because, clause, ended
+from ..utils.words import told_path
 
 logger = logging.getLogger(__name__)
 
@@ -190,7 +191,7 @@ class ConvertedViewMixin:
             try:
                 path = source if back else self._copy_in(view, source)
                 if not os.path.exists(path):
-                    raise FileNotFoundError(f"{path} is not there any more")
+                    raise FileNotFoundError(f"{told_path(path)} is not there any more")
             except Exception as e:
                 error = e
             else:
@@ -209,7 +210,7 @@ class ConvertedViewMixin:
                     error = Cancelled()
             self._drop_copies(shown)
         if isinstance(error, Cancelled):
-            self.show_status_message("Stopped: the image is shown as before")
+            self.show_status_message(AS_BEFORE)
             return None
         if error is not None:
             self._conversion_failed(FAILED[to], error, quiet)
@@ -255,7 +256,7 @@ class ConvertedViewMixin:
         others = [(to, why) for to, its, why in zip(view, native, lacks) if to != its]
         to, why = next((other for other in others if other[1]), others[0])
         if why:  # (nothing is tried)
-            self.not_converted = f"{FAILED[to]}. {why}"
+            self.not_converted = because(FAILED[to], clause(why))
             return None
         coming = Coming(path, view, own)
         with busy(CONVERTING[to], self) as task:
@@ -270,7 +271,7 @@ class ConvertedViewMixin:
                 if isinstance(e, Cancelled) or self.closed:
                     raise
                 logger.error(FAILED[to], exc_info=e)
-                self.not_converted = f"{FAILED[to]}. {reason(e)}"
+                self.not_converted = because(FAILED[to], clause(reason(e)))
                 return None
 
     def _said_of(self, to):
@@ -295,7 +296,7 @@ class ConvertedViewMixin:
             try:
                 self._copy_in(view, self.source_path(), again=True)
             except Cancelled:
-                self.show_status_message("Stopped: the image is shown as before")
+                self.show_status_message(AS_BEFORE)
                 return
             except Exception as e:
                 self._conversion_failed(FAILED[to], e, quiet=False)
@@ -345,10 +346,10 @@ class ConvertedViewMixin:
         for layer in self.all_contour_sets():
             if layer["source"] == "same" and layer["level_type"] == "absolute" and not uses_rms(layer["stokes"]):
                 for levels in ("pos_levels", "neg_levels"):
-                    layer[levels] = [_in_other_unit(value, factor) for value in layer[levels]]
+                    layer[levels] = [in_other_unit(value, factor) for value in layer[levels]]
         block = self.histogram_block
         if block is not None and block.span.span and not (uses_rms(self.stokes_combo.currentText()) or self.is_ratio()):
-            block.give_span(tuple(_in_other_unit(value, factor) for value in block.span.span))
+            block.give_span(tuple(in_other_unit(value, factor) for value in block.span.span))
 
     def _display_times(self, factor, path):
         """The range the image is shown in, as ``_shown_display`` has it, for
@@ -446,13 +447,13 @@ class ConvertedViewMixin:
 
     def _say_it_cannot(self, text, why, quiet, detail=""):
         if quiet:
-            self.show_status_message(f"{text}. {why}")
+            self.show_status_message(because(text, clause(why)))
             return
-        self.show_status_message(text)
         if self.batch_refused is not None:  # (one of several: said with the others)
-            self.batch_refused.append((f"{text}. {why}", detail))
+            self.show_status_message(text)
+            self.batch_refused.append((ended(because(text, clause(why))), detail))
             return
-        show_error(self, text, why, detail)
+        fault(self, text, why, detail=detail, about=THE_IMAGE)
 
     def _reset_hpc_state(self, unit=None, coming=None):
         """Another image is to be shown, in ``unit``: forget the views of this one, whose
@@ -497,14 +498,6 @@ def what_it_lacks(path, shown, csys):
     if unit is not None and shown[1] == unit:
         made = why_not_in(path, header, "Jy/beam" if unit == "k" else "K")
     return turned, made
-
-
-def _in_other_unit(value, factor):
-    """``value`` in a unit ``factor`` times as small. Back again it is what it was:
-    700, not 700.0000000000001."""
-    value *= factor
-    round_one = float(f"{value:.12g}")
-    return round_one if math.isclose(value, round_one, rel_tol=1e-14) else value
 
 
 def _as_it_is(path):

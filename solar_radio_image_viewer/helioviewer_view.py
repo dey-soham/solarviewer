@@ -25,9 +25,9 @@ from datetime import datetime, timedelta
 from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
-from PyQt5.QtCore import QPointF, QRectF, QSettings, QTimer, Qt, pyqtSignal
+from PyQt5.QtCore import QPointF, QRectF, QSettings, QSize, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFontMetricsF, QImage, QPainter, QPen, QPixmap, QPolygonF
-from PyQt5.QtWidgets import QGraphicsRectItem, QGraphicsView, QHBoxLayout, QLabel, QWidget
+from PyQt5.QtWidgets import QGraphicsRectItem, QGraphicsView, QHBoxLayout, QLabel, QSizePolicy, QWidget
 
 from .helioviewer_api import RSUN_ARCSEC, earth_correction, earth_tilt
 from .helioviewer_catalog import FAR_OBSERVATORIES
@@ -35,6 +35,7 @@ from .noaa_events.widgets import ImageZoomView
 from .processing.figure_colours import MARKS_TEXT, figure_palette
 from .ui.styles import FONT_CAPTION, SPACE_S, mono_font, palette_for, themed
 from .ui.widgets import ElidedLabel
+from .utils.saved_settings import saved
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,9 @@ OFF_AT_FIRST = ("grid",)
 NO_COORDINATES = "These pictures come without coordinates"
 NO_POINTER = "Point to read Solar X and Y"
 DRAW_A_BOX = "Draw a box round the part to show  ·  Esc leaves"
+IN_BRIEF = {NO_COORDINATES: "No coordinates", DRAW_A_BOX: "Draw a box  ·  Esc leaves"}
+LONGEST_READING = "Solar X −21,504″  Y −21,504″ · 31.70 R☉"  # (in the corner of a coronagraph's)
+LEAST_READING = "X −1200″  Y −1200″ · 1.77 R☉"  # (in that of the whole Sun)
 SETTINGS = ("SolarViewer", "SolarViewer")
 SETTINGS_KEY = "helioviewer/overlays/{}"
 OBSERVERS = {  # the short name of an observatory, as the readout says it
@@ -225,14 +229,18 @@ def region_of_pixels(geometry: Geometry, x1: float, y1: float, x2: float, y2: fl
 
 
 def group_digits(value: float) -> str:
-    """``2000``, ``57 578``: digits grouped from five on."""
-    if abs(value) < 10000:
-        return f"{value:.0f}"
-    return f"{value:,.0f}".replace(",", " ")
+    """``2000``, ``57,578``: digits grouped from five on."""
+    return f"{value:.0f}" if abs(value) < 10000 else f"{value:,.0f}"
+
+
+def _drawn(text: str) -> str:
+    """``text`` as it is drawn on the picture, also in the files that are saved: with a
+    blank between the thousands, as in those of 1.4."""
+    return text.replace(",", " ")
 
 
 def arcsec_text(value: float) -> str:
-    """``−500″``, ``0″``, ``12 000″``."""
+    """``−500″``, ``0″``, ``12,000″``."""
     n = int(round(value))
     return ("−" if n < 0 else "") + group_digits(abs(n)) + "″"
 
@@ -688,7 +696,7 @@ def _draw_ruler(painter, g, canvas, frame, palette, labels):
         x = canvas.point(px, 0).x()
         painter.setPen(tick)
         painter.drawLine(QPointF(x, frame.bottom() - 6), QPointF(x, frame.bottom()))
-        label = arcsec_text(value)
+        label = _drawn(arcsec_text(value))
         box = QRectF(x - 40, frame.bottom() - 8 - metrics.height(), 80, metrics.height())
         if not box.intersects(bar_room) and box.left() >= frame.left() - 20 and box.right() <= frame.right() + 20:
             labels.draw(label, text, [QPointF(x - labels.width(label) / 2, box.top() + metrics.ascent())])
@@ -702,7 +710,7 @@ def _draw_ruler(painter, g, canvas, frame, palette, labels):
         painter.drawLine(QPointF(frame.left(), y), QPointF(frame.left() + 6, y))
         box = QRectF(frame.left() + 9, y - metrics.height() / 2, 80, metrics.height())
         if not box.intersects(bar_room) and box.top() > frame.top() + 2:
-            labels.draw(arcsec_text(value), text, [QPointF(box.left(), box.top() + metrics.ascent())])
+            labels.draw(_drawn(arcsec_text(value)), text, [QPointF(box.left(), box.top() + metrics.ascent())])
         value += step
 
 
@@ -710,7 +718,7 @@ def _scale_bar(g, canvas):
     """The scale bar's (length in arcsec, length in pixels, label)."""
     true_per_px = g.true_scale / canvas.scale
     length = bar_length(true_per_px)
-    return length, length / true_per_px, f"{arcsec_text(length)} = {group_digits(g.megametres(length))} Mm"
+    return length, length / true_per_px, _drawn(f"{arcsec_text(length)} = {group_digits(g.megametres(length))} Mm")
 
 
 def _scale_bar_room(painter, g, canvas, frame):
@@ -850,8 +858,7 @@ class FrameView(ImageZoomView):
     # -- settings
 
     def _saved(self, name) -> bool:
-        settings = self._settings or QSettings(*SETTINGS)
-        return settings.value(SETTINGS_KEY.format(name), name not in OFF_AT_FIRST, type=bool)
+        return saved(SETTINGS_KEY.format(name), name not in OFF_AT_FIRST, self._settings)
 
     def set_overlay(self, name: str, on: bool):
         """Turn the overlay ``name`` (one of ``OVERLAYS``) on or off, and remember it."""
@@ -1144,6 +1151,36 @@ class FrameView(ImageZoomView):
 # ---------------------------------------------------------------- the readout
 
 
+class _Coordinates(ElidedLabel):
+    """What the pointer is at, in brief where the longest reading has no room: else its end
+    is cut off, the distance from the Sun's centre."""
+
+    def __init__(self):
+        super().__init__(NO_POINTER, role="SecondaryText", mode=Qt.ElideRight)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)  # (the window goes no smaller than it needs)
+
+    def minimumSizeHint(self):
+        return self._with_margins(self.fontMetrics().horizontalAdvance(LEAST_READING) + 2)
+
+    def elided(self, mode, width):
+        text, metrics = self._full, self.fontMetrics()
+        if metrics.horizontalAdvance(LONGEST_READING) > width - 2:
+            text = IN_BRIEF.get(text) or text.replace("Solar ", "", 1)
+        return metrics.elidedText(text, mode, max(0, width - 2))
+
+
+class _Scale(QLabel):
+    """The picture's scale. The window is not wider for it: ``Readout.show_scale``."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("Label")
+        self.setContentsMargins(SPACE_S, 0, 0, 0)
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
+
 class Readout(QWidget):
     """What the pointer is at: Solar X/Y and the distance from disk centre in
     solar radii; at the right the picture's scale, in true arcsec too. While a
@@ -1155,15 +1192,14 @@ class Readout(QWidget):
         self.view = view
         layout = QHBoxLayout(self)
         layout.setContentsMargins(SPACE_S, 0, 0, 0)
-        layout.setSpacing(SPACE_S)
-        self.coords = ElidedLabel(NO_POINTER, role="SecondaryText", mode=Qt.ElideRight)
+        layout.setSpacing(0)
+        self.coords = _Coordinates()
         layout.addWidget(self.coords, 1)
-        self.note = QLabel("")
-        self.note.setObjectName("Hint")
+        self.note = ElidedLabel(role="Hint", mode=Qt.ElideRight)
+        self.note.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
         self.note.hide()
         layout.addWidget(self.note)
-        self.aside = QLabel("")
-        self.aside.setObjectName("Label")
+        self.aside = _Scale()
         layout.addWidget(self.aside)
         view.pointer.connect(self.show_pointer)
         view.region_changed.connect(self.show_region)
@@ -1245,9 +1281,10 @@ class Readout(QWidget):
     def show_limb_check(self, measured, expected):
         off = abs(measured - expected)
         if off > LIMB_TOLERANCE * expected + LIMB_BLUR:
-            self.note.setText(f"Limb drawn {off / expected * 100:.0f}% off the disk in this image")
+            note = f"Limb drawn {off / expected * 100:.0f}% off the disk in this image"
+            self.note.setFullText(note)
             self.note.setToolTip(
-                f"The disk's edge in the image is at {measured:.0f} px from centre, the limb drawn at {expected:.0f} px: "
+                f"{note}.\nThe disk's edge is at {measured:.0f} px from the centre, the limb drawn at {expected:.0f} px: "
                 "Helioviewer's scale for this image may be off."
             )
             self.note.show()

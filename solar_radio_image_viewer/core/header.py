@@ -61,7 +61,7 @@ MONTHS = (
     "July", "August", "September", "October", "November", "December",
 )  # fmt: skip
 # What a difference is called under its times
-DIFFERENCES = {"running": "Running difference", "base": "Difference from the base", "ratio": "Ratio to the base"}
+DIFFERENCES = {"running": "Running difference", "base": "Difference from", "ratio": "Ratio to"}
 
 
 # ------------------------------------------------------------ what is shown
@@ -71,8 +71,9 @@ class Shown(NamedTuple):
     first: str  # "13:26:41 UTC · 110.74 MHz"
     second: str = ""  # "10 March 2023 · image 21 of 59"
     shorter: tuple = ()  # the first in ever less room: "13:26:41 UTC · 111 MHz", ... "13:26:41"
-    whole: str = ""  # where it is, for the tooltip
+    whole: str = ""  # where it is, for the tooltip, and the day if the second line has no room for that
     name: str = ""  # that of its file, where the first line has it
+    own: str = ""  # what that has of its own, of several of one time: "…uniform.fits"
 
 
 def day_text(time):
@@ -92,11 +93,13 @@ def clock_text(time, decimals=0):
     return found[1] + (f".{(found[2] or '')[:decimals]:0<{decimals}}" if decimals else "")
 
 
-def _clock_in_strip(time, track, place):
+def _clock_in_strip(time, strip, place):
     """The time of the day of ``time`` with the digits that tell the images of the
-    strip apart, whose ``track`` has that image at ``place``. ``time`` is that of a
-    title, cut to a tenth of a second: what comes after that only the track knows."""
-    if not track.decimals or not 0 <= place < track.count:
+    ``strip`` apart, which has that image at ``place``. ``time`` is that of a title,
+    cut to a tenth of a second: what comes after that only the strip knows, once it
+    has read when each was taken."""
+    track = strip.track
+    if not strip.timed or not track.decimals or not 0 <= place < track.count:
         return clock_text(time)
     clock, whole = clock_text(time, 1), time_text(track.times[place], track.decimals)
     return whole if clock and whole.startswith(clock) else clock
@@ -157,7 +160,7 @@ def what_is_shown(pane):
     cube = [of_cube(part) for part in parts]
     of_what = [without_spacecraft(part) for part, plane in zip(parts, cube) if not plane]
     cube = "" if of_times else " · ".join(filter(None, cube))
-    day, clock = day_text(time), _clock_in_strip(time, line.strip.track, place)
+    day, clock = day_text(time), _clock_in_strip(time, line.strip, place)
     clock = f"{clock} UTC" if clock else ""
     kind = ""
     compared = pane.compared_on_screen()
@@ -170,6 +173,10 @@ def what_is_shown(pane):
         first = [*of_what, clock]
     elif compared is not None:
         kind, words = DIFFERENCES[compared.kind], in_words(compared)
+        if compared.kind != "running":
+            from_first = pane.difference is not None and not pane.difference.base
+            which = f"{compared.other.time:%H:%M:%S}" if words.clocks else "another image"
+            kind = f"{kind} {'the first image' if from_first else which}"
         sign = f" {SIGNS[compared.kind]} "
         of_what = [part.replace(f" {WORDS[compared.kind]} ", sign) for part in of_what if part != words.times]
         first = [words.clocks or clock, *of_what]
@@ -182,8 +189,10 @@ def what_is_shown(pane):
     if is_made_up(pane.current_header):
         kind = MADE_UP
     first = re.sub("^an image ", "An image ", " · ".join(filter(None, first))) or name  # (at three times, say)
-    second = " · ".join(filter(None, [kind, day, cube, at]))
-    return Shown(first, second, shorter_forms(first), _place_of(pane, path), name if first.endswith(name) else "")
+    own = line.own_part(path) if clock and path else ""
+    second = " · ".join(filter(None, [kind, own or day, cube, at]))
+    whole = "\n".join(filter(None, [_place_of(pane, path), own and day]))
+    return Shown(first, second, shorter_forms(first), whole, name if first.endswith(name) else "", own)
 
 
 def _width(text, font):

@@ -122,9 +122,11 @@ class Rows(QGridLayout):
         ``wide`` as all the rows, under it. ``note`` is a line of small text under
         the field, about it. Returns the name's label."""
         label, row = NameLabel(name), self.rowCount()
-        label.rows = self  # (whose it is: to look for it among all that is in a window takes milliseconds)
+        label.rows, label.over = self, None  # (whose it is: to look for it among all that is in a window takes milliseconds)
         only_words = isinstance(field, QLabel) and not wide
-        if only_words:  # (which may be several lines: the name stands beside the first)
+        about = only_words and not name  # (words about the rows over them, as near to those as they are to each other)
+        label.least = 0 if about else CONTROL_HEIGHT
+        if only_words and not about:  # (which may be several lines: the name stands beside the first)
             _as_in_a_field(label)
             _as_in_a_field(field)
         if note is not None:
@@ -139,21 +141,26 @@ class Rows(QGridLayout):
             self.addLayout(both, row, 0, 1, 2)
             both.addWidget(label)
             (both.addLayout if isinstance(field, QLayout) else both.addWidget)(field)
+            label.over = field
         else:
             self.addWidget(label, row, 0, Qt.AlignTop if only_words else Qt.Alignment())
-            self.setRowMinimumHeight(row, CONTROL_HEIGHT)
+            self.setRowMinimumHeight(row, label.least)
             (self.addLayout if isinstance(field, QLayout) else self.addWidget)(field, row, 1)
         if not isinstance(field, QLayout):
             label.setBuddy(field)
         return label
 
     def show_row(self, label, shown):
-        """The row that ``label`` names, a widget in one line, is there only while
-        ``shown``: what it sets has a meaning."""
+        """The row that ``label`` names, a widget in one line or under its name,
+        is there only while ``shown``: what it sets has a meaning."""
+        if label.over is not None:
+            for widget in (label, label.over):
+                widget.setVisible(shown)
+            return
         row = self.getItemPosition(self.indexOf(label))[0]
         for widget in (label, self.itemAtPosition(row, 1).widget()):
             widget.setVisible(shown)
-        self.setRowMinimumHeight(row, CONTROL_HEIGHT if shown else 0)
+        self.setRowMinimumHeight(row, label.least if shown else 0)
 
 
 def _as_in_a_field(words):
@@ -492,13 +499,15 @@ class _Foot(QFrame):
         self._deed()
 
 
-def _under(banner, rest):
-    """``rest`` (a layout) under the ``banner``, with a space between them only
-    while that says something."""
+def _under(rest, *banners):
+    """``rest`` (a layout) under the ``banners``, with a space between them only
+    while those say something."""
     column, above = QVBoxLayout(), QVBoxLayout()
     column.setSpacing(SPACE_M)
     above.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
-    above.addWidget(banner)
+    above.setSpacing(SPACE_S)
+    for banner in banners:
+        above.addWidget(banner)
     column.addLayout(above)
     column.addLayout(rest, 1)
     return column
@@ -567,7 +576,7 @@ class _WorkParts:
         middle.setSpacing(SPACE_XL)
         middle.addWidget(self.result_area, 1)
         middle.addWidget(self.settings)
-        whole.addLayout(_under(self.banner, middle), 1)
+        whole.addLayout(_under(middle, self.banner), 1)
         whole.addWidget(self.foot)
 
     # ------------------------------------------------------------ to fill it
@@ -675,11 +684,12 @@ class _WorkParts:
         self._job_over()
         self.foot.finished(text, path, next).setFocus()
 
-    def fail(self, text, link=None):
+    def fail(self, text, link=None, stays=False):
         """The job failed: ``text`` says what happened and what to do, ``link``
-        is (a verb, what it does). What was set is as it was."""
+        is (a verb, what it does), and with ``stays`` that only shows something
+        (as in Banner.say). What was set is as it was."""
         self._not_done()
-        self.banner.say(text, "error", link)
+        self.banner.say(text, "error", link, stays)
 
     def stopped(self, text="Stopped"):
         """The job has been stopped: ``text`` says what is left of it."""
@@ -840,15 +850,17 @@ class ViewWindow(_KeepsItsSize, ReadingOrder, QMainWindow):
         self.head = WindowHead()
         self.head.setProperty("bar", "true")
         self.set_subject, self.add_step = self.head.set_subject, self.head.add_step
-        self.banner = Banner()
-        self.banner.setProperty("under", "line")
+        # What there is to say of what the window shows, and what went wrong with something else in it
+        self.banner, self.faults = Banner(), Banner()
+        for banner in (self.banner, self.faults):
+            banner.setProperty("under", "line")
         body = QWidget()
         whole = QVBoxLayout(body)
         whole.setContentsMargins(0, 0, 0, 0)
         whole.setSpacing(0)
         whole.addWidget(self.head)
         self._place = QVBoxLayout()
-        beneath = _under(self.banner, self._place)
+        beneath = _under(self._place, self.banner, self.faults)
         beneath.setSpacing(0)  # (a view keeps away from what is over it by itself)
         whole.addLayout(beneath, 1)
         self.setCentralWidget(body)

@@ -366,7 +366,6 @@ class SpectraSideMixin:
         self.activityBtn = link_button("Solar activity", self.showActivityAtTime, flush=True)
         self.helioviewerBtn = link_button("Images of the Sun", self.showHelioviewerAtTime, flush=True)
         for button in (self.imageAtTimeBtn, self.activityBtn, self.helioviewerBtn):
-            button.setAutoDefault(False)
             links.addWidget(button)
         links.addStretch()
         column.addLayout(links)

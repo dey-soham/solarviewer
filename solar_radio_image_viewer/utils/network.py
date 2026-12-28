@@ -9,10 +9,11 @@ import socket
 import ssl
 import time
 from html import unescape
-from http.client import responses
+from http.client import IncompleteRead, responses
 from urllib.error import HTTPError, URLError
 from urllib.parse import unquote
 
+from .reasons import BROKE_OFF, NO_ANSWER, OF_THE_WAY, OFFLINE, in_its_words, why_failed
 
 # What the page of a web folder has also when there is nothing in the folder
 _FOLDER_PAGE = re.compile(r'index of|parent directory|href="(\.\./?"|\?C=)', re.IGNORECASE)
@@ -142,9 +143,9 @@ def folder_links(html):
     return [name.rstrip("/") for name, _ in links]
 
 
-def plain_reason(error) -> str:
-    """Why a request failed, in a few words: an exception, or the response
-    that aiohttp and parfive keep of a request that was refused."""
+def _own_error(error):
+    """The error itself, or the answer that was no good, of ``error``, which libraries
+    have put others round."""
     while type(error).__name__ in ("FailedDownload", "MultiPartDownloadError"):  # (parfive's, one round the other)
         error = getattr(error, "exception", None) or getattr(error, "response", None)
     if "first error is shown above" in str(error):  # (sunpy's, of a file with several addresses)
@@ -159,10 +160,12 @@ def plain_reason(error) -> str:
         error = inner
     if isinstance(getattr(error, "os_error", None), OSError):  # (aiohttp's, round the real one)
         error = error.os_error
-    if isinstance(error, (TimeoutError, asyncio.TimeoutError)):
-        return "no answer in time"
-    if isinstance(error, socket.gaierror):
-        return "its address was not found (offline?)"
+    return error
+
+
+def _answered(error):
+    """HTTP's code of the answer that ``error`` is or holds, and what was wrong with one
+    that was no refusal ("" if nothing is known of it)."""
     # (zeep, that asks the VSO, says status_code, and keeps the answer it could
     # not read as content, a JSON error as doc)
     code = getattr(error, "status", None) or getattr(error, "status_code", None)
@@ -170,11 +173,67 @@ def plain_reason(error) -> str:
         answer = getattr(error, "doc", getattr(error, "content", None))
         if isinstance(answer, (str, bytes)):
             page = re.search("<html|<!doctype html", answer if isinstance(answer, str) else answer.decode("utf-8", "replace"), re.IGNORECASE)
-            return "a web page came in place of its answer" if page else "its answer could not be read"
+            return None, "a web page came in place of its answer" if page else "its answer could not be read"
+    return code, ""
+
+
+def plain_reason(error) -> str:
+    """Why a request failed, as ``why_failed`` says it, the end of a sentence: of an
+    exception, or of the response that aiohttp and parfive keep of a request that was
+    refused."""
+    error = _own_error(error)
+    if isinstance(error, (TimeoutError, asyncio.TimeoutError)) or "Timeout" in type(error).__name__:
+        return NO_ANSWER
+    # (a ConnectionError of no kind is one that a program raises itself, to say something)
+    if isinstance(error, (ConnectionError, IncompleteRead)) and type(error) is not ConnectionError and not getattr(error, "errno", None):
+        return BROKE_OFF
+    if isinstance(error, socket.gaierror):  # (the addresses that are asked for here are those of archives)
+        return OFFLINE
+    code, said = _answered(error)
+    if said:
+        return said
     if code:
-        said = str(getattr(error, "reason", None) or "")
-        if not said or "://" in said:  # (drms puts the whole address it asked there)
-            said = responses.get(code, "")
-        return f"HTTP {code} {said}".strip()
+        return f"the server does not have it (HTTP {code})" if code in (404, 410) else refused("the server", code)
+    if isinstance(error, OSError) and error.errno:
+        return why_failed(error)
+    return in_its_words(error, " ".join(str(error).split())[:300])
+
+
+def noted_reason(error) -> str:
+    """Why a request failed, as the history in a file tells it: in the words that the
+    system and the servers have for it, those of the versions before this one."""
+    error = _own_error(error)
+    if isinstance(error, (TimeoutError, asyncio.TimeoutError)):
+        return NO_ANSWER
+    if isinstance(error, socket.gaierror):
+        return "its address was not found (offline?)"
+    code, said = _answered(error)
+    if said:
+        return said
+    if code:
+        reason = str(getattr(error, "reason", None) or "")
+        if not reason or "://" in reason:  # (drms puts the whole address it asked there)
+            reason = responses.get(code, "")
+        return f"HTTP {code} {reason}".strip()
     text = re.sub(r"\[Errno -?\d+\] ", "", " ".join(str(error).split()))
     return text[:300] or type(error).__name__
+
+
+def not_reached(who, error):
+    """That a server could not be asked, the same sentence for each, without its full
+    stop: "Helioviewer could not be reached: this computer seems to be offline". Why is
+    left out if ``error`` tells nothing that a user would know."""
+    why = plain_reason(error)
+    return f"{who} could not be reached" + (f": {why}" if why in OF_THE_WAY else "")
+
+
+def refused(who, code):
+    """That a server answered with HTTP's ``code`` (None: not known) in place of what it
+    was asked for, the same sentence for each, without its full stop."""
+    return f"{who} {refusal(code)}"
+
+
+def refusal(code):
+    """What ``refused`` says of a server, to go behind its name."""
+    said = "had a fault" if code and code >= 500 else "refused the request"
+    return said + (f" (HTTP {code})" if code else "")

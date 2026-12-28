@@ -22,11 +22,13 @@ from PyQt5.QtWidgets import QActionGroup, QDialog
 from PyQt5.QtCore import QSettings
 
 from ..processing.fits_io import mend_header
+from ..processing.workers import DAMAGED
 from ..ui.activity import begin_activity, track_thread
 from ..ui.background import Cancelled, on_thread, wait_for
 from ..ui.busy import busy
-from ..ui.errors import ask, show_warning
+from ..ui.errors import ask
 from ..ui.geometry import bring_forward
+from ..ui.messages import THE_PAGE, fault
 from ..ui.open_image import choose_image
 from ..ui.recent_files import (
     forget_spectrum,
@@ -37,10 +39,14 @@ from ..ui.recent_files import (
     remember_spectrum,
 )
 from ..utils.own_process import own_environment
+from ..utils.reasons import capital, clause, why_failed
 from ..utils.sizes import progress_text, size_text
+from ..utils.words import told_path
 from .spectra_common import _RemoteRead, _local_block_stats, read_view
 
 logger = logging.getLogger(__name__)
+
+STOPS_WITHIN_S = 5  # as the window closes, all that is being read for it
 
 
 class _NoDataImage:
@@ -280,15 +286,13 @@ def why_not_opened(name, error):
     """What to tell the user when the file ``name`` could not be opened."""
     if isinstance(error, NotASpectrum):
         return f"{name} cannot be shown as a dynamic spectrum: {error}."
-    if isinstance(error, FileNotFoundError):
-        return f"{name} is not there."
     if isinstance(error, IsADirectoryError):
         return f"{name} is a folder. Choose a FITS file in it."
-    if isinstance(error, PermissionError):
-        return f"You may not read {name} (its permissions do not allow it)."
     if isinstance(error, OSError) and ("SIMPLE" in str(error) or "corrupt FITS" in str(error)):
-        return f"{name} is not a FITS file, or it is damaged."
-    return f"{name} could not be read. It may be damaged, or cut short."
+        return f"{name} could not be opened: {clause(DAMAGED)}."
+    if isinstance(error, OSError) and error.errno:
+        return f"{name} could not be opened: {why_failed(error)}."
+    return f"{name} could not be opened: it may be damaged, or cut short."
 
 
 class SpectraFilesMixin:
@@ -314,7 +318,7 @@ class SpectraFilesMixin:
     ``_remote_files``, ``_remote_reads``, ``_restore_masks``, ``_rfi_job``,
     ``_scale_chosen``, ``_scale_open``, ``_select_region``,
     ``_shown_raw``, ``_spectrum_index``, ``_strip_peaks``, ``_strip_times``,
-    ``_time_dim``, ``_total_pages``, ``_unread``, ``_updateNavigationStats``,
+    ``_time_dim``, ``_total_pages``, ``_updateNavigationStats``,
     ``_update_mask_summary``, ``_update_status_summary``, ``_working``,
     ``canvas``, ``current_filename``, ``emptyCanvas``, ``gotoEdit``, ``hdul``,
     ``imageMenu``, ``levels``, ``link``, ``loadSlice``, ``logger``, ``minimap``,
@@ -437,9 +441,9 @@ class SpectraFilesMixin:
                 self._show_view(view)
         except Exception as e:
             self._check_shown_image()
-            self._could_not(f"read the file's image {name}", e, lambda: self.showImage(index))
+            self._could_not(f"The file's image {name} could not be read", e, lambda: self.showImage(index))
             return
-        self.statusBar().showMessage(f"Showing: {shown}", 5000)
+        self.statusBar().showMessage(f"{shown} is shown", 5000)
 
     def _read_view(self, label, image, time_dim=None):
         """``read_view`` of ``image`` (all of it in Full Spectrum mode) off
@@ -516,7 +520,7 @@ class SpectraFilesMixin:
                     lambda *_: read_view(image, time_dim, total, False),
                 )
             except Exception as e:
-                self._could_not("read the strip of the whole file", e, lambda: self.onOverviewToggled(False))
+                self._could_not("The strip of the whole file could not be read", e, lambda: self.onOverviewToggled(False))
                 return
             self._show_overview(skip, overview)
             self._draw_strip()
@@ -554,7 +558,7 @@ class SpectraFilesMixin:
             with busy("Showing the image…", self):
                 self._show_view(view)
         except Exception as e:
-            self._could_not("swap time and frequency", e, self.swapTimeAndFrequency)
+            self._could_not("Time could not be swapped with frequency", e, self.swapTimeAndFrequency)
             return
         self.statusBar().showMessage(
             f"Time is now along the image's {'rows' if self._time_dim == 0 else 'columns'}", 5000
@@ -576,8 +580,8 @@ class SpectraFilesMixin:
                 return image.block_stats(time_dim, skip)
             return _local_block_stats(image, time_dim, skip)
 
-        job = _RemoteRead(work, self)
-        job.task = track_thread(job, "Reading every sample for the strip…", self)
+        job = _RemoteRead(work)
+        job.task = track_thread(job, "Reading every sample for the strip…", self, stop=self._stop_strip)
         self._overview_job = job
         hdul, index = self.hdul, self._image_index
 
@@ -781,20 +785,19 @@ class SpectraFilesMixin:
                 start_new_session=True, env=own_environment(), cwd=os.path.expanduser("~"),
             )
         except OSError as e:
-            self._could_not("start SolarViewer", e, lambda: self._start_solarviewer(path))
+            self._could_not("SolarViewer could not be started", e, lambda: self._start_solarviewer(path))
             return
         self.statusBar().showMessage("SolarViewer is starting", 8000)
 
     def _could_not(self, what, error, again=None):
-        """Say over the spectrum ``what`` could not be done, and why, until it is
-        closed; ``again`` tries it once more. (Stopped by the user: a word in the
-        status line will do.)"""
+        """Say over the spectrum ``what`` ("The strip could not be read"), and why,
+        until it is closed; ``again`` tries it once more. (Stopped by the user: the
+        status line says so.)"""
         if type(error).__name__ == "Cancelled":
-            self.statusBar().showMessage("Stopped", 5000)
+            self.statusBar().showMessage(f"Stopped: {clause(what).replace('could not be', 'was not')}", 5000)
             return
-        logger.error(f"Could not {what}: {error}")
-        why = str(error).strip().rstrip(".")
-        self.banner.say(f"Could not {what}{f': {why}' if why else ''}.", "error", ("Try again", again) if again else None)
+        logger.error(f"{what}: {error}")
+        fault(self, what, error, ("Try again", again) if again else None)
 
     def _folder_here(self):
         """The folder of the spectrum shown, "" for one on a server: also of
@@ -839,13 +842,16 @@ class SpectraFilesMixin:
         except Exception as e:
             self._name_window()  # (the path of what is shown again)
             if type(e).__name__ == "Cancelled":
-                self.statusBar().showMessage(f"{shown} was not opened", 5000)
+                self.statusBar().showMessage(f"Stopped: {shown} was not opened", 5000)
                 return
             logger.error(f"Could not open {fileName}: {e}")
             if not opened and remote is None:
                 forget_spectrum(fileName)
                 self.emptyCanvas.refresh()
-            self.banner.say(why_not_opened(shown, e), "error", ("Open another…", self.openFile))
+            gone = remote is None and isinstance(e, FileNotFoundError)
+            self.banner.say(
+                f"There is no {told_path(fileName)}" if gone else why_not_opened(shown, e), "error", ("Open another…", self.openFile)
+            )
             return
 
         try:
@@ -855,7 +861,7 @@ class SpectraFilesMixin:
             logger.exception(f"Could not show {fileName}")
             # (part shown: nothing of it, or of the file before, is kept)
             self._close_file()
-            self.banner.say(f"{shown} was read, but it could not be shown: {e}", "error", ("Open another…", self.openFile))
+            fault(self, f"{shown} was read, but it could not be shown", e, ("Open another…", self.openFile))
 
     def _read_file(self, hdul, progress):
         """All that showing the file ``hdul`` takes from it. Runs off the GUI
@@ -979,6 +985,7 @@ class SpectraFilesMixin:
         before, self.hdul = self.hdul, hdul
         logger.info(f"Opening FITS file: {fileName}")
         self.banner.hide()
+        self.faults.hide()
         self.current_filename = fileName
         self._remote = remote
         self._spectrum_index = self._image_index = file.spectrum
@@ -1029,8 +1036,11 @@ class SpectraFilesMixin:
 
         self._forget_edits()  # (the masks kept for the file are no change of it)
         gc.collect()  # Force memory release
-        said = [f"{os.path.basename(fileName)} is open", *file.notes, *([restored] if restored else [])]
-        self.statusBar().showMessage(" · ".join(said), 5000 if len(said) == 1 else 12000)
+        notes = [*file.notes, *([restored] if restored else [])]
+        if notes:  # (that it is open is seen)
+            self.statusBar().showMessage(" · ".join([f"{os.path.basename(fileName)} is open", *notes]), 12000)
+        else:
+            self.statusBar().clearMessage()
         if remote is None:
             remember_spectrum(fileName)
             keep_picture(fileName, self.minimap.drawer())
@@ -1082,12 +1092,7 @@ class SpectraFilesMixin:
             from ..remote import ConnectionDialog, RemoteFileCache
             from ..remote.remote_files import RemoteFiles
         except ImportError as e:
-            from . import install_hint
-
-            show_warning(
-                self, "paramiko is not installed",
-                f"Files on a server need it. Install it and try again:\n{install_hint(['paramiko'])}", e,
-            )
+            fault(self, "Files on a server cannot be opened", e)
             return None
 
         dialog = ConnectionDialog(self)
@@ -1111,7 +1116,7 @@ class SpectraFilesMixin:
         from ..remote.remote_fits import NotSliceable, RemoteFits
 
         files = self._remote_files
-        name = f"{files.host}:{path}"
+        name, shown = f"{files.host}:{path}", f"{posixpath.basename(path)} on {files.host}"
         try:
             remote = self._server_work(
                 f"Reading {posixpath.basename(path)} from the server…",
@@ -1125,7 +1130,7 @@ class SpectraFilesMixin:
                     f"Checking {posixpath.basename(path)}…", lambda *_: files._stat(path)[1]
                 )
             except Exception as error:
-                self._could_not(f"open {name}", error, lambda: self._open_remote_path(path))
+                self._could_not(f"{shown} could not be opened", error, lambda: self._open_remote_path(path))
                 return
             if not ask(
                 self, "Download all of it?",
@@ -1143,11 +1148,11 @@ class SpectraFilesMixin:
                     )[path],
                 )
             except Exception as e:
-                self._could_not(f"download {name}", e, lambda: self._open_remote_path(path))
+                self._could_not(f"{shown} could not be fetched", e, lambda: self._open_remote_path(path))
                 return
             self.openFile(local)
         except Exception as e:
-            self._could_not(f"open {name}", e, lambda: self._open_remote_path(path))
+            self._could_not(f"{shown} could not be opened", e, lambda: self._open_remote_path(path))
 
     def _server_work(self, label, work, parent=None):
         """``work(progress, cancelled)`` on a thread, the window drawing and
@@ -1192,7 +1197,7 @@ class SpectraFilesMixin:
         if page_idx in self._remote_reads:
             return
         hdul = self.hdul
-        read = _RemoteRead(lambda: self._get_slice_data(page_idx, downsample=1), self)
+        read = _RemoteRead(lambda: self._get_slice_data(page_idx, downsample=1))
         read.waited = None  # the Activity, while the view waits for this read
         self._remote_reads[page_idx] = read
 
@@ -1221,13 +1226,8 @@ class SpectraFilesMixin:
         def failed(message):
             if read.stopped or hdul is not self.hdul:
                 return
-            logger.error(f"{self._reading(page_idx)} failed: {message}")
             if page_idx == self._current_page:
-                self._pending_page = -1  # (nothing more comes)
-                self._update_status_summary()
-                preview = ". This is only its preview" if self._previewing() else ""
-                self._unread = f"{self._reading(page_idx)} failed: {message}{preview}"
-                self.statusBar().showMessage(self._unread)
+                self._go_without(page_idx, "could not be read", message)
 
         def progress(done_bytes, total):
             if read is self._page_read and total:
@@ -1239,10 +1239,28 @@ class SpectraFilesMixin:
         read.finished.connect(finished)
         read.start()
 
-    def _reading(self, page_idx):
-        """"Reading page 3 from the server"."""
-        part = "the time range" if self._nav_mode == "Range" else f"page {page_idx + 1}"
-        return f"Reading {part}{' from the server' if self._remote else ''}"
+    def _page_name(self, page_idx):
+        return {"Range": "the time range", "Full": "the whole file"}.get(self._nav_mode, f"page {page_idx + 1:,}")
+
+    def _go_without(self, page_idx, what, why=""):
+        """The page shown does not come ("could not be read", and ``why``; or "was not
+        read", as its Stop was pressed): its preview stays, and the banner says so."""
+        self._pending_page = -1  # (nothing more comes)
+        self._update_status_summary()
+        what = f"{capital(self._page_name(page_idx))} {what}"
+        advice = "This is only its preview." if self._previewing() else ""
+        if why:
+            fault(self, what, why, ("Try again", self.loadSlice), advice, about=THE_PAGE)
+        else:
+            self.faults.say(" ".join(filter(None, (f"{what}.", advice))), "info", ("Read it", self.loadSlice), about=THE_PAGE)
+
+    def _stop_page(self, page_idx):
+        """The Stop of the page that is waited for was pressed."""
+        read = self._remote_reads.pop(page_idx, None)
+        if read is not None:
+            read.stop()
+        self._end_page_wait()
+        self._go_without(page_idx, "was not read")
 
     def _wait_for_page(self, page_idx):
         """The pill says the view is waiting for page ``page_idx``, being
@@ -1251,8 +1269,8 @@ class SpectraFilesMixin:
         read = self._remote_reads.get(page_idx)
         if read is None:
             return
-        read.waited = f"{self._reading(page_idx)}…"
-        read.task = begin_activity(read.waited, self, blocking=False)
+        read.waited = f"Reading {self._page_name(page_idx)}{' from the server' if self._remote else ''}…"
+        read.task = begin_activity(read.waited, self, blocking=False, stop=lambda: self._stop_page(page_idx))
         self._page_read = read
 
     def _end_page_wait(self):
@@ -1260,37 +1278,30 @@ class SpectraFilesMixin:
         if read is not None:
             read.task.finish()
 
+    def _stop_strip(self):
+        """The Stop of its pill was pressed: the strip stays as its preview."""
+        self._stop_overview()
+        self.statusBar().showMessage(f"Stopped: the strip has one sample in {self._lowres_skip:,}", 5000)
+
     def _stop_overview(self):
         if self._overview_job is not None:
             self._overview_job.stop()
             self._overview_job = None
 
     def _stop_remote_reads(self, wait=False):
-        """Stop the background work on what is shown; with ``wait`` (closing),
-        until it has stopped, 5 s at most in all."""
-        deadline = time.monotonic() + 5
-
-        def stop(job):
-            job.stop()
-            if wait:
-                job.wait(max(0, int(1000 * (deadline - time.monotonic()))))
-
+        """Stop the background work on what is shown; with ``wait`` (closing), until
+        it has stopped, STOPS_WITHIN_S at most in all: what a disk that does not
+        answer holds longer goes on without the window."""
         self._end_page_wait()
-        if self._fill_job is not None:
-            stop(self._fill_job)
-            self._fill_job = None
-        if self._rfi_job is not None:
-            stop(self._rfi_job)
-            self._rfi_job = None
-        for read in list(self._remote_reads.values()):
-            stop(read)
+        jobs = [job for job in (self._fill_job, self._rfi_job, *self._remote_reads.values()) if job is not None]
+        for job in jobs:
+            job.stop()
+        self._fill_job = self._rfi_job = None
         self._remote_reads.clear()
-        if wait:
-            # (The strip's too, and those of a file that was left in the middle of a long read: Qt
-            # ends the whole program if a window goes before a thread of its own has ended)
-            for job in self.findChildren(_RemoteRead):
-                stop(job)
         self._pending_page = -1  # (nor is one read that was about to be)
+        deadline = time.monotonic() + STOPS_WITHIN_S
+        for job in jobs if wait else ():
+            job.wait(max(0, int(1000 * (deadline - time.monotonic()))))
 
     def _close_file(self):
         """Forget the open file (e.g. when showing it failed)."""

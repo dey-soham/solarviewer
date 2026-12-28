@@ -15,8 +15,10 @@ an image with one made from that of its file.
 
 import logging
 import os
+import re
 import shutil
 import threading
+import traceback
 from contextlib import contextmanager
 from typing import NamedTuple
 
@@ -32,12 +34,20 @@ from ..processing.stokes import get_available_stokes, product_title, unit_name, 
 from ..processing.temp_files import folder_beside, remove_abandoned, session_folder
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background, run_in_thread
-from ..ui.busy import busy
-from ..ui.errors import ask, say_image_needed, say_region_needed, show_error, show_warning
-from ..ui.messages import notice_of, toast
-from ..ui.product_names import product_words
-from ..ui.saving import may_replace, not_written, remember_folder, save_folder, telling_name
+from ..ui.errors import ask, say_image_needed, say_region_needed
+from ..ui.messages import NOT_SAVED, SAVING, THE_IMAGE, fault, toast
+from ..ui.product_names import product_name, product_words
+from ..ui.saving import (
+    ELSEWHERE,
+    ask_another_name,
+    could_not_save,
+    may_replace,
+    remember_folder,
+    save_folder,
+    telling_name,
+)
 from ..ui.work_window import WorkWindow
+from ..utils.reasons import because, clause
 
 logger = logging.getLogger(__name__)
 
@@ -302,22 +312,20 @@ def _of_all(title, tab, alone):
     return title if alone or tab.plane_count < 2 else f"{title}: all {tab.plane_count:,} channels of the cube"
 
 
-def _export_failed(parent, tab, what, path, error):
-    """Say that saving ``what`` of ``tab``'s image as ``path`` failed (called
-    while handling ``error``)."""
-    import traceback
-
-    said = reason(error)
-    image = next((path for path in (tab.imagename, tab.source_path()) if path in said), None)
-    if image and not os.path.exists(image):
-        said = f"{tab.shown_name()} is not there any more: it was moved or deleted after it was opened."
-    elif isinstance(error, OSError) and not image:  # (where it saves, not what it reads)
-        said = not_written(path, error)
-    if isinstance(parent, WorkWindow):  # (it says so itself, and one goes on from there)
-        logger.error(f"Could not save {what}", exc_info=error)
-        parent.fail(f"Could not save {what}. {said}", ("Save elsewhere…", parent.go))
-        return
-    show_error(parent, f"Could not save {what}", said, traceback.format_exc())
+def _export_failed(parent, tab, path, error, again):
+    """Say in the window ``parent`` that ``path``, of ``tab``'s image, could not be
+    saved (called while handling ``error``). ``again()`` saves it elsewhere."""
+    logger.error(f"{path} could not be saved", exc_info=error)
+    read = [image for image in (tab.imagename, tab.source_path()) if image]
+    what, why, link = f"{_name(path)} could not be saved", reason(error), (ELSEWHERE, again)
+    if not all(map(os.path.exists, read)):
+        why, link = f"{tab.shown_name()} is not there any more. It was moved or deleted after it was opened", None
+    elif isinstance(error, OSError) and error.filename not in read:  # (where it saves, not what it reads)
+        what, why = could_not_save(path, error)
+    if isinstance(parent, WorkWindow):  # (one goes on from there)
+        parent.fail(because(what, clause(why)), link)
+    else:
+        fault(parent, what, why, link, detail=traceback.format_exc(), about=SAVING)
 
 
 class ExportsMixin:
@@ -329,8 +337,6 @@ class ExportsMixin:
 
     ``statusBar``, ``tab_widget``
     """
-
-    _notice = property(notice_of)  # over the image, of the file saved last
 
     def _tab_to_export(self):
         """The current tab, or None if it has no image, having said so."""
@@ -412,30 +418,38 @@ class ExportsMixin:
             if not path.lower().endswith((*also, *(e for kind in kinds for e in kind.extensions))):
                 # (not by os.path.splitext: a name may have dots, sun_110.74MHz)
                 path += how.extensions[0]
+            taken = ""
             if os.path.realpath(path) == os.path.realpath(tab.source_path()):
-                show_warning(parent, f"{_name(path)} is the image itself", "Choose another name.")
+                taken = f"{_name(path)} is the image itself"
             elif os.path.isdir(path) and not is_casa_image(path):
-                show_warning(parent, f"There is a folder called {_name(path)}", "Choose another name.")
+                taken = f"There is a folder called {_name(path)}"
+            if taken:
+                if not ask_another_name(parent, taken, "What is saved cannot take its place."):
+                    return None, None
             # The dialog has asked about a file of the name typed, not about a
             # CASA image, which is a folder
             elif not os.path.lexists(path) or (path == typed and not os.path.isdir(path)) or may_replace(parent, path):
                 return path, how
 
     @contextmanager
-    def _saving(self, tab, what, path, parent=None):
-        """While ``what`` of ``tab``'s image is saved as ``path``: say so, over the
-        window ``parent`` that saves it, if that fails or is cancelled."""
+    def _saving(self, tab, path, again, parent=None):
+        """While ``path``, of ``tab``'s image, is saved: say so, in the window
+        ``parent`` that saves it, if that fails (``again()`` saves it elsewhere),
+        or is stopped."""
         try:
             yield
         except Cancelled:
-            self.statusBar().showMessage("Saving cancelled", 8000)
+            if isinstance(parent, WorkWindow):
+                parent.stopped(NOT_SAVED)
+            else:
+                self.statusBar().showMessage(NOT_SAVED, 8000)
         except Exception as e:
-            _export_failed(parent or self, tab, what, path, e)
+            _export_failed(parent or self, tab, path, e, again)
 
     def _saved(self, what, path, *notes):
         """Say that ``what`` is saved, and what the user may not expect of it."""
         logger.info(f"{what} saved to {path}")
-        self._notice.saved(what, path, *notes)
+        toast(self, f"{what} saved", *notes, path=path)
 
     def _image_area(self):
         """Where on the window the image is that was saved."""
@@ -476,7 +490,7 @@ class ExportsMixin:
             return
         if not images:
             detail = "\n".join(f"{one.path}: {one.left_out}" for one in left_out)
-            show_error(self, "No figure to save", "None of the images chosen can be shown.", detail)
+            fault(self, "None of the images chosen can be shown", detail=detail, about=THE_IMAGE)
             return
         if len(images) == 1:
             self._ask_for_figure(images[0], {images[0]: (0, 0)})
@@ -485,12 +499,29 @@ class ExportsMixin:
 
         self._ask_for_figure(tab, self._drawn_panes(tab), OfChosen(images, cells, left_out))
 
+    def _name_of_figure(self, panes):
+        """When what is on it was taken, and at which frequency; of an image that is not
+        told by these from the others of its folder also what that is: the parts of the
+        second, or the name of its file. "" if that is not known."""
+        tab, facts = panes[0], [facts_of(pane) for pane in panes]
+        line, path = tab.timeline, tab.source_path()
+        digits = line.strip.track.decimals
+        clock = line.clock_of(path)
+        if len(panes) == 1 and digits and clock:  # (a title has a tenth at most)
+            facts = [[re.sub(rf"(?<=\d ){clock[:8]}(\.\d+)?(?= UTC)", clock, fact) for fact in facts[0]]]
+        name = telling_name(facts, to_the_second=not digits)
+        if name and len(panes) == 1 and line.own_part(path):
+            name += f" {image_stem(path)}"
+        return name
+
     def _save_figure(self, dialog):
         """Save the figure drawn in the window ``dialog``: asks for the file,
         whose name says of which kind it is. Whether it is saved."""
+        from ..dialogs.figure_window import write_page
+
         panes, choices = list(dialog.panes()), dialog.choices
         tab = panes[0]
-        name = telling_name([facts_of(pane) for pane in panes])
+        name = self._name_of_figure(panes)
         if not name:  # (when it was taken is not known)
             name = _export_name(tab, *tab.converted_to(), alone=True)
             name += "_composite" if tab.shown_composite() is not None else _product_suffix(tab)
@@ -507,9 +538,9 @@ class ExportsMixin:
         )
         if path is None:
             return False
-        with self._saving(tab, "the figure", path, parent=dialog):
-            with busy(f"Saving {_name(path)}…", dialog), _written(dialog, path) as partial:
-                dialog.page.write(partial, figure_files.kind_of(path), choices.dpi, choices.transparent)
+        with self._saving(tab, path, dialog.go, parent=dialog):
+            with _written(dialog, path) as partial:
+                write_page(dialog, path, partial)
             self._saved("Figure", path)
             return True
         return False
@@ -529,7 +560,7 @@ class ExportsMixin:
         path = self._ask_where(tab, _of_all("Save image data as FITS", tab, alone), f"{name}.fits", FITS)
         if path is None:
             return
-        with self._saving(tab, "the FITS file", path):
+        with self._saving(tab, path, self.export_as_fits):
             self._write_fits(tab, path)
             self._saved("FITS file", path, _all_planes(tab, alone))
 
@@ -576,7 +607,8 @@ class ExportsMixin:
         note = ""
         if in_solar:
             note = "It is in RA/Dec: a CASA image cannot be in Solar XY."
-        with self._saving(tab, "the CASA image", path), session_folder("export") as folder, tab.image_file() as shown:
+        saving = self._saving(tab, path, self.export_as_casa_image)
+        with saving, session_folder("export") as folder, tab.image_file() as shown:
             source, label = shown, f"Writing {tab.shown_name()} as a CASA image"
             converted = os.path.join(folder, "converted.fits")
             if from_solar and in_solar:
@@ -633,7 +665,7 @@ class ExportsMixin:
         def write(to, label):
             run_in_background(self, label, write_plane, tab.imagename, to, tab.plane, tab.shown_name())
 
-        with self._saving(tab, "the channel", path):
+        with self._saving(tab, path, self.export_plane):
             if how is CASA_IMAGE:
                 with session_folder("export") as folder:
                     plane = os.path.join(folder, "plane.fits")
@@ -671,7 +703,7 @@ class ExportsMixin:
         path = self._ask_where(tab, title, f"{name}.fits", FITS)
         if path is None:
             return
-        with self._saving(tab, "the FITS file in K", path):
+        with self._saving(tab, path, self.save_tb_map_as_fits):
             if shown == "k":
                 self._write_fits(tab, path)
             else:
@@ -709,7 +741,7 @@ class ExportsMixin:
         threshold, sun_radius = tab._loaded_threshold, tab.sun_limit()
         rms_box = tab.noise_box_in_full()
         cube = tab.plane_count > 1 and not _one_plane(tab)
-        with self._saving(tab, "the FITS file in Solar XY", path):
+        with self._saving(tab, path, self.export_as_hpc_fits):
             with _written(self, path) as partial:
                 if tab._view_kind()[0] == "solar":
                     run_in_background(
@@ -746,7 +778,7 @@ class ExportsMixin:
                 *(["channels of the cube"] if tab.plane_count > 1 else []),
                 *(["Stokes planes"] if _has_other_planes(tab) else []),
             ]
-            shown = ", ".join(filter(None, [product, tab.plane_shown().label]))
+            shown = ", ".join(filter(None, [product_name(product), tab.plane_shown().label]))
             self._saved(
                 "FITS file in Solar XY",
                 path,
@@ -793,7 +825,7 @@ class ExportsMixin:
         path = self._ask_where(tab, "Save the part in the region", name, *kinds)
         if path is None:
             return
-        with self._saving(tab, "the part in the region", path):
+        with self._saving(tab, path, self.save_sub_image):
             with tab.image_file() as shown, _written(self, path) as partial:
                 if as_fits and named_as_fits(path):
                     factor = getattr(tab, "_downsample", 1) or 1

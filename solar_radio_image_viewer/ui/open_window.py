@@ -83,10 +83,11 @@ from ..remote.browser_parts import (
     folder_places,
     header_rows,
 )
+from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
 from ..utils.sizes import size_text
 from ..utils.words import counted
-from .activity import ActivityLabel
+from .activity import ActivityLabel, begin_activity
 from .download_parts import ask_in_background
 from .empty_canvas import Picture, picture_of
 from .file_facts import Facts, by_name, day_text, facts_of, joined, of_image
@@ -251,7 +252,7 @@ class Disk:
 
     def why(self, error):
         """``error``, which an answer was, in the words that the user is told."""
-        return getattr(error, "strerror", None) or str(error)
+        return why_failed(error)
 
     # (on a thread: it may have to wait)
     def look_at(self, path, stand_on, opens):
@@ -271,7 +272,7 @@ class Disk:
 
     def facts_of(self, files):
         """The Facts of each of ``files``, by its header."""
-        return [facts_of(file.path) for file in files]
+        return list(map(_facts_of, files))
 
     def look_into(self, folder):
         return look_into(folder)
@@ -387,6 +388,18 @@ def in_two_words(images, folders, files):
         if count:
             return counted(count, one)
     return "empty"
+
+
+def _facts_of(file):
+    """What the header of the ``file`` of the list says of it. (That of a CASA image a process
+    of its own reads, which facts_of does not wait for.)"""
+    facts = facts_of(file.path)
+    if file.kind == CASA and not (facts.begins and facts.source):
+        try:
+            return of_image(file.path, _header_of(file))
+        except Exception as e:  # (as say_of_file)
+            logger.info(f"The header of {file.path} could not be read: {e}")
+    return facts
 
 
 def look_into(folder):
@@ -757,8 +770,8 @@ class FileList(QAbstractTableModel):
 
 
 def _unread(files, at_most):
-    """The first of ``files``, ``at_most`` so many, whose names do not say when and at which
-    frequency they were taken, and whose headers were not read."""
+    """The first of ``files``, ``at_most`` so many (None: all), whose names do not say when and
+    at which frequency they were taken, and whose headers were not read."""
     return list(islice((
         file for file in files
         if file.kind in (IMAGE, SPECTRUM, CASA) and not file.read
@@ -1113,7 +1126,7 @@ class _Details(QFrame):
         self.grid.setColumnMinimumWidth(0, 72)
         self.grid.setColumnStretch(1, 1)
         inside.addWidget(self._table)
-        self.header_link = link_button("Whole header…", self._show_header, flush=True)
+        self.header_link = link_button("All header entries…", self._show_header, flush=True)
         inside.addWidget(self.header_link, 0, Qt.AlignLeft)
         inside.addStretch()
         self.say(None)
@@ -1181,6 +1194,8 @@ class OpenWindow(QDialog):
         self._back = []  # the folders come from
         self._asked = {}  # what a thread was last asked for each purpose
         self._being_read = []  # the files whose headers a thread reads just now
+        self._until_sorted = None  # what says that they are read (an Activity), while the list waits for all of them
+        self._to_read = 0  # so many it waited for as that began
         self._left = False  # it was closed: nothing is asked any more
         self._inside = {}  # a folder -> what it opens as, of those that were looked into
         self._build(several)
@@ -1379,6 +1394,7 @@ class OpenWindow(QDialog):
         self._say_in_list(None)
         self._listing = True
         self._forget("headers")  # (there can be thousands left to read, for a list that goes)
+        self._say_what_it_waits_for(0)
         self._being_read = []
         self._ask("list", chosen, partial(self.disk.look_at, self.folder, stand_on, self.opens), self._listed)
         self._settle()
@@ -1875,17 +1891,34 @@ class OpenWindow(QDialog):
     def _read_headers(self):
         """Read the headers of files whose names do not say enough: of those in sight, and then,
         where the list is sorted by what they say, of all others. Whether there are any."""
+        unread = []  # of those that the list has to know to be in order
+        if not self.far and self.model.order[0] in (TIME, FREQUENCY):
+            unread = _unread(self.model.rows, None)
+        self._say_what_it_waits_for(len(unread))
         if self.far or not self.model.rows:
             return False
         first = self.view.indexAt(self.view.viewport().rect().topLeft()).row()
         last = first + self.view.viewport().height() // ROW + 2
         wanted = _unread(self.model.rows[max(first, 0) : last], self.disk.read_at_once)
-        if not wanted and self.model.order[0] in (TIME, FREQUENCY):
-            wanted = _unread(self.model.rows, 10 * self.disk.read_at_once)  # (nobody sees them come)
+        wanted = wanted or unread[: 10 * self.disk.read_at_once]  # (nobody sees them come)
         if wanted and wanted != self._being_read:
             self._being_read = wanted
             self._ask("headers", self.folder, partial(self.disk.facts_of, wanted), partial(self._know, wanted))
         return bool(wanted)
+
+    def _say_what_it_waits_for(self, left):
+        """The list cannot be put in order before ``left`` more headers are read: say so over it."""
+        if not left:
+            if self._until_sorted is not None:
+                self._until_sorted.finish()
+                self._until_sorted = None
+            return
+        what = "Reading the times…" if self.model.order[0] == TIME else "Reading the frequencies…"
+        if self._until_sorted is None:
+            self._to_read = left
+            self._until_sorted = begin_activity(what, self, blocking=False, over=self.view)
+        self._to_read = max(self._to_read, left)
+        self._until_sorted.update(what, self._to_read - left, self._to_read)
 
     def _know(self, files, _folder, facts):
         self._being_read = []
@@ -1894,6 +1927,7 @@ class OpenWindow(QDialog):
             self.view.fit_columns()
             if self._read_headers():
                 return
+        self._say_what_it_waits_for(0)
         self._put_in_order()
 
     # ------------------------------------------------------------------- threads
@@ -1983,6 +2017,7 @@ class OpenWindow(QDialog):
         self._left = True
         for purpose in list(self._asked):
             self._forget(purpose)
+        self._say_what_it_waits_for(0)
         if not self.isMaximized():
             QSettings("SolarViewer", "SolarViewer").setValue("windows/open", self.size())
         super().done(result)

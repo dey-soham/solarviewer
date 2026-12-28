@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import (
 from ..core.floating import Floating
 from ..ui.busy import busy
 from ..ui.controls import Glide
-from ..ui.errors import show_error
+from ..ui.messages import not_opened
 from ..ui.rail import TOOL, ZOOM, Rail, SmallTool, rail_tool
 from ..ui.styles import SPACE_M
 from ..ui.widgets import quiet_button, rule
@@ -481,5 +481,5 @@ class SpectraToolsMixin:
         try:
             with busy(f"Opening {name}…", self):
                 show(utc(wanted[0]).replace(tzinfo=None))
-        except Exception as e:
-            show_error(self, f"Could not open {name}", "Its window could not be made.", e)
+        except Exception:
+            not_opened(self, name)

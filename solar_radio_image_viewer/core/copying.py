@@ -11,8 +11,7 @@ from PyQt5.QtWidgets import QApplication
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
-from ..ui.errors import show_error, show_warning
-from ..ui.messages import toast
+from ..ui.messages import THE_IMAGE, copy_picture, fault, toast
 from ..ui.open_image import copied_paths
 from ..ui.product_names import product_words
 from ..ui.styles import theme_manager
@@ -46,9 +45,7 @@ class CopyingMixin:
             page = draw_page({pane: (0, 0)}, dark=theme_manager.is_dark, shown=Shown(regions=True), compact=True)
             dpi = SHARPER * pane.figure.dpi
             picture = as_image(page.pixels(dpi), dpi)
-        QApplication.clipboard().setImage(picture)
-        what = f"Picture of {pane.shown_name()}" if pane.overview_open() else "Picture"  # (it is not in sight)
-        toast(self, f"{what} copied, {picture.width():,} × {picture.height():,} pixels")
+        copy_picture(self, picture, f"Picture of {pane.shown_name()}" if pane.overview_open() else "Picture")  # (it is not in sight)
 
     def copy_as_python(self):
         """Edit > Copy as Python: a script that draws the figure of the
@@ -64,11 +61,11 @@ class CopyingMixin:
             with busy("Writing the script…", self):
                 script = python_script(pane, found)
         except Cancelled:
-            self.statusBar().showMessage("Cancelled", SAID_MS)
+            self.statusBar().showMessage("Stopped: nothing was copied", SAID_MS)
         except CannotWrite as why:
-            show_warning(self, "This cannot be copied as Python", str(why))
+            toast(self, "This cannot be copied as Python", str(why), tone="warning")
         except OSError as e:
-            show_error(self, "Could not copy it as Python", f"The file of the image could not be read: {reason(e)}")
+            fault(self, f"{os.path.basename(path)} could not be read", reason(e), about=THE_IMAGE)
         else:
             QApplication.clipboard().setText(script)
             toast(self, f"Python script copied, {len(script.splitlines())} lines", "Paste it into a file or a notebook: it draws this figure.")

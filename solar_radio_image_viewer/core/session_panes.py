@@ -39,6 +39,7 @@ from ..tools.converted_view import CONVERTING, Kept
 from ..tools.roi_stats import Region
 from ..ui.controls import show_state
 from ..ui.looks import DIFFERENCE_COLORMAPS
+from ..utils.reasons import GONE
 from .compare import draw_overlay, overlay_box, overlay_is_drawn, overlay_style
 from .difference import DIFFERENCE, RATIO, Look
 from .file_navigation import ServerImage
@@ -180,7 +181,7 @@ def _find_image(pane, named, files):
 
 def _why_missing(named):
     """What a note says of such an image that is nowhere here."""
-    return f"it is on {named['server']}, and was not fetched" if "server" in named else "it does not exist"
+    return f"it is on {named['server']}, and was not fetched" if "server" in named else GONE
 
 
 # ---------------------------------------------- the difference to another image
@@ -230,6 +231,7 @@ def _kept_look(pane, saved, files):
         _rule(saved["rule"]),
         display,
         bool(saved.get("by_hand")),
+        _rule(saved.get("chosen")),
     )
 
 
@@ -239,7 +241,7 @@ def _restore_difference(pane, saved, files):
         raise ValueError(f"No difference is called {kind!r}")
     if base and not files.is_there(base):
         why = _why_missing(saved["base"])
-        files.notes.append(f"An image is shown in place of its difference: the base is {base}, but {why}.")
+        files.notes.append(f"An image is shown in place of its difference: it was compared with {base}, but {why}.")
         kind = None
     pane._looks = {
         None if of == "image" else of: _kept_look(pane, look, files) for of, look in saved["looks"].items()

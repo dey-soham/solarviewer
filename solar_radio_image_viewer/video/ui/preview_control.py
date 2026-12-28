@@ -7,11 +7,12 @@ from datetime import datetime
 from PyQt5.QtWidgets import QComboBox, QLineEdit
 
 from ...ui.indicator import pill_text
-from ...ui.messages import toast
+from ...ui.messages import fault, toast
 from ...ui.widgets import as_typed
 from ..creator import NOT_SHOWN
 from ..titles import has_tenths, of_one_day, time_text
 from .colours import GLOBAL, PER_FRAME
+from .helpers import FOLDER_UNREAD, IMAGES_UNREAD
 from .preview import AT_ONCE, frame_point_to_region, zoom_region
 
 
@@ -43,6 +44,7 @@ class PreviewMixin:
             if self._found_in != (spec.remote, spec.folder, spec.pattern):
                 where = f" on {spec.remote.label}" if spec.remote is not None else ""
                 self.files_found_label.start(f"Reading the folder{where}…")
+                self._say_folder(spec, where)
             self._planner.request(self._plan_request, spec)
             if self._preview_geometry is None and not self._why_no_video:
                 self._draw_at_once(self._video_options())
@@ -114,7 +116,7 @@ class PreviewMixin:
             panel.set_zoomable(False)
             panel.show_place()
             panel.show_idle()
-            panel.show_message(problem[1], again=problem[0].startswith("Could not read"))
+            panel.show_message(problem[1], again=problem[0] in (IMAGES_UNREAD, FOLDER_UNREAD))
             panel.show_problems([])
             self._say_of_range(None)
             return
@@ -195,7 +197,7 @@ class PreviewMixin:
             why = self._preview_renderer.failure
             if why and self._preview_renderer.render_all and not self._preview_renderer.all_fetched:
                 # (the images that are here stay in sight)
-                self.banner.say(f"Could not fetch all images. {why}.", "error", ("Try again", self._render_all_frames))
+                fault(self, "Not all images could be fetched", why, ("Try again", self._render_all_frames))
                 self._stop_render_all()
                 return
             self._last_preview_frame = None

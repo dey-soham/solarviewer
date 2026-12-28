@@ -25,7 +25,7 @@ from typing import NamedTuple
 
 from PyQt5.QtCore import QObject, pyqtSignal
 
-from ...processing.companions import HERE, OnServer, files_of, look
+from ...processing.companions import HERE, OnServer, files_of, look, of_the_kind
 from ...processing.composite import from_saved
 from ...processing.fits_io import is_casa_image, is_spectrum
 from ...processing.image_meta import observation_time
@@ -54,7 +54,7 @@ from ..frame_data import (
 )
 from ..frame_difference import NoDifference, apply_difference, frames_of, others_of
 from ..titles import file_name, span_text
-from .helpers import is_image, reason_of
+from .helpers import FOLDER_UNREAD, IMAGES_UNREAD, is_image, reason_of
 
 logger = logging.getLogger(__name__)
 
@@ -332,7 +332,7 @@ class FramePlanner(QObject):
                 if job.future is not None:
                     self._settle(job.future, exception=e)
                     continue
-                result = PlanResult(problem=("Could not read the images", f"Could not read the images\n{reason_of(e)}"))
+                result = PlanResult(problem=(IMAGES_UNREAD, f"{IMAGES_UNREAD}\n{reason_of(e)}"))
             if job.future is not None:
                 self._settle(job.future, result=result)
             elif not self._stopped:
@@ -429,15 +429,17 @@ class FramePlanner(QObject):
                 if spec.remote is not None:
                     found, error = self._server_list(job, folder, pattern)
                     if error:
-                        result.problem = ("Could not read the folder", error)
+                        result.problem = (FOLDER_UNREAD, error)
                         return result
                     layer["series_files"] = self._sorted_by_time(job, found)
                 else:
-                    path = os.path.join(glob.escape(folder), pattern)
-                    layer["series_files"] = self._sorted_by_time(job, glob.glob(path))
+                    found = glob.glob(os.path.join(glob.escape(folder), pattern))
+                    if os.path.dirname(layer.get("series_like", "")) == folder:
+                        found = of_the_kind(layer["series_like"], found)
+                    layer["series_files"] = self._sorted_by_time(job, found)
                 if layer.get("enabled", True) and not layer["series_files"]:
-                    path = posixpath.join(folder, pattern)
-                    result.problem = ("No contour files", f"No files match {path}")
+                    where = folder if spec.remote is not None else told_path(folder)
+                    result.problem = ("No contour files", f"No files match {posixpath.join(where, pattern)}")
                     return result
             scanned.append(layer)
 
@@ -495,7 +497,7 @@ class FramePlanner(QObject):
             files, options = self._compared(job, files, updates, keep, result)
         except NoDifference as e:
             result.problem = ("No frames", str(e))
-            result.apart = dict.fromkeys(keep, "none before it" if spec.difference == "running" else "without a base")
+            result.apart = dict.fromkeys(keep, "none before it" if spec.difference == "running" else "nothing to compare with")
             return result
         result.problem = self._why_not_shown(spec, result.facts, image_files)
         if result.problem:
@@ -513,7 +515,7 @@ class FramePlanner(QObject):
             return files, updates
         is_there = is_image if spec.remote is None else spec.remote.is_image
         if spec.difference_base and not is_there(spec.difference_base):
-            raise NoDifference(f"There is no image {file_name(spec.difference_base)}: choose another base under Difference")
+            raise NoDifference(f"There is no image {file_name(spec.difference_base)}: choose another one under Difference")
         times = updates["frame_times"]
         if spec.remote is None:
             frames = frames_of(files, times, lambda: self._superseded(job))
@@ -528,7 +530,7 @@ class FramePlanner(QObject):
         for place, path, other in zip(places, files, others):
             if not other:
                 running = "only subtracted" if path in subtracted else "none before it"
-                result.apart[place] = running if spec.difference == "running" else "the base"
+                result.apart[place] = {"base": "only subtracted", "ratio": "the others divided by it"}.get(spec.difference, running)
         return apply_difference(files, updates, others)
 
     def _planes_of(self, job, paths, result):
@@ -737,7 +739,7 @@ class FramePlanner(QObject):
             return [], 0, ("No files", "Say which files of the folder, for example *.fits or *.image")
         files, error = self._server_list(job, folder, pattern)
         if error:
-            return [], 0, ("Could not read the folder", error)
+            return [], 0, (FOLDER_UNREAD, error)
         images = self._without_spectra(job, files)
         if not images:
             return [], len(files), ("No files found", f"No images match {pattern} in {folder} on the server")
@@ -754,7 +756,7 @@ class FramePlanner(QObject):
                 paths = [p for p in remote.glob(folder, pattern) if remote.is_image(p)]
                 self._lists[key] = (paths, None)
             except Exception as e:
-                self._lists[key] = ([], f"Could not read {folder}\n{reason_of(e)}")
+                self._lists[key] = ([], f"{folder} could not be read\n{reason_of(e)}")
         self._check(job)
         return self._lists[key]
 

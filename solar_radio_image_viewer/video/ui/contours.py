@@ -2,9 +2,12 @@
 Contours: the sets of them that are drawn on every frame.
 """
 
+import os
+
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QComboBox, QDialog, QLabel
 
+from ...core.file_navigation import _own_pattern
 from ...processing.contour_layers import (
     contour_layer_name,
     contour_layer_settings,
@@ -116,12 +119,21 @@ class ContoursMixin:
     def _viewer_contours(tab):
         """The sets of contours of the main window's ``tab``, with the boxes their
         noise is measured in in the pixels of the file (the tab may show every
-        n-th)."""
+        n-th). Of an image that follows there each frame has the nearest of its folder."""
         factor = getattr(tab, "_downsample", 1) or 1
         layers = [contour_layer_settings(layer) for layer in getattr(tab, "contour_layers", None) or ()]
         for layer in layers:
+            path = layer.get("external_image", "")
             if layer.get("source") == "same" and layer.get("rms_box"):
                 layer["rms_box"] = tuple(v * factor for v in layer["rms_box"])
+            elif (
+                layer.get("source") == "external" and layer.get("follows") and os.path.exists(path)
+                and not getattr(tab, "_is_remote_mode", False)  # (a folder is one of the server then)
+            ):
+                layer.update(
+                    source="series", follows=False, series_dir=os.path.dirname(path),
+                    series_pattern=_own_pattern(path), series_like=path,
+                )
         return layers
 
     def _take_viewer_contours(self, tab):

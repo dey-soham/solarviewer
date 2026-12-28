@@ -57,6 +57,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..utils.reasons import NO_ANSWER, because, capital, ended, why_failed
 from . import install_hint
 from .make_dynamic_spectra import (
     BYTES_PER_CELL,
@@ -86,10 +87,11 @@ from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.controls import FOLD_MS, Section, Switch
 from ..ui.empty_canvas import Small, Start
-from ..ui.errors import ask, show_error
+from ..ui.errors import ask, message_box
 from ..ui.file_viewer import EmptyPage
 from ..ui.icons import add_clear_button, add_icon
 from ..ui.indicator import in_words
+from ..ui.messages import not_opened
 from ..ui.recent_files import RecentList
 from ..ui.saving import told_path
 from ..ui.styles import SPACE_L, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager
@@ -856,17 +858,17 @@ def _casacore_missing(low):
     return False
 
 
-def _permission_text(text):
+def _permission_text(text, remote=False):
     path = _path_in(text)
-    where = f": {path}" if path else "."
+    where = f": {path if remote else told_path(path)}" if path else "."
     if _is_write_error(text.lower()):
-        return f"Permission denied: you are not allowed to write there{where}"
-    return f"Permission denied: you are not allowed to read that location{where}"
+        return f"Files cannot be written there{where}"
+    return f"You have no permission to read it{where}"
 
 
 def friendly_scan_error(text, remote=False):
     """A message for the user from whatever the scan said."""
-    text = (text or "").strip() or "Could not read the data."
+    text = (text or "").strip() or "The data could not be read."
     low = text.lower()
     if _casacore_missing(low):
         return (
@@ -875,15 +877,15 @@ def friendly_scan_error(text, remote=False):
             "or switch to Server above to read them there."
         )
     if "permission denied" in low:
-        return _permission_text(text)
+        return _permission_text(text, remote)
     if "no ms" in low or "no measurement" in low or "no readable" in low:
         return (
             "No Measurement Sets found there. Choose the folder that holds them "
             "(their names end in .ms) or one of them."
         )
     if re.search("path does not exist|path not found|^no such file", low):  # (not a file missing in a table)
-        path = _path_in(text)
-        return f"That path does not exist{' on the server' if remote else ''}" + (f": {path}" if path else ".")
+        path = _path_in(text) or "such file or folder"
+        return f"There is no {path} on the server" if remote else f"There is no {told_path(path)}"
     return _dedupe_error(text)
 
 
@@ -900,7 +902,7 @@ NO_FITS_NAME = "The name does not end in .fits, so the viewer may not list the f
 
 # The mistakes in a path, as friendly_scan_error and the window word them: told at
 # the field (all else that keeps the data from being read in the large part)
-_PATH_MISTAKES = ("That path", "No Measurement Sets found", "Permission denied", "On the server, give")
+_PATH_MISTAKES = ("There is no ", "No Measurement Sets found", "You have no permission", "On the server, give")
 _NO_SOFTWARE = "No software that can read Measurement Sets was found on the server."
 
 # What the engine says for its command line, as the window says it: where the
@@ -928,8 +930,8 @@ _ENGINE_ERRORS = (
     ("a worker process failed|MemoryError",
      "The memory was most likely not enough. Lower the CPUs or the read block (How it runs)."),
     ("No space left on device|Disk quota exceeded",
-     "There is no room left to save the file. Make some, or save it elsewhere."),
-    (r"cannot create files in (.+) \((.+)\): \w+$", r"No file can be written in \1 (\2)."),
+     "The disk is full. Make room on it, or save the file elsewhere."),
+    (r"cannot create files in (.+) \((.+)\): \w+$", r"Files cannot be written in \1 (\2)."),
     (r"output exists, use --overwrite: (.+)", r"The output already exists: \1"),
     (r"interrupted by (\w+)", r"The run was stopped from outside this window (\1)."),
 )
@@ -954,11 +956,6 @@ def friendly_job_error(text):
 def plain_error(error):
     """What an exception says, without the number of a system error."""
     return re.sub(r"\[Errno -?\d+\] ", "", str(error)).strip() or type(error).__name__
-
-
-def as_sentence(text):
-    """``text`` with a capital, unless it starts with a name (of a file, an error)."""
-    return text[:1].upper() + text[1:] if re.match(r"[a-z]+[ ,]", text) else text
 
 
 _TOO_MUCH_MEMORY = "Raise the memory, or lower the CPUs or the read block (How it runs)."
@@ -1014,7 +1011,7 @@ def done_text(log, took, fits, plot="", server=""):
         tone = "warning" if filled < 0.5 else tone
     for warning in log.warnings:  # (those of the inputs that failed are told above)
         if not re.match(r"cannot read |\S+ failed: ", warning) or warning.startswith("plot failed: "):
-            lines.append(as_sentence(warning) + ".")
+            lines.append(capital(warning) + ".")
             tone = "warning"
     return "\n".join(lines), tone
 
@@ -1153,7 +1150,7 @@ _OUTPUT_PROBLEMS = {
     "plotdir": "A folder {where} has the name the plot would get: {plot}. Give the output another name.",
     "notdir": "The output folder is a file {where}: {folder}",
     "nodir": "The output folder does not exist {where}: {folder}",
-    "nowrite": "You are not allowed to write to the output folder {where}: {folder}",
+    "nowrite": "Files cannot be written in the output folder {where}: {folder}",
     "toolong": "The output file name is too long.",
 }
 
@@ -1272,7 +1269,7 @@ def local_scan(paths, python=None, script=None, timeout=180, on_start=None, on_p
     no longer wanted; ``on_progress(done, total)`` follows the MS read."""
     for path in paths:
         if not os.path.exists(path):
-            raise RuntimeError(f"That path does not exist: {path}")
+            raise RuntimeError(f"path does not exist: {path}")
         if not os.access(path, os.R_OK):
             raise RuntimeError(f"Permission denied: {path}")
     args = ["--indir", paths[0]] if len(paths) == 1 else ["--ms"] + list(paths)
@@ -2197,7 +2194,7 @@ class DynamicSpectraDialog(WorkWindow):
             return False
 
     def _server_unavailable_text(self):
-        text = f"Could not load the server module: {self._remote_error}"
+        text = f"The part of SolarViewer that uses servers could not be loaded: {self._remote_error}"
         if "paramiko" in self._remote_error.lower():
             text += "\n\nRunning on a server needs the paramiko package (pip install paramiko)."
         return text
@@ -2329,7 +2326,7 @@ class DynamicSpectraDialog(WorkWindow):
 
     def _silent_failed(self, error):
         self._conn_connecting = False
-        self._connect_error = plain_error(error)
+        self._connect_error = why_failed(error)
         self._update_state()
         self._begin_with()
 
@@ -2340,7 +2337,7 @@ class DynamicSpectraDialog(WorkWindow):
         try:
             from ..remote import ConnectionDialog
         except ImportError as e:
-            self.banner.say(f"The window for servers could not be loaded: {plain_error(e)}", "error")
+            self.banner.say(f"The window for servers could not be loaded: {why_failed(e)}.", "error")
             return
         self._drop_connect_attempt()  # (nothing lands behind the dialog)
         dialog = ConnectionDialog(self)
@@ -2648,7 +2645,7 @@ class DynamicSpectraDialog(WorkWindow):
         if not self._output_touched:
             self._show_output("")
         self._fill_summary(None)
-        self._scan_over(as_sentence(friendly_scan_error(plain_error(error), remote=self._is_server())))
+        self._scan_over(capital(friendly_scan_error(plain_error(error), remote=self._is_server())))
         self._update_state()
 
     def _data_name(self):
@@ -2786,7 +2783,7 @@ class DynamicSpectraDialog(WorkWindow):
             times = f"{counted(bins, 'time')} × " if bins else ""
             self.get_page.say(times + counted(channels, "channel"))
         else:
-            self.get_page.say("Nothing", as_sentence(rows["Spectrum"]) + ".")  # (in red it is told at the field)
+            self.get_page.say("Nothing", capital(rows["Spectrum"]) + ".")  # (in red it is told at the field)
         for label in ("Skipped", "Overlap", "Blank"):
             if label in rows:
                 self._remarks.addWidget(Remark(f"{rows[label]}.", "warning", self._row_tip(label, summary)))
@@ -3451,9 +3448,10 @@ class DynamicSpectraDialog(WorkWindow):
         self._say_run("Starting", "Looking at the place where the file goes")
 
         def failed(e):
-            why = plain_error(e).rstrip(".")
-            self._start_failed(token, f"The server could not be reached: {why}. Try again, or sign in again." if p["remote"]
-                               else f"The place where the file goes could not be looked at: {why}.")
+            if p["remote"]:
+                self._start_failed(token, f"{because('The server could not be reached', why_failed(e))}. Try again, or sign in again.")
+            else:
+                self._start_failed(token, ended(because("The place where the file goes could not be looked at", why_failed(e))))
 
         task = _Task(lambda: self._remote_check(p) if p["remote"] else self._local_check(p))
         task.result.connect(lambda res: self._after_check(token, p, res))
@@ -3526,7 +3524,7 @@ class DynamicSpectraDialog(WorkWindow):
         remote, conn = self._remote(), self._conn
         task = _Task(lambda: remote.make_folder(conn, folder) if p["remote"] else os.makedirs(folder, exist_ok=True))
         task.result.connect(lambda _: self._check_output(token, p))
-        task.failed.connect(lambda e: self._start_failed(token, f"The folder could not be made: {plain_error(e)}"))
+        task.failed.connect(lambda e: self._start_failed(token, ended(because("The folder could not be made", why_failed(e, writing=True)))))
         task.start()
 
     def _engine_params(self, p):
@@ -3621,8 +3619,8 @@ class DynamicSpectraDialog(WorkWindow):
     @staticmethod
     def _submit_error(e):
         text = plain_error(e)
-        told = isinstance(e, FileExistsError) or text.startswith("could not ")  # (what went wrong, on its own)
-        return as_sentence(text) if told else f"Could not start the job: {text}"
+        told = isinstance(e, FileExistsError) or text.startswith(("the job could not", "whether the job"))  # (it says what went wrong)
+        return capital(text) if told else ended(because("The job could not be started", why_failed(e)))
 
     def _clear_outcome(self):
         """The same, for other data or a new run: nor does the window say any more
@@ -3747,7 +3745,7 @@ class DynamicSpectraDialog(WorkWindow):
             self._finish_fail(friendly_job_error(self._runlog.errors[-1]))
         elif code < 0:
             why = f"the run was killed by signal {-code}"
-            self._finish_fail(f"{as_sentence(why)}. {failure_hint(why)}".strip())
+            self._finish_fail(f"{capital(why)}. {failure_hint(why)}".strip())
         else:
             self._finish_fail(f"The run ended with code {code}; the last lines of the log may say why.")
 
@@ -3795,7 +3793,7 @@ class DynamicSpectraDialog(WorkWindow):
 
         task = _Task(lambda: remote.cancel(conn, handle))
         task.result.connect(lambda ok: done(bool(ok)))
-        task.failed.connect(lambda e: done(False, plain_error(e)))
+        task.failed.connect(lambda e: done(False, why_failed(e)))
         task.start()
 
     def _poll(self):
@@ -3832,10 +3830,11 @@ class DynamicSpectraDialog(WorkWindow):
             return
         if self._offline_since is None:
             self._offline_since = time.monotonic()
-        self._offline_why = plain_error(error)
+        why = why_failed(error)
+        self._offline_why = f" ({why})" if why != NO_ANSWER else ""
         if self._silent_for() >= self.GIVE_UP_S and self._poll_timer.interval() != self.SILENT_POLL_MS:
             self._poll_timer.setInterval(self.SILENT_POLL_MS)
-            self._log(f"No answer from the server for {duration(self._silent_for())} ({self._offline_why}). "
+            self._log(f"No answer from the server for {duration(self._silent_for())}{self._offline_why}. "
                       f"It is asked again every {self.SILENT_POLL_MS // 1000} s.")
             QApplication.alert(self)  # (it may want a password or a code)
         self._tick()
@@ -3987,8 +3986,8 @@ class DynamicSpectraDialog(WorkWindow):
             said = log.errors[-1] if log.errors else reason
             why, hint = friendly_job_error(said), failure_hint(said)
         if not hint:
-            return as_sentence(why)
-        return f"{as_sentence(why).rstrip('.')}.\n{hint}"
+            return capital(why)
+        return f"{capital(why).rstrip('.')}.\n{hint}"
 
     def _unconfirmed_note(self):
         return ("Stop was pressed, but the server never confirmed it (%s), so this is the job's own "
@@ -4032,7 +4031,7 @@ class DynamicSpectraDialog(WorkWindow):
             self._log(f"Download stopped. The result is still on the server: {where}")
             self._finish_ok(where, remote=True)
             return
-        text = f"The spectrum is on the server ({where}), but could not be copied: {plain_error(error).rstrip('.')}."
+        text = ended(because(f"The spectrum is on the server ({where}), but could not be copied", why_failed(error)))
         self._log(text)
         self._final_status = True
         self._leave()
@@ -4125,7 +4124,7 @@ class DynamicSpectraDialog(WorkWindow):
         try:
             ssh_manager.trust_host_key(key.hostname, key.key)  # only after the explicit click
         except Exception as e:
-            self._stop_answered(handle, False, f"the key of {node} could not be saved: {plain_error(e)}")
+            self._stop_answered(handle, False, f"the key of {node} could not be saved: {why_failed(e, writing=True)}")
             return
         self._log(f"Trusted the host key of {node}; stopping the job there.")
         self._cancel_job(handle, retried=True)
@@ -4142,28 +4141,28 @@ class DynamicSpectraDialog(WorkWindow):
             return (f"the key of {node} ({key.fingerprint}) is still not trusted. It is still tracked: "
                     f"reconnect until this session lands on {node}, or connect to {node} directly, "
                     "then press Stop again")
-        return plain_error(error)
+        return why_failed(error)
 
     def _node_key_box(self, node, key):
         """The question about an unknown job-node host key, shown like the connection
         dialog shows an unknown server (not yet run)."""
         key_type = key.key.get_name()
         kind = next((k for k in ("ed25519", "ecdsa") if k in key_type), "rsa")
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Question)
-        box.setWindowTitle("Unknown server")
-        box.setText(
-            f"SolarViewer does not know the server {key.hostname} yet.\n\n"
-            f"Its {key_type} key fingerprint is:\n{key.fingerprint}\n\n"
+        box = message_box(
+            self, QMessageBox.Question, f"Trust the key of {key.hostname}?",
+            f"SolarViewer does not know this server yet. Its {key_type} key fingerprint is:\n{key.fingerprint}\n\n"
             "Continue only if this matches the server's fingerprint (on the "
-            f"server: ssh-keygen -lf /etc/ssh/ssh_host_{kind}_key.pub).")
-        box.setInformativeText(
+            f"server: ssh-keygen -lf /etc/ssh/ssh_host_{kind}_key.pub).\n\n"
             f"Why you are asked: the job runs on the login node {node} only, and this connection is "
             f"on another one, so the job can only be stopped by connecting to {node} itself. "
-            "Nothing is trusted unless you click the first button.")
+            "Nothing is trusted unless you click the first button.",
+            buttons=QMessageBox.NoButton,
+        )
         yes = box.addButton("Trust this key and stop the job", QMessageBox.AcceptRole)
-        box.addButton("Cancel", QMessageBox.RejectRole)
-        box.setDefaultButton(box.buttons()[-1])
+        stop = box.addButton("Cancel", QMessageBox.RejectRole)
+        stop.setObjectName("PlainButton")
+        box.setDefaultButton(stop)
+        box.setEscapeButton(stop)
         box._trust_button = yes
         return box
 
@@ -4178,7 +4177,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._stopping = False
         self._stop_unconfirmed = why or "no answer"
         self._still_going()
-        text = "Could not confirm that the job stopped" + (f": {why}" if why else "") + "; check it on the server."
+        text = f"{because('Whether the job stopped is not known', why or '')}. Look at it on the server."
         self._log(text)
         self._note = (text, "warning")
         self._tick()
@@ -4240,8 +4239,8 @@ class DynamicSpectraDialog(WorkWindow):
         if silent:
             gone = self._silent_for()
             again = f"asked again every {self.SILENT_POLL_MS // 1000} s" if gone >= self.GIVE_UP_S else "still trying"
-            lines.append(f"No answer from the server{f' for {duration(gone)}' if gone >= 10 else ''} "
-                         f"({self._offline_why}); {again}."
+            lines.append(f"No answer from the server{f' for {duration(gone)}' if gone >= 10 else ''}"
+                         f"{self._offline_why}; {again}."
                          + (" The job does not need this connection: it "
                             f"{'stays in the queue' if pending else 'goes on'}." if known and not self._stopping else ""))
             tone = "warning"
@@ -4383,19 +4382,15 @@ class DynamicSpectraDialog(WorkWindow):
         return (self._ended or time.monotonic()) - self._started if self._started else None
 
     def _finish_fail(self, text):
-        text = as_sentence(text)
+        text = capital(text)
         if not self._runlog.errors:  # (else the log has it in the engine's words)
             self._log(text)
         self._failed(text)
 
     def _failed(self, text):
         """``text`` says what happened and what to do; it stays in sight over the log."""
-        def show_log():
-            self._show_log()
-            self.banner.say(text, "error")
-
         self._leave()
-        self.fail(text, ("Show the log", show_log))
+        self.fail(text, ("Show the log", self._show_log), stays=True)
         self._run_ended("Failed")
 
     def _run_ended(self, how):
@@ -4581,22 +4576,28 @@ class DynamicSpectraDialog(WorkWindow):
     def _open_viewer(self):
         path = self._result_path
         if not path or not os.path.exists(path):
-            self.banner.say(f"{path or 'The spectrum'} is not there any more", "error")
+            self.banner.say(f"{told_path(path) or 'The spectrum'} is not there any more", "error")
             return
         path = os.path.abspath(path)
         # SolarViewer shows it in its one viewer window; without SolarViewer, a viewer of its own
+        process = None
         if not self._link.send({"open_spectrum": path}):
             try:
-                subprocess.Popen(
+                process = subprocess.Popen(
                     viewer_command(self.theme, path), start_new_session=True, env=own_environment(), cwd=working_folder(),
                 )
-            except Exception as e:
-                show_error(self, "The viewer could not be started", plain_error(e), repr(e))
+            except Exception:
+                not_opened(self, "The dynamic spectrum viewer")
                 return
         # A second press would start a second viewer before the first is up
         for button in (self.open_btn, self.last_btn):
             button.setEnabled(False)
-        self._viewer_opening = begin_activity("Opening the viewer…", self, blocking=False)
+
+        def stop():
+            process.terminate()
+            self._viewer_started()
+
+        self._viewer_opening = begin_activity("Opening the viewer…", self, blocking=False, stop=stop if process else None)
         self._viewer_timer.start(VIEWER_START_MS)
 
     def _viewer_started(self):

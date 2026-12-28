@@ -22,6 +22,7 @@ from datetime import timedelta
 from functools import lru_cache
 from typing import NamedTuple, Optional
 
+from ..utils.reasons import why_failed
 from .fits_io import is_folder, named_as_fits
 from .image_meta import file_signature, image_header, observation_time, plane_frequency, says_the_fraction
 from .instruments import detect_instrument
@@ -164,14 +165,11 @@ class OnServer:
 
         try:
             local = self.files.fetch(paths, progress=progress, cancelled=cancelled)
-        except ConnectionLost as e:
-            raise ValueError(str(e)) from e
         except (SSHConnectionError, OSError) as e:
             connection = self.files.connection
-            if not connection.is_connected():
+            if not isinstance(e, ConnectionLost) and not connection.is_connected():
                 raise ValueError(f"Not connected to {connection.connection_info}, where these images are") from e
-            why = getattr(e, "strerror", None) or e
-            raise ValueError(f"The images could not be fetched from {connection.connection_info}: {why}") from e
+            raise ValueError(f"The images could not be fetched from {connection.connection_info}: {why_failed(e)}") from e
         return [local[path] for path in paths]
 
 
@@ -852,6 +850,13 @@ def _nearest_of(images, path, when, kind, cancelled):
         if frame.path == path or _instrument(frame.path) == kind:
             return frame.path
     return path
+
+
+def of_the_kind(path, images):
+    """Those of the ``images`` that are of the same instrument and wavelength as ``path``:
+    what ``nearest_like`` finds the nearest of."""
+    kind = _instrument(path)
+    return [image for image in images if _instrument(image) == kind]
 
 
 def farthest(composite, around, cancelled=None):

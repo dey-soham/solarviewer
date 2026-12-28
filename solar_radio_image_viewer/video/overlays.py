@@ -17,6 +17,7 @@ from ..coordinates.sun_globe import compass_at, globe_on, meridian_zero, no_fram
 from ..processing.image_meta import beam_in_pixels, plane_frequency
 from ..processing.plot_style import beam_ellipse
 from ..processing.sun_artists import PlasmaLevels, ScaleBar, SunGrid
+from ..utils.reasons import why_failed
 from .coordinates import coordinate_type
 
 logger = logging.getLogger(__name__)
@@ -87,7 +88,7 @@ def draw_solar_disk(ax, header, style, region_origin=(0, 0), report=None, image=
         x, y, radius = solar_disk_pixels(header, image)
     except Exception as e:
         if report:
-            report(f"Solar disk not drawn: {e}")
+            report(f"Solar disk not drawn: {why_failed(e)}")
         return
     x -= region_origin[0]
     y -= region_origin[1]
@@ -137,7 +138,7 @@ def draw_beam(ax, header, style, report=None):
         major, minor, angle = beam_pixels(header)
     except Exception as e:
         if report:
-            report(f"Beam not drawn: {e}")
+            report(f"Beam not drawn: {why_failed(e)}")
         return
     ax.add_patch(beam_ellipse(ax, major, minor, angle, style))
 
@@ -169,7 +170,7 @@ def draw_sun_grid(ax, header, style, region_origin=(0, 0), limb=True, report=Non
         zero = meridian_zero(globe, when) if style["frame"] == "carrington" else 0.0
     except Exception as e:
         if report:
-            report(f"Solar grid not drawn: {e}")
+            report(f"Solar grid not drawn: {why_failed(e)}")
         return
     SunGrid(globe, lambda points: place(points) - region_origin, style, zero, limb and style["limb"]).on(ax)
 

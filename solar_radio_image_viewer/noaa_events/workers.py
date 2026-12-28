@@ -23,7 +23,8 @@ from . import noaa_events as ne
 from ..processing.temp_files import session_folder
 from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
 from ..ui.saving import why_not_written
-from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience, plain_reason
+from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience, plain_reason, refused
+from ..utils.reasons import BROKE_OFF, because, why_failed
 from .cache import _noaa_cache, keep
 from ..version import __version__
 
@@ -34,8 +35,8 @@ THUMBNAIL_SIZE = 320
 CACHED_SIDE = 640  # the widest thumbnail kept on disk, from a far larger original
 MOST_PIXELS = 100_000_000  # no image here comes near it
 MOVIE_NO_STILL = "Click to open the movie"
-NO_ANSWER = "Could not reach the archive"
-CUT = "The connection was cut before the end of the file"
+NO_ANSWER = "The archive could not be reached"
+CUT = "The connection broke off before the end of the file"
 MOVIE_LENGTH = re.compile(r"Duration: (\d+):(\d+):(\d+\.\d+)")
 STILL_AT = 0.4  # of the way through: about 19 UTC of a movie from 14 UTC to 02 UTC, on its own date
 CHUNK_BYTES = 64 * 1024
@@ -105,7 +106,6 @@ OVSA_SOURCES = ("eovsa", "lwa", "context")
 IMAGE_KINDS = (b"\x89PNG", b"\xff\xd8", b"GIF8")
 # (ENOENT: the date's folder could not be made, for one of the others)
 DISK_FAULTS = (errno.ENOSPC, errno.EDQUOT, errno.EROFS, errno.EACCES, errno.ENOENT)
-NOT_WRITTEN = "The file could not be written: "  # so begins what a saver says of this computer's disk
 
 
 def eovsa_latest(data):
@@ -128,11 +128,6 @@ def _failure_kind(error):
         return "no_room"
     code = getattr(error, "code", None) or getattr(getattr(error, "response", None), "status_code", None)
     return "no_file" if code in (403, 404, 410) else "unreachable"
-
-
-def _why_not_saved(error, path):
-    """Why a download did not become the file ``path``."""
-    return f"{NOT_WRITTEN}{why_not_written(error, path)}" if _failure_kind(error) == "no_room" else str(error)
 
 
 def cut_short(data):
@@ -503,6 +498,12 @@ class MovieStillLoader(ThumbnailLoader):
                 raise RuntimeError(MOVIE_NO_STILL) from e
 
 
+def _of_the_disk(error):
+    """``error``, if a file could not be written, and None if the archive did not send
+    it. (An error of ``requests`` is an OSError as well, but has no number.)"""
+    return error if isinstance(error, OSError) and error.errno else None
+
+
 class ImageSaver(ImageLoader):
     """Downloads an image into the file ``path``, which appears only when the
     image is complete: stopped or failed, what the file held stays. Nothing
@@ -514,6 +515,7 @@ class ImageSaver(ImageLoader):
     def __init__(self, url, path, event_date=None):
         super().__init__(url, page_url=url, event_date=event_date)  # a page, for SolarMonitor images
         self.path = path
+        self.unwritten = None  # the error, if it came and could not be written
 
     def run(self):
         partial = f"{self.path}.{id(self):x}.part"  # another save may share the path
@@ -528,7 +530,8 @@ class ImageSaver(ImageLoader):
             pass
         except Exception as e:
             self.discard(partial)
-            self.error.emit(_why_not_saved(e, self.path))
+            self.unwritten = _of_the_disk(e)
+            self.error.emit(why_failed(e))
 
     @staticmethod
     def discard(path):
@@ -549,6 +552,7 @@ class FileSaver(ImageLoader):
     def __init__(self, url, path):
         super().__init__(url)
         self.path = path
+        self.unwritten = None  # the error, if it could not be written
 
     def run(self):
         partial = f"{self.path}.{id(self):x}.part"
@@ -563,7 +567,8 @@ class FileSaver(ImageLoader):
             ImageSaver.discard(partial)
         except Exception as e:
             ImageSaver.discard(partial)
-            self.error.emit(_why_not_saved(e, self.path))
+            self.unwritten = _of_the_disk(e)
+            self.error.emit(why_failed(e))
         finally:
             self.parts.discard(partial)
 
@@ -634,7 +639,7 @@ class FetchWorker(StoppableThread):
             self.progress.emit(text)
 
     def _image_looked_up(self, done, total):
-        self._say(f"Fetching context images, {done} of {total}…", 5, counted=False)
+        self._say(f"Fetching images, {done} of {total}…", 5, counted=False)
 
     def _stands(self, name, cached_status):
         """Whether the date's saved ``name`` can be shown without asking again.
@@ -682,13 +687,13 @@ class FetchWorker(StoppableThread):
         except Stopped:
             pass
         except Exception as e:
-            self.error.emit(str(e))
+            self.error.emit(why_failed(e))
 
     def _events(self, cached_status):
         cache = _noaa_cache
         events = None
         if not self.force_refresh and cached_status['events']:
-            self._say("Loading events from cache…", 1)
+            self._say("Loading the events kept here…", 1)
             events = cache.load_events(self.event_date)
 
         # A list saved before its file was final is asked for again: a
@@ -710,7 +715,7 @@ class FetchWorker(StoppableThread):
         cache = _noaa_cache
         active_regions = None
         if self._stands('active_regions', cached_status):
-            self._say("Loading active regions from cache…", 2)
+            self._say("Loading the active regions kept here…", 2)
             active_regions = cache.load_active_regions(self.event_date)
 
         if active_regions is None and not self.only_cached:
@@ -736,12 +741,12 @@ class FetchWorker(StoppableThread):
         cache = _noaa_cache
         conditions = None
         if self._stands('conditions', cached_status):
-            self._say("Loading conditions from cache…", 3)
+            self._say("Loading the indices kept here…", 3)
             conditions = cache.load_conditions(self.event_date)
 
         if conditions is None and not self.only_cached:
             try:
-                self._say("Fetching solar conditions…", 3)
+                self._say("Fetching indices…", 3)
                 conditions = rt.fetch_conditions_for_date(self.event_date)
                 # (empty where the files do not have the date, or not yet)
                 if conditions and conditions.failed:
@@ -751,7 +756,7 @@ class FetchWorker(StoppableThread):
                 elif conditions and (conditions.kp_index is not None or conditions.f107_flux is not None):
                     keep(cache.save_conditions, self.event_date, conditions)
             except Exception as cond_err:
-                logger.warning("The solar conditions could not be fetched: %s", cond_err)
+                logger.warning("The indices could not be fetched: %s", cond_err)
         return conditions
 
     def _cmes(self, cached_status):
@@ -760,12 +765,12 @@ class FetchWorker(StoppableThread):
         cache = _noaa_cache
         cmes = cme.cmes_not_covered(self.event_date)
         if cmes is None and self._stands('cmes', cached_status):
-            self._say("Loading CMEs from cache…", 4)
+            self._say("Loading the CMEs kept here…", 4)
             cmes = cache.load_cmes(self.event_date)
 
         if cmes is None and not self.only_cached:
             try:
-                self._say("Fetching CME alerts…", 4)
+                self._say("Fetching CMEs…", 4)
                 cmes = cme.fetch_and_parse_cme_events(self.event_date)
                 # (the stand-in apart, or DONKI's would never be fetched
                 # again; an empty list is DONKI's answer, once it had begun)
@@ -785,19 +790,19 @@ class FetchWorker(StoppableThread):
         cache = _noaa_cache
         images = None
         if self._stands('images', cached_status):
-            self._say("Loading context images from cache…", 5)
+            self._say("Loading the images kept here…", 5)
             images = cache.load_images(self.event_date)
 
             # Auto-heal cache for old images whose date cannot be told, or without the day's own
             if images and not self.only_cached and (
                 not ci.has_its_own(images) or any(ci.image_day(img) is None for img in images)
             ):
-                self._say("Refreshing the image list…", 5)
+                self._say("Fetching the list of images again…", 5)
                 images = None
 
         if images is None and not self.only_cached:
             try:
-                self._say("Fetching context images…", 5)
+                self._say("Fetching images…", 5)
                 fetched, saved = ci.fetch_context_images(self.event_date, progress=self._image_looked_up), cache.load_images(self.event_date)
                 if any(ci.image_day(image) is not None for image in fetched):
                     images = _images_kept(fetched, saved)
@@ -805,7 +810,7 @@ class FetchWorker(StoppableThread):
                 else:  # (nobody answered: what was saved stays, with what the groups have added to it)
                     images = saved or fetched
             except Exception as img_err:
-                logger.warning("The context images could not be looked up: %s", img_err)
+                logger.warning("The images of the day could not be looked up: %s", img_err)
 
         if images is None:
             images = cache.load_images(self.event_date) or []
@@ -815,7 +820,7 @@ class FetchWorker(StoppableThread):
         cache = _noaa_cache
         ecallisto_bursts = ne.ecallisto_not_covered(self.event_date)
         if ecallisto_bursts is None and self._stands('ecallisto_bursts', cached_status):
-            self._say("Loading e-CALLISTO bursts from cache…", 6)
+            self._say("Loading the e-CALLISTO bursts kept here…", 6)
             ecallisto_bursts = cache.load_ecallisto_bursts(self.event_date)
 
         if ecallisto_bursts is None and not self.only_cached:
@@ -933,7 +938,7 @@ class GOESPlotWorker(GoesWorker):
         except NoGoesData as e:
             self.error.emit(f"{e}.", "")
         except Exception as e:
-            self.error.emit("Check the connection to the internet.", str(e) or type(e).__name__)
+            self.error.emit(plain_reason(e), str(e) or type(e).__name__)
 
     def fetch(self):
         """The archive's file, or SWPC's flux of a recent date where that has
@@ -1229,7 +1234,7 @@ class DHSpectraWorker(StoppableThread):
             cached = cached if cached and whole_on_disk(cached) else None
             # (Learmonth's file is its station's whole day from the first)
             if cached and (source == "learmonth" or not saved_early(cached, event_date)):
-                self.progress.emit(f"Loading {name} from cache…")
+                self.progress.emit(f"Loading {name}, kept here…")
                 if source == "learmonth":
                     self._learmonth_next()
                 self._found(source, cached, results)
@@ -1244,7 +1249,7 @@ class DHSpectraWorker(StoppableThread):
             pass
         except Exception as e:
             # Final safety net for the entire worker run
-            errors.append(f"The spectra could not be fetched: {e}")
+            errors.append(because("The spectra could not be fetched", why_failed(e)))
             self.done.emit(results, errors)
 
     def _fetch_source(self, source, name, results, errors, kept=None):
@@ -1313,7 +1318,8 @@ class DHSpectraWorker(StoppableThread):
                     break
                 data += chunk
         if len(data) < promised:  # a read of a part says nothing of a cut connection
-            raise ConnectionError(f"{len(data)} of {promised} bytes came from {url}")
+            logger.warning("%d of %d bytes came from %s", len(data), promised, url)
+            raise ConnectionError(BROKE_OFF)
         return bytes(data)
 
     def _get_or_none(self, url, kinds, **kwargs):
@@ -1634,7 +1640,7 @@ class DHSpectraWorker(StoppableThread):
             that fails does not read as an empty archive."""
             r = requests.get(url, headers=headers, timeout=10)
             if r.status_code >= 500:
-                raise RuntimeError(f"HTTP {r.status_code} from {url}")
+                raise RuntimeError(refused("the archive", r.status_code))
             return Image.open(io.BytesIO(r.content)) if r.status_code == 200 else None
 
         # 1. Download legend and range

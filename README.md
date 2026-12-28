@@ -49,7 +49,7 @@ New to it? **Try an example** on the start page makes a burst for you to practis
 
 - **Regions** — Statistics, histogram and flux density of rectangles and ellipses, turned ones too, each with its name and all of them in a table; region files of CASA and DS9 in and out
 - **Light curves and spectra** — Through all images of a folder: light curves, spectra, the dynamic spectrum of a region, time–distance maps with speeds, and the position of a source
-- **Fit a source** — A 2D Gaussian, with the size deconvolved from the beam
+- **Fit a source** — A 2D Gaussian, with its size without the blur of the beam (deconvolved) too
 - **Ruler and profile** — Distances, and cuts saved as CSV with pixel and sky positions
 - **Solar radio calculator** — Plasma frequency, density, height and speed of a drift
 
@@ -68,7 +68,7 @@ New to it? **Try an example** on the start page makes a burst for you to practis
 
 ### 🌐 Data
 
-- **Servers** — Browse, open and step through images on servers over SSH, each fetched once and kept in a local cache; follows `~/.ssh/config` (aliases, keys, gateways) and asks for two-factor codes
+- **Servers** — Browse, open and step through images on servers over SSH, each fetched once and kept on this computer; follows `~/.ssh/config` (aliases, keys, gateways) and asks for two-factor codes
 - **Images of the Sun (Helioviewer)** — SDO, SOHO, STEREO, Solar Orbiter and more, and OVRO-LWA's daily movie, around the time of your image: played, as differences, one over another, saved as MP4, GIF and PNG, and the image's FITS in the viewer, in a new tab, beside your image or as contours
 - **Solar images from the archives** — SDO (AIA, HMI), IRIS, SOHO (EIT, LASCO, MDI), GOES SUVI and STEREO, prepared for the viewer (north up, one image per file, counts per second or calibrated units; LASCO is calibrated to mean solar brightness as NRL level 1 with NRL's monthly background in a second HDU, see `solar_radio_image_viewer/solar_data_downloader/LASCO_CALIBRATION.md`; STEREO COR1 and COR2 polarizer triplets likewise as SECCHI level 1 with the team's monthly background, see `solar_radio_image_viewer/solar_data_downloader/SECCHI_CALIBRATION.md`)
 - **Dynamic spectra from the archives** — As FITS: RSTN spectrographs, e-CALLISTO stations, OVRO-LWA (only the time range asked for is read from its daily file) and the receivers of Wind/WAVES, STEREO/WAVES, Parker Solar Probe/FIELDS and Solar Orbiter/RPW (from NASA's SPDF, in the files' own units)
@@ -349,6 +349,7 @@ Options:
 - **[ and ]** — The image before and after ({ and } for the first and last); images written meanwhile are found
 - **The strip under the image** — Click to go to a time, drag along it; Space plays and stops, Shift+drag marks a part to play
 - **Alt+Up and Alt+Down** — The image of the same time at a higher or lower frequency
+- **The arrow keys** — The same, while the whole image is shown: left and right in time, up and down in frequency. Zoomed in, they move the image
 - **, and .** — The channel before and after, in a cube
 - **All images** (O) — The folder as small pictures; a double-click goes to an image
 - **Find an image…** (Ctrl+F) — By its name, its time or its number
@@ -368,7 +369,7 @@ Options:
 
 #### The Look of the Image (page Display)
 - **Colours** — Colormap, stretch and gamma; the looks of instruments are in the list of colormaps
-- **Range** — Drag the ends of the histogram, type the two values, or take Full, 1–99% or 0.1–99.9%; **Same range for all images** holds it along a series
+- **Range** — Drag the ends of the histogram, type the two values, or take Full, 1–99% or 0.1–99.9%; **Same range for all images** gives a series one range, or the numbers you typed (Enter in one of the two holds what stands there)
 - **On the picture** — Beam, solar disk, solar grid, coordinate grid, contours and scale bar, each with its settings beside its switch
 
 #### Measuring (page Measure)
@@ -383,7 +384,7 @@ Options:
 
 ### Coming From an Earlier Version
 
-Version 2.0 has other menus and other words, and everything of before is still there. **Help > Where is it now?** takes the old name of a command and shows its new place, and so does **Ctrl+K**. All keys of before still work. What changed is in the [release notes](RELEASE_NOTES.md).
+Version 2.0 has other menus and other words, and everything of before is still there. **Help > Where is it now?** takes the old name of a command and shows its new place, and so does **Ctrl+K**. All keys of before still work, but Space plays the images now. What changed is in the [release notes](RELEASE_NOTES.md).
 
 ---
 
