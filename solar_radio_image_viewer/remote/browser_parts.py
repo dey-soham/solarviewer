@@ -49,7 +49,7 @@ from ..processing.image_meta import header_time
 from ..ui.activity import ActivityLabel, Spinner
 from ..ui.controls import Switch
 from ..ui.icons import IconLabel, draw_icon
-from ..ui.styles import CONTROL_HEIGHT, FONT_BODY, FONT_CAPTION, STATUS_DOT, text_font, theme_manager
+from ..ui.styles import CONTROL_HEIGHT, FONT_BODY, FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, STATUS_DOT, text_font, theme_manager
 from ..ui.widgets import as_typed, kicker, kicker_row, rule
 
 _ROOT = QModelIndex()  # the one parent of a flat table model
@@ -552,7 +552,7 @@ class PathSuggestions(QFrame):
         layout.setSpacing(0)
         self.note = QLabel()  # (in the warning colour: the role's rule)
         self.note.setWordWrap(True)
-        self.note.setContentsMargins(6, 3, 6, 3)
+        self.note.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_XS)
         layout.addWidget(self.note)
         self.list = QListWidget()
         self.list.setFocusPolicy(Qt.NoFocus)
@@ -968,6 +968,7 @@ class PathBar(QFrame):
 # ---------------------------------------------------------------- places ----
 
 
+PLACE_PAD = 6  # pixels from the ground of a place's row to its icon: with the column's margin 16, as everywhere
 PLACE_ICON = 16  # of a row of the places, in pixels
 
 
@@ -1005,7 +1006,7 @@ class PlaceRow(QPushButton):
 
     def shown_lines(self):
         """The name and the line under it as drawn: cut short to the row's width."""
-        room = self.width() - PLACE_ICON - 20
+        room = self.width() - PLACE_ICON - 2 * PLACE_PAD - SPACE_S
         name = self.fontMetrics().elidedText(self.label, Qt.ElideMiddle, room)
         if not self.where:
             return name, ""
@@ -1038,12 +1039,12 @@ class PlaceRow(QPushButton):
         colour = ink = palette["text_off"]
         if self.isEnabled():
             colour, ink = palette["text"], palette["accent_text" if self.property("current") == "true" else "text_2"]
-        left, size = 6, PLACE_ICON
+        left, size = PLACE_PAD, PLACE_ICON
         name_height, under_height = self._lines()
         top = (self.height() - name_height - under_height) // 2
         draw_icon(painter, self.icon_name, QRect(left, top + (name_height - size) // 2, size, size), ink)
-        text_left = left + size + 8
-        room = self.width() - text_left - 6
+        text_left = left + size + SPACE_S
+        room = self.width() - text_left - PLACE_PAD
         name, under = self.shown_lines()
         painter.setPen(QColor(colour))
         painter.drawText(QRect(text_left, top, room, name_height), Qt.AlignLeft | Qt.AlignVCenter, name)
@@ -1062,7 +1063,7 @@ class PlacesPanel(QFrame):
     they are more than the column has room for. The column's width is the
     browser's to set (dragged there), within ``LIMITS``."""
 
-    GAP = 10  # the column's side margin (a scroll bar of the folders takes the right one)
+    GAP = 10  # beside the rows' grounds (a scroll bar of the folders takes the right one)
     WIDTH = 200  # at first
     LIMITS = (150, 480)
 
@@ -1080,14 +1081,14 @@ class PlacesPanel(QFrame):
         self.setMinimumWidth(self.LIMITS[0])
         self.setMaximumWidth(self.LIMITS[1])
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(self.GAP, 14, 0, 14)
-        layout.setSpacing(18)
+        layout.setContentsMargins(self.GAP, SPACE_L, 0, SPACE_L)
+        layout.setSpacing(SPACE_L)
 
         # The connection
         connection = QWidget()
         column = QVBoxLayout(connection)
-        column.setContentsMargins(4, 0, 4 + self.GAP, 0)
-        column.setSpacing(8)
+        column.setContentsMargins(PLACE_PAD, 0, PLACE_PAD + self.GAP, 0)
+        column.setSpacing(SPACE_S)
         column.addWidget(kicker("Connection"))
         names = QGridLayout()
         names.setHorizontalSpacing(8)
@@ -1120,7 +1121,7 @@ class PlacesPanel(QFrame):
         # Home and the pinned folders; the recent ones
         self.scroll = ScrollColumn(self.GAP)
         folders = self.scroll.column
-        folders.setSpacing(18)
+        folders.setSpacing(SPACE_L)
         self._places = self._group("Places")
         folders.addWidget(self._places)
         self._recent = self._group("Recent")
@@ -1131,8 +1132,8 @@ class PlacesPanel(QFrame):
         # The cache
         cache = QWidget()
         column = QVBoxLayout(cache)
-        column.setContentsMargins(4, 0, 4 + self.GAP, 0)
-        column.setSpacing(4)
+        column.setContentsMargins(PLACE_PAD, 0, PLACE_PAD + self.GAP, 0)
+        column.setSpacing(SPACE_XS)
         self.cache_label = ActivityLabel(diameter=10)
         self.cache_label.label.setObjectName("Meta")
         self.cache_label.label.setWordWrap(True)
@@ -1151,7 +1152,7 @@ class PlacesPanel(QFrame):
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(2)
         heading = kicker(title)
-        heading.setContentsMargins(4, 0, 4, 4)
+        heading.setContentsMargins(PLACE_PAD, 0, PLACE_PAD, SPACE_XS)
         column.addWidget(heading)
         return group
 
@@ -1168,7 +1169,7 @@ class PlacesPanel(QFrame):
             hint = QLabel(empty_text)
             hint.setObjectName("Meta")
             hint.setWordWrap(True)
-            hint.setContentsMargins(4, 0, 4, 0)
+            hint.setContentsMargins(PLACE_PAD, 0, PLACE_PAD, 0)
             column.addWidget(hint)
 
     def _row(self, icon_name, text, path, current=False, where="", where_end=False):
@@ -1287,16 +1288,14 @@ class ColumnHandle(QSplitterHandle):
 
 
 class ColumnSplitter(QSplitter):
-    """A window's columns side by side (the PanelSplitter role), with a
-    handle between them to drag one wider or narrower. A double-click on the
-    handle asks for the usual width (``resetRequested``)."""
+    """A window's columns side by side, with a handle between them to drag one
+    wider or narrower. A double-click on the handle asks for the usual width
+    (``resetRequested``)."""
 
     resetRequested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(Qt.Horizontal, parent)
-        self.setObjectName("PanelSplitter")
-        self.setHandleWidth(5)
         self.setChildrenCollapsible(False)
 
     def createHandle(self):
@@ -1701,9 +1700,7 @@ class FileListView(QTreeView):
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
         if self.selectionModel() is not None and self.selectionModel().isRowSelected(index.row(), index.parent()):
-            painter.fillPath(path, QColor(palette["surface"]))
-            painter.setPen(QPen(QColor(palette["accent_text" if self.isEnabled() else "text_off"]), 1))
-            painter.drawPath(path)
+            painter.fillPath(path, QColor(palette["accent_soft" if self.isEnabled() else "fill"]))
         elif index.row() == self._hover_row:
             painter.fillPath(path, qcolor(palette["fill"]))
         painter.restore()
@@ -1768,14 +1765,14 @@ class DetailsPanel(QFrame):
         self.setObjectName("Inspector")
         self.setFixedWidth(self.WIDTH)
         panel = QVBoxLayout(self)
-        panel.setContentsMargins(self.GAP, 14, 0, 14)
-        panel.setSpacing(14)
+        panel.setContentsMargins(self.GAP, SPACE_L, 0, SPACE_L)
+        panel.setSpacing(SPACE_M)
 
         panel.addWidget(kicker("Selected"))
         self.scroll = ScrollColumn(self.GAP)
         panel.addWidget(self.scroll, 1)
         layout = self.scroll.column
-        layout.setSpacing(14)
+        layout.setSpacing(SPACE_M)
         self.empty_label = QLabel("Select a file to see its size, date and header.")
         self.empty_label.setObjectName("Label")
         self.empty_label.setWordWrap(True)
@@ -1784,7 +1781,7 @@ class DetailsPanel(QFrame):
         self.entry_block = QWidget()
         block = QVBoxLayout(self.entry_block)
         block.setContentsMargins(0, 0, 0, 0)
-        block.setSpacing(14)
+        block.setSpacing(SPACE_M)
         names = QVBoxLayout()
         names.setSpacing(2)
         self.name_label = QLabel()
@@ -1798,8 +1795,8 @@ class DetailsPanel(QFrame):
         block.addLayout(names)
 
         grid = QGridLayout()
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(6)
+        grid.setHorizontalSpacing(SPACE_S)
+        grid.setVerticalSpacing(SPACE_S)
         grid.setColumnMinimumWidth(0, self.LABEL_WIDTH)
         grid.setColumnStretch(1, 1)
         self._rows = {}
@@ -1808,7 +1805,7 @@ class DetailsPanel(QFrame):
         cache = QWidget()
         line = QHBoxLayout(cache)
         line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(5)
+        line.setSpacing(SPACE_XS)
         self.cache_check = IconLabel("check", 14, "success")
         line.addWidget(self.cache_check)
         self.cache_text = QLabel()
@@ -1849,8 +1846,8 @@ class DetailsPanel(QFrame):
         self.header_error = WrappedLabel(role="Hint")
         block.addWidget(self.header_error)
         self.header_grid = QGridLayout()
-        self.header_grid.setHorizontalSpacing(10)
-        self.header_grid.setVerticalSpacing(6)
+        self.header_grid.setHorizontalSpacing(SPACE_S)
+        self.header_grid.setVerticalSpacing(SPACE_S)
         self.header_grid.setColumnMinimumWidth(0, self.LABEL_WIDTH)
         self.header_grid.setColumnStretch(1, 1)
         block.addLayout(self.header_grid)

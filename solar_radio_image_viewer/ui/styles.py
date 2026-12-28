@@ -98,6 +98,7 @@ WEIGHT_REGULAR, WEIGHT_MEDIUM, WEIGHT_SEMIBOLD = 400, 456, 504
 SPACE_XS, SPACE_S, SPACE_M, SPACE_L, SPACE_XL, SPACE_XXL = 4, 8, 12, 16, 24, 32
 # The heights of a control: in dense rows, the rule, on a page that is empty
 CONTROL_SMALL, CONTROL_HEIGHT, CONTROL_LARGE = 24, 28, 36
+FIELD_INSET = 11  # from the edge of a field or a list to its words: its line, 8 px, and 2 of Qt's
 STATUS_DOT = 7  # the diameter of a status bar button's dot, in pixels
 TAB_APART = 20  # between a tab's word and the next one's, in pixels
 RADIUS_S = 4  # of boxes, thumbs, rows of a menu, key caps
@@ -186,8 +187,6 @@ ROLES = {
     "of a viewer, a line below)",
     "WorkResult": "the large part of such a window, with what it makes",
     "WorkFoot": "its last line: what is going to happen, and the main button (a line above)",
-    "PanelSplitter": "a QSplitter between a window's columns, one of them dragged wider or narrower: its "
-    "handle shows only under the pointer",
     "MessageBanner": "a line that says what is wrong in a window, with the way out (ui/messages.py; "
     "tone=\"info\", \"success\", \"warning\" or \"error\")",
     # What lies over the page
@@ -498,23 +497,18 @@ def _grounds(p):
     QScrollArea > QWidget > QWidget {{
         background-color: transparent;
     }}
+    /* (a line, which can be gripped two pixels to either side of it, too) */
     QSplitter::handle {{
         background-color: {p['line']};
+    }}
+    QSplitter::handle:hover, QSplitter::handle:pressed {{
+        background-color: {p['edge']};
     }}
     QSplitter::handle:horizontal {{
         width: 1px;
     }}
     QSplitter::handle:vertical {{
         height: 1px;
-    }}
-    QSplitter#PanelSplitter::handle {{
-        background-color: transparent;
-    }}
-    QSplitter#PanelSplitter::handle:hover {{
-        background-color: {p['fill_hover']};
-    }}
-    QSplitter#PanelSplitter::handle:pressed {{
-        background-color: {p['edge']};
     }}
 
     /* Bars and columns: the window's ground, and one line towards what is beside them */
@@ -534,6 +528,10 @@ def _grounds(p):
     }}
     QFrame#Inspector {{
         border-left: 1px solid {p['line']};
+    }}
+    /* (beside a handle, which is the line) */
+    QSplitter > QFrame#Sidebar, QSplitter > QFrame#Inspector {{
+        border: none;
     }}
     QFrame#SidePanel {{
         background-color: {p['surface']};
@@ -1018,16 +1016,16 @@ def _buttons(p):
         background-color: transparent;
         color: {p['text_off']};
     }}
-    /* The first thing on a line: its text lines up with the lines above and below */
+    /* At an end of a line: its text lines up with the lines above and below */
     QPushButton#LinkButton[flush="true"] {{
-        padding-left: 0px;
+        padding: 0px;
     }}
     QPushButton#LinkButton[inline="true"] {{
         min-height: 0px;
     }}
     QPushButton#SmallLink {{
         font-size: {FONT_CAPTION}pt;
-        padding: 0px 2px;
+        padding: 0px;
         text-align: left;
     }}
 
@@ -1099,6 +1097,10 @@ def _buttons(p):
     }}
     QDialogButtonBox QPushButton#GhostButton, QPushButton#GhostButton[foot="true"] {{
         min-width: 52px;
+    }}
+    /* (with no ground to be seen, a wide one would begin nowhere in particular) */
+    QDialogButtonBox QPushButton#GhostButton[extra="true"] {{
+        min-width: 0px;
     }}
 """
 
@@ -1219,12 +1221,16 @@ def _fields(p):
         padding: 0px {SPACE_S - 1}px;
         min-height: {CONTROL_HEIGHT - 4}px;
     }}
+    /* (its words begin where those of a field do; the scroll bar stays at the edge) */
     {_TEXTS} {{
-        padding: 1px;
+        padding: 1px 1px 1px 6px;
     }}
     {_of(_TEXTS, ":editable:focus")}, QComboBox:editable:focus, QFrame#PathBar[editing="true"] {{
         border: 2px solid {p['accent_text']};
         padding: 0px;
+    }}
+    {_of(_TEXTS, ":editable:focus")} {{
+        padding-left: 5px;
     }}
     QLineEdit[tone="error"], QLineEdit[tone="error"]:hover, QLineEdit[tone="error"]:focus {{
         border-color: {p['error']};
@@ -1302,7 +1308,7 @@ def _fields(p):
         color: {p['text']};
         border: none;
         border-radius: {RADIUS}px;
-        padding: 0px {SPACE_S}px 0px 10px;
+        padding: 0px {SPACE_S}px 0px {FIELD_INSET}px;
     }}
     QComboBox:!editable:hover {{
         background-color: {p['fill_hover']};
@@ -1315,11 +1321,11 @@ def _fields(p):
         color: {p['text_off']};
     }}
     QComboBox:editable {{
-        padding: 0px {SPACE_S}px;
+        padding: 0px {SPACE_S}px 0px {FIELD_INSET - 1}px;
         min-height: {CONTROL_HEIGHT - 2}px;
     }}
     QComboBox:editable:focus {{
-        padding: 0px {SPACE_S - 1}px;
+        padding: 0px {SPACE_S - 1}px 0px {FIELD_INSET - 2}px;
         min-height: {CONTROL_HEIGHT - 4}px;
     }}
     QComboBox::drop-down {{

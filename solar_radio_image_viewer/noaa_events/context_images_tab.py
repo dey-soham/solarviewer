@@ -31,7 +31,7 @@ from ..ui.download_parts import abandon, abandoned
 from ..ui.errors import OPEN_FAILED, show_error
 from ..ui.saving import ask_save_path
 from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_tone
-from ..ui.widgets import chips, empty_note, link_button
+from ..ui.widgets import chips, empty_note, link_button, quiet_button
 
 from .cache import _noaa_cache, keep
 from .widgets import ClickableLabel, ElidedLabel, FullImageViewer, image_problem, megabytes_text, source_note
@@ -631,11 +631,11 @@ class ContextImagesTabMixin:
         self.images_near.setObjectName("Hint")
         header_layout.addWidget(self.images_near)
         header_layout.addStretch()
-        self.images_noon_btn = link_button("", self.display_day_images)
+        self.images_noon_btn = quiet_button("", self.display_day_images)
         header_layout.addWidget(self.images_noon_btn)
-        self.images_cursor_btn = link_button("", self.show_images_at_cursor)
+        self.images_cursor_btn = quiet_button("", self.show_images_at_cursor)
         header_layout.addWidget(self.images_cursor_btn)
-        self.browse_btn = link_button("", self.browse_around_cursor)
+        self.browse_btn = quiet_button("", self.browse_around_cursor)
         self.browse_btn.setToolTip("Helioviewer's images an hour each side of the cursor, in the Helioviewer browser")
         header_layout.addWidget(self.browse_btn)
         images_layout.addWidget(self.images_header)

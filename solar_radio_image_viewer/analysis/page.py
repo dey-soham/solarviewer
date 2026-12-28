@@ -40,7 +40,7 @@ from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
 from ..ui.controls import Switch
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager
-from ..ui.widgets import ScrollPage, empty_note, empty_page, kicker, kicker_row, link_button, segmented
+from ..ui.widgets import ScrollPage, empty_note, empty_page, kicker, kicker_row, quiet_button, segmented
 from ..utils.saved_settings import saved
 from ..version import __version__
 from .measuring import NUMBERS, images
@@ -387,8 +387,7 @@ class Page(QWidget):
         block = QVBoxLayout()
         block.setSpacing(SPACE_S)
         head = QHBoxLayout()
-        self.region_button = link_button("Draw a region", self._draw_region)
-        self.region_button.setAutoDefault(False)
+        self.region_button = quiet_button("Draw a region", self._draw_region)
         self.region_button.setToolTip(self.region_tip)
         head.addWidget(kicker("Region"))
         head.addStretch()
