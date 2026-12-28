@@ -74,6 +74,10 @@ class Axis:
         """The same for "at 13:25:10", beside the title of the values there."""
         return f"at {self.text_of(place)}"
 
+    def title_of(self, place):
+        """And over the values at the pointer: "13:25:10 UTC"."""
+        return self.text_of(place)
+
     def mark(self, place):
         """Mark ``place`` (None: none), and say what each curve has there."""
         if place is None:
@@ -98,7 +102,7 @@ class Axis:
             (curve, np.nan if at is None else float(curve.values[at]), text)
             for (curve, at), text in zip(points, self.page.texts_of(points))
         ]
-        return Reading(self.x_of(place), self.text_of(place), lines)
+        return Reading(self.x_of(place), self.title_of(place), lines)
 
     def _clicked(self, x, point):
         """A click goes to the image of the point under it, or to the one
@@ -120,7 +124,13 @@ class TimeAxis(Axis):
 
     def __init__(self, page, plot):
         super().__init__(page, plot)
-        plot.part_chosen.connect(self.model.choose_part)
+        plot.part_chosen.connect(self._choose_part)
+
+    def _choose_part(self, part):
+        """The images of that part are chosen. Where there are none the plot goes back."""
+        if not self.model.choose_part(part):
+            moves = self.plot.moves
+            (moves.go_back if moves.has_before() else moves.show_whole)()
 
     def name(self):
         if not self.model.timed:
@@ -132,6 +142,12 @@ class TimeAxis(Axis):
 
     def said_at(self, place):
         return super().said_at(place) if self.model.timed else f"in image {self.text_of(place)}"
+
+    def title_of(self, place):
+        return self.title_at(self.x_of(place))
+
+    def title_at(self, x):
+        return f"{self.text_at(x)} UTC" if self.model.timed else f"Image {self.text_at(x)}"
 
     def nearest(self, x):
         """Of the images at the frequency on screen, in the time shown."""

@@ -15,7 +15,7 @@ from ..ui.plot_moves import PlotMoves
 from ..ui.plot_theme import follow_theme
 from ..ui.plot_window import PlotWindow
 from ..ui.styles import SPACE_L, themed
-from .spectra_common import unit_in, value_text
+from .spectra_common import unit_in, value_words
 from .spectra_figures import in_view, value_at
 from .spectrum_canvas import sample_labels
 
@@ -64,13 +64,10 @@ class ComparisonWindow(PlotWindow):
         if ti is None or fi is None:
             return ()
         when, frequency = sample_labels(self._times, self._freqs, ti, fi)
-        values = (
-            (title.split(",")[0], value_at(parts, x, y), unit_in(name)) for title, parts, _limits, name in self._pair
-        )
         return [
             ("", when, "UTC" if self._times is not None else ""),
             ("", *(frequency.split(" ") if self._freqs is not None else [frequency])),
-            *((name, value_text(value), unit) if value == value else (name, "no data") for name, value, unit in values),
+            *(value_words(title.split(",")[0], value_at(parts, x, y), unit_in(name)) for title, parts, _limits, name in self._pair),
         ]
 
     def save_figure(self):

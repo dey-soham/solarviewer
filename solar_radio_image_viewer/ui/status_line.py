@@ -147,6 +147,13 @@ class UnderPointer(QObject):
         else:
             self._line.show_line(self._how)
 
+    def follow(self, words):
+        """:meth:`say` them, or, without any, :meth:`leave`."""
+        if words:
+            self.say(words)
+        else:
+            self.leave()
+
     def leave(self):
         """The pointer is elsewhere: what was said can still be read, to write it down."""
         if self._words and not self._read_on.isActive():

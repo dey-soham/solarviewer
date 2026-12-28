@@ -530,7 +530,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             if self._both.isChecked() and not self._waits:
                 if self._table is None:  # (it was asked for, or there are fewer images now)
                     self._times.setChecked(True)
-                    say(self._pane, self._why_no_table)
+                    if self._steps:  # (without an image the page says why)
+                        say(self._pane, self._why_no_table)
                 self._arrange()
         if self._waits:
             self._wait_no_more()
@@ -1184,6 +1185,7 @@ class OverviewMixin:
     """
 
     _overview = None
+    overview_asked = 0  # how often it was, for who closes it later
 
     def overview_open(self):
         """Whether the overview is in the place of the canvas."""
@@ -1231,6 +1233,7 @@ class OverviewMixin:
             self._canvas_stack.currentChanged.connect(self._overview_came_or_went)
             for tool in self._tool_tips:  # (they work on the image)
                 tool.triggered.connect(lambda _on: self.close_overview())
+        self.overview_asked += 1
         self._canvas_stack.setCurrentWidget(self._overview)
         self._overview.begin()
 
