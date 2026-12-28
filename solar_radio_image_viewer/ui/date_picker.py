@@ -24,7 +24,7 @@ from .styles import (
     text_font,
     theme_manager,
 )
-from .widgets import link_button
+from .widgets import quiet_button
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 FIRST_YEAR = 1990  # before any of the archives
@@ -451,19 +451,21 @@ class DateTimePopup(Popover):
 
         foot = QHBoxLayout()
         foot.setContentsMargins(0, SPACE_XS, 0, 0)
-        foot.setSpacing(SPACE_S)
+        foot.setSpacing(0)
         self.time_edit = TimeEdit()
         utc = QLabel("UTC")
         utc.setObjectName("Label")
+        utc.setContentsMargins(SPACE_S, 0, 0, 0)
         for widget in (self.time_edit, utc):
             foot.addWidget(widget)
             widget.setVisible(with_time)
         foot.addStretch()
-        self.now_button = link_button(now_text, self._now)
+        self.now_button = quiet_button(now_text, self._now)
         self.now_button.setToolTip(now_tip)
         self.done_button = QPushButton("Done")
         self.done_button.setDefault(True)
         foot.addWidget(self.now_button)
+        foot.addSpacing(SPACE_XS)
         foot.addWidget(self.done_button)
         layout.addLayout(foot)
 
