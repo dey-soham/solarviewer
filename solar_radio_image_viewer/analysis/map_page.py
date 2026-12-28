@@ -133,7 +133,7 @@ class MapPage(Page):
         column.addLayout(colours)
 
     def _see_colormap(self, name):
-        """The map in the colours of ``name`` while one goes through the list."""
+        """The map in the colours of ``name``: chosen, or gone past in the list."""
         self.colormaps[self.kind] = name
         self.show_anew()
 
@@ -143,7 +143,6 @@ class MapPage(Page):
             if one == setting:
                 self.colormaps[kind] = name
         QSettings("SolarViewer", "SolarViewer").setValue(setting, name)
-        self.show_anew()
 
     def _range_typed(self):
         low, high = (edit.value() for edit in self.range_edits)

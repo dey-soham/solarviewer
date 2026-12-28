@@ -330,6 +330,8 @@ class PageHeader(_CanvasBar):
         row.addWidget(self.open_button)
         self.title = ShownTitle()
         self.title.clicked.connect(lambda: page.show_page("Info"))
+        self.title.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.title.customContextMenuRequested.connect(self._open_name_menu)
         row.addWidget(self.title)
         self.panes = ShownOnly()
         self.panes.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
@@ -428,6 +430,11 @@ class PageHeader(_CanvasBar):
         self.alone_button.setToolTip("Show this image alone")
 
     # ------------------------------------------------------------ its menus
+    def _open_name_menu(self, at):
+        """What one wants with the file of the image, at its name."""
+        self._page.player.stop()  # (it is of the image on screen)
+        self._page.active_pane.name_menu(self.title).popup(self.title.mapToGlobal(at))
+
     def _window(self):
         return self._page.window()
 
