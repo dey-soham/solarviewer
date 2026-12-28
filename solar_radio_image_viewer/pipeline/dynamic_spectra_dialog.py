@@ -4815,9 +4815,11 @@ class DynamicSpectraDialog(WorkWindow):
 
 def main():
     """The command createds."""
+    from ..crash_handler import look_after
     from ..ui.app import create_app
     from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command
+    from .launch import NAMES
 
     for key in ["QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"]:
         if key in os.environ:
@@ -4830,6 +4832,7 @@ def main():
     app = create_app(args.theme)
     dialog = DynamicSpectraDialog(theme=theme_manager.current_theme)
     dialog.show()
+    look_after(dialog, NAMES["create_dynamic_spectra"])
     close_on_interrupt(dialog)
     if args.data:  # (once the window shows what it was left with)
         QTimer.singleShot(0, lambda: dialog.take_data([os.path.abspath(typed_path(p)) for p in args.data]))
