@@ -1129,6 +1129,9 @@ class ImagePage(QWidget):
         self.remove_pane(pane)
         if len(self.panes) == 1:
             self.set_layout(1)
+            status = self.window().statusBar()
+            if status.currentMessage() == self._sync_said:
+                status.clearMessage()  # (it was of several images)
 
     def move_pane(self, start, end):
         """The pane that is at the place ``start`` among the panes goes to the place
