@@ -49,7 +49,6 @@ from PyQt5.QtWidgets import (
 )
 
 from .icons import draw_icon, set_icon
-from .popups import note
 from ..utils.saved_settings import saved
 from .styles import (
     CONTROL_HEIGHT,
@@ -535,6 +534,8 @@ class RestOfChoice(Choice):
 
     def offer(self, choices):
         """``choices``: the name of each, and in a few words what it is."""
+        from .popups import note  # (which is made of these controls)
+
         menu, self._names, self._at = self.menu(), [name for name, _what in choices], -1
         menu.clear()
         for number, (name, what) in enumerate(choices):
