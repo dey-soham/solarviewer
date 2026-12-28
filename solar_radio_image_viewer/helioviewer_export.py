@@ -1,34 +1,40 @@
 """
-Saving from Images of the Sun (Helioviewer): the current frame, the animation as
-MP4 or GIF, the frames as PNG files, the science-data script and the
-Helioviewer link. Every file written gets a JSON sidecar that says exactly
-which archive images it holds and how they were asked for.
+Saving from Images of the Sun (Helioviewer): the picture shown, the movie as MP4
+or GIF, its images as PNG files, the science-data script and the Helioviewer
+link. Every file written gets a JSON sidecar that says exactly which archive
+images it holds and how they were asked for.
 
 Everything shown, named or written uses a frame's **observed** time, the
 archive's own, never the grid time asked for. A difference is the one the
 window shows, also where the frame it subtracts is not among those exported.
-Outcomes go through the window's ``say()`` line with a "Show in folder" link.
+Files are written in the background, the window being usable meanwhile, and
+what came of them goes through its ``say()``, with "Show in folder".
 """
 
 import dataclasses
 import json
 import logging
 import os
+import shutil
 import threading
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 
 from PyQt5.QtCore import QSettings, Qt, QRect
 from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QPen
 from PyQt5.QtWidgets import (
     QApplication,
+    QCheckBox,
+    QComboBox,
     QDialog,
     QFileDialog,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMenu,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -37,20 +43,22 @@ from .helioviewer_data import frame_before
 from .helioviewer_timeline import Playback
 from .ui.app import SETTINGS
 from .ui.busy import busy
-from .ui.controls import Switch
-from .ui.errors import show_error
+from .ui.errors import ask
 from .ui.geometry import fit_to_screen
 from .ui.messages import toast
-from .ui.saving import ask_save_path, show_in_folder
-from .ui.styles import MONO_FAMILY, SPACE_S
-from .ui.widgets import button_bar, dialog_layout, kicker, segmented
+from .ui.saving import ask_save_path, remember_folder, save_folder, why_not_written
+from .ui.styles import CONTROL_HEIGHT, MONO_FAMILY, SPACE_L
+from .ui.widgets import ElidedLabel, button_bar, dialog_layout, segmented
+from .ui.work_window import Rows
 from .utils.saved_settings import saved
 from .utils.whole_files import whole_file
 from .version import __version__
-from .video.ui.progress import Job, run_with_dialog
+from .video.ui.progress import Job
 
 logger = logging.getLogger(__name__)
 
+# What an export writes and which images it takes, as the settings and the
+# sidecars name them; the window has its own words for them
 KINDS = ("MP4", "GIF", "PNG frames")
 RANGES = ("All", "Band zoom", "Cursor to end")
 FPS_CHOICES = Playback.FPS  # the playback's rates, so the dialog's prefilled speed is one of them
@@ -63,13 +71,31 @@ COORDINATES_NOTE = (
 )
 NOT_HELIOVIEWER = "Not from Helioviewer: the OVRO-LWA movie has no archive images behind it"
 ON_ITS_WAY = "Another image is being fetched: wait for it, or stop it"
+NO_IMAGE = "There is no image yet"
 LAZY_KEPT = 2  # frame images an export keeps decoded at once, besides the base of a difference
-SHOWN = "PNG image as shown (*.png)"  # Save frame's choices, when the window draws or subtracts anything
-PLAIN = "PNG image of the archive's frame alone (*.png)"
+SHOWN = "PNG, the picture as it is shown (*.png)"  # what a picture can be, when the window draws or subtracts anything
+PLAIN = "PNG, the archive's image alone (*.png)"
+SAVING_ENDS = "Finishing the file"  # said when all images are in it
 
 
 class _Stop(Exception):
-    """The export was cancelled."""
+    """What was going on has been stopped."""
+
+
+class NotSaved(Exception):
+    """A file could not be written: why, in plain words that end a sentence."""
+
+
+@contextmanager
+def _writing(path):
+    """What goes wrong while ``path`` is written is said in plain words."""
+    try:
+        yield
+    except _Stop:
+        raise
+    except Exception as e:
+        logger.warning("Could not write %s: %r", path, e)
+        raise NotSaved(why_not_written(e, path)) from e
 
 
 # ---------------------------------------------------------------- names and stamps
@@ -187,7 +213,7 @@ def fetch_ids(frames, progress=None, cancelled=None):
         if cancelled is not None and cancelled():
             return "image ids: incomplete, the export was cancelled while looking them up"
         if progress is not None:
-            progress(f"Looking up image ids: {number:,} of {len(missing):,}", number, len(missing))
+            progress("Noting the source of each image", number, len(missing))
         try:
             found = hv.closest(source_id, observed)
         except Exception as e:
@@ -351,10 +377,10 @@ def _file_path(frame, frames=()):
 def _read_frame_file(frame, frames=()):
     path = _file_path(frame, frames)
     if not path:
-        raise Exception(f"The frame of {frame.observed:%H:%M:%S} UTC is no longer on disk")
+        raise Exception(f"the image of {frame.observed:%H:%M:%S} UTC is no longer on this computer")
     image = QImage(path)
     if image.isNull():
-        raise Exception(f"The cached frame {os.path.basename(path)} could not be read")
+        raise Exception(f"the image of {frame.observed:%H:%M:%S} UTC could not be read from {os.path.basename(path)}")
     return image
 
 
@@ -395,7 +421,7 @@ def write_gif(images, stamps, refs, file_path, duration_ms, progress, cancelled,
     try:
         from PIL import Image
     except ImportError:
-        raise Exception("Pillow is needed to write a GIF. Install it with: pip install Pillow")
+        raise Exception("Pillow is needed for a GIF: pip install Pillow gets it")
 
     total = len(images)
     rows = composed_frames(images, frames, stamps, refs, overlay)
@@ -406,14 +432,14 @@ def write_gif(images, stamps, refs, file_path, duration_ms, progress, cancelled,
         for number, frame in enumerate(rows, 2):
             if cancelled():
                 raise _Stop()
-            progress(f"Encoding frame {number:,} of {total:,}", number, total)
+            progress("", number, total)
             yield Image.fromarray(frame)
-        progress("Writing the GIF file…")
+        progress(SAVING_ENDS)
 
-    partial = _partial_path(file_path)
+    unfinished = _partial_path(file_path)
     try:
         Image.fromarray(next(rows)).save(
-            partial,
+            unfinished,
             format="GIF",
             save_all=True,
             append_images=later_frames(),
@@ -422,10 +448,10 @@ def write_gif(images, stamps, refs, file_path, duration_ms, progress, cancelled,
         )
         if cancelled():
             raise _Stop()
-        os.replace(partial, file_path)
+        os.replace(unfinished, file_path)
     finally:
-        if os.path.exists(partial):
-            os.remove(partial)
+        if os.path.exists(unfinished):
+            os.remove(unfinished)
 
 
 def write_mp4(images, stamps, refs, file_path, fps, progress, cancelled, frames=(), overlay=None):
@@ -434,10 +460,9 @@ def write_mp4(images, stamps, refs, file_path, fps, progress, cancelled, frames=
     import imageio
 
     total = len(images)
-    progress("Starting the encoder…")
-    partial = _partial_path(file_path)
+    unfinished = _partial_path(file_path)
     out = imageio.get_writer(
-        partial,
+        unfinished,
         format="FFMPEG",
         fps=fps,
         codec="libx264",
@@ -451,25 +476,25 @@ def write_mp4(images, stamps, refs, file_path, fps, progress, cancelled, frames=
             for number, arr in enumerate(composed_frames(images, frames, stamps, refs, overlay), 1):
                 if cancelled():
                     raise _Stop()
-                progress(f"Encoding frame {number:,} of {total:,}", number, total)
+                progress("", number, total)
                 height, width = arr.shape[:2]
                 # H.264 (yuv420p) needs even sizes
                 out.append_data(arr[: height - height % 2, : width - width % 2])
-            progress("Finishing the video file…")
+            progress(SAVING_ENDS)
         finally:
             out.close()
         if cancelled():
             raise _Stop()
-        os.replace(partial, file_path)
+        os.replace(unfinished, file_path)
     finally:
-        if os.path.exists(partial):
-            os.remove(partial)
+        if os.path.exists(unfinished):
+            os.remove(unfinished)
 
 
 def write_frames(images, stamps, refs, folder, names, progress, cancelled, frames=(), overlay=None):
     """Write the frames as PNG files ``names`` in ``folder``, composed as
-    the animation would be. Cancelled, the files so far stay. Returns the
-    names written."""
+    the movie would be. Stopped, the files so far stay. Returns the names
+    written."""
     from PIL import Image
 
     written = []
@@ -478,18 +503,18 @@ def write_frames(images, stamps, refs, folder, names, progress, cancelled, frame
         with whole_file(os.path.join(folder, name)) as unfinished:
             Image.fromarray(arr).save(unfinished, format="PNG")
         written.append(name)
-        progress(f"Saving frames: {number:,} of {total:,}", number, total)
+        progress("", number, total)
         if cancelled():  # (after the frame: a composed frame is kept, not thrown away)
             break
     return written
 
 
-# ---------------------------------------------------------------- the dialog
+# ---------------------------------------------------------------- what is asked before
 
 
 @dataclasses.dataclass
 class ExportSettings:
-    """What the export dialog was told."""
+    """What the window that asks was told."""
 
     kind: str = "MP4"  # MP4, GIF, PNG frames
     fps: int = 4
@@ -532,113 +557,147 @@ def remember_settings(settings):
     store.setValue("helioviewer/export/range", settings.which)
 
 
-def _switch(text, on, enabled=True, tip=""):
-    box = Switch(text)
-    box.setChecked(bool(on) and enabled)
-    box.setEnabled(enabled)
-    if tip:
-        box.setToolTip(tip)
-    return box
+FORMATS = (  # as KINDS: what each is called, and what it is for
+    ("MP4", "A video, for talks and web pages"),
+    ("GIF", "Plays where a video cannot, but is far larger"),
+    ("Pictures", "A PNG file for each image, in a folder of their own"),
+)
+
+
+def _lasts(seconds):
+    """How long a movie is: "25 s", "2 min 5 s"."""
+    if seconds < 120:
+        return f"{seconds:.3g} s"
+    minutes, rest = divmod(round(seconds), 60)
+    return f"{minutes} min {rest} s" if rest else f"{minutes} min"
 
 
 class ExportDialog(QDialog):
-    """One dialog for every export: the format, the speed, what is drawn
-    on the frames, and which frames. ``candidates`` maps each of ``RANGES``
-    to the frames it would export (a range with none is left out);
-    ``diff_mode`` is the window's difference mode ("None" for none, then
-    ``no_difference`` says why) and ``has_overlays`` whether it can draw its
-    overlays on a frame."""
+    """How images are to be saved: as what, how fast, which of them, and with
+    what on them. ``candidates`` maps each of ``RANGES`` to the images it would
+    take (one that takes none, or all of them again, is not offered);
+    ``diff_mode`` is the window's difference mode ("None" for none; with
+    ``no_difference`` there is one, which cannot be saved for that reason),
+    ``has_overlays`` whether it can draw its overlays on an image, ``zoomed``
+    whether it shows a part of its timeline, and ``name`` what the images show."""
 
-    def __init__(self, parent, candidates, settings, diff_mode="None", has_overlays=False, zoomed=False, no_difference="No difference is on in the window"):
+    WIDE = 440
+
+    def __init__(self, parent, candidates, settings, diff_mode="None", has_overlays=False, zoomed=False, no_difference="", name=""):
         super().__init__(parent)
-        self.setWindowTitle("Export")
         self.setWindowModality(Qt.WindowModal)
-        self.candidates = candidates
-        self.ranges = [name for name in RANGES if candidates.get(name) and (name != "Band zoom" or zoomed)]
-        if not self.ranges:
-            self.ranges = ["All"]
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.candidates, self.name = candidates, name
+        every = len(candidates.get("All", []))
+        self.ranges = ["All"] + [
+            key for key in RANGES[1:] if 0 < len(candidates.get(key, [])) < every and (key != "Band zoom" or zoomed)
+        ]
         layout = dialog_layout(self)
-
-        layout.addWidget(kicker("Format"))
-        self.kind = segmented(list(KINDS))
-        self.kind.setToolTip("MP4 for talks and the web, GIF where a video cannot go (256 colours), PNG frames for a folder of images")
-        self.kind.choose(KINDS.index(settings.kind) if settings.kind in KINDS else 0)
-        layout.addWidget(self.kind)
-
-        speed = QHBoxLayout()
-        speed.setSpacing(SPACE_S)
-        self.speed_label = QLabel("Speed")
-        speed.addWidget(self.speed_label)
-        self.fps = segmented([f"{n} fps" for n in FPS_CHOICES])
-        self.fps.choose(FPS_CHOICES.index(settings.fps) if settings.fps in FPS_CHOICES else 2)
-        speed.addWidget(self.fps)
-        speed.addStretch()
-        layout.addLayout(speed)
-
-        layout.addWidget(kicker("On the frames"))
-        switches = QWidget()
-        column = QVBoxLayout(switches)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(SPACE_S)
-        self.stamp = _switch("Time stamp", settings.stamp, tip="The instrument and the observed time, UTC, in monospace at the bottom left")
-        self.overlays = _switch(
-            "Overlays as shown", settings.overlays, has_overlays,
-            "The limb, axes, events and radio field as the window draws them" if has_overlays else "The window has no overlays on",
-        )
-        diff_on = diff_mode in DIFF_MODES and diff_mode != "None"
-        self.difference = _switch(
-            f"Apply difference ({diff_mode})" if diff_on else "Apply difference", settings.difference, diff_on,
-            "Each frame minus the one the window subtracts from it" if diff_on else no_difference,
-        )
-        for box in (self.stamp, self.overlays, self.difference):
-            column.addWidget(box)
-        layout.addWidget(switches)
-
-        layout.addWidget(kicker("Frames"))
-        self.which = segmented(self.ranges)
-        self.which.setToolTip("The frames that are in; Band zoom takes those of the part of the time band shown")
-        self.which.choose(self.ranges.index(settings.which) if settings.which in self.ranges else 0)
-        layout.addWidget(self.which)
-        self.count = QLabel()
-        self.count.setObjectName("Hint")
+        layout.setSpacing(SPACE_L)
+        self.count = ElidedLabel(role="Label")
         layout.addWidget(self.count)
 
-        box, self.buttons = button_bar(primary=("Export", self.accept), secondary=("Cancel", self.reject), parent=self)
-        layout.addWidget(box)
+        rows = self.rows = Rows()
+        self.kind = segmented([words for words, _about in FORMATS], stretch=True)
+        self.kind.choose(KINDS.index(settings.kind) if settings.kind in KINDS else 0)
+        self.about = QLabel()
+        self.about.setObjectName("Caption")
+        rows.add("Format", self.kind, note=self.about)
+        self.fps = QComboBox()
+        for rate in FPS_CHOICES:
+            self.fps.addItem(f"{rate} image{'s' if rate > 1 else ''} a second", rate)
+        self.fps.setCurrentIndex(FPS_CHOICES.index(settings.fps) if settings.fps in FPS_CHOICES else 2)
+        self.fps.setToolTip("At first the speed that the window plays at")
+        self.speed_label = rows.add("Speed", self.fps)
+        self.which = QComboBox()
+        for key in self.ranges:
+            self.which.addItem(self._range_words(key), key)
+        self.which.setCurrentIndex(max(0, self.which.findData(settings.which)))
+        rows.add("Images", self.which)
+
+        diff_on = diff_mode in DIFF_MODES and diff_mode != "None"
+        self.stamp = self._box("Name and time", "The instrument and the time of each image, UTC, at the bottom left", settings.stamp)
+        self.overlays = self._box("What is drawn on the picture", "The lines and marks that are on in the window", settings.overlays, has_overlays)
+        self.difference = self._box(
+            "The difference that is shown", no_difference or "Each image minus the one that the window subtracts from it", settings.difference, diff_on
+        )
+        self.overlays.setVisible(has_overlays)
+        self.difference.setVisible(diff_on or bool(no_difference))
+        with_them = QWidget()
+        lines = QGridLayout(with_them)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(0)
+        for line, box in enumerate((self.stamp, self.overlays, self.difference)):
+            lines.addWidget(box, line, 0)
+            lines.setRowMinimumHeight(line, 0 if box.isHidden() else CONTROL_HEIGHT)
+        label = rows.add("With", with_them)
+        label.setMinimumHeight(CONTROL_HEIGHT)
+        rows.setAlignment(label, Qt.AlignTop)
+        layout.addLayout(rows)
+        layout.addStretch()
+
+        foot = QHBoxLayout()
+        self.will = ElidedLabel(role="Label", mode=Qt.ElideRight)
+        foot.addWidget(self.will, 1)
+        box, buttons = button_bar(primary=("Save movie…", self.accept), secondary=("Cancel", self.reject), parent=self)
+        self.save_button, = (button for words, button in buttons.items() if words != "Cancel")
+        foot.addWidget(box)
+        layout.addLayout(foot)
+        fit_to_screen(self, self.WIDE, self.sizeHint().height())  # (with all its rows)
         self.kind.chosen.connect(lambda _i: self._refresh())
-        self.which.chosen.connect(lambda _i: self._refresh())
+        for box in (self.fps, self.which):
+            box.currentIndexChanged.connect(lambda _i: self._refresh())
         self._refresh()
-        fit_to_screen(self, 440, self.sizeHint().height())
+
+    @staticmethod
+    def _box(words, tip, on, there=True):
+        box = QCheckBox(words)
+        box.setToolTip(tip)
+        box.setEnabled(there)
+        box.setChecked(there and bool(on))
+        return box
+
+    def _range_words(self, key):
+        number = len(self.candidates.get(key, []))
+        if key == "All":
+            return f"All {number:,}"
+        the = f"The {number:,}" if number > 1 else "The one"
+        return f"{the} on the part of the timeline shown" if key == "Band zoom" else f"{the} from the image shown on"
 
     def frames(self):
-        """The frames the chosen range exports."""
-        return list(self.candidates.get(self.which.text(), []))
+        """The images the chosen range takes."""
+        return list(self.candidates.get(self.which.currentData(), []))
 
     def _refresh(self):
-        frames = self.frames()
-        animation = self.kind.text() != "PNG frames"
-        self.fps.setEnabled(animation)
-        self.speed_label.setEnabled(animation)
-        self.fps.setToolTip("Frames a second: at first the speed the window plays at" if animation else "A folder of images has no speed")
-        if not frames:
-            text = "No frame has loaded yet"
-        elif len(frames) == 1:
-            text = f"1 frame · {frames[0].observed:%H:%M:%S} UTC"
-        else:
-            text = f"{len(frames):,} frames · {frames[0].observed:%H:%M:%S}–{frames[-1].observed:%H:%M:%S} UTC"
-        if animation and len(frames) < 2:
-            text += " · an animation needs at least 2"
-        self.count.setText(text)
-        self.buttons["Export"].setEnabled(bool(frames) and (not animation or len(frames) >= 2))
+        kind, frames = KINDS[self.kind.index()], self.frames()
+        moves, number = kind != "PNG frames", len(frames)
+        words = "Save movie" if moves else "Save pictures"
+        self.setWindowTitle(words)
+        self.save_button.setText(f"{words}…")
+        self.about.setText(FORMATS[self.kind.index()][1])
+        self.rows.show_row(self.speed_label, moves)
+        times = [f"{frames[at].observed:%H:%M:%S}" for at in ((0, -1) if number > 1 else (0,) if frames else ())]
+        self.count.setFullText(" · ".join(filter(None, [
+            self.name, f"{number:,} image{'' if number == 1 else 's'}", f"{'–'.join(times)} UTC" if times else "",
+        ])))
+        enough = number > 1 or (number == 1 and not moves)
+        self.save_button.setEnabled(enough)
+        self.will.setFullText(self._what_comes(frames, moves) if enough else "A movie needs two images at least")
+
+    def _what_comes(self, frames, moves):
+        """What will be there afterwards, in a few words."""
+        size = f"{frames[0].width} × {frames[0].height} pixels" if frames[0].width else ""
+        first = _lasts(len(frames) / self.fps.currentData()) if moves else f"{len(frames):,} file{'' if len(frames) == 1 else 's'}"
+        return ", ".join(filter(None, [first, size]))
 
     def settings(self):
         return ExportSettings(
-            kind=self.kind.text(),
-            fps=FPS_CHOICES[self.fps.index()],
+            kind=KINDS[self.kind.index()],
+            fps=self.fps.currentData(),
             stamp=self.stamp.isChecked(),
             overlays=self.overlays.isChecked() and self.overlays.isEnabled(),
             difference=self.difference.isChecked() and self.difference.isEnabled(),
-            which=self.which.text(),
+            which=self.which.currentData(),
         )
 
     @classmethod
@@ -656,9 +715,17 @@ class ExportDialog(QDialog):
 # ---------------------------------------------------------------- the mixin
 
 
+@dataclasses.dataclass
+class _Work:
+    """What goes on in the background for a window."""
+
+    stopped: threading.Event
+    writes: str  # what it writes for the user ("a movie"), "" for a fetch that can be left alone
+
+
 class HelioviewerExportMixin:
-    """Saves frames and animations from the browser, and hands frames to
-    the viewer. Mixed into the browser window; relies on its attributes via
+    """Saves images and movies from the browser, and hands images to the
+    viewer. Mixed into the browser window; relies on its attributes via
     ``self``.
 
     Host interface (what the window must provide):
@@ -674,9 +741,9 @@ class HelioviewerExportMixin:
     ``instrument_name()`` → the instrument whose archive images they are, for
         "Use in viewer" (optional; what the frames show is a composite when
         a second layer is on)
-    ``say(text, link=None)``
-        The window's note line; ``link`` is ``(label, callable)`` for a link
-        after the text ("Show in folder").
+    ``say(text, path="")``
+        A note of the window; with the ``path`` of a file it is about, which is
+        shown, with "Show in folder".
     ``diff_mode()`` → "None" | "Running" | "Base" and ``diff_base()`` → index
         (optional; no difference without them)
     ``band_zoom()`` → ``(start, end)`` naive UTC or None
@@ -693,25 +760,125 @@ class HelioviewerExportMixin:
     ``frames_are_helioviewer()`` → False when the frames shown are another
         archive's (OVRO-LWA's movie): no link, no FITS, no script (optional)
     ``opener()`` → the widget the window was opened from, or the viewer's
-        main window: where "Use in viewer" puts a frame (optional)
+        main window: where its image is put (optional)
     ``original_side()`` → how many pixels across the archive's images of the
         instrument are (optional; None when that is not known)
-    ``_close_after_export`` and ``close()``
-        The window's close deferred until an export's dialog has gone.
-    ``begin_job(key, text, stop)``, ``end_job(key)``
-        What is said while a FITS file comes, with its Stop.
-    ``fits_failed(what, error, again)``, ``fits_changed()``
-        It did not come; it is on its way, or no longer.
+    ``begin_job(key, text, stop)``, ``update_job(key, text, done, total)``, ``end_job(key)``
+        What is said while something is written or fetched, with its Stop.
+    ``work_changed()``
+        Something of that has begun, or is over: ``still_saving``,
+        ``fetching_fits``.
+    ``did_not_come(what, error, again)``, ``not_saved(what, why, again)``
+        What a server did not give, and what could not be written; ``again()``
+        tries once more.
+    ``close()``
+        Called once what was stopped by ``may_close`` has ended.
 
     What the window calls: ``save_current_frame`` (Ctrl+S), ``export_animation``
     (Ctrl+E), ``batch_download`` (the same, PNG frames first),
     ``copy_helioviewer_link``, ``science_data_script``, ``save_menu_of_frames()``
     (the QMenu of its "Save") and ``use_in_viewer_menu()`` (that of the button
-    that puts the frame into the viewer).
+    that puts the frame into the viewer); and as it closes ``may_close()``,
+    ``leave_work()``.
     """
 
     _use_menu = _save_menu = None
-    fetching_fits = False  # a FITS file is on its way
+    _closes_after = False  # the window closes once nothing is written any more
+
+    # --- what goes on in the background
+
+    @property
+    def under_way(self):
+        """What goes on, a _Work each, by the key of its job."""
+        return self.__dict__.setdefault("_under_way", {})
+
+    @property
+    def fetching_fits(self):
+        """Whether a FITS file is on its way."""
+        return "fits" in self.under_way
+
+    def still_saving(self):
+        """Why no other movie can be saved now, "" if one can: a movie and a
+        folder of pictures take turns, as each keeps the computer busy."""
+        work = self.under_way.get("movie")
+        return f"Still saving {work.writes}: wait for it, or stop it" if work is not None else ""
+
+    def _at_work(self, key, text, work, over, writes=""):
+        """Run ``work(progress, stopped)`` on a thread: a job of the window that
+        says ``text``, or what ``progress(text, done, total)`` does, with a Stop.
+        Then ``over(result, error)``, both None if ``work`` was stopped. The end
+        of what ``writes`` something is waited for, so that no half of a file is
+        left; anything else is let go at once (a server can take half a minute
+        not to answer), and ``over`` is not told what it says then."""
+        mine = _Work(threading.Event(), writes)
+
+        def run(progress):
+            try:
+                return work(progress, mine.stopped.is_set), None
+            except _Stop:
+                return None, None
+            except Exception as e:
+                logger.warning("%s: %r", text, e)
+                return None, e
+
+        def end(result, error):
+            del self.under_way[key]
+            self.end_job(key)
+            self.work_changed()
+            if not self._closes_after:
+                over(result, error)
+            elif self._nothing_written():
+                self.close()
+
+        def ended(outcome):
+            if self.under_way.get(key) is mine:
+                end(*outcome)
+
+        def say(words, done, total):
+            if self.under_way.get(key) is mine:
+                self.update_job(key, words or text, done, total)
+
+        def stop():
+            mine.stopped.set()
+            if not writes:
+                end(None, None)
+
+        job = Job(run)
+        job.done.connect(ended)
+        job.progress.connect(say)
+        self.under_way[key] = mine
+        self.begin_job(key, text, stop)
+        self.work_changed()
+        job.start()
+
+    def _nothing_written(self):
+        return not any(work.writes for work in self.under_way.values())
+
+    def work_to_stop(self):
+        """What closing the window stops, for SolarViewer to ask about as it
+        closes (not a fetch: nothing is lost with that)."""
+        written = [work.writes for work in self.under_way.values() if work.writes and not work.stopped.is_set()]
+        return f"Images of the Sun is still saving {' and '.join(written)}" if written else ""
+
+    def stop_work(self):
+        """Stop all that goes on, without a question."""
+        for work in self.under_way.values():
+            work.stopped.set()
+
+    def may_close(self):
+        """Whether the window may close now. While something is written it asks
+        first, stops that, and closes by itself when it has ended."""
+        if self.work_to_stop():
+            if not ask(self, "Stop and close?", f"{self.work_to_stop()}.", "Stop and close", "Keep it open"):
+                return False
+            self.stop_work()
+        self._closes_after = not self._nothing_written()
+        return not self._closes_after
+
+    def leave_work(self):
+        """The window closes: what still comes is for nobody."""
+        self.stop_work()
+        self.under_way.clear()
 
     # --- what the host has
 
@@ -744,7 +911,7 @@ class HelioviewerExportMixin:
         if mode == "Base":
             frames, base = self._frames(), int(self._host("diff_base", 0) or 0)
             if not 0 <= base < len(frames) or not self._has_image(frames[base], frames):
-                return "None", "The base frame has no image yet"
+                return "None", "The image that is subtracted has not come yet"
         return (mode, "") if mode in DIFF_MODES else ("None", "")
 
     def _references(self, frames, diff_mode):
@@ -778,14 +945,16 @@ class HelioviewerExportMixin:
             used = {ref for ref in refs if ref is not None}
             pinned = used.pop() if len(used) == 1 else None  # (a base, asked for by every frame)
         ready = {}
-        with busy(f"Preparing {len(frames):,} frame{'s' if len(frames) != 1 else ''}…", self):
+        with busy(f"Preparing {len(frames):,} image{'s' if len(frames) != 1 else ''}…", self):
             for i, frame in enumerate(wanted):
                 if _file_path(frame, every) is None:
                     ready[i] = self._image_of(frame, every).toImage()
         return LazyImages(frames, ready, pinned=pinned, context=every, extra=wanted[len(frames):]), refs
 
-    def _sidecar(self, kind, path, frames, **kwargs):
-        return sidecar(kind, path, frames, self._name(), images=self._host("images_note"), **kwargs)
+    def _sidecar(self):
+        """``sidecar`` of what the window shows now: it may show something else
+        when the file has been written."""
+        return partial(sidecar, source=self._name(), images=self._host("images_note"))
 
     def _stamp(self, frame):
         note = ""
@@ -833,19 +1002,18 @@ class HelioviewerExportMixin:
 
     def _no_image(self):
         """Why the frame shown gives nothing to save or to open."""
-        return "This frame has no image" if self._frames() else "Load a frame first"
+        return "This image has not come yet" if self._frames() else NO_IMAGE
 
-    def _said(self, text, path=None):
-        """``say`` the outcome, with "Show in folder" when there is a file."""
-        link = ("Show in folder", lambda p=path: show_in_folder(p)) if path else None
-        self.say(text, link)
-
-    def _after_job(self):
-        """Whether a close was asked for during the job (and done now)."""
-        if getattr(self, "_close_after_export", False):
-            self.close()
-            return True
-        return False
+    def _saved(self, what, path, again, result, error):
+        """Say what came of saving ``what`` ("movie") as ``path``."""
+        if isinstance(error, NotSaved):
+            self.not_saved(what, str(error), again)
+        elif error is not None:
+            self.did_not_come(f"The {what}", error, again)
+        elif result is None:
+            self.say(f"Stopped: the {what} was not saved")
+        else:
+            self.say(f"{what[0].upper()}{what[1:]} saved", path=path)
 
     # --- the actions
 
@@ -862,39 +1030,40 @@ class HelioviewerExportMixin:
         painter = self._host("overlay_painter")
         drawn = painter is not None or subtracted[0] is not None
         default_name = f"{self._stem()}_{name_time(frame.observed)}.png"
-        file_path, chosen = ask_save_path(self, "Save frame", default_name, f"{SHOWN};;{PLAIN}" if drawn else "PNG image (*.png)", ".png")
+        file_path, chosen = ask_save_path(self, "Save picture", default_name, f"{SHOWN};;{PLAIN}" if drawn else "PNG image (*.png)", ".png")
         if not file_path:
+            return
+        key = f"picture {file_path}"  # (several at a time: each is quick, but Helioviewer can take a while to say what it is of)
+        if key in self.under_way:
+            self.say(f"{os.path.basename(file_path)} is still being saved")
             return
         if chosen == PLAIN:
             subtracted, painter = [None], None
         difference = subtracted[0] is not None  # (else there is no picture of one: the frame itself is saved)
         images, refs = self._images([frame], subtracted if difference else None)
         export = {"overlays": painter is not None, "difference": difference}
+        record = self._sidecar()
 
-        def work(progress, cancelled):
-            progress(f"Saving {os.path.basename(file_path)}…")
-            write_frames(images, [""], refs, os.path.dirname(file_path), [os.path.basename(file_path)], lambda *a: None, lambda: False, [frame], painter)
-            note = fetch_ids([frame], progress, cancelled)
-            write_sidecar(file_path, self._sidecar("png", file_path, [frame], export=export, subtracted=subtracted if difference else None, note=note))
+        def work(progress, stopped):
+            with _writing(file_path):
+                write_frames(images, [""], refs, os.path.dirname(file_path), [os.path.basename(file_path)], lambda *a: None, lambda: False, [frame], painter)
+            note = fetch_ids([frame], progress, stopped)
+            with _writing(file_path):
+                write_sidecar(file_path, record("png", file_path, [frame], export=export, subtracted=subtracted if difference else None, note=note))
             return file_path
 
-        outcome = run_with_dialog(self, "Saving the frame", "Saving the frame…", work)
-        if self._after_job():
-            return
-        if outcome.error:
-            show_error(self, "Could not save the frame", "The image could not be saved. Check the path and its permissions.", outcome.error)
-        elif outcome.result:
-            self._said(f"Saved {os.path.basename(file_path)}", file_path)
+        self._at_work(key, "Saving the picture", work, partial(self._saved, "picture", file_path, self.save_current_frame), writes="a picture")
 
     def batch_download(self):
         """Every frame as a PNG file: the export dialog, PNG frames first."""
         self.export_animation(kind="PNG frames")
 
     def export_animation(self, kind=None):
-        """Export the frames as an MP4, a GIF or PNG files, as the dialog says."""
+        """Save the frames as an MP4, a GIF or PNG files, as the dialog says."""
         candidates = self.export_candidates()
-        if not candidates["All"]:
-            self.say("No frame has loaded yet")
+        why_not = self.still_saving() or ("" if candidates["All"] else NO_IMAGE)
+        if why_not:
+            self.say(why_not)
             return
         before = remembered_settings(self._host("fps"))
         asked = dataclasses.replace(before, kind=kind) if kind in KINDS else before
@@ -902,7 +1071,8 @@ class HelioviewerExportMixin:
         painter = self._host("overlay_painter")
         reason = {"no_difference": why_none} if why_none else {}
         settings, frames = ExportDialog.ask(
-            self, candidates, asked, diff_mode=diff_mode, has_overlays=painter is not None, zoomed=bool(self._host("band_zoom")), **reason
+            self, candidates, asked, diff_mode=diff_mode, has_overlays=painter is not None, zoomed=bool(self._host("band_zoom")),
+            name=self._name(), **reason
         )
         if settings is None:
             return
@@ -927,60 +1097,60 @@ class HelioviewerExportMixin:
         ext = settings.kind.lower()
         default_name = f"{self._stem()}_{range_name(frames)}.{ext}"
         file_filter = "GIF image (*.gif)" if ext == "gif" else "MP4 video (*.mp4)"
-        file_path, _ = ask_save_path(self, "Export animation", default_name, file_filter, f".{ext}")  # (the encoder goes by it)
+        file_path, _ = ask_save_path(self, "Save movie", default_name, file_filter, f".{ext}")  # (the encoder goes by it)
         if not file_path:
             return
-        images, refs, stamps, record = self._prepare(settings, frames, diff_mode)
+        images, refs, stamps, made = self._prepare(settings, frames, diff_mode)
+        record = self._sidecar()
 
-        def work(progress, cancelled):
-            if ext == "gif":
-                write_gif(images, stamps, refs, file_path, int(1000 / settings.fps), progress, cancelled, frames, painter)
-            else:
-                write_mp4(images, stamps, refs, file_path, float(settings.fps), progress, cancelled, frames, painter)
-            note = fetch_ids(frames, progress, cancelled)
-            write_sidecar(file_path, self._sidecar(ext, file_path, frames, note=note, **record))
+        def work(progress, stopped):
+            with _writing(file_path):
+                if ext == "gif":
+                    write_gif(images, stamps, refs, file_path, int(1000 / settings.fps), progress, stopped, frames, painter)
+                else:
+                    write_mp4(images, stamps, refs, file_path, float(settings.fps), progress, stopped, frames, painter)
+            note = fetch_ids(frames, progress, stopped)
+            with _writing(file_path):
+                write_sidecar(file_path, record(ext, file_path, frames, note=note, **made))
             return file_path
 
-        outcome = run_with_dialog(self, "Exporting animation", "Exporting animation…", work)
-        if self._after_job():
-            return
-        if outcome.cancelled and not outcome.result:
-            self.say("Export cancelled")
-        elif outcome.error:
-            show_error(self, "Could not export the animation", "The animation could not be written. Check the path and the free disk space.", outcome.error)
-        else:
-            self._said(f"Exported {len(frames):,} frames to {os.path.basename(file_path)}", file_path)
+        again = partial(self._export_movie, settings, frames, painter, diff_mode)
+        self._at_work("movie", "Saving the movie", work, partial(self._saved, "movie", file_path, again), writes="a movie")
 
     def _export_frames_to_folder(self, settings, frames, painter, diff_mode):
-        dir_path = QFileDialog.getExistingDirectory(self, "Choose a folder for the frames")
+        dir_path = QFileDialog.getExistingDirectory(self, "Where the folder of pictures goes", save_folder())
         if not dir_path:
             return
         name = f"{self._stem()}_{range_name(frames)}"
+        remember_folder(os.path.join(dir_path, name))
+        again = partial(self._export_frames_to_folder, settings, frames, painter, diff_mode)
         try:
             folder = new_folder(dir_path, name)
         except OSError as e:
-            show_error(self, "Could not create the folder", f"The folder {name} could not be created in:\n{dir_path}", e)
+            self.not_saved("pictures", why_not_written(e, os.path.join(dir_path, name)), again)
             return
-        images, refs, stamps, record = self._prepare(settings, frames, diff_mode)
-        names = frame_files(self._stem(), frames)
+        images, refs, stamps, made = self._prepare(settings, frames, diff_mode)
+        names, record = frame_files(self._stem(), frames), self._sidecar()
 
-        def work(progress, cancelled):
-            written = write_frames(images, stamps, refs, folder, names, progress, cancelled, frames, painter)
+        def work(progress, stopped):
+            with _writing(os.path.join(folder, names[0])):
+                written = write_frames(images, stamps, refs, folder, names, progress, stopped, frames, painter)
             kept = frames[: len(written)]
             note = "" if len(written) == len(frames) else f"cancelled after {len(written):,} of {len(frames):,} frames"
-            note = " · ".join(n for n in (note, fetch_ids(kept, progress, cancelled)) if n)
-            write_sidecar(folder, self._sidecar("png frames", folder, kept, files=written, note=note, **record))
+            note = " · ".join(n for n in (note, fetch_ids(kept, progress, stopped)) if n)
+            with _writing(os.path.join(folder, names[0])):
+                write_sidecar(folder, record("png frames", folder, kept, files=written, note=note, **made))
             return len(written)
 
-        outcome = run_with_dialog(self, "Saving frames", "Saving frames…", work)
-        if self._after_job():
-            return
-        if outcome.error:
-            show_error(self, "Could not save the frames", f"Saving the frames to this folder failed:\n{folder}", outcome.error)
-        elif outcome.cancelled:
-            self._said(f"Cancelled · {outcome.result or 0:,} of {len(frames):,} frames saved", folder)
-        else:
-            self._said(f"Saved {outcome.result} frame{'s' if outcome.result != 1 else ''} to {os.path.basename(folder)}", folder)
+        def over(count, error):
+            if error is not None:
+                self._saved("pictures", folder, again, count, error)
+            elif count < len(frames):
+                self.say(f"Stopped: {count:,} of {len(frames):,} pictures saved", path=folder)
+            else:
+                self.say(f"{count:,} picture{'' if count == 1 else 's'} saved", path=folder)
+
+        self._at_work("movie", "Saving the pictures", work, over, writes="pictures")
 
     def copy_helioviewer_link(self):
         """The current frame's view on helioviewer.org, to the clipboard."""
@@ -990,7 +1160,7 @@ class HelioviewerExportMixin:
             current = int(self._host("current_frame_index", 0) or 0)
             frame = next((f for f in frames if f.index == current), None)
         if frame is None:
-            self.say("No frame to link to yet")
+            self.say(NO_IMAGE)
             return
         if not self._from_helioviewer() or not getattr(frame, "from_helioviewer", True):
             self.say(NOT_HELIOVIEWER)
@@ -1003,7 +1173,10 @@ class HelioviewerExportMixin:
         loaded frames, from Helioviewer, saved where the user says."""
         frames = [frame for frame in self._frames() if getattr(frame, "from_helioviewer", True)]
         if not frames or not self._from_helioviewer():
-            self.say("Load Helioviewer frames first: the script covers their time range" if self._from_helioviewer() else NOT_HELIOVIEWER)
+            self.say(NO_IMAGE if self._from_helioviewer() else NOT_HELIOVIEWER)
+            return
+        if "script" in self.under_way:
+            self.say("The script is on its way")
             return
         start, end = min(f.observed for f in frames), max(f.observed for f in frames)
         if end <= start:
@@ -1011,35 +1184,19 @@ class HelioviewerExportMixin:
         source_ids = list(dict.fromkeys(frame.source_id for frame in frames))
         image_scale = frames[0].image_scale
         default_name = f"{self._stem()}_{range_name(frames)}_sunpy.py"
-        file_path, _ = ask_save_path(self, "Save the science-data script", default_name, "Python script (*.py)", ".py")
+        file_path, _ = ask_save_path(self, "Save script", default_name, "Python script (*.py)", ".py")
         if not file_path:
             return
 
-        trouble = []
-
-        def work(progress, cancelled):
-            progress("Asking Helioviewer for the script…")
-            try:
-                text = hv.sci_script(source_ids, start, end, image_scale)
-            except Exception as e:
-                trouble.append(e)
-                raise
-            if cancelled():
-                return None
-            with whole_file(file_path) as unfinished, open(unfinished, "w", encoding="utf-8") as f:
+        def work(_progress, stopped):
+            text = hv.sci_script(source_ids, start, end, image_scale)
+            if stopped():
+                raise _Stop
+            with _writing(file_path), whole_file(file_path) as unfinished, open(unfinished, "w", encoding="utf-8") as f:
                 f.write(text)
             return file_path
 
-        outcome = run_with_dialog(self, "Science-data script", "Asking Helioviewer for the script…", work, wait=False)
-        if self._after_job():
-            return
-        if outcome.cancelled:
-            self.say("Cancelled")
-        elif outcome.error:
-            why = hv.explained(trouble[0]) if trouble else "The script could not be saved. Check the folder and its permissions."
-            show_error(self, "Could not get the script" if trouble else "Could not save the script", why, outcome.error)
-        elif outcome.result:
-            self._said(f"Script saved: {os.path.basename(file_path)}", file_path)
+        self._at_work("script", "Asking Helioviewer for the script…", work, partial(self._saved, "script", file_path, self.science_data_script))
 
     # --- the viewer
 
@@ -1075,7 +1232,7 @@ class HelioviewerExportMixin:
         actions["movie"] = save.addAction("Movie…\tCtrl+E", lambda: self.export_animation())
         actions["pictures"] = save.addAction("Every image as a picture…", self.batch_download)
         save.addSeparator()
-        actions["save"] = save.addAction("FITS file…", lambda: self._use(use.save_fits))
+        actions["save"] = save.addAction("FITS file…", self.save_fits)
         save.addAction(full)  # (of that file too)
         save.addSeparator()
         actions["script"] = save.addAction("Script for the science data (SunPy)…", self.science_data_script)
@@ -1092,7 +1249,7 @@ class HelioviewerExportMixin:
         elsewhere = "" if self._from_helioviewer() else NOT_HELIOVIEWER
         no_picture = "" if self.current_export_frame() is not None else self._no_image()
         no_frame = elsewhere or no_picture or (ON_ITS_WAY if self.fetching_fits else "")
-        no_movie = "" if len(self.export_candidates()["All"]) > 1 else "There is one image so far: make a movie first"
+        no_movie = self.still_saving() or ("" if len(self.export_candidates()["All"]) > 1 else "There is one image so far: make a movie first")
         side = self._host("original_side") or 0
         small = side >> hv.halvings(side)
         actions["full"].setText(f"Full size ({side} px)" if side else "Full size")
@@ -1106,40 +1263,63 @@ class HelioviewerExportMixin:
             ("pictures", no_picture or no_movie, "A PNG file each, in a folder"),
             ("save", no_frame, "The archive's image of this time as a FITS file, with its coordinates"),
             ("full", elsewhere or why_whole, f"The archive's image as it is; otherwise one of {small or hv.SMALL_SIDE} px, quicker to fetch and open"),
-            ("script", elsewhere or ("" if self._frames() else "Load frames first: the script covers their time range"),
-             "A Python script that downloads the original science data behind the loaded frames"),
-            ("link", elsewhere or ("" if self._frames() else "There is no image yet"), "The same view on helioviewer.org, to the clipboard"),
+            ("script", elsewhere or ("" if self._frames() else NO_IMAGE),
+             "A Python script that downloads the original science data of this image, or of all of the movie"),
+            ("link", elsewhere or ("" if self._frames() else NO_IMAGE), "The same view on helioviewer.org, to the clipboard"),
         ):
             actions[key].setEnabled(not why_not)
             actions[key].setToolTip(why_not or tip)
 
-    def _use(self, action, **more):
-        """Do ``action`` of ``helioviewer_use`` with the frame shown, once the
-        archive's image of it has come: the window can be used meanwhile."""
-        from . import helioviewer_use as use
-
-        frame, name = self.current_export_frame(), self._instrument_name()
+    def _frame_to_fetch(self):
+        """The frame shown, if there is a FITS file of it to be had; else None,
+        and why not is said."""
+        frame = self.current_export_frame()
         if frame is None:
             self.say(self._no_image())
-            return
-        if not self._from_helioviewer() or not getattr(frame, "from_helioviewer", True):
+        elif not self._from_helioviewer() or not getattr(frame, "from_helioviewer", True):
             self.say(NOT_HELIOVIEWER)
-            return
-        opener = self._host("opener")
-        if action is use.save_fits:
-            where = use.ask_where(self, frame, name)
-            if not where:
-                return
-            done = lambda path: use.save_fits(path, where, self.say, self)
+        elif self.fetching_fits:
+            self.say(ON_ITS_WAY)
         else:
-            why_not = use.why_not(action, opener)
-            if why_not:
-                self.say(why_not)
-                return
-            done = lambda path: self._into_viewer(action, path, frame, name, more)
+            return frame
+        return None
+
+    def _whole(self):
+        """Whether the archive's image is wanted in full size (that entry is off
+        for an instrument whose images are no larger)."""
+        self._make_menus()
         full = self._use_actions["full"]
-        whole = full.isChecked() or not full.isEnabled()  # (off: the archive's own are no larger)
-        self._fetch_fits(frame, name, whole, done, again=lambda: self._use(action, **more))
+        return full.isChecked() or not full.isEnabled()
+
+    def save_fits(self):
+        """The archive's image of the frame shown as a FITS file where the user says."""
+        from . import helioviewer_use as use
+
+        frame, name = self._frame_to_fetch(), self._instrument_name()
+        where = use.ask_where(self, frame, name) if frame is not None else ""
+        if where:
+            self._fetch_fits(frame, name, self._whole(), partial(self._saved, "FITS file", where, self.save_fits), where)
+
+    def _use(self, action, **more):
+        """Do ``action`` of ``helioviewer_use`` with the frame shown, once the
+        archive's image of it has come."""
+        from . import helioviewer_use as use
+
+        frame, name = self._frame_to_fetch(), self._instrument_name()
+        if frame is None:
+            return
+        why_not = use.why_not(action, self._host("opener"))
+        if why_not:
+            self.say(why_not)
+            return
+
+        def over(path, error):
+            if error is not None:
+                self.did_not_come(f"The FITS file of {name} at {frame.observed:%H:%M:%S}", error, partial(self._use, action, **more))
+            elif path is not None:
+                self._into_viewer(action, path, frame, name, more)
+
+        self._fetch_fits(frame, name, self._whole(), over)
 
     def _into_viewer(self, action, path, frame, name, more):
         """Put the FITS file into the viewer. What does that returns something:
@@ -1158,51 +1338,24 @@ class HelioviewerExportMixin:
         for words in [(why_not,)] if why_not else said:
             self.say(*words)
 
-    def _fetch_fits(self, frame, name, whole, done, again):
+    def _fetch_fits(self, frame, name, whole, over, where=""):
         """The archive's image of ``frame`` as a FITS file, from this computer
-        or fetched on a thread, a Stop beside what is said of it; then
-        ``done(path)``. ``again`` is what "Try again" does when it did not come."""
-        there = hv.fits_path(name, frame.observed, whole)
-        if there.exists():
-            done(hv.fits_for(frame, name, whole))
+        or fetched as a job of the window, and copied to ``where`` if that is
+        given; then ``over(path, error)`` as ``_at_work`` says it."""
+        if not where and hv.fits_path(name, frame.observed, whole).exists():
+            over(hv.fits_for(frame, name, whole), None)
             return
-        stopped = threading.Event()
 
-        def check():
-            if stopped.is_set():
-                raise _Stop
+        def work(_progress, stopped):
+            def check():
+                if stopped():
+                    raise _Stop
 
-        def work(_progress):
-            try:
-                return hv.fits_for(frame, name, whole, check=check), None
-            except _Stop:
-                return None, None
-            except Exception as e:
-                logger.warning("No FITS for %s at %s (id %s): %r", name, frame.observed, frame.image_id, e)
-                return None, e
+            path = hv.fits_for(frame, name, whole, check=check)
+            check()
+            if where:
+                with _writing(where), whole_file(where) as unfinished:
+                    shutil.copyfile(path, unfinished)
+            return where or path
 
-        def stop():
-            stopped.set()
-            self._set_fetching(False)
-
-        def came(outcome):
-            if stopped.is_set():
-                return
-            path, error = outcome
-            self.end_job("fits")
-            self._set_fetching(False)
-            if error is None:
-                done(path)
-            else:
-                self.fits_failed(f"The FITS file of {name} at {frame.observed:%H:%M:%S}", error, again)
-
-        job = Job(work)
-        job.done.connect(came)
-        self.begin_job("fits", f"Fetching the FITS file of {name} at {frame.observed:%H:%M:%S}…", stop)
-        self._set_fetching(True)
-        job.start()
-
-    def _set_fetching(self, on):
-        """Another FITS file is not asked for while one is on its way."""
-        self.fetching_fits = on
-        self.fits_changed()
+        self._at_work("fits", f"Fetching the FITS file of {name} at {frame.observed:%H:%M:%S}…", work, over)
