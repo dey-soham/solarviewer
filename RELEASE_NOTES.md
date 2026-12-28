@@ -98,6 +98,7 @@
 *   **Sun Grid**: Heliographic longitudes and latitudes on the disk, Stonyhurst or Carrington, as the image's observer saw them on that day: also for STEREO and Solar Orbiter, and on RA/Dec images.
 *   **Scale Bar and Compass**: A bar of a round length that fits the zoom, in solar radii, minutes or seconds of arc, or Mm; north and east, and in RA/Dec the Sun's north.
 *   **Plasma Levels**: Circles at the heights where the corona's plasma frequency is the image's frequency, or half of it, in the density model you choose.
+*   **Contours of Another Image**: The legend says at what frequency and when that image was taken, and how long before or after the one shown, also while images play and in each frame of a video.
 *   **Solar Radio Calculator** (Tools menu): Plasma frequency, density and height; the speed of a burst's source from its drift; resolution, Jy/beam and K, and solar flux units; the Sun's angular radius, P, B0 and L0 on a date. It takes the frequency, beam and date of the image shown, and names the source of every formula.
 
 ### Figures
@@ -118,7 +119,7 @@
 ### The Image in the Dynamic Spectrum
 *   **Where the Image Is**: A dynamic spectrum opened from SolarViewer (Apps menu) shows the time and the frequency of the image on screen, and of every image of a compare page. The marks move along as you step or play.
 *   **Drag the Line**: SolarViewer's images pass as you drag, and it stays at the one where you let go. With **View > Follow the image** the part of the spectrum shown moves along by itself.
-*   **Image at Cursor**: Shows the image that was being taken at the time clicked, at the frequency nearest to the one clicked: also one in the folder of that frequency, or the channel of a cube.
+*   **Image at Cursor**: Shows the image that was being taken at the time clicked, at the frequency nearest to the one clicked: also one in the folder of that frequency, or the channel of a cube. If all your images are of another time or day, the status bar says of which, and none opens.
 
 ### The Image and Its Display
 *   **Titles, Axes and Colorbar**: "2023-03-10 13:25:00.3 UTC · 110.74 MHz", with the Stokes product when it is not I, and the instrument for other images: SDO/AIA 171 Å, STEREO-A EUVI 195 Å, SOHO LASCO C2. Axis labels are as precise as the zoom needs, large values are counted in a power of ten ("10⁶ K"), and the colorbar is as tall as the image.
@@ -160,6 +161,7 @@
 *   **Small Screens**: The main window fits a 1080p laptop at 150% (1280 × 720), where the bar under the image was below the edge, and at 200% (960 × 540).
 *   **Numbers**: A comma works as the decimal sign, too, and is written as a point. On a computer set to a language that writes 12,5, typing 12.5 gave 125.
 *   **Scaled Displays**: The name of the axis under the image is no longer cut off where the display is scaled to 150% or more.
+*   **Light Theme**: A switch that is off is paler than one that is on. It stood out more.
 *   **Your Own Matplotlib Settings** (a matplotlibrc file) no longer change SolarViewer's plots. With LaTeX switched on there, no image appeared at all. A time zone set there put local times on axes that say UTC, in saved dynamic spectra, light curves and videos.
 *   **Closing**: SolarViewer asks once before it stops a download or a video. Ctrl+C in the terminal it was started from closes it, too, at once also while it reads or converts an image; pressed twice, it ends without a question. Pressed while CASA replaces its tables at a start, it ends when that is done: the tables were left cut short, of no use to any program. If yours were, SolarViewer says so once, and what to do.
 *   **Crashes**: SolarViewer no longer ends without a word when an image is drawn in a pane that has no height yet, when **Show details…** of an error is pressed, when several times are asked for in quick succession in the dynamic spectrum, or, rarely, when a tab, a dialog or a tool opens while something is read in the background.
@@ -231,7 +233,7 @@
 *   **Getting Data In**: Drop Measurement Sets, or the folder of them, on the window, or type them behind the command (`createds *.ms`). An output given by its name alone is saved in the folder of the data.
 
 ### Calibration Tables and Logs
-*   **Antennas, Spectral Windows and Times**: Choosers for the spectral window and the time, unwrapped phases, and the value under the cursor in every plot. Antennas have their names, and flagged solutions are blank. A table can be typed on the command line (`viewcaltable table.cal`) or dropped on the window.
+*   **Antennas, Spectral Windows and Times**: Choosers for the spectral window and the time, unwrapped phases, and the value under the cursor in every plot. Antennas have their names, and flagged solutions are blank. A table can be typed on the command line (`viewcaltable table.cal`) or dropped on the window. However it is opened, it comes up on the tab for its kind.
 *   **Log Viewer, Every Line**: Lines of a form it did not know were dropped: every traceback, and the whole log of CASA or of SolarViewer itself.
 *   **Crossphase Files**: Only the numbers in one are read. A prepared file could run a program as it was opened.
 
