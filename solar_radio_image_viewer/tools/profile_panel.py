@@ -27,7 +27,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core.floating import Floating
+from ..core.floating import Floating, covered, middle_of
 from ..dialogs.form import readable_number
 from ..processing.figure_files import KINDS, write_figure
 from ..processing.sky_view import position_text
@@ -55,7 +55,6 @@ USUAL, LEAST = QSize(520, 330), QSize(440, 268)
 LOW = QSize(620, 200)  # the least with the numbers beside the curve
 BESIDE = 96  # pixels for a number there: the curve stands still while they change
 LINES = 2  # pixels between the lines of its numbers
-MIDDLE = 8  # the part of a picture either way of its middle that is left in sight: there the Sun is
 GRIP = 14  # pixels at the lower right corner that change its size
 AWAY = 12  # from the edges of the picture, and what the pointer at work keeps from it
 
@@ -67,12 +66,6 @@ NUMBERS = (  # what the values come to
     ("Standard deviation", "Of all values along the cut"),
     ("Points", "How many values there are: they are a pixel or a little less apart"),
 )
-
-
-def shared(box, other):
-    """How many pixels of ``box`` lie on ``other``."""
-    both = box & other
-    return max(both.width(), 0) * max(both.height(), 0)
 
 
 class ProfilePanel(Floating):
@@ -480,7 +473,7 @@ class ProfilePanel(Floating):
             self._take_size(self._stands.boundedTo(page.size() - more))
             self.put(self.free_place())
             return
-        room, middle = self._room(), self._middle_of_picture()
+        room, middle = self._room(), middle_of(self.picture_area())
         self._stood_by = self.picture_area(), room
         most = room.size() - more
         wanted = self._wanted.boundedTo(most)
@@ -530,17 +523,11 @@ class ProfilePanel(Floating):
             pane.profile_panel.geometry() for pane in self.pane.page.panes
             if pane is not self.pane and pane.profile_panel is not None and pane.profile_panel.isVisible()
         ]
-        work = [self.cut_on_picture(), self._middle_of_picture(), *([card.geometry()] if card is not None else [])]
+        work = [self.cut_on_picture(), middle_of(self.picture_area()), *([card.geometry()] if card is not None else [])]
         return (
-            sum(shared(box, one) for one in work), sum(shared(box, one) for one in others),
-            shared(box, self.picture_area()) if beside else 0,
+            sum(covered(box, one) for one in work), sum(covered(box, one) for one in others),
+            covered(box, self.picture_area()) if beside else 0,
         )
-
-    def _middle_of_picture(self):
-        picture = self.picture_area()
-        middle = QRect(0, 0, picture.width() // MIDDLE * 2, picture.height() // MIDDLE * 2)
-        middle.moveCenter(picture.center())
-        return middle
 
     def picture_drawn(self):
         """The picture is as large as it is now. (What stands beside it may be wider
@@ -681,7 +668,7 @@ class PositionCard(Card):
 
         def in_the_way(place):
             card = QRect(QPoint(*place), size)
-            return -shared(card, room), shared(card, cut)
+            return -covered(card, room), covered(card, cut)
 
         places = (right, over), (left, over), (before, foot), (before, top), (after, foot), (after, top), (right, under)
         self._move_to(QPoint(*min(places, key=in_the_way)), size.height())

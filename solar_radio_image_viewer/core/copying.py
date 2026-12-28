@@ -94,6 +94,19 @@ class CopyingMixin:
         QApplication.clipboard().setText(image_numbers(pane))
         toast(self, "Numbers of the whole image copied")
 
+    def copy_path(self):
+        """Edit > Copy path: that of the image on the screen, as the page Info
+        names it: of one on a server with the account there, which Paste path
+        takes as well."""
+        pane = self.tab_widget.currentWidget()
+        image = pane._server_image
+        path = pane.image_on_screen()[0] if image is None else image.place
+        QApplication.clipboard().setText(path)
+        if image is None:
+            toast(self, "Path copied", path=path)
+        else:
+            toast(self, "Path copied", path)
+
     def paste_path(self):
         """Edit > Paste path: open the file, or each of the files, whose path
         is on the clipboard, copied in a terminal or a file manager."""
