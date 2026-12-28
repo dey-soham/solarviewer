@@ -29,7 +29,7 @@ from ..processing.temp_files import session_folder
 from ..ui.activity import Spinner
 from ..ui.batch import processes_at_once
 from ..ui.batch_window import APART, TOGETHER, BatchWindow, Waits, hint, with_asides
-from ..ui.download_parts import LinkText, _escape, _label, ask_in_background
+from ..ui.download_parts import LinkText, ask_in_background, escaped, role_label
 from ..ui.icons import set_icon
 from ..ui.images_choice import ONE, base, how_many
 from ..ui.looks import usual_look
@@ -94,7 +94,7 @@ class SunPage(QWidget):
         words = QVBoxLayout()
         words.setSpacing(SPACE_XS)
         words.addLayout(head)
-        self.said = _label()
+        self.said = role_label()
         self.said.setWordWrap(True)
         words.addWidget(self.said)
         column.addLayout(words)
@@ -128,7 +128,7 @@ class SunPage(QWidget):
         self.place, self.files = LinkText(), LinkText()
         self._names = []
         for row, (name, value) in enumerate((("Image", self._image_row), ("Its place", self.place), ("New files", self.files))):
-            label = _label(name, "Label")
+            label = role_label(name, "Label")
             for one in (label, value)[: 2 if row else 1]:  # (the buttons have that height)
                 one.setContentsMargins(0, SPACE_XS, 0, SPACE_XS)
             self._names.append(label)
@@ -247,7 +247,7 @@ class SunPage(QWidget):
             asides.append((f"{left} left out, made by an earlier run", None))
         set_tone(self.files, tone if refused else self._tone)
         self.files.setToolTip(as_typed(folder))
-        self.files.setText(_escape(folder) if refused else with_asides(f"{self._count}{where}", asides, palette))
+        self.files.setText(escaped(folder) if refused else with_asides(f"{self._count}{where}", asides, palette))
         self._names[0].setVisible(bool(self.image.fullText()) and not self._small)
         for label, value, shown in zip(self._names[1:], (self.place, self.files), (self._place[0] and not self._small, self._count)):
             label.setVisible(bool(shown) and not self._small)

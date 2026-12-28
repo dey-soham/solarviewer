@@ -36,9 +36,9 @@ from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, se
 from ..ui.widgets import DecimalSpinBox, ElidedLabel, link_button, segmented
 from ..utils.saved_settings import saved
 from .measuring import PROFILE, ends_of, point_text
-from .place_fields import FRAMES, PlaceFields, frame_of
+from .place_fields import FAR, FRAMES, PlaceFields, frame_of
 from .plot_files import PlotFiles
-from .profile import measure
+from .profile import measure, spread
 from .profile_plot import ALL, Kept, ProfileCurve, number_shown
 
 logger = logging.getLogger(__name__)
@@ -259,7 +259,7 @@ class ProfilePanel(PlotFiles, Floating):
         if len(values):
             for name, value in (
                 ("Peak", values.max()), ("Lowest", values.min()), ("Mean", values.mean()),
-                ("Standard deviation", values.std() if values.max() > values.min() else 0.0),
+                ("Standard deviation", values.std() if spread(values) else 0.0),
             ):
                 text[name] = number_shown(value)
         if found.peak is not None:
@@ -783,7 +783,7 @@ class PositionCard(Card):
     def _reached(self, reach):
         x1, y1, x2, y2 = self._ends
         angle = math.atan2(y2 - y1, x2 - x1)
-        self._lie(angle, reach / self._distance(math.cos(angle), math.sin(angle)))
+        self._lie(angle, min(reach / self._distance(math.cos(angle), math.sin(angle)), FAR))
 
     def _lie(self, angle, reach):
         """The cut goes ``reach`` pixels either way from its centre at that ``angle``."""

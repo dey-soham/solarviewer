@@ -1,6 +1,6 @@
 """
 The plots of the window Calibration tables: a ``caltables.CalTable`` drawn
-into a Matplotlib figure (no Qt here).
+into a Matplotlib figure (nothing of the window here).
 
 What there is to see are the ``Quantity``s of its solutions (their amplitude,
 their phase...), each in any ``Way``: over frequency or time, a plot for each
@@ -40,6 +40,7 @@ from .caltables import (
     utc,
     xy_phase,
 )
+from .spectra_common import time_axis_name
 
 COLOURS = ("#1f77b4", "#ff7f0e")  # of the first and the second polarization
 FONT_SIZE = 9  # (of all text but titles, as in ui.plot_theme)
@@ -862,7 +863,7 @@ def over_time(figure, table, choice, palette):
         _reads(ax, reading)
         return np.isfinite(values).any()
 
-    axes = _antenna_grid(figure, table, choice, palette, "Time (UTC)", plot)
+    axes = _antenna_grid(figure, table, choice, palette, time_axis_name(times[0], times[-1]), plot)
     # (all the times, also those with every solution flagged)
     margin = 0.03 * (places[-1] - places[0])
     axes[0, 0].set_xlim(places[0] - margin, places[-1] + margin)

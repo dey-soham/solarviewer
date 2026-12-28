@@ -25,7 +25,7 @@ from ..core.places import menu_path
 from ..processing.fits_io import SPECTRUM
 from .file_facts import MONTHS, day_text, facts_of, folder_text, joined
 from .focus_ring import keys_in_use
-from .icons import icon
+from .icons import IconLabel, icon
 from .previews import HEIGHT, WIDTH, make_preview, preview_of
 from .recent_files import ask_disk, recent_images
 from .styles import (
@@ -135,23 +135,6 @@ def about_file(path):
     return Recent(facts.clock or name, line, folder_text(path), picture_of(path), icon, path)
 
 
-class _Icon(QWidget):
-    """The icon ``name`` in the colour of the theme's ``ink``."""
-
-    def __init__(self, name, size, ink):
-        super().__init__()
-        self.setFixedSize(size, size)
-        self._name, self._ink = name, ink
-        themed(self, self._follow)
-
-    def _follow(self, _palette):
-        self._icon = icon(self._name, self.width(), self._ink)
-        self.update()
-
-    def paintEvent(self, event):
-        self._icon.paint(QPainter(self), self.rect())
-
-
 class Picture(QWidget):
     """The small picture of a file, its corners round; the icon ``name`` as long as
     there is none."""
@@ -234,7 +217,7 @@ class _Card(_Way):
         line = QHBoxLayout(self)
         line.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
         line.setSpacing(SPACE_M)
-        line.addWidget(_Icon(start.icon, 20, "accent_text"))
+        line.addWidget(IconLabel(start.icon, 20, "accent_text"))
         words = self.words()
         line.addLayout(words, 1)
         self.keys = QLabel(start.keys)
@@ -705,7 +688,9 @@ class EmptyCanvas(QWidget):
 
     def paintEvent(self, event):
         ground = "canvas" if self._one and self._one.among_others else "window"
-        QPainter(self).fillRect(self.rect(), QColor(theme_manager.palette[ground]))
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(theme_manager.palette[ground]))
+        painter.end()
 
     def sizeHint(self):
         return QSize(860, 480)
@@ -773,7 +758,7 @@ class SmallForm(QWidget):
         self._icon = QWidget()
         above = QVBoxLayout(self._icon)
         above.setContentsMargins(0, 0, 0, SPACE_M)
-        above.addWidget(_Icon(small.icon, 32, "text_3"), 0, Qt.AlignHCenter)
+        above.addWidget(IconLabel(small.icon, 32, "text_3"), 0, Qt.AlignHCenter)
         column.addWidget(self._icon)
         self._head = QWidget()
         head = QVBoxLayout(self._head)
@@ -843,6 +828,7 @@ class SmallForm(QWidget):
             (True, self._icon.setVisible),
             (small.more, lambda more: line.setText(f"{small.line} {small.more}" if more else small.line)),
             (self.links, self._links.setVisible),
+            (small.line and small.start, line.setVisible),
             (small.start, self._head.setVisible),
             (small.drop, self._note.setVisible),
         ) if there]

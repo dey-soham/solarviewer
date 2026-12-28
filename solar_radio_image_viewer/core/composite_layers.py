@@ -635,6 +635,8 @@ class CompositeLayersMixin:
         """The ``fields`` of the composite are to be these."""
         from ..processing.composite_rules import LEVELS
 
+        if self.composite is None:  # (closed while a number of it was being typed)
+            return
         composite = self.composite._replace(**fields)
         if not (composite.colour or composite.contours):
             self.show_layers()  # (without its last level: one of the two has to stay)

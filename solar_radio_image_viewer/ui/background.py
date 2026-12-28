@@ -32,7 +32,7 @@ from PyQt5.QtCore import QEvent, QEventLoop, QObject, Qt, QTimer
 from PyQt5.QtWidgets import QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..processing.workers import import_modules, process_pool_executor, stop_at_once
-from .activity import Spinner, begin_activity, foot_of, pills_held
+from .activity import Spinner, begin_activity, foot_of, in_gui_thread, pills_held
 from .busy import waiting
 from .card import Card
 from .geometry import needed_height
@@ -73,7 +73,7 @@ def run_in_background(parent, label, fn, *args, **kwargs):
     """
     global _in_process
     _stop_if_over()
-    if _in_process or not _gui_thread():
+    if _in_process or not in_gui_thread():
         return fn(*args, **kwargs)
     try:
         future = _submit(fn, *args, **kwargs)
@@ -111,7 +111,7 @@ def run_in_thread(parent, label, fn, *args, **kwargs):
     timeout) and :class:`Cancelled` is raised at once.
     """
     _stop_if_over()
-    if not _gui_thread():
+    if not in_gui_thread():
         return fn(*args, **kwargs)
     return wait_for(parent, label, on_thread(fn, *args, **kwargs))
 
@@ -148,7 +148,7 @@ def wait_for(parent, label, future, on_cancel=None, so_far=None):
     ``words`` tell the two numbers ("142 of 380 MB"; "": as they are).
     """
     _stop_if_over()
-    if not future.done() and _gui_thread():
+    if not future.done() and in_gui_thread():
         with waiting():  # (nothing else is to begin meanwhile: busy.is_busy)
             if _whole is not None:
                 _whole.wait(label, future, on_cancel)
@@ -183,7 +183,7 @@ def _stop_if_over():
     does (Ctrl+C in its terminal): what waits then, and all that would wait
     after it, ends as if the user had cancelled it. The thirty other files that
     were being opened were still read first, with no window to see."""
-    if _gui_thread() and closed_by_interrupt():
+    if in_gui_thread() and closed_by_interrupt():
         raise Cancelled()
 
 
@@ -430,14 +430,6 @@ class _WholeWork:
             self._dialog.hide()
             self._dialog.deleteLater()
             self._held.__exit__(None, None, None)
-
-
-def _gui_thread():
-    """Whether this is the GUI thread of a running application."""
-    return (
-        QApplication.instance() is not None
-        and threading.current_thread() is threading.main_thread()
-    )
 
 
 def _submit(fn, *args, **kwargs):

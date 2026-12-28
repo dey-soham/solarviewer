@@ -235,6 +235,7 @@ def one_of(names, tip=""):
     box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
     box.setMinimumContentsLength(8)
     box.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+    box.setProperty("tight", True)  # (its words go as far as the arrow)
     box.setToolTip(tip)
     for text, stands_for, own_tip in names:
         box.addItem(text, stands_for)
@@ -299,6 +300,7 @@ class _CurveBox(QCheckBox):
         room = self.style().subElementRect(QStyle.SE_CheckBoxContents, option, self).width() - self.iconSize().width() - 4
         option.text = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, room, Qt.TextShowMnemonic)
         painter.drawControl(QStyle.CE_CheckBox, option)
+        painter.end()
 
 
 class _Row(QWidget):

@@ -7,7 +7,7 @@ from PyQt5.QtCore import QRectF, QSize, Qt
 from PyQt5.QtGui import QPainter
 from PyQt5.QtWidgets import QFrame, QLayout, QSizePolicy, QVBoxLayout
 
-from .controls import ToolButton, _colour
+from .controls import ToolButton, theme_colour
 from .icons import draw_icon
 from .styles import RADIUS_S, SPACE_S, SPACE_XS, theme_manager
 
@@ -34,7 +34,7 @@ class SmallTool(ToolButton):
         offered = self.isEnabled()
         if offered and (self.isDown() or self.underMouse()):
             painter.setPen(Qt.NoPen)
-            painter.setBrush(_colour("fill_hover" if self.isDown() else "fill"))
+            painter.setBrush(theme_colour("fill_hover" if self.isDown() else "fill"))
             painter.drawRoundedRect(QRectF(self.rect()), RADIUS_S, RADIUS_S)
         ink = "text_off" if not offered else "text" if self.underMouse() else "text_2"
         at = QRectF((self.width() - 16) / 2, (self.height() - 16) / 2, 16, 16)

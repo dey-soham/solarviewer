@@ -99,7 +99,7 @@ class SpectraMasksMixin:
                 )
             os.replace(path + ".part", path)
         except OSError as e:
-            self.logger.warning(f"Masks not kept: {e}")
+            logger.warning(f"Masks not kept: {e}")
 
     def _restore_masks(self):
         """The masks kept from the last time this file was open; what to

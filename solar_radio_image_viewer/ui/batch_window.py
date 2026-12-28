@@ -36,9 +36,9 @@ from ..processing.workers import reason
 from ..remote.browser_parts import elide_name
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
-from .batch import BatchRunner, _discard_output, _existing_outputs, processes_at_once, stokes_planes
-from .controls import RestOfChoice
-from .download_parts import LinkText, _escape, _label, _muted, _size_text, ask_in_background
+from .batch import BatchRunner, discard_output, existing_outputs, processes_at_once, stokes_planes
+from .controls import OnceLetGo, RestOfChoice
+from .download_parts import LinkText, ask_in_background, escaped, in_colour, role_label, size_text
 from .download_window import how_long
 from .errors import ask, message_box
 from .files_table import FAILED, MADE, SKIPPED, THERE, WAITS, FilesTable, Line
@@ -71,7 +71,7 @@ def look_at_place(tasks):
     there is room. Not on the window's thread: the disk may be on the network."""
     folder = there = os.path.dirname(os.path.abspath(tasks[0][1]))
     try:
-        outputs = frozenset(_existing_outputs(tasks))
+        outputs = frozenset(existing_outputs(tasks))
         one = len({os.path.dirname(output) for _image, output, *_ in tasks}) == 1
         while not os.path.isdir(there):
             there = os.path.dirname(there)
@@ -99,7 +99,7 @@ class NameEdit(PathEdit):
 
 def hint():
     """A line of small text under a setting."""
-    note = _label(role="Hint")
+    note = role_label(role="Hint")
     note.setTextFormat(Qt.PlainText)  # (it may name a unit as a file writes it)
     note.setWordWrap(True)
     return note
@@ -109,11 +109,11 @@ def with_asides(text, asides, palette):
     """``text`` (as HTML) and ``asides``, (words, tone), after it: in one piece each, and
     muted unless they have a tone. One that has no room begins the next line, and the dot
     before it ends this one."""
-    words = [_escape(text)]
+    words = [escaped(text)]
     for said, tone in asides:
         if said:
-            words[-1] += _muted("\u00a0·", palette["text_3"])
-            words.append(_muted(said.replace(" ", "\u00a0"), palette[tone or "text_3"]))
+            words[-1] += in_colour("\u00a0·", palette["text_3"])
+            words.append(in_colour(said.replace(" ", "\u00a0"), palette[tone or "text_3"]))
     return " ".join(words)
 
 
@@ -140,13 +140,13 @@ class FilesPage(QWidget):
         head.setSpacing(SPACE_XS)
         first = QHBoxLayout()
         first.setSpacing(SPACE_S)
-        self.count = _label(role="Title")
+        self.count = role_label(role="Title")
         self.spinner = Spinner(16)
         first.addWidget(self.count)
         first.addWidget(self.spinner, 0, Qt.AlignVCenter)
         first.addStretch()
         head.addLayout(first)
-        self.said = _label()
+        self.said = role_label()
         self.said.setWordWrap(True)
         head.addWidget(self.said)
         words.addLayout(head)
@@ -157,7 +157,7 @@ class FilesPage(QWidget):
         grid.setColumnStretch(1, 1)
         self.values = {}
         for row, name in enumerate(self.ROWS):
-            label, value = _label(name, "Label"), LinkText()
+            label, value = role_label(name, "Label"), LinkText()
             grid.addWidget(label, row, 0, Qt.AlignTop)
             grid.addWidget(value, row, 1)
             self.values[name] = label, value
@@ -251,6 +251,7 @@ class BatchWindow(WorkWindow):
         for page in dict.fromkeys((self.ready_page, self.files_page)):
             self.pages.addWidget(page)
         self._settle = QTimer(self, singleShot=True, interval=SETTLE_MS, timeout=self.refresh)
+        self._refresh_once_let_go = OnceLetGo(self.refresh, self)
 
     def make_ready_page(self):
         """What is at the left once there are images (see FilesPage)."""
@@ -291,9 +292,11 @@ class BatchWindow(WorkWindow):
 
     def _typed(self, edit):
         """Enter was pressed in ``edit`` (which is the main button too, if this allows
-        it), or the keys are elsewhere: what is in it counts at once."""
+        it), or the keys are elsewhere: what is in it counts at once, or just before the
+        click that took them away does what it does."""
         if self._settle.isActive() or not edit.text().strip():
-            self.refresh()
+            self._settle.start()
+            self._refresh_once_let_go()
 
     def choose_output_folder(self):
         start = os.path.expanduser(self.out_dir_edit.text().strip())
@@ -625,7 +628,7 @@ class BatchWindow(WorkWindow):
         self._large = self.bytes_made(kinds, files) if kinds else None
         if self._large is None:
             return ""
-        return f"about {_size_text(self._large / 1024**2)} · {how_long(self.seconds(kinds, files))}"
+        return f"about {size_text(self._large / 1024**2)} · {how_long(self.seconds(kinds, files))}"
 
     def seconds(self, kinds, files):
         """About how long a run takes."""
@@ -656,7 +659,7 @@ class BatchWindow(WorkWindow):
             self.cannot("Choose another folder to save in")
             return
         if place.free < (self._large or 0):
-            self._say_folder(images, f"its disk has room for {_size_text(place.free / 1024**2)} only", "warning")
+            self._say_folder(images, f"its disk has room for {size_text(place.free / 1024**2)} only", "warning")
         elif place.new:
             self._say_folder(images, "a new folder")
         there, total = len(place.there), len(self._looked_at)
@@ -711,7 +714,7 @@ class BatchWindow(WorkWindow):
                 tasks = self._apart(images, planes)
             else:
                 tasks = self.outputs(images)
-            there = run_in_thread(self, "Looking at the folder…", _existing_outputs, tasks)
+            there = run_in_thread(self, "Looking at the folder…", existing_outputs, tasks)
         except Cancelled:
             return None
         except Exception as e:
@@ -775,7 +778,7 @@ class BatchWindow(WorkWindow):
         self._say_folder([line.image for line in lines])
         self.table.show_lines(lines, signs=True)
         self.start_job(self.DOING, self.stop_batch)
-        runner = self._runner = BatchRunner(worker, tasks, processes_at_once(), parent=self, cleanup=_discard_output)
+        runner = self._runner = BatchRunner(worker, tasks, processes_at_once(), parent=self, cleanup=discard_output)
         runner.result.connect(self._on_result)
         runner.error.connect(self._on_error)
         runner.finished.connect(self._on_finished)

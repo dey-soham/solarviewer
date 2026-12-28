@@ -730,7 +730,9 @@ class CommandPalette(QWidget):
 
     def paintEvent(self, event):
         """The shadow of the frame, that of a menu."""
-        paint_shadow(QPainter(self), self.frame.geometry())
+        painter = QPainter(self)
+        paint_shadow(painter, self.frame.geometry())
+        painter.end()
 
     def mousePressEvent(self, event):
         self.close()  # (beside the frame)

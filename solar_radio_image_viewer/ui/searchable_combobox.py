@@ -266,7 +266,9 @@ class ColormapCard(Popover):
         super().paintEvent(event)
         if self.all_button.isVisible():  # (the list goes on under this line)
             foot = QRect(1, self.view.geometry().bottom() + 1, self.width() - 2, 1)
-            QPainter(self).fillRect(foot, QColor(theme_manager.palette["line"]))
+            painter = QPainter(self)
+            painter.fillRect(foot, QColor(theme_manager.palette["line"]))
+            painter.end()
 
     # --- the list
 

@@ -14,6 +14,7 @@ from PyQt5.QtGui import QColor, QPainter, QPen
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QAction,
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -27,6 +28,7 @@ from PyQt5.QtWidgets import (
 
 from ..ui.controls import Section
 from ..ui.focus_ring import REACH, FocusRing
+from ..ui.folding_page import FoldingPage
 from ..ui.overlay_row import OverlayRow
 from ..ui.popups import Shade
 from ..ui.styles import RADIUS_S, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
@@ -35,8 +37,8 @@ from .moved import PAGE
 from .places import BETWEEN
 
 TO_THE_LIST = "Back to the list"  # of "Where is it now?"
-# What takes it away
-ENDS = (QEvent.MouseButtonPress, QEvent.KeyPress, QEvent.Wheel, QEvent.Resize)
+# What takes it away (of the key of a command the window hears the second of these alone)
+ENDS = (QEvent.MouseButtonPress, QEvent.ShortcutOverride, QEvent.KeyPress, QEvent.Wheel, QEvent.Resize)
 
 
 class _Picture(QWidget):
@@ -65,6 +67,7 @@ class _Picture(QWidget):
         else:
             painter.setPen(QPen(QColor(palette["accent_text"]), 2))
             painter.drawRoundedRect(self._row.adjusted(1, 1, -1, -1), RADIUS_S, RADIUS_S)
+        painter.end()
 
     def mousePressEvent(self, _event):
         self.pressed.emit()
@@ -116,7 +119,7 @@ class Pointer(QObject):
         if not path or not action.isVisible():
             return False
         bar, title = path[0]
-        if bar.isNativeMenuBar() or not bar.isVisible():
+        if bar.isNativeMenuBar() or not bar.isVisible() or not bar.height():  # (on the full screen it has none)
             return False
         self._ring = QFrame(self._window)
         self._ring.setObjectName("FocusRing")
@@ -301,18 +304,23 @@ def _on_page(pane, place):
 
 
 def bring_up(page, widget):
-    """Have the ``page`` show ``widget``: its tab of the inspector, unfolded,
-    scrolled to where it is."""
+    """Have the ``page`` show ``widget``: its tab of the inspector, unfolded, scrolled to
+    where it is; the blocks that it is in are open, and so is itself."""
     tabs = page.inspector_tabs
     for index in range(tabs.count()):
         if tabs.widget(index).isAncestorOf(widget) and tabs.isTabVisible(index):
             page.unfold_inspector(True)
             tabs.setCurrentIndex(index)
-    above = widget.parentWidget()
-    while above is not None and above is not page:
-        if hasattr(above, "set_open"):  # (a section that is folded away)
-            above.set_open(True, remember=False)
-        if isinstance(above, QScrollArea):
-            above.widget().layout().activate()
-            above.ensureWidgetVisible(widget, SPACE_L, SPACE_L)
-        above = above.parentWidget()
+    way = [widget]
+    while way[-1].parentWidget() not in (None, page):
+        way.append(way[-1].parentWidget())
+    for part in reversed(way):  # (from the page on)
+        if isinstance(part, FoldingPage):  # (it would fold again what is not opened by itself)
+            part.bring(widget)
+        elif isinstance(part, Section) and not part.is_open():
+            part.put_open(True)
+            QApplication.sendPostedEvents(None, QEvent.LayoutRequest)  # (where all of it is now)
+    for part in way[1:]:
+        if isinstance(part, QScrollArea):
+            part.widget().layout().activate()
+            part.ensureWidgetVisible(widget, SPACE_L, SPACE_L)

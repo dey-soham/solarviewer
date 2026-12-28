@@ -10,6 +10,7 @@ from ..dialogs.whats_new import WhatsNewDialog
 from ..dialogs.where_is_it import WhereIsItDialog
 from ..ui.geometry import bring_forward
 from ..ui.messages import notice_of, toast
+from .full_screen import HIDES
 from .keys_card import KeysCard
 from .moved import Now
 from .places import COMMANDS
@@ -25,7 +26,7 @@ class HelpMixin:
 
     Host attributes/methods used:
 
-    ``_open_dialogs``, ``activity_area``, ``commands``, ``look_up_commands``,
+    ``_open_dialogs``, ``activity_area``, ``commands``, ``full_screen``, ``look_up_commands``,
     ``refresh_welcome``, ``settings``, ``tab_widget``, ``update_btn``, ``why_not``
     """
 
@@ -80,6 +81,8 @@ class HelpMixin:
 
         if self.first_steps is not None:
             self.first_steps.end()
+        if self.full_screen.on:
+            self.full_screen.toggle()  # (which hides most of what they show)
         notice_of(self).hide()  # (what offered them)
         self.first_steps = FirstSteps(self)
         self.first_steps.ended.connect(self._first_steps_over)
@@ -135,6 +138,8 @@ class HelpMixin:
 
     def why_no_place(self, one):
         """Why the place of ``one`` cannot be shown now."""
+        if self.full_screen.on:
+            return HIDES
         action = None if isinstance(one.now, Now) else self.commands.get(one.now)
         if action is not None and action.isVisible() and self.menuBar().isNativeMenuBar():
             return "It is in the menu bar, at the top of the screen"  # (as on a Mac: nothing can be drawn over that)

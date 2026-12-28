@@ -44,11 +44,12 @@ def _looks_like_path(text):
     return bool(text) and len(text) < 4096 and (os.sep in text or os.path.exists(text))
 
 
-def _choose(parent, title, start, opens, several=True):
-    """The paths chosen in the window, [] if it was cancelled."""
+def _choose(parent, title, start, opens, several=True, verb="Open"):
+    """The paths chosen in the window, [] if it was cancelled. ``verb``: what is done
+    with them then."""
     from .open_window import OpenWindow  # (loaded when it is first asked for)
 
-    window = OpenWindow(parent, title, start, opens, several)
+    window = OpenWindow(parent, title, start, opens, several, verb=verb)
     try:
         return window.chosen if window.exec_() == QDialog.Accepted else []
     finally:
@@ -62,14 +63,15 @@ def choose_to_open(parent, start=""):
     return _choose(parent, "Open", start, EVERYTHING)
 
 
-def choose_image(parent, caption="Open image or dynamic spectrum", directory=""):
-    """A FITS file or CASA image chosen by the user, or "" if cancelled."""
-    return next(iter(choose_images(parent, caption, directory, several=False)), "")
+def choose_image(parent, caption, directory="", verb="Choose"):
+    """A FITS file or CASA image chosen by the user, or "" if cancelled. ``verb``: what
+    is done with it then, for the main button."""
+    return next(iter(choose_images(parent, caption, directory, verb, several=False)), "")
 
 
-def choose_images(parent, caption, directory="", several=True):
+def choose_images(parent, caption, directory="", verb="Choose", several=True):
     """The FITS files and CASA images chosen by the user; [] if cancelled."""
-    return _choose(parent, caption, directory, IMAGES, several)
+    return _choose(parent, caption, directory, IMAGES, several, verb)
 
 
 def choose_session(parent, start=""):

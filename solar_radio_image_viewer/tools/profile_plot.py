@@ -15,6 +15,7 @@ from ..dialogs.form import readable_number
 from ..processing.figure_names import is_low, names_over
 from ..ui.painted_plot import ROW, PaintedPlot, paint_pointer, paint_reading
 from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS, palette_for, text_font, theme_manager
+from .profile import spread
 
 ALL = 0.0, 1.0  # of a cut
 TICK = 4  # pixels from the plot to the numbers of its axes
@@ -104,9 +105,9 @@ def limits(profile, found, kept=None, view=ALL):
         values = np.append(values, seen(kept.profile))
     if not len(values):
         return 0.0, 1.0
-    low, high = float(values.min()), float(values.max())
-    room = 0.06 * (high - low) or 0.05 * abs(high) or 1.0
-    return low - room, high + room
+    high = float(values.max())
+    room = 0.06 * spread(values) or 0.05 * abs(high) or 1.0
+    return float(values.min()) - room, high + room
 
 
 class ProfileCurve(PaintedPlot):

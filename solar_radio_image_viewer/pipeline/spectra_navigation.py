@@ -168,7 +168,7 @@ class SpectraNavigationMixin:
             return data_slice.copy(), time_slice, self._full_freq_axis
 
         except Exception as e:
-            self.logger.error(f"Fast slice error: {e}")
+            logger.error(f"Fast slice error: {e}")
             return None, None, None
 
     def loadSlice(self):
@@ -197,7 +197,7 @@ class SpectraNavigationMixin:
         # 2. Check Cache
         if page_to_load in self._data_cache:
             data, time_axis, freq_axis = self._data_cache[page_to_load]
-            self.logger.info(f"Loaded page {page_to_load} from cache")
+            logger.info(f"Loaded page {page_to_load} from cache")
             # Schedule the high-res update to allow the fast-preview to be drawn first
             QTimer.singleShot(
                 10, lambda: load is self._load and self._completeLoad(page_to_load, data, time_axis, freq_axis)

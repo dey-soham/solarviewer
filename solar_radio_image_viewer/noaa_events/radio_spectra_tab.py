@@ -1017,7 +1017,9 @@ class SheetWell(QFrame):
             return
         if self._scaled is None or self._scaled.size() != size:
             self._scaled = self.image.scaled(size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        QPainter(self).drawImage((self.width() - size.width()) // 2, (self.height() - size.height()) // 2, self._scaled)
+        painter = QPainter(self)
+        painter.drawImage((self.width() - size.width()) // 2, (self.height() - size.height()) // 2, self._scaled)
+        painter.end()
 
 
 class SpectrumTile(QWidget):
