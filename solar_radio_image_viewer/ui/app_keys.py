@@ -4,6 +4,7 @@ shortcuts, those of the window it is pressed in first, and Ctrl+C copies the wor
 that are selected in a label. In the main window, those that step from tab to tab.
 """
 
+from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QObject, Qt
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QApplication, QLabel, QWidget
@@ -39,19 +40,37 @@ def show_keys_of(window):
 
 
 class AppKeys(QObject):
-    """Takes them from the application's key presses, before the widget with the
-    keyboard has them. The tab keys are not shortcuts: a desktop matches
-    Ctrl+Shift+Tab against both Ctrl+Shift+Tab and Ctrl+Backtab, and a key that
-    matches two shortcuts is ambiguous to Qt, which then does nothing. Nor is F1:
-    a window that has a use of its own for it (the main window's menu has it) takes
-    it before."""
+    """Takes them from the key presses of the application, before the widget with
+    the keyboard has them: as a filter on that widget, wherever the keyboard goes.
+    (On the whole application it would be asked 15,000 times for a new tab, which
+    takes a quarter longer with that.) The tab keys are not shortcuts: a desktop
+    matches Ctrl+Shift+Tab against both Ctrl+Shift+Tab and Ctrl+Backtab, and a key
+    that matches two shortcuts is ambiguous to Qt, which then does nothing. Nor is
+    F1: a window that has a use of its own for it (the main window's menu has it)
+    takes it before."""
 
     def __init__(self, app):
         super().__init__(app)
         self.setObjectName("AppKeys")
-        app.installEventFilter(self)
+        app.focusChanged.connect(self._follow)
+        app.focusWindowChanged.connect(self._look)
+        self._look()
         # (destroying the windows at exit must not run it: see qt_exit)
-        before_qt_exit(lambda: QApplication.instance().removeEventFilter(self))
+        before_qt_exit(lambda: sip.isdeleted(self) or sip.delete(self))
+
+    def _look(self, _window=None):
+        """Another window is in front. One in which nothing has the keyboard gets
+        the keys itself."""
+        self._follow(None, QApplication.focusWidget())
+
+    def _follow(self, before, now):
+        """The keyboard goes from ``before`` to ``now``: None for nothing."""
+        if before is not None:
+            before.removeEventFilter(self)
+        if now is None:
+            now = QApplication.activeWindow()
+        if now is not None:
+            now.installEventFilter(self)
 
     def eventFilter(self, receiver, event):
         if event.type() == QEvent.ShortcutOverride:
