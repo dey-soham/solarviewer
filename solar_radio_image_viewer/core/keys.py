@@ -72,7 +72,8 @@ GROUPS = (
         Row(("Right-drag",), "Zoom to the box drawn"),
         Row(("Double-click",), "Zoom in, with the tool Move; with Shift, zoom out. On an annotation, change it"),
         Row(("Middle-drag",), "Move the picture; with the tool Move, the left button does it too"),
-        Row(("Arrow keys",), "Move the picture; while the whole image is shown, Left and Right go to the one before and after", "pan"),
+        Row(("Arrow keys",), "Move the picture; while the whole image is shown, Left and Right go to the one before and after, "
+            "Up and Down to the next frequency", "pan"),
         Row(("Right-click",), "What can be done at that place"),
         Row(("Enter",), "Draw the picture again", "redraw refresh"),
     )),

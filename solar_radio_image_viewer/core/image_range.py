@@ -10,7 +10,9 @@ panes of a page alike, the switch "Same range for all images" (the pane's
   image on screen, of a movie begun there and of the small pictures of all.
 - on, one range holds what that rule gives each of them, from the lowest end to
   the highest, but for broken images (light_curve.standing_out). A range set
-  by hand is kept as it was set.
+  by hand is kept as it was set: so are the numbers of the image on screen once
+  Enter is pressed in one of their fields, or with the link that comes under the
+  switch (to 1.4 the switch kept them itself).
 
 Which images that are ``OneRange`` knows: those the pane steps through, with
 those of the panes that share its range and step with it; of panes that stand
@@ -30,6 +32,7 @@ import numpy as np
 from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QWidget
 
+from ..dialogs.form import readable_number
 from ..processing.pictures import Look
 from ..processing.ranges import compute_range
 from ..processing.series_pool import WORKERS
@@ -46,7 +49,10 @@ from .presets import AUTO_RANGES
 # The setting, and its first value (1.4 had it for what plays alone); and what the switch is called
 SAME_RANGE = "timeline/one_range", False
 SAME_RANGE_WORDS = "Same range for all images"
-SAME_RANGE_TIP = "One range for all of them, as you step, as they play and in All images: their brightness can be compared"
+SAME_RANGE_TIP = (
+    "One range for all of them, as you step, as they play and in All images: their brightness can be compared. "
+    "Numbers that you set stay as they are, and so do those that stand there if you press Enter in Min or Max first"
+)
 RULES = tuple(AUTO_RANGES)  # what a range is found by from an image alone
 WHOLE = View((1, 1), (-0.5, 0.5), (-0.5, 0.5), (1, 1), (), "")  # (of the values, not for a picture)
 KEPT = 20_000  # images whose ends are kept, some 300 bytes each
@@ -510,34 +516,74 @@ class ImageRangeMixin:
     Host attributes/methods used:
 
     ``choose_stretch``, ``cmap_combo``, ``_current_gamma``, ``current_image_data``, ``keep_range_switch``,
-    ``_light_the_rule``, ``linked``, ``page``, ``plot_image``, ``range_locked``, ``range_rule``,
-    ``_shown_display``, ``show_status_message``, ``stretch_combo``, ``take_range``
+    ``_light_the_rule``, ``linked``, ``page``, ``plot_image``, ``range_locked``, ``range_rule``, ``range_words``,
+    ``show_range``, ``show_range_preset``, ``_shown_display``, ``show_status_message``, ``source_folder``,
+    ``stretch_combo``, ``take_range``, ``update_display``
     """
 
     # The rule the user chose for the range, which holds for the images stepped
     # to; None: each has the usual one of its kind (usual_range)
     range_chosen = None
 
+    # (the rule, the folder, low, high) of the image on screen as the switch was turned on
+    _range_before = None
+
     def log_offer(self):
-        """A row under the switch, there while the quiet images vanish in the
-        range of all: a way to see them."""
+        """A row under the switch: a way to see the quiet images while they vanish in
+        the range of all, and one to have the range that this image had by itself for
+        all of them, as long as the one found for all is in its place."""
         self._log_offer = row = QWidget()
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
-        why = QLabel("Quiet images vanish")
+        self._vanish_label = why = QLabel("Quiet images vanish")
         why.setObjectName("Caption")
         why.setToolTip(f"The highest value of all is more than {VANISHES} times that of most images")
-        link = link_button("Use the Log stretch", lambda: self.choose_stretch("log"))
-        layout.addWidget(why)
-        layout.addWidget(link)
+        self._log_link = link_button("Use the Log stretch", lambda: self.choose_stretch("log"))
+        self._log_link.setToolTip(f"Quiet images vanish: {why.toolTip()[0].lower()}{why.toolTip()[1:]}")
+        self._keep_link = link_button("", self._keep_range_before, flush=True)
+        for widget in (why, self._log_link, self._keep_link):
+            layout.addWidget(widget)
         layout.addStretch()
         row.hide()
         return row
 
     def _say_one_range(self):
         self._light_the_rule()
-        self._log_offer.setVisible(self.one_range.quiet_vanishes)
+        vanish, before = self.one_range.quiet_vanishes, self._range_to_keep()
+        if before is not None:
+            low, high = before
+            self._keep_link.setText(f"Keep {readable_number(low, 3)} to {readable_number(high, 3)}".replace("-", "−"))
+            self._keep_link.setToolTip(
+                f"{self.range_words(low, high)}, which this image had by itself, for all of them")
+        self._keep_link.setVisible(before is not None)
+        self._log_link.setVisible(vanish)
+        self._vanish_label.setVisible(vanish and before is None)  # (there is no room for all three)
+        self._log_offer.setVisible(vanish or before is not None)
+
+    def _note_range(self, on):
+        """One range is for all from now on, or none is: what the image has by itself."""
+        shown = self._shown_display() if on and self.range_rule is not None else None
+        self._range_before = shown and (self.range_rule, self.source_folder(), *shown[1:])
+
+    def _range_to_keep(self):
+        """(low, high) that the image had before one range was for all, None once it
+        has them again, or another rule or folder was chosen."""
+        shown = self._shown_display()
+        if self._range_before is None or shown is None or not self.range_locked:
+            return None
+        rule, folder, *before = self._range_before
+        if (rule, folder) != (self.range_rule, self.source_folder()) or _alike(before, shown[1:]):
+            return None
+        return before
+
+    def _keep_range_before(self):
+        low, high = self._range_to_keep() or self._shown_display()[1:]
+        self.show_range(low, high)
+        self.show_range_preset(None, by_hand=True)
+        self.update_display()
+        self.one_range.follow()
+        self.show_status_message(f"Range of all images: {self.range_words(low, high)}")
 
     def setup_one_range(self):
         """The switch is as the user left it, and does what it says from here on."""
@@ -567,6 +613,7 @@ class ImageRangeMixin:
                 show_state(pane.keep_range_switch, on)
             page.refresh_sync()
         for pane in panes:
+            pane._note_range(on)
             pane.one_range.follow()
             if not on or pane is self and pane.one_range._side_by_side(panes):
                 pane.draw_by_rule(pane.range_rule)

@@ -49,13 +49,14 @@ def remember_folder(path):
     QSettings("SolarViewer", "SolarViewer").setValue(FOLDER, os.path.dirname(os.path.abspath(path)))
 
 
-def telling_name(titles):
+def telling_name(titles, to_the_second=True):
     """The name, without an extension, of a file with images that have these
     ``titles``, each a list of facts: when they were taken, then what they have
     in common, "2023-03-10 13.26.41 UTC 110.74 MHz", or of several "2023-03-10
     13.25.00-13.29.54 UTC 110.74 MHz 6 images". "" if one says no time: the
-    name of its file says more, then."""
-    for long, short in SHORTER:
+    name of its file says more, then. Not ``to_the_second``: with the parts of
+    one, as of images that come faster."""
+    for long, short in SHORTER if to_the_second or len(titles) > 1 else SHORTER[1:]:
         titles = [[re.sub(long, short, fact) for fact in title] for title in titles]
     if not all(any(re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d", fact) for fact in title) for title in titles):
         return ""

@@ -349,6 +349,7 @@ Options:
 - **[ and ]** — The image before and after ({ and } for the first and last); images written meanwhile are found
 - **The strip under the image** — Click to go to a time, drag along it; Space plays and stops, Shift+drag marks a part to play
 - **Alt+Up and Alt+Down** — The image of the same time at a higher or lower frequency
+- **The arrow keys** — The same, while the whole image is shown: left and right in time, up and down in frequency. Zoomed in, they move the image
 - **, and .** — The channel before and after, in a cube
 - **All images** (O) — The folder as small pictures; a double-click goes to an image
 - **Find an image…** (Ctrl+F) — By its name, its time or its number
@@ -368,7 +369,7 @@ Options:
 
 #### The Look of the Image (page Display)
 - **Colours** — Colormap, stretch and gamma; the looks of instruments are in the list of colormaps
-- **Range** — Drag the ends of the histogram, type the two values, or take Full, 1–99% or 0.1–99.9%; **Same range for all images** holds it along a series
+- **Range** — Drag the ends of the histogram, type the two values, or take Full, 1–99% or 0.1–99.9%; **Same range for all images** gives a series one range, or the numbers you typed (Enter in one of the two holds what stands there)
 - **On the picture** — Beam, solar disk, solar grid, coordinate grid, contours and scale bar, each with its settings beside its switch
 
 #### Measuring (page Measure)
@@ -383,7 +384,7 @@ Options:
 
 ### Coming From an Earlier Version
 
-Version 2.0 has other menus and other words, and everything of before is still there. **Help > Where is it now?** takes the old name of a command and shows its new place, and so does **Ctrl+K**. All keys of before still work. What changed is in the [release notes](RELEASE_NOTES.md).
+Version 2.0 has other menus and other words, and everything of before is still there. **Help > Where is it now?** takes the old name of a command and shows its new place, and so does **Ctrl+K**. All keys of before still work, but Space plays the images now. What changed is in the [release notes](RELEASE_NOTES.md).
 
 ---
 

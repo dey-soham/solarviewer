@@ -108,7 +108,10 @@ def _opened(state, of_1_4=False):
     state, taken = {**state, "plane": None, "region_image": "", "box_image": ""}, state.get("composite")
     if of_1_4:
         state = {name: value for name, value in state.items() if name not in (*_SINCE_2_0, *_CONTOURS)}
-        state["widgets"] = {name: value for name, value in state["widgets"].items() if name not in _NOT_THE_VIEW}
+        widgets = {name: value for name, value in state["widgets"].items() if name not in _NOT_THE_VIEW}
+        if widgets.get("stretch_combo") == "power" and widgets.get("gamma_spinbox") == 1:
+            widgets["stretch_combo"] = "linear"  # (which 1.4 called so)
+        state["widgets"] = widgets
     if state["annotations"]:
         state["annotations"] = {**state["annotations"], "image": ""}
     if taken:
@@ -404,9 +407,10 @@ class PresetsMixin:
         if not same or (server and not self._connected_to(server)):
             # (those that were left as they were are as this window has them)
             before, values = opened["widgets"], settings["widgets"]
-            self._apply_values({
-                name: values[name] for name in _ANY_IMAGES if name in values and values[name] != before.get(name)
-            })
+            changed = {name for name in _ANY_IMAGES if name in values and values[name] != before.get(name)}
+            if changed.intersection(_SIZE):  # (a width goes with the height it had, which may be the one that fits)
+                changed.update(name for name in _SIZE if name in values)
+            self._apply_values({name: values[name] for name in _ANY_IMAGES if name in changed})
             if settings.get("text_scale") != opened.get("text_scale"):
                 self._set_text_scale(settings["text_scale"])
         elif _as_text(settings) != _as_text(self._opened_with):
