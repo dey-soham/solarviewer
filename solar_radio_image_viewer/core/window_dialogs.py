@@ -1,6 +1,6 @@
 """
 Opening the main window's tool windows: batch conversions, phase shift,
-Create Video, the solar events viewer, image information and the log.
+Save video, the solar events viewer, image information and the log.
 """
 
 import logging
@@ -77,6 +77,7 @@ class WindowDialogsMixin:
         from ..log_console import LogConsole
 
         console = LogConsole.get_instance()
+        console.open_log = self.show_log
         if console.isMinimized():
             console.showNormal()
         console.show()

@@ -48,9 +48,9 @@ from ..ui.errors import ask
 from ..ui.icons import add_icon, set_icon
 from ..ui.messages import toast
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
-from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, discard, link_button, quiet_button
+from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, WrappedLabel, discard, link_button, quiet_button
 from ..ui.work_window import REACH, WorkWindow, YouWillGet
-from .browser_parts import SmallLink, WrappedLabel, waited
+from .browser_parts import SmallLink, waited
 from .connection_parts import (
     AskDialog,
     ChangedKeyDialog,
@@ -433,7 +433,7 @@ class ConnectionDialog(WorkWindow):
         self.gateway_label.setContentsMargins(0, above, 0, 0)  # what is in a field, and the note close under it)
         self.gateway_label.setFixedHeight(CONTROL_HEIGHT - above)
         self.more.add_row("Gateway", self.gateway_label, note=WrappedLabel(
-            "Another server that this one is reached through. Name it for this server in ~/.ssh/config, as ProxyJump",
+            "A server on the way to this one. Name it in ~/.ssh/config, as ProxyJump",
             "Hint",
         ))
         self.name_edit = QLineEdit()
@@ -796,6 +796,7 @@ class ConnectionDialog(WorkWindow):
             return
         self._key_state = state
         text = {
+            "open": "It opens without a passphrase.",
             "locked": "Its passphrase is remembered on this computer." if kept
             else "Its passphrase is asked for when you connect.",
         }.get(state, why if state in ("missing", "unusable") else "")
@@ -950,7 +951,7 @@ class ConnectionDialog(WorkWindow):
         if not host:
             return "Type the address of the server first", self.host_edit, False
         if not _TARGET.match(host):
-            return "This is no address: it has a space, or a sign too many", self.host_edit, True
+            return "This is not an address like server.institute.org", self.host_edit, True
         if self.port_edit.text().strip() and self._port_value() is None:
             return "The port is a number from 1 to 65535", self.port_edit, True
         if self._by_key and self._key_path() and self._key_state in ("missing", "unusable"):
@@ -1188,7 +1189,7 @@ class ConnectionDialog(WorkWindow):
         if not ask(
             self,
             f"Delete “{profile.name}”?",
-            "It goes from the saved servers."
+            "It is removed from the saved servers."
             + (f" Its {what}, if it is remembered on this computer, is forgotten too." if secret else ""),
             "Delete",
         ):

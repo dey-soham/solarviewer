@@ -18,7 +18,7 @@ from PyQt5.QtWidgets import (
 from ...processing.contour_layers import contour_layer_name
 from ...ui.icons import set_icon
 from ...ui.styles import CONTROL_HEIGHT, SPACE_S
-from ...ui.widgets import discard, link_button
+from ...ui.widgets import discard, quiet_button
 from ..lightcurve import IMAGE_AREAS, LAYER_AREAS, MAX_CURVES, QUANTITIES, default_line_plot
 from .helpers import beside, counted, enable_with_reason, offer
 
@@ -45,7 +45,7 @@ class LightCurveMixin:
         self._curve_grid.setColumnStretch(0, 5)
         self._curve_grid.setColumnStretch(1, 8)
         block.body.addWidget(curves)
-        self.add_curve_btn = link_button("Add a curve", self._add_curve, flush=True)
+        self.add_curve_btn = quiet_button("Add a curve", self._add_curve)
         block.body.addWidget(self.add_curve_btn, 0, Qt.AlignLeft)
 
         self.line_plot_x_combo = QComboBox()
@@ -90,7 +90,7 @@ class LightCurveMixin:
             "from (press again, or Esc, to leave it)"
         )
         self.choose_box_btn.toggled.connect(self._ask_for_curve_box)
-        self.clear_box_btn = link_button("Forget it", lambda: (self._set_curve_box(None), self.schedule_preview()))
+        self.clear_box_btn = quiet_button("Clear", lambda: (self._set_curve_box(None), self.schedule_preview()))
         self.clear_box_btn.setToolTip("Its curves are of all that is shown then")
         block.add_row("Box", beside(self.choose_box_btn, self.clear_box_btn, stretch=True))
         self._box_words = block.add_row("", self.curve_box_label)
@@ -254,7 +254,7 @@ class LightCurveMixin:
     def _ask_for_curve_box(self, choosing):
         """While ``choosing``, a drag on the preview is the light curve's box."""
         self.preview_panel.ask_for_drag(
-            "Drag a box on the picture: the light curve is worked out from it" if choosing else ""
+            "Drag a box on the picture for the light curve" if choosing else ""
         )
         if not choosing and self.curve_box is None:
             self._set_curve_box(None)  # (nor are there curves of one)

@@ -29,7 +29,8 @@ REMEMBERED = 20  # commands that were chosen in the finder last
 
 # Other words that somebody may look for a command with
 ALSO = {
-    "Open…": "load file fits", "Open from a server…": "remote ssh sftp cluster", "Metadata…": "header keywords fits view",
+    "Open…": "load file fits", "Open from a server…": "remote ssh sftp cluster", 
+    "Spectrum information…": "metadata header keywords fits view telescope properties",
     "Save figure…": "export image picture plot png pdf svg paper print", "Save cleaned FITS…": "write store data flagged",
     "Remove interference and background": "clean rfi flag normalise normalize bandpass",
     "Remove interference": "rfi flag flagging clean", "Remove the background": "bandpass normalise normalize median quiet",
@@ -204,7 +205,9 @@ class SpectraMenusMixin:
             "off, the strip is made of every few-th sample. Files on this computer always use every sample",
             checked=QSettings("SolarViewer", "DynamicSpectrumViewer").value("overview_remote", False, type=bool),
         )
-        self.viewMetaAct = action("Metadata…", self.viewMetadata, "The headers of all parts of the file", "Ctrl+M")
+        self.viewMetaAct = action(
+            "Spectrum information…", self.viewMetadata, "What the file says of itself, and the headers of all its parts", "Ctrl+M",
+        )
 
         self.cleanAct = action(
             "Remove interference and background", lambda on: self.cleanSwitch.setChecked(on),
@@ -308,7 +311,9 @@ class SpectraMenusMixin:
             self.imageThenAct, self.activityThenAct, self.helioviewerThenAct,
         )
         menu("&Help", self.findAct, self.keysAct)
-        self.findField = FindField("Find a command", "Ctrl+K")
+        self.findField = FindField(
+            "Find a command", "Ctrl+K", tip="Any command, setting or colormap, by a few letters of its name; or a time, as 13:05"
+        )
         self.findField.clicked.connect(self.showCommands)
         corner = QWidget()  # (which the bar puts at its upper edge, as small as it can be)
         corner.setFixedHeight(29)
@@ -330,8 +335,8 @@ class SpectraMenusMixin:
         self.recentMenu.aboutToShow.connect(self._fill_recent_menu)
 
     def _fill_recent_menu(self):
-        """The spectra opened lately, then Clear; those of the same name with the
-        folder that tells them apart."""
+        """The spectra opened lately, those of the same name with the folder that
+        tells them apart; and to forget them."""
         menu = self.recentMenu
         menu.clear()
         paths = recent_spectra()
@@ -348,7 +353,7 @@ class SpectraMenusMixin:
             menu.addAction("No recent spectra").setEnabled(False)
             return
         menu.addSeparator()
-        menu.addAction("Forget the recent spectra", self._clear_recent)
+        menu.addAction("Forget the recent files", self._clear_recent).setToolTip("Only the list: the files stay")
 
     def _clear_recent(self):
         clear_recent_spectra()

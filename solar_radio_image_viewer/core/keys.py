@@ -45,6 +45,7 @@ HELIOVIEWER, SOLAR_ACTIVITY, SPECTRUM, LIGHT_CURVES, OPEN, CONNECT, CALIBRATION,
 LARGE_PICTURE = "large picture"  # one of Solar activity in a window of its own
 GET_DATA = "get data"
 CONVERT = "convert files"
+MESSAGES = "messages"
 MOVE_SUN = "move the sun"  # the window
 MEASUREMENT_SETS = "measurement sets"
 CALCULATOR = "calculator"
@@ -58,6 +59,7 @@ WINDOWS = {
     "ConvertFiles": CONVERT, "PhaseShiftDialog": MOVE_SUN, "DynamicSpectraDialog": MEASUREMENT_SETS,
     "RadioCalculatorDialog": CALCULATOR,
     "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
+    "LogConsole": MESSAGES,
 }
 
 GROUPS = (
@@ -161,7 +163,7 @@ GROUPS = (
         Row(("Ctrl+O",), "Open a spectrum; with Shift, from a server"),
         Row(("Ctrl+S",), "Save the cleaned spectrum"),
         Row(("Ctrl+E",), "Save the figure", "export"),
-        Row(("Ctrl+M",), "The headers of the file", "metadata"),
+        Row(("Ctrl+M",), "What the file says of itself, and its headers", "metadata"),
         Row(("Ctrl+Z",), "Undo the last mask, Keep box or Revert; with Shift, make it again"),
         Row(("Ctrl+K",), "Find a command"),
         Row(("Ctrl+W", "Ctrl+Q"), "Close the window"),
@@ -278,6 +280,13 @@ GROUPS = (
         Row(("F5",), "Read it again"),
         Row(("Ctrl+S", "Ctrl+E"), "Save the lines as CSV"),
     ), LOG_FILES),
+    Group("Messages of SolarViewer", (
+        Row(("Ctrl+F",), "Search; or just type"),
+        Row(("Down",), "From the search to the messages"),
+        Row(("Esc",), "Show all messages again; with all of them there, close the window"),
+        Row(("End",), "Go to the latest message, which stays in view as more come"),
+        Row(("Ctrl+C",), "Copy the text selected"),
+    ), MESSAGES),
     Group("Save video", (
         Row(("Ctrl+Enter",), "Make the video"),
         Row(("Space",), "Take the frame of the list, or leave it out"),
@@ -330,5 +339,5 @@ def row_of(row):
 
 
 def groups_for(window=""):
-    """The groups, those of ``window`` first."""
-    return sorted(GROUPS, key=lambda group: group.window != window)
+    """The groups, those of ``window`` first, or the one with that title."""
+    return sorted(GROUPS, key=lambda group: window not in (group.window, group.title))

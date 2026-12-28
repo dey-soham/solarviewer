@@ -185,6 +185,7 @@ def ask_contour_image(parent, main_window, start=""):
         chosen = [""]
         browser.fileSelected.connect(chosen.append)
         browser.exec_()
+        browser.deleteLater()
         return chosen[-1]
     folder = os.path.dirname(start.rstrip("/")) if start else ""
     return choose_image(parent, "Choose the image to draw the contours of", folder) or ""
@@ -651,7 +652,10 @@ class ContourSettingsDialog(LiveWindow):
         self.layer_label_edit.setPlaceholderText(
             contour_layer_name(unnamed, "Image") if self.for_video else self.parent().contour_name_in_key(unnamed) or "None"
         )
-        what, apart = (image_words(path, layer["plane"])[0], "") if self.for_video else self.parent().contour_image_words(layer)
+        if self.for_video:
+            what, apart = image_words(path, layer["plane"])[0] if path else "", ""
+        else:
+            what, apart = self.parent().contour_image_words(layer)
         self.image_label.setFullText(what if path else "None yet")
         self.image_label.setToolTip(path)
         self.apart_label.setFullText(apart)

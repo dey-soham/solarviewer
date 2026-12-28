@@ -58,7 +58,7 @@ OVERLAY_OPACITY = 60  # % of a second instrument when it is laid over
 SHOWN = (  # (overlay, its name, icon, tip)
     ("contours", "Contours of my image", "contours", "The image open in SolarViewer as contours, at the levels it has there"),
     ("radio", "Field of my image", "square", "How far the image open in SolarViewer reaches"),
-    ("events", "Active regions and flares", "activity", "NOAA numbers, turned on to the time of the picture, and flares while they last (from HEK)"),
+    ("events", "Active regions and flares", "activity", "NOAA's numbers, moved with the Sun to the time of the picture, and flares while they last (from the event list HEK)"),
     ("limb", "Solar disk", "solar-disk", "The Sun's outline and, in a wide field, circles of 2 and 3 solar radii"),
     ("grid", "Solar grid", "solar-grid", "Lines of heliographic longitude and latitude, 15° apart"),
     ("axes", "Axes and scale bar", "scale-bar", "Solar X and Y along the edges, a scale bar, and which way north is"),
@@ -176,7 +176,7 @@ class DifferenceBlock(Block):
 
     def __init__(self, parent=None):
         super().__init__("Difference", "none", "helioviewer_difference", parent)
-        self.box = _box("Subtract", "What is subtracted from each image: brighter than it shows light, darker shows dark (D goes through them)")
+        self.box = _box("Subtract", "What is subtracted from each image. What has grown brighter shows light, what has grown darker dark (D goes through them)")
         self.box.activated.connect(lambda _i: self._activated())
         self.add_row("Subtract", self.box)
         self.note = QLabel()
@@ -230,7 +230,7 @@ class SecondBlock(Block):
 
     def __init__(self, parent=None):
         super().__init__("Second instrument", "none", "helioviewer_second", parent)
-        self.box = _box("Second instrument", "Laid over the one shown, at the image nearest in time (or Ctrl+click it in the list)")
+        self.box = _box("Second instrument", "Its image nearest in time is laid over the one shown (or Ctrl+click it in the list)")
         self.box.activated.connect(lambda _i: self.chosen.emit(self.box.currentData()))
         self.add_row("Lay over it", self.box)
         self.slider = SliderField(20, 100, 5, "%", "Strength")

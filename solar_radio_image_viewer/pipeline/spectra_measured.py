@@ -11,14 +11,14 @@ import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QPushButton, QWidget
 
-from ..dialogs.form import readable_number
 from ..processing.plasma import drift_rate, emission_height, speed_text
 from ..ui.controls import Section
 from ..ui.errors import show_error
 from ..ui.messages import toast
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
+from ..ui.value_rows import true_minus
 from ..utils.whole_files import whole_file
-from .spectra_common import NAMES, clock, digits_apart, file_stem, utc
+from .spectra_common import NAMES, clock, digits_apart, file_stem, utc, value_text
 from .spectrum_canvas import frequency_text
 
 MODEL = "Newkirk"
@@ -154,8 +154,8 @@ class SpectraMeasuredMixin:
             "Height": height_text(heights[1]), "Height, harmonic": height_text(heights[2]),
         }
         for name, text in shown.items():
-            self.driftValues[name].setText(text)
-        self._drift_rate = drift
+            self.driftValues[name].setText(true_minus(text))
+        self._drift_rate = true_minus(drift)
         self._drift_text = "\n".join((
             f"Drift rate in {os.path.basename(self.current_filename)}",
             f"Start\t{utc(t1, 3).isoformat(timespec='milliseconds')} UTC\t{frequency_text(f1)}",
@@ -199,16 +199,16 @@ class SpectraMeasuredMixin:
         self.profileValues["At"].setText(when if self._time_axis is None else f"{when} UTC")
         self.profileValues["Frequency"].setText(frequency)
         self.profileValues["Value"].setText(
-            f"{readable_number(value)} {self._unit_shown()}".rstrip() if np.isfinite(value) else "none"
+            f"{value_text(value)} {self._unit_shown()}".rstrip() if np.isfinite(value) else "none"
         )
 
     def _show_curves(self):
         self.canvas.raise_profiles()
 
     def _profile_text(self):
+        said = {key: value.text().replace("\N{MINUS SIGN}", "-") for key, value in self.profileValues.items()}  # (for a program)
         return "\n".join((
-            f"Point in {os.path.basename(self.current_filename)}",
-            *(f"{name}\t{self.profileValues[key].text()}" for key, name, _tip in PROFILE_ROWS),
+            f"Point in {os.path.basename(self.current_filename)}", *(f"{name}\t{said[key]}" for key, name, _tip in PROFILE_ROWS),
         ))
 
     # ------------------------------------------------------------------ both

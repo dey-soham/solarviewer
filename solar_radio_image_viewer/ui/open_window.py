@@ -76,7 +76,6 @@ from ..remote.browser_parts import (
     PathBar,
     PlaceRow,
     ScrollColumn,
-    breakable,
     elide_name,
     folder_name,
     folder_places,
@@ -105,7 +104,7 @@ from .styles import (
     text_font,
     theme_manager,
 )
-from .widgets import ElidedLabel, as_typed, discard, foot_buttons, kicker, link_button, rule
+from .widgets import ElidedLabel, as_typed, breakable, discard, foot_buttons, kicker, link_button, rule
 from .work_window import closes_with_its_key
 
 logger = logging.getLogger(__name__)
@@ -760,20 +759,22 @@ class _Head(QHeaderView):
         painter.save()
         palette, font = theme_manager.palette, text_font(FONT_CAPTION)
         sorted_by = self.sortIndicatorSection() == column
+        ink = palette["text_off" if not self.isEnabled() else "text_2" if sorted_by else "text_3"]
         painter.setFont(font)
-        painter.setPen(QColor(palette["text_2" if sorted_by else "text_3"]))
+        painter.setPen(QColor(ink))
         inside, text = _inside(rect, column), self.model().headerData(column, Qt.Horizontal)
         painter.drawText(inside, Qt.AlignLeft | Qt.AlignVCenter, text)
         if sorted_by:
             name = "chevron-down" if self.sortIndicatorOrder() == Qt.DescendingOrder else "chevron-up"
             left = inside.left() + QFontMetrics(font).horizontalAdvance(text) + 2
-            draw_icon(painter, name, QRect(left, inside.center().y() - 6, 14, 14), palette["text_2"])
+            draw_icon(painter, name, QRect(left, inside.center().y() - 6, 14, 14), ink)
         painter.restore()
 
     def paintEvent(self, event):
         super().paintEvent(event)
         painter = QPainter(self.viewport())
         painter.fillRect(0, self.height() - 1, self.width(), 1, QColor(theme_manager.palette["line"]))
+        painter.end()
 
 
 def _inside(rect, column):
@@ -1317,8 +1318,9 @@ class OpenWindow(QDialog):
         return foot
 
     # -------------------------------------------------------------- where it is
-    def go_to(self, folder, stand_on="", back=True):
-        """Show ``folder``. ``stand_on``: the path in it that the arrows go on from."""
+    def go_to(self, folder, stand_on="", back=True, chosen=()):
+        """Show ``folder``. ``stand_on``: the path in it that the arrows go on from;
+        ``chosen``: those that are chosen there."""
         folder = self.disk.whole(folder)
         if back and self.folder and folder != self.folder:
             self._back.append(self.folder)
@@ -1328,7 +1330,7 @@ class OpenWindow(QDialog):
         self.filter_edit.blockSignals(False)
         self.model.letters = ""
         self.model.show([])
-        self._list(stand_on)
+        self._list(stand_on, chosen)
         self.view.setFocus(Qt.OtherFocusReason)
 
     def _be_in(self, folder):
@@ -1464,7 +1466,14 @@ class OpenWindow(QDialog):
     def _enter_path(self, text):
         """The path typed, or pasted, is that of a folder: go there. Of a file: open it."""
         path = self.disk.typed(text, self.folder)
-        self._ask("path", (text, path), partial(self.disk.what_is, path), self._enter)
+        self._forget("complete")  # (what it could go on with, coming later, would hide what is said of it)
+        written = self.path_bar.edit.text()
+
+        def answer(asked, found):
+            if not self.path_bar.editing or self.path_bar.edit.text() == written:  # (if not, it was typed on since)
+                self._enter(asked, found)
+
+        self._ask("path", (text, path), partial(self.disk.what_is, path), answer)
 
     def _enter(self, asked, found):
         text, path = asked
@@ -1504,10 +1513,11 @@ class OpenWindow(QDialog):
             event.acceptProposedAction()
 
     def dropEvent(self, event):
-        """What is dropped here is shown where it is."""
-        path = next(url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile())
+        """What is dropped here is shown where it is, and chosen there."""
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
         event.acceptProposedAction()
-        self.go_to(path)
+        several = self.view.selectionMode() == self.view.ExtendedSelection
+        self.go_to(paths[0], chosen=paths if several else paths[:1])
 
     # --------------------------------------------------------- what is listed
     def _filter(self, letters):

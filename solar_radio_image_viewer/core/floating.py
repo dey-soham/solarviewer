@@ -144,3 +144,4 @@ class Floating(QFrame):
         painter.setPen(QPen(QColor(theme_manager.palette["line"]), 1))
         painter.setBrush(QColor(theme_manager.palette["overlay"]))
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_LG, RADIUS_LG)
+        painter.end()

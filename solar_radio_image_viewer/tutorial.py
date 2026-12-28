@@ -320,7 +320,7 @@ SECTIONS = (
             "session, a server, a download. **Paste a path** opens the path on the clipboard. Under "
             "**Recent** are the last files opened, each with a small picture of it.",
             "{File > Open recent} lists the last 30 images, spectra and sessions opened; the status bar "
-            "shows the full path of the one under the pointer. **Clear list** empties it.",
+            "shows the full path of the one under the pointer. **Forget the recent files** empties it.",
             "Drop files or folders on the window: the first opens in the current tab if it is empty, "
             "the others in new tabs.",
             "An image that takes a while shows **Please wait** with **Cancel**, which stops the "
@@ -470,8 +470,9 @@ SECTIONS = (
             "**Step only through these** leaves the others out: the strip, its keys and Play go through "
             "these alone, until you choose **All files**.",
         )),
-        Para("What you make of them is in one range that is found from the images you chose, and one that "
-             "seems broken does not count."),
+        Para("With **Same range for all images** what you make of them is in one range, too: it is found "
+             "from the images you chose, and one that seems broken does not count. A video always begins "
+             "with that."),
     )),
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
@@ -568,7 +569,7 @@ SECTIONS = (
         )),
         Heading("Overlays"),
         Para("The **Overlays** block of the **Display** tab draws on the image. The gear beside each "
-             "switch opens its settings; **Title and labels…**, beside the heading, sets the title, labels, "
+             "switch opens its settings; **Title, labels and fonts…**, beside the heading, sets them, the "
              "fonts, colours and margins of the plot."),
         Bullets((
             "**Beam**: the restoring beam, at the bottom left. **Coordinate grid**: lines of RA and "
@@ -1334,6 +1335,8 @@ SECTIONS = (
             "open a spectrum, or drop a file on the window. Without one it offers the ways to one: "
             "to open, to download, to create, or **Try an example**. If the file holds several "
             "images (the planes of a Stokes cube, the noise), {ds:View > Data shown} chooses among them.",
+            "{ds:View > Spectrum information…|Ctrl+M} says in words what the file is of and how it was made, "
+            "and has every line of its headers, with one search over both.",
         )),
         Heading("Move through time"),
         Bullets((
@@ -1394,7 +1397,7 @@ SECTIONS = (
             "opened again; {ds:Clean > Save masks…} and {ds:Clean > Load masks…} carry them to another file.",
         )),
     ), "other"),
-    Section("create-spectra", "Other windows", "Dynamic spectra from Measurement Sets", (
+    Section("create-spectra", "Other windows", "Making dynamic spectra", (
         Para("A Measurement Set holds radio data before images are made of it. {Tools > Dynamic spectra from "
              "Measurement Sets…} makes a dynamic spectrum of one or many, a FITS file with the brightness "
              "over time and frequency, on this computer or on a server that has the data. The computer "
@@ -1656,14 +1659,15 @@ SECTIONS = (
             "**The keys do nothing.** A text field has the keyboard, or another window is in front: "
             "click the image in the main window, or press `Esc`. Where a key's command needs an image "
             "or a region first, the status bar says so.",
-            "**What happened?** {Help > Messages of SolarViewer|Ctrl+L} shows SolarViewer's messages (**Copy "
-            "all** copies them); they are also written to %%~/.solarviewer/logs/solarviewer.log%%, "
+            "**What happened?** {Help > Messages of SolarViewer|Ctrl+L} shows SolarViewer's messages, or only "
+            "the errors among them, and **Copy all** copies them for a report; they are also written to "
+            "%%~/.solarviewer/logs/solarviewer.log%%, "
             "which the [[calibration-logs|Log files]] window can open. "
             "After an unexpected error a message says where the crash report is "
             "(%%~/.solarviewer/crash_reports%%) and how to send it.",
             "Four of the **Tools** (the dynamic spectrum viewer, dynamic spectra from Measurement Sets, "
             "calibration tables and log files) are programs of their own: their messages are not in this "
-            "window, but in log files beside SolarViewer's (**Show folder** there).",
+            "window, but in log files beside SolarViewer's (**Show in folder** there).",
             Item("**The disk fills up.** {Edit > Storage…} "
                  "says how much SolarViewer keeps, and clears each of it, or all: server files, spectrum "
                  "slices, solar activity data, Helioviewer frames, the pictures of the recent files, "

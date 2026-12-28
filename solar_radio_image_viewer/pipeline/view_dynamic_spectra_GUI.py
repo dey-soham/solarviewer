@@ -47,7 +47,6 @@ from PyQt5.QtWidgets import (
 )
 
 from ..core.places import menu_path
-from ..dialogs.form import readable_number
 from ..processing.example_data import example_folder, make_example
 from ..remote.remote_fits import Cancelled
 from ..ui.app import apply_theme
@@ -61,14 +60,16 @@ from ..ui.icons import add_icon, set_icon
 from ..ui.messages import toast
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.status_line import StatusLine
-from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager, themed
+from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager, themed
 from ..ui.styles import palette_for as get_palette
 from ..ui.widgets import segmented
 from ..ui.work_window import ViewWindow
 from ..utils.saved_settings import saved
 from .image_position import ImagePositionMixin
 from .spectra_colours import SpectraColoursMixin
-from .spectra_common import ShortSpinBox, _channel_medians, clock, listed, rebin, set_usable, times_text, utc
+from .spectra_common import (
+    ShortSpinBox, _channel_medians, clock, listed, rebin, set_usable, times_text, utc, value_text,
+)
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
 from .spectra_measured import SpectraMeasuredMixin
@@ -529,7 +530,7 @@ class MainWindow(
         self.moreBtn.setObjectName("IconOnlyNBGButton")
         set_icon(self.moreBtn, "ellipsis")
         self.moreBtn.setAccessibleName("More")
-        self.moreBtn.setToolTip("More: compare with the original, masks files, metadata")
+        self.moreBtn.setToolTip("More: compare with the original, masks files, spectrum information")
         self.moreBtn.setPopupMode(QToolButton.InstantPopup)
         self.moreBtn.setMenu(self._more_menu())
         self.add_step(self.moreBtn)
@@ -596,8 +597,7 @@ class MainWindow(
         rangeLayout = QHBoxLayout(self.rangeWidget)
         rangeLayout.setContentsMargins(0, 0, 0, 0)
         rangeLayout.setSpacing(SPACE_S)
-        self.rangeFromEdit = QLineEdit()
-        self.rangeToEdit = QLineEdit()
+        self.rangeFromEdit, self.rangeToEdit = self._time_field(), self._time_field()
         for edit, end in ((self.rangeFromEdit, "Start"), (self.rangeToEdit, "End")):
             edit.setPlaceholderText("HH:MM:SS")
             edit.setToolTip(f"{end} of the range in UTC, as 07:45:30 or 2024-02-28 07:45:30")
@@ -626,7 +626,7 @@ class MainWindow(
         layout.addLayout(middle)
         layout.addStretch(1)
 
-        self.gotoEdit = QLineEdit()
+        self.gotoEdit = self._time_field()
         self.gotoEdit.setPlaceholderText("Go to time…")
         self.gotoEdit.setToolTip(
             "Type a time in UTC and press Enter: it comes to the middle of the view (Ctrl+G)\n"
@@ -641,6 +641,14 @@ class MainWindow(
         # the axis; Enter does what Show does)
         bar.add_spare((self.firstBtn, self.lastBtn), perPage, self.pageSpanLabel, self.rangeShowBtn)
         return bar
+
+    @staticmethod
+    def _time_field():
+        """A field for a time; one outlined as wrong is as the others are once it
+        has another."""
+        field = QLineEdit()
+        field.textChanged.connect(lambda: set_tone(field, None))
+        return field
 
     def _pager(self):
         """First, previous, page / pages, next, last (Pages mode)."""
@@ -754,7 +762,6 @@ class MainWindow(
         times = self._full_time_axis
         span = ""
         if times is not None and len(times):
-            self.openField.setText(self.current_filename)
             self.set_subject(self._subject())
             start, stop = self._page_bounds(self._current_page)
             span = self._span_text(start, max(start, stop - 1))
@@ -853,7 +860,7 @@ class MainWindow(
         if val is None or np.isnan(val):
             value, more = "", self._why_blank(*self.canvas.hovered) if self.canvas.hovered else "no data"
         else:
-            value, more = f"{readable_number(val)} ", self._unit_shown()
+            value, more = f"{value_text(val)} ", self._unit_shown()
         value += f'<span style="color:{self._palette["text_3"]}; font-size:{FONT_CAPTION}pt">{escape(more)}</span>'
         when = time_str if self.canvas._time_axis is None else f"{time_str} UTC"
         self.cursorReadout.show_cursor(when, freq_str, value)

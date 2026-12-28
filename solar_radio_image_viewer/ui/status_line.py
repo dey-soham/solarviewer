@@ -49,9 +49,9 @@ class Pointed(QWidget):
         if kind != self._kind:
             self._kind, self._widths = kind, [0.0] * len(words)
         metrics, before = self._metrics(), list(self._widths)
-        for place, word in enumerate(words):
-            width = metrics.horizontalAdvance(with_widest_digits(metrics, word.value))
-            self._widths[place] = max(self._widths[place], width)
+        widest = with_widest_digits(metrics, "\n".join(word.value for word in words)).split("\n")
+        for place in range(len(words)):
+            self._widths[place] = max(self._widths[place], metrics.horizontalAdvance(widest[place]))
         self._words = words
         self.setAccessibleName("  ".join(" ".join(filter(None, word[:3])) for word in words))
         if self._widths != before:
@@ -104,13 +104,12 @@ class Pointed(QWidget):
             painter.setPen(QColor(palette[ink]))
             painter.drawText(QRectF(x, 0, width, self.height()), Qt.AlignVCenter | align, words)
 
-        if not self._words:
-            line = metrics.elidedText(self._line, Qt.ElideRight, self.width())
-            write(0, self.width(), line, "text" if self._of_it else "text_3")
-            return
         placed, end = self._placed()
         if end > self.width():
             placed, _end = self._placed(spare=False)
+        if not self._words:
+            line = metrics.elidedText(self._line, Qt.ElideRight, self.width())
+            write(0, self.width(), line, "text" if self._of_it else "text_3")
         for x, word, width in placed:
             if word.name:
                 wide = metrics.horizontalAdvance(word.name)
@@ -119,6 +118,7 @@ class Pointed(QWidget):
             write(x - 1, width + 1, word.value, self._ink, Qt.AlignRight)
             if word.unit:
                 write(x + width, metrics.horizontalAdvance(f" {word.unit}") + 1, f" {word.unit}", "text_2")
+        painter.end()
 
 
 class StatusLine(QStatusBar):

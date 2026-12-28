@@ -13,7 +13,7 @@ import tempfile
 import threading
 
 import psutil
-from PyQt5.QtCore import QEvent, QSettings, Qt, QTimer, QUrl
+from PyQt5.QtCore import QEvent, QSettings, QSize, Qt, QTimer, QUrl
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import QApplication, QDialog, QMenu, QPushButton
 
@@ -56,6 +56,7 @@ from .ui.helpers import (
     _format_duration,
     counted,
     is_image,
+    reason_of,
     viewer_image,
     viewer_tab,
 )
@@ -134,6 +135,7 @@ class VideoCreationDialog(
     of its folder, seen as the one there is seen."""
 
     TITLE = "Save video"
+    least = QSize(0, 0)  # (as small as its parts let it be: with a picture that is more than of other windows)
 
     def __init__(self, parent=None, current_file=None):
         super().__init__(parent, self.TITLE, self.TITLE, remembers="video", size=(1200, 760), leave="Close")
@@ -216,6 +218,7 @@ class VideoCreationDialog(
         panel.play_button.toggled.connect(self._toggle_play)
         panel.render_all_button.clicked.connect(self._render_all_frames)
         panel.stop_fetch_button.clicked.connect(self._stop_render_all)
+        panel.again_button.clicked.connect(self._try_again)
         panel.image_label.dragged.connect(self._on_region_dragged)
         buttons = panel.zoom_buttons
         buttons["in"].clicked.connect(lambda: self._zoom(factor=0.5))
@@ -530,9 +533,9 @@ class VideoCreationDialog(
     def on_video_creation_error(self, error_message):
         """Say why there is no video."""
         logger.error(f"Video: {error_message}")
-        reason = error_message.strip().splitlines()[0] if error_message.strip() else "No reason was given"
+        reason = reason_of(error_message.strip().partition("\n")[0])
         reason = reason[:1].upper() + reason[1:]
-        text = f"The video could not be made. {reason.rstrip('.')}. Nothing was written or replaced."
+        text = f"The video could not be made. {reason}. Nothing was written or replaced."
         self.fail(text, ("Try again", self.create_video))
         self._end_watching()
         if self._after_video is not None and self._main_window is not None:

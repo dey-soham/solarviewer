@@ -20,7 +20,7 @@ import time
 
 import numpy as np
 from PyQt5 import sip
-from PyQt5.QtCore import QPoint, QSettings, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QSettings, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QImage
 from PyQt5.QtWidgets import (
     QActionGroup,
@@ -46,8 +46,8 @@ from ..ui.icons import set_icon
 from ..ui.messages import say
 from ..ui.picture_grid import CAPTIONED, Headings, Marks, PictureGrid
 from ..ui.popups import note
-from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
-from ..ui.timeline import Bubble, moment, time_text
+from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
+from ..ui.timeline import EPOCH, Bubble, moment, time_text
 from ..ui.widgets import as_typed, empty_note, empty_page, link_button, quiet_button, segmented
 from .figure_toolbar import _CanvasBar
 from .finding import OR, how_chosen
@@ -72,6 +72,7 @@ LEAST = 4  # px, the shorter side of a picture
 # that will not do they are so large and go on out of sight; and of a table all the frequencies
 # are in sight, if they can be, no larger than this, for many times to be
 IN_ROWS, IN_TABLE, GOES_ON, LONG_TABLE = 32, 32, 64, 64
+SAYS_IT = CAPTIONED - 8  # px, the smallest with a caption: its cell is that much wider
 LOW = 340  # px: in a lower pane there is no foot while nothing is selected
 
 SETTLE_MS = 200  # after the last change of the size, or of the view, the images are read for it
@@ -135,12 +136,21 @@ class _Fitting(FittingLabel):
 class _Told(Bubble):
     """The bubble beside a picture of the page."""
 
-    def show_beside(self, cell, lines, image, pictured):
-        """Over the ``cell`` (a QRect of the page), or, where there is no room, under it."""
+    def show_beside(self, cell, area, lines, image, pictured):
+        """Over the ``cell`` in the ``area`` (QRects of the page) of the pictures, or
+        under it, or, where there is room for neither, beside it."""
         self.show_at(cell.center(), lines, image, pictured)
-        over, under = cell.top() - SPACE_XS + self.SHADOW - self.height(), cell.bottom() + SPACE_XS - self.SHADOW
-        lowest = self.parentWidget().height() - self.height() + self.SHADOW
-        self.move(self.x(), over if over >= -self.SHADOW else min(under, max(-self.SHADOW, lowest)))
+        room = area.adjusted(-self.SHADOW, -self.SHADOW, self.SHADOW, self.SHADOW)
+        x, over, under = self.x(), cell.top() - SPACE_XS + self.SHADOW - self.height(), cell.bottom() + SPACE_XS - self.SHADOW
+        if over >= room.top():
+            y = over
+        elif under + self.height() <= room.bottom():
+            y = under
+        else:
+            left, right = cell.left() - SPACE_XS + self.SHADOW - self.width(), cell.right() + SPACE_XS - self.SHADOW
+            x = right if right + self.width() <= room.right() or left < room.left() else left
+            y = max(room.top(), min(cell.center().y() - self.height() // 2, room.bottom() - self.height()))
+        self.move(x, y)
 
 
 class Overview(PicturesMixin, DeedsMixin, QWidget):
@@ -235,9 +245,12 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
 
     # --------------------------------------------------------------- the bars
     @staticmethod
-    def _bar_of(bar):
+    def _bar_of(bar, spare):
+        """The layout of a ``bar``. What stands at its end is so much wider on that side than its words, which
+        are to end where the pictures do."""
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(SPACE_M, SPACE_XS, SPACE_M, SPACE_XS)
+        bar.setFixedHeight(CONTROL_HEIGHT + 2 * SPACE_XS + 1)  # (with its line: the pictures stay, whatever comes and goes in it)
+        layout.setContentsMargins(SPACE_M, SPACE_XS, SPACE_M - spare, SPACE_XS)
         layout.setSpacing(SPACE_S)
         return layout
 
@@ -246,7 +259,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         they are in one range."""
         head = self._bar = _CanvasBar()
         head.setObjectName("TopBar")
-        layout = self._bar_of(head)
+        layout = self._bar_of(head, 2)
         self._title = QLabel()
         self._title.setObjectName("Strong")
         self._from_to = _Fitting()
@@ -292,10 +305,10 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         layout.addWidget(self._one_range)
 
         self._ways_part, self._order_part = _Part(self._ways), _Part(self._order_button)
-        self._all_files_part = _Part(self._all_files)
+        self._all_files_part, self._one_range_part = _Part(self._all_files), _Part(self._one_range)
         # What goes first in a narrow pane: the switch is on the page Display, too, the times and the number at the strip
         head.optional = [
-            [self._left_out], [self._all_files_part], [self._one_range], [self._from_to], [self._order_part], [self._title],
+            [self._left_out], [self._all_files_part], [self._one_range_part], [self._from_to], [self._order_part], [self._title],
         ]
         return head
 
@@ -303,7 +316,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         """The range they are in, or what can be done with those selected; and how
         large they are."""
         foot = self._foot = _CanvasBar()
-        layout = self._bar_of(foot)
+        layout = self._bar_of(foot, 10)
         self._range_said, self._more = _Fitting(), _Fitting()
         self._use_log = link_button("Use the Log stretch", lambda: self._pane.choose_stretch("log"))
         self._use_log.setFocusPolicy(Qt.TabFocus)
@@ -367,11 +380,20 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         else:
             self._show_foot()
 
+    @property
+    def empty(self):
+        """Whether there is no image to show."""
+        return self._pages.currentIndex() == NONE
+
+    def _has_foot(self):
+        """There is none without a picture, and in a low pane only for those selected."""
+        return not self.empty and (self.height() >= LOW or bool(self.grid.selected))
+
     def _show_foot(self):
         """What can be done with those selected, or else the range they are in."""
         paths = self.selection()
         count = len(paths)
-        self._foot.setVisible(bool(count) or self.height() >= LOW)
+        self._foot.setVisible(self._has_foot())
         self._count.setText(f"{count:,} selected")
         self._show_deeds(paths)
         for deed, part in zip(self._deeds, self._deed_parts):
@@ -435,7 +457,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self.grid.set_current(-1)
         self.grid.set_marks(Marks())
         for of_images in (
-            self._numbers, self._paths, self._known, self._ends, self._to_know, self._norms, self._broken,
+            self._numbers, self._paths, self._known, self._ends, self._to_know, self._ranges, self._broken,
             self._painted, self._fresh, self._line, self._late,
         ):
             of_images.clear()
@@ -535,13 +557,13 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
 
     def _offer_ways(self):
         """By time and frequency they stand where there are several frequencies; and in an
-        order of their own by time alone."""
+        order of their own by time alone, if there is more than one."""
         there, several = self._table is not None, self._pane.timeline.several_frequencies
         self._ways_part.want(there or several)
         why_not = "" if there or self._asked is not None else self._why_no_table
         self._both.setEnabled(not why_not)
         self._both.setToolTip(why_not or "A row for each frequency, a column for each time: what drifts is a diagonal")
-        self._order_part.want(not self._both.isChecked())
+        self._order_part.want(not self._both.isChecked() and len(self._steps or ()) > 1)
         self._order_button.setToolTip(next(tip for name, _text, _what, tip in ORDERS if name == self._order))
         _fit_anew(self._bar)
 
@@ -623,33 +645,37 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self._offer_ways()
             return
         if table is not None:
-            days = _where_days_change(table.seconds)
+            days, self._decimals = _where_days_change(table.seconds), _digits(table.seconds)
             headings = Headings(
                 frequency_names(table.frequencies),
-                ["—" if when is None else time_text(when, _digits(table.seconds)) for when in table.seconds],
+                ["—" if when is None else time_text(when, self._decimals) for when in table.seconds],
                 [f"{moment(when):%Y-%m-%d}" if new else "" for when, new in zip(table.seconds, days)],
             )
             numbers = np.array([[self._number(path) if path else -1 for path in row] for row in table.paths])
             self._standing = numbers, headings, False
         else:
-            timeline = self._pane.timeline
             steps = self._in_place = self._in_order(self._steps)
             numbers = np.array([self._number(step) for step in steps], int)
-            times = [timeline.time_of(step) for step in steps]
+            times = [self._time_of(step) for step in steps]
             days = _where_days_change(times)
             self._days = np.count_nonzero(days) > 1
             self._dated = set(numbers[days].tolist()) if self._days else set()
-            self._decimals = timeline.strip.track.decimals
+            self._decimals = self._pane.timeline.strip.track.decimals
             self._standing = numbers, None, steps is self._steps and None not in times
-        for of_these in (self._norms, self._broken, self._fresh, self._outstanding):
+        for of_these in (self._ranges, self._broken, self._fresh, self._outstanding):
             of_these.clear()
+        (numbers, headings, named), was_empty = self._standing, self.empty
+        self._pages.setCurrentIndex(GRID if numbers.size else NONE)
+        if self.empty != was_empty:
+            self._foot.setVisible(self._has_foot())  # (first: how large they can be goes by the room that is left)
+            self.layout().activate()
+            self._pane.cursor_readout.refresh()  # (what can be done now)
         self._suit_size()
-        numbers, headings, named = self._standing
         self.grid.arrange(numbers, self._picture_size(), headings, named)
         self._find_all_ranges()
-        self._pages.setCurrentIndex(GRID if numbers.size else NONE)
-        if not numbers.size:
-            self._none.setText(f"No image matches the file filter “{self._pane._file_filter_pattern}”")
+        self._one_range_part.want(bool(numbers.size))
+        if self.empty:
+            self._none.setText(self._why_none())
         self._say_left_out(self._pane.timeline.left_out if table is None else [])
         self._tell_title()
         self._offer_ways()
@@ -657,6 +683,13 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._tell_marks()
         self._show_foot()
         self._want()
+
+    def _why_none(self):
+        """What is said in the place of the pictures if there are none."""
+        chosen = self._pane.files_chosen()
+        if not chosen:
+            return "The images of this folder are gone"
+        return "The images chosen are gone" if OR in chosen else f"No image is {how_chosen(chosen)}"
 
     def _tell_title(self):
         """Which images these are: how many, of which frequency, and from when to when."""
@@ -667,8 +700,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             what, times = f"{len(table.frequencies)} frequencies", table.seconds
         else:
             steps, frequency = self._steps or (), self._time_and_frequency(self._pane.source_path())[1]
-            what = line.frequency_name() or "".join(frequency_names([frequency] if frequency else []))
-            times = [line.time_of(step) for step in (*steps[:1], *steps[-1:])]
+            what = "".join(frequency_names([frequency] if frequency else []))
+            times = [self._time_of(step) for step in (*steps[:1], *steps[-1:])]
         said = _from_to([when for when in times if when is not None])
         named = ("only those chosen" if OR in chosen else how_chosen(chosen)) if chosen else ""
         forms = [(named, what, one) for one in said] + [(named, said[-1]), (said[-1] or named or what,)]
@@ -702,10 +735,13 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         seem broken: on the strip they are the same."""
         line, word, highest, apart = self._pane.timeline, "Brightest", (), ()
         if self._as_table():
+            word = word if self._pane.difference is None else "Highest"
             for row, numbers in enumerate(self.grid.cells.table):
                 if row not in self._outstanding and all(number in self._ends for number in numbers.tolist() if number >= 0):
                     self._outstanding[row] = self._stand_out(numbers[numbers >= 0].tolist())
             highest, apart = (frozenset().union(*those) for those in list(zip(*self._outstanding.values())) or ((), ()))
+            if self._one_range.isChecked():  # (those left out of it are found before all of a row are read)
+                apart = apart.union(*self._broken.values())
         elif self._steps is line.steps and len(self._steps) > 2:
             track, word = line.strip.track, line.highest_word
             highest, apart = (
@@ -749,14 +785,15 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         if not numbers.size:
             return SIZE[1]
 
-        def fits(side):
-            return self.grid.all_fit(self._picture_size(side), numbers, headings, named)
+        def fits(side, captioned=False):
+            return self.grid.all_fit(self._picture_size(side), numbers, headings, named, captioned)
 
         if headings is not None:
             whole = _largest(IN_TABLE, SIZES[-1], lambda side: all(fits(side)))
             return whole or _largest(SIZES[0], LONG_TABLE, lambda side: fits(side)[1]) or SIZES[0]
-        whole = _largest(CAPTIONED, SIZES[-1], lambda side: fits(side)[1])
-        return whole or named and _largest(IN_ROWS, CAPTIONED - 1, lambda side: fits(side)[1]) or GOES_ON
+        # (that each says when it was taken goes before their size)
+        whole = _largest(SAYS_IT, SIZES[-1], lambda side: fits(side, captioned=True)[1])
+        return whole or named and _largest(IN_ROWS, SIZES[-1], lambda side: fits(side)[1]) or GOES_ON
 
     def _tell_size(self):
         self._size.blockSignals(True)
@@ -824,25 +861,32 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         whole = "Range: one for each frequency" if self._as_table() else "Range: one for all"
         if known < count:
             return [f"{whole}, from {known:,} of {count:,} images so far", whole, ""], "It holds those that are read by now"
-        norms = sorted(self._norms.items(), key=lambda item: item[0][1])
-        if self._as_table():
-            names = frequency_names(self._table.frequencies)
-            spans = [f"{names[row]}: {_span((norm.vmin, norm.vmax), kind[1])}" for (kind, row), norm in norms]
-            return [whole, ""], _listed(spans)
-        spans = [_span((norm.vmin, norm.vmax), kind[1]) for (kind, _row), norm in norms]
+        ranges, table = sorted(self._ranges.items(), key=lambda item: item[0][1]), self._as_table()
+        spans = [_span((its.low, its.high), kind[1]) for (kind, _row), its in ranges]
         broken = sorted(set().union(*self._broken.values()), key=self._paths.__getitem__)
-        apart, tip = "", "It holds the range that each of them has by itself"
+        apart, tips = "", [] if table else ["It holds the range that each of them has by itself"]
         if broken:
-            names = [self.caption(number)[-1] for number in broken]
+            names = [self._called(number) for number in broken]
             apart = f" · 1 left out: {names[0]}" if len(broken) == 1 else f" · {len(broken):,} left out"
-            tip += f"\nLeft out, as {'it seems' if len(broken) == 1 else 'they seem'} broken: {', '.join(names[:NAMED])}"
-        if len(spans) != 1:  # (images of several kinds, each with its own unit)
-            return [f"{whole}{apart}", whole, ""], "\n".join([tip, *spans[:NAMED]])
-        return [f"{whole}, {spans[0]}{apart}", f"{whole}, {spans[0]}", whole, ""], tip
+            tips.append(f"Left out, as {'it seems' if len(broken) == 1 else 'they seem'} broken: {', '.join(names[:NAMED])}")
+        if table:
+            names = frequency_names(self._table.frequencies)
+            spans = [f"{names[row]}: {span}" for ((_kind, row), _its), span in zip(ranges, spans)]
+        elif len(spans) == 1:
+            return [f"{whole}, {spans[0]}{apart}", f"{whole}, {spans[0]}", whole, ""], "\n".join(tips)
+        return [f"{whole}{apart}", whole, ""], "\n".join([*tips, _listed(spans)])  # (each kind of image has its own unit)
+
+    def _called(self, number):
+        """An image in few words: when it was taken, or what stands beside and over it in a table."""
+        headings = self._standing[1]
+        if headings is None:
+            return self.caption(number)[-1]
+        row, column = self.grid.cells.where(number)
+        return f"{headings.rows[row]} {headings.columns[column]}"
 
     def row_name(self, number):
         """(For the grid.) When the first image of a row was taken."""
-        when = self._pane.timeline.time_of(self._paths[number])
+        when = self._time_of(self._paths[number])
         if when is None:
             return ""
         day = moment(when)
@@ -852,7 +896,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         """(For the grid.) What stands under a picture: when it was taken, the
         date too where it changes."""
         path = self._paths[number]
-        when = self._pane.timeline.time_of(path)
+        when = self._time_of(path)
         if when is None:
             return (os.path.basename(path.rstrip("/")),)
         clock = time_text(when, self._decimals)
@@ -867,12 +911,18 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self.looked_at = self._about(number) if number >= 0 else ""
         self._pane.cursor_readout.refresh()
         self._told = number
-        if number < 0 or number != self.grid.under and not self._small():  # (the keys came to it, and it has a caption)
+        says_it = self.grid.captioned or self._as_table() and not self._small()
+        if number < 0 or number != self.grid.under and says_it:  # (the keys came to it)
             self._hide_bubble()
         elif self._bubble.isVisible():
             self._show_bubble()
         else:
             self._tell_soon.start()
+
+    def _tell_again(self):
+        """More is known of the picture that the bubble is of, or it has other colours."""
+        if self._bubble.isVisible():
+            self._show_bubble()
 
     def _small(self):
         """Whether they are so small that they say nothing themselves."""
@@ -890,8 +940,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self._hide_bubble()
             return
         larger = self._seen_larger(number) if self._small() else None
-        cell = self.grid.place_of(number).translated(self.grid.mapTo(self, QPoint(0, 0)))
-        self._bubble.show_beside(cell, self._lines(number), larger, larger is not None)
+        cell = self.grid.place_of(number).translated(self._pages.pos())
+        self._bubble.show_beside(cell, self._pages.geometry(), self._lines(number), larger, larger is not None)
 
     def _lines(self, number):
         """What there is to say of an image, a fact in each line."""
@@ -899,17 +949,14 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         when, frequency = self._time_and_frequency(path)
         name = os.path.basename(path.rstrip("/"))
         said = [name if when is None else f"{moment(when):%Y-%m-%d} {time_text(when, self._decimals)} UTC"]
-        known = self._known.get(number)
-        if known is not None and known.left_out:
-            said.append(known.left_out)
-        elif known is not None and known.peak is not None:
-            said.append(f"Peak {readable_number(known.peak)} {known.unit}".strip())
+        said += self._its_peak(number)
         if frequency is not None:
             said += frequency_names([frequency])
         if number in marks.apart:
             said.append("Left out of the scale: it seems broken")
         elif number in marks.highest:
-            said.append(f"The {marks.word.lower()} at this frequency" if self._as_table() else f"The {marks.word.lower()} of these")
+            itself = " of the images themselves" if self._pane.difference is not None else " of these"
+            said.append(f"The {marks.word.lower()}{' at this frequency' if self._as_table() else itself}")
         return said + ["The image on screen"] * (number == self.grid.current)
 
     def _seen_larger(self, number):
@@ -928,8 +975,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             return empty if image is None else None if isinstance(image, str) else image
         if made.left_out:
             return None
-        norm = self._norms.get(self._group(number, made)) if self._one_range.isChecked() else self._norm([made])
-        return empty if norm is None else self._coloured(made, norm)
+        its = self._ranges.get(self._group(number, made)) if self._one_range.isChecked() else self._range([made])
+        return empty if its is None else self._coloured(made, its.norm)
 
     def _larger_wanted(self):
         """The larger picture is asked for before all others."""
@@ -943,6 +990,15 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._go_on()
         return job != self._jobs.get(number)
 
+    def _its_peak(self, number):
+        """[the highest value of an image, or why there is none], as far as that is known. Of a
+        difference its own: the strip has those of the images themselves."""
+        known = self._known.get(number)
+        if known is None or not known.left_out and known.peak is None:
+            return []
+        of = f"of the {self._pane.difference_name()} " if known.compared is not None else ""
+        return [known.left_out or f"Peak {of}{readable_number(known.peak)} {known.unit}".strip()]
+
     def _about(self, number):
         """An image: its name, when and at what frequency it was taken, its peak."""
         path = self._paths[number]
@@ -952,18 +1008,29 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             said.append(f"{moment(when):%Y-%m-%d} {time_text(when, self._decimals)} UTC")
         if frequency is not None:
             said += frequency_names([frequency])
-        known = self._known.get(number)
-        if known is not None and known.left_out:
-            said.append(known.left_out)
-        elif known is not None and known.peak is not None:
-            said.append(f"peak {readable_number(known.peak)} {known.unit}".strip())
+        said += (text.replace("Peak", "peak", 1) for text in self._its_peak(number))
         return " · ".join(said)
+
+    def _time_of(self, path):
+        """When an image was taken, in seconds, None if that is not known."""
+        pane = self._pane
+        when = pane.timeline.time_of(path)
+        if when is None and self._steps == [path] == [pane.source_path()]:  # (the strip goes through its channels)
+            its = pane.plane_shown().time or observation_time(pane.current_header, path)
+            when = its and (its - EPOCH).total_seconds()
+        return when
 
     def _time_and_frequency(self, path):
         """Of an image, in seconds and in Hz, each None if it is not known."""
-        timeline = self._pane.timeline
         known = self._table.facts.get(path) if self._table is not None else None
-        return known or (timeline.time_of(path), timeline.frequency)
+        return known or (self._time_of(path), self._frequencies([path])[0])
+
+    def _frequencies(self, paths):
+        """That of each of these images, in Hz, None if it is not known: of a cube that of the
+        channel shown. (Asked at each step of a drag over thousands.)"""
+        facts = self._table.facts if self._table is not None else {}
+        own = self._pane.plane_shown().frequency or self._pane.timeline.frequency
+        return [facts[path][1] if path in facts else own for path in paths]
 
     # ------------------------------------------------------ what the user does
     def _open(self, number):
@@ -985,7 +1052,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self._foot.isHidden() == (self.height() >= LOW or bool(self.grid.selected)):
+        if self._foot.isHidden() == self._has_foot():
             self._show_foot()
         self._suit_size(SETTLE_MS)
         self.grid.set_size(self._picture_size())
@@ -1111,6 +1178,10 @@ class OverviewMixin:
         """The image that the mouse is over there, or that the keys came to: its name,
         time, frequency and peak; "" for none."""
         return self._overview.looked_at if self.overview_open() else ""
+
+    def overview_empty(self):
+        """Whether it is open, and there is no image to show."""
+        return self.overview_open() and self._overview.empty
 
     def selected_in_overview(self):
         """The paths of the images selected in the overview, while it is open."""

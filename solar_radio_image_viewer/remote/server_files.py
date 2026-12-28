@@ -522,8 +522,8 @@ class ServerDisk(Disk):
         left = [entry.path for entry in images_listed(entries) if kind_of(entry) != SPECTRUM]
         while left:  # (those of a kind that there are most of, the first one shown)
             images = images_as_named(left[0], entries)
-            alike = max(alike, images, key=len)
-            left = [path for path in left[1:] if path not in set(images)]
+            alike, these = max(alike, images, key=len), set(images)
+            left = [path for path in left[1:] if path not in these]
         return Folder(len(alike), (), 0.0, alike[0], alike[-1]) if alike else Folder()
 
     def say_of_folder(self, folder, holds):

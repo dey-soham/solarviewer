@@ -3,13 +3,14 @@ Matplotlib canvas setup plus zoom, pan and mouse interaction.
 """
 
 import logging
+import math
 import time
 
 import numpy as np
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from PyQt5.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
-from PyQt5.QtGui import QColor, QCursor, QImage, QPainter, QPalette
+from PyQt5.QtGui import QColor, QCursor, QImage, QPainter, QPalette, QRegion
 from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
@@ -82,6 +83,7 @@ class _ViewPreview(QWidget):
     def __init__(self, canvas):
         super().__init__(canvas)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_OpaquePaintEvent)  # (nothing under it is painted with it)
         self.hide()
         self._pixmap = None
         self._fill = QColor()
@@ -105,14 +107,37 @@ class _ViewPreview(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), self._fill)
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        # In the pixels of the screen, where a picture that is only moved (each has
+        # rounding errors) is put down as it is: scaled by a hair it takes ten times as long
+        ratio = self.devicePixelRatioF()
+        painter.scale(1 / ratio, 1 / ratio)
+        whole = QRect(0, 0, math.ceil(self.width() * ratio), math.ceil(self.height() * ratio))
+        target, size = _scaled(self._target, ratio), self._pixmap.size()
+        at = target.topLeft().toPoint()
+        moved = max(abs(target.x() - at.x()), abs(target.y() - at.y()), abs(target.width() - size.width()),
+                    abs(target.height() - size.height())) < 0.01
+        covered = QRect(at, size) if moved else _inside(target)
+        painter.setClipRegion(QRegion(whole) - QRegion(covered))
+        painter.fillRect(whole, self._fill)
         if self._overview is not None:
-            painter.drawImage(
-                self._overview_target, self._overview, QRectF(self._overview.rect())
-            )
-        if self._pixmap is not None:
-            painter.drawPixmap(self._target, self._pixmap, QRectF(self._pixmap.rect()))
+            painter.drawImage(_scaled(self._overview_target, ratio), self._overview, QRectF(self._overview.rect()))
+        painter.setClipping(False)
+        if moved:
+            painter.drawPixmap(QRect(at, size), self._pixmap)
+        else:
+            painter.drawPixmap(target, self._pixmap, QRectF(self._pixmap.rect()))
+        painter.end()
+
+
+def _scaled(rect, by):
+    return QRectF(rect.topLeft() * by, rect.size() * by)
+
+
+def _inside(rect):
+    """The whole pixels that the QRectF ``rect`` covers."""
+    left, top = math.ceil(rect.left()), math.ceil(rect.top())
+    return QRect(left, top, math.floor(rect.right()) - left, math.floor(rect.bottom()) - top)
 
 
 class _ImageCanvas(FigureCanvas):
@@ -162,6 +187,26 @@ class _ImageCanvas(FigureCanvas):
     def draw(self):
         self._draw_pending = False  # (it is what was asked for till now, too)
         super().draw()
+
+    def paintEvent(self, event):
+        """The figure as it is drawn, straight from where it was drawn. (Matplotlib
+        copies it for that first, and with a finer screen a second time, each time
+        something on it is painted anew.)"""
+        self._draw_idle()  # (if it is to be drawn)
+        if not hasattr(self, "renderer"):
+            return
+        drawn = self.renderer.buffer_rgba()
+        high, wide = drawn.shape[:2]
+        painter = QPainter(self)
+        painter.eraseRect(event.rect())
+        painter.scale(1 / self.device_pixel_ratio, 1 / self.device_pixel_ratio)
+        top = int(self.figure.bbox.height) - high  # (drawn for another height it stands at the foot)
+        painter.drawImage(0, top, QImage(drawn, wide, high, QImage.Format_RGBA8888))
+        # (Not left to Python: an error that the drawing above has caught may keep this
+        # call, and all that is in it, till the garbage is collected. The widget has other
+        # memory to be painted in by then, and a painter still at work in the old one ends
+        # the program.)
+        painter.end()
 
     def keyPressEvent(self, event):
         if self._view_key_handler(event):

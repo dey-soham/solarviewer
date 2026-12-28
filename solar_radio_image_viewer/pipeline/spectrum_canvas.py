@@ -18,7 +18,6 @@ from PyQt5 import QtWidgets
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QImage
 import matplotlib.pyplot as plt
-from ..dialogs.form import readable_number
 from ..ui.busy import busy
 from ..ui.plot_theme import name_style, style_axis
 from ..ui.styles import FONT_CAPTION, palette_for as get_palette, text_font
@@ -32,10 +31,12 @@ from .spectra_common import (
     clock,
     dark_in_linear,
     digits_apart,
+    length_text,
     log_steepness,
     time_axis_name,
     time_step,
     time_texts,
+    value_text,
     value_texts,
 )
 from .spectra_range import look_at, range_of
@@ -822,7 +823,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
     # Values sampled for the percentile limits (enough for stable limits), and with
     # AUTO, which looks at the channels, too
-    LIMIT_SAMPLES, AUTO_SAMPLES = 1_000_000, 300_000
+    LIMIT_SAMPLES, AUTO_SAMPLES = 1_000_000, 150_000
     # Values converted to LUT indices at a time (bounds temporary memory)
     CHUNK = 1_000_000
 
@@ -852,7 +853,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         flat, random = self._data.reshape(-1), np.random.default_rng(0)
         if self._smart_scale == AUTO:
             clear, (times, channels) = np.flatnonzero(self._look().clear), self._data.shape
-            if times * len(clear) > self.AUTO_SAMPLES:
+            if times * len(clear) > 2 * self.AUTO_SAMPLES:  # (all of fewer are read as fast)
                 time, channel = np.divmod(random.integers(0, times * len(clear), self.AUTO_SAMPLES), len(clear))
                 flat = flat[time * channels + clear[channel]]
             else:
@@ -1180,7 +1181,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
         nearest = np.clip(np.searchsorted(layout.lo_sorted, at, "right") - 1, 0, None)
         picture = self._to_lut_indices(data[:, layout.order[nearest]])
         picture[:, at > layout.hi_sorted[nearest]] = 0  # (a gap between channels)
-        rgba = np.ascontiguousarray(self._transparent_lut[picture.T])
+        # (the four bytes of a colour as one number: ten times as fast)
+        rgba = np.take(np.ascontiguousarray(self._transparent_lut).view(np.uint32), picture.T)
         return QImage(rgba.data, rgba.shape[1], rgba.shape[0], 4 * rgba.shape[1], QImage.Format_RGBA8888).copy()
 
     def ground(self):
@@ -1617,7 +1619,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         it near the right edge), the chip, shorter than the readout:
         11:35:36 · 120.20 MHz · 0.791."""
         if np.isfinite(val):
-            value = readable_number(val, 3)
+            value = value_text(val, 3)
         else:
             value = self.why_blank(*self.hovered) if self.why_blank else "no data"
         time_str, freq_str = self._sample_labels(*self.hovered, least=(0, 2))
@@ -1907,12 +1909,8 @@ class OverviewStrip(QWidget):
 
     def set_span(self, seconds):
         """The file's length, for the words over it ("Whole file · 12.5 h")."""
-        self._span = ""
-        if seconds is not None and np.isfinite(seconds) and seconds > 0:
-            for unit, length in (("days", 86400), ("h", 3600), ("min", 60), ("s", 1)):
-                if seconds >= 0.995 * (2 if unit == "days" else 1) * length or unit == "s":
-                    self._span = f"{round(seconds / length, 1):g} {unit}"
-                    break
+        there = seconds is not None and np.isfinite(seconds) and seconds > 0
+        self._span = length_text(seconds) if there else ""
         self.update()
 
     def set_image_times(self, marks):

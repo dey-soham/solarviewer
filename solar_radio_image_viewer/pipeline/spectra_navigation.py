@@ -11,6 +11,7 @@ from PyQt5.QtCore import QTimer
 
 from ..remote.browser_parts import size_text
 from ..ui.errors import ask
+from ..ui.styles import set_tone
 from .spectra_common import clock, read_rows, set_usable, utc
 
 logger = logging.getLogger(__name__)
@@ -444,16 +445,25 @@ class SpectraNavigationMixin:
             edit.ensurePolished()
             edit.setFixedWidth(edit.fontMetrics().horizontalAdvance(text) + 26)
 
+    def _refuse_times(self, why, *fields):
+        """What was typed into the ``fields`` cannot be shown, and ``why``: they are
+        outlined until they have something else (_time_field)."""
+        for field in fields:
+            set_tone(field, "error")
+        self.statusBar().showMessage(why, 8000)
+
     def onShowRange(self):
         """Show the data between the times typed (Time Range)."""
         if self._full_time_axis is None:
             return
         times = self._full_time_axis
+        field = self.rangeFromEdit
         try:
-            t0 = self._parse_time(self.rangeFromEdit.text())
-            t1 = self._parse_time(self.rangeToEdit.text(), near=t0)
+            t0 = self._parse_time(field.text())
+            field = self.rangeToEdit
+            t1 = self._parse_time(field.text(), near=t0)
         except ValueError as e:
-            self.statusBar().showMessage(str(e), 8000)
+            self._refuse_times(str(e), field)
             return
         if t1 < t0 and t1 + 86400 <= times[-1] and not re.search("[-/]", self.rangeToEdit.text()):
             t1 += 86400  # (from 23:00 to 01:00: of the next day)
@@ -462,7 +472,9 @@ class SpectraNavigationMixin:
         start = int(np.searchsorted(times, t0 - slack, "left"))
         stop = int(np.searchsorted(times, t1 + slack, "right"))
         if stop <= start:
-            self.statusBar().showMessage(f"There is no data between those times: the file {self._file_span()}", 8000)
+            self._refuse_times(
+                f"There is no data between those times: the file {self._file_span()}", self.rangeFromEdit, self.rangeToEdit
+            )
             return
         if self._nav_mode != "Range":
             self._range = (start, stop)
@@ -612,11 +624,11 @@ class SpectraNavigationMixin:
         try:
             target = self._parse_time(self.gotoEdit.text())
         except ValueError as e:
-            self.statusBar().showMessage(str(e), 8000)
+            self._refuse_times(str(e), self.gotoEdit)
             return
         times = self._full_time_axis
         if not times[0] <= target <= times[-1]:
-            self.statusBar().showMessage(f"That time is outside the file, which {self._file_span()}", 8000)
+            self._refuse_times(f"That time is outside the file, which {self._file_span()}", self.gotoEdit)
             return
         self._go_to(target)
 

@@ -51,17 +51,6 @@ from ..ui.widgets import as_typed, empty_note
 logger = logging.getLogger(__name__)
 
 
-def breakable(text, at="/_.-", longest=0):
-    """``text`` with places a wrapped label may break it: after each of the
-    characters ``at`` (a file name or path has no spaces to break at), and
-    anywhere in a stretch without one of more than ``longest`` letters."""
-    text = re.sub("([" + re.escape(at) + "])", "\\1\u200b", text)
-    if longest:
-        pieces = text.split("\u200b")
-        text = "\u200b".join("\u200b".join(piece) if len(piece) > longest else piece for piece in pieces)
-    return text
-
-
 def no_key(name):
     """``name`` for a button: a "&" in it would underline the letter after it,
     and be gone."""
@@ -329,29 +318,6 @@ def header_lines(text):
 
 
 # ------------------------------------------------------------ small parts ----
-
-
-class WrappedLabel(QLabel):
-    """Plain text that wraps, inside its long words too: an address or a path
-    has no space to end a line at, and was cut at the label's edge."""
-
-    def __init__(self, text="", role=None, parent=None):
-        super().__init__(parent)
-        if role:
-            self.setObjectName(role)
-        self.setTextFormat(Qt.PlainText)
-        self.setWordWrap(True)
-        self.setText(text)
-
-    def setText(self, text):
-        self._full = text
-        super().setText(re.sub(r"\S{25,}", lambda word: breakable(word[0], "/@:_.-"), text))
-
-    def text(self):
-        return self._full
-
-    def minimumSizeHint(self):
-        return QSize(0, super().minimumSizeHint().height())  # (not as wide as its longest word)
 
 
 class ScrollColumn(QScrollArea):
@@ -915,6 +881,7 @@ class PlaceRow(QPushButton):
             painter.drawText(
                 QRect(text_left, top + name_height, room, under_height), Qt.AlignLeft | Qt.AlignVCenter, under
             )
+        painter.end()
 
 
 class ColumnHandle(QSplitterHandle):

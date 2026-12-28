@@ -166,7 +166,7 @@ def what_is_shown(pane):
         return Shown(name, second, whole=_place_of(pane, path), name=name)
     if is_made_up(pane.current_header):
         kind = MADE_UP
-    first = " · ".join(filter(None, first)) or name
+    first = re.sub("^an image ", "An image ", " · ".join(filter(None, first))) or name  # (at three times, say)
     second = " · ".join(filter(None, [kind, day, cube, at]))
     return Shown(first, second, shorter_forms(first), _place_of(pane, path), name if first.endswith(name) else "")
 
@@ -295,6 +295,7 @@ class ShownTitle(QAbstractButton):
             painter.setPen(QColor(palette[ink]))
             painter.drawText(QRectF(SPACE_S, y, self.width() - SPACE_S, height), Qt.AlignVCenter | Qt.AlignLeft, text)
             y += height
+        painter.end()
 
 
 # ---------------------------------------------------------------- the row

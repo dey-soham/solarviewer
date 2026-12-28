@@ -29,7 +29,6 @@ from PyQt5.QtWidgets import (
 
 from ...processing.image_meta import file_signature
 from ...processing.planes import cube_of
-from ...remote.browser_parts import WrappedLabel
 from ...ui.activity import begin_activity
 from ...ui.icons import set_icon
 from ...ui.messages import Banner
@@ -43,8 +42,8 @@ from ...ui.styles import (
     set_tone,
     theme_manager,
 )
-from ...ui.widgets import link_button, with_widest_digits
-from .helpers import counted
+from ...ui.widgets import WrappedLabel, link_button, with_widest_digits
+from .helpers import counted, reason_of
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +164,7 @@ class PreviewRenderer(QObject):
                 if self._superseded():
                     continue  # what is newer takes over; this one's work stops
                 logger.error(f"Preview failed: {e}")
-                self.failure = str(e)
+                self.failure = reason_of(e)
                 frame, problems, geometry = None, [], {}
             if self._stopped:
                 continue
@@ -365,8 +364,8 @@ class PreviewImage(QLabel):
     """The preview frame, as it will be written: on a desk neither white nor
     black, with a thin edge, so that a white frame ends where it ends. Dragging a box
     on it emits ``dragged`` with the box in pixels of the frame (left, top,
-    right, bottom). Without a frame it shows its text. ``over`` is a line that
-    can lie on it, at its top."""
+    right, bottom). Without a frame it shows its text, and ``under`` that what
+    can be done about it. ``over`` is a line that can lie on it, at its top."""
 
     dragged = pyqtSignal(float, float, float, float)
 
@@ -377,7 +376,7 @@ class PreviewImage(QLabel):
         self._fitted = None  # it, in the size it is shown
         self._start = None  # (widget point, frame point) where the drag began
         self._box = None  # QRect being dragged, in widget pixels
-        self.over = None
+        self.over = self.under = None
 
     def show_frame(self, frame):
         """Show ``frame``, rows of RGB pixels."""
@@ -447,9 +446,17 @@ class PreviewImage(QLabel):
         self.over.resize(width, self.over.heightForWidth(width))
         self.over.move((self.width() - width) // 2, SPACE_M)
 
+    def place_under(self):
+        if self.under is None or self.under.isHidden():
+            return
+        said = self.fontMetrics().boundingRect(self.contentsRect(), Qt.AlignCenter | Qt.TextWordWrap, self.text())
+        self.under.adjustSize()
+        self.under.move((self.width() - self.under.width()) // 2, said.bottom() + SPACE_S)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.place_over()
+        self.place_under()
 
     def paintEvent(self, event):
         palette = theme_manager.palette
@@ -513,11 +520,16 @@ def zoom_region(bounds, whole, factor=None, size=None):
 
 
 class DragHint(Banner):
-    """Over the picture: what a drag on it is for now, when it is not to zoom."""
+    """Over the picture: what a drag on it is for now, when it is not to zoom. Its
+    link leaves that: it needs no cross beside it."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.close_button.hide()
 
     def wanted_width(self):
         words = self.text.fontMetrics().horizontalAdvance(self.text.text())
-        return words + self.link.sizeHint().width() + 2 * CONTROL_HEIGHT + 5 * SPACE_M
+        return self.sizeHint().width() + words + 2
 
 
 class PreviewPanel(QWidget):
@@ -543,7 +555,9 @@ class PreviewPanel(QWidget):
         self.image_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         layout.addWidget(self.image_label, 1)
         self.drag_hint = self.image_label.over = DragHint(self.image_label)
-        self.drag_hint.close_button.clicked.connect(self.drag_left)
+        self.again_button = self.image_label.under = link_button("Try again", parent=self.image_label)
+        self.again_button.setToolTip("Read again what could not be read")
+        self.again_button.hide()
 
         # What could not be drawn on the frame shown
         self.problems_label = WrappedLabel()
@@ -737,8 +751,12 @@ class PreviewPanel(QWidget):
 
     def show_frame(self, frame):
         self.image_label.show_frame(frame)
+        self.again_button.hide()
         self._tell_drag()
 
-    def show_message(self, text):
+    def show_message(self, text, again=False):
+        """``text`` in the place of the picture; it may come if one tries ``again``."""
         self.image_label.show_text(text)
+        self.again_button.setVisible(again)
+        self.image_label.place_under()
         self._tell_drag()

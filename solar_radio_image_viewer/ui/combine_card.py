@@ -18,6 +18,7 @@ from .card import Popover
 from .combine_rows import ChoiceRow
 from .controls import SplitButton
 from .styles import SPACE_M, SPACE_S, SPACE_XS
+from .tab_order import ReadingOrder
 from .widgets import link_button, rule, segmented
 
 WIDTH = 504
@@ -89,7 +90,7 @@ class _Rows(QFrame):
         return rows + ([] if self.folder_button.isHidden() else [self.folder_button])
 
 
-class CombineCard(Popover):
+class CombineCard(ReadingOrder, Popover):
     """The card. ``show_offers`` fills it, again when more is known of the images
     there are."""
 
@@ -273,8 +274,9 @@ class CombineCard(Popover):
 
     def _place(self):
         """As high as its rows need, at its button."""
-        self.layout().activate()
-        self.setFixedHeight(self.layout().heightForWidth(WIDTH))
+        layout = self.layout()
+        layout.activate()
+        self.setFixedHeight(layout.heightForWidth(WIDTH) if layout.hasHeightForWidth() else layout.sizeHint().height())
         if self._button is None or sip.isdeleted(self._button):
             return
         if isinstance(self._button, SplitButton):

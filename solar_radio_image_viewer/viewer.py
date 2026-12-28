@@ -416,7 +416,7 @@ class SolarRadioImageTab(
         self.rail = self.setup_rail()
         self.setup_composite_action()
         self.offer_tools(False)
-        on_stage("Building the inspector…", 93)
+        on_stage("Building the panels…", 93)
         self.create_inspector()
         self.take_usual_look()
         self._name_icon_only_controls()

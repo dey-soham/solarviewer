@@ -112,7 +112,10 @@ class ValueRows(QTableWidget):
         item = self._put(self._rows[key], column, text if there else NONE, unit * there, taken * there)
         item.setToolTip(about)
         item.setData(TONE, tone)
-        self._fit_row(self._rows[key])
+        if self._fit_row(item.row()):
+            self._fit_whole()
+        elif self._links:
+            self._place_links()
 
     def __contains__(self, key):
         return key in self._rows
@@ -136,9 +139,11 @@ class ValueRows(QTableWidget):
 
     def show_only(self, keys):
         """The rows of ``keys``: those there can be something to say of."""
-        for key, row in self._rows.items():
-            self.setRowHidden(row, key not in keys)
-        self._fit()
+        others = {row: key not in keys for key, row in self._rows.items()}
+        if any(self.isRowHidden(row) != hidden for row, hidden in others.items()):
+            for row, hidden in others.items():
+                self.setRowHidden(row, hidden)
+            self._fit()
 
     def add_link(self, key, button):
         """``button`` stands at the right end of the row of ``key`` while that
@@ -150,19 +155,23 @@ class ValueRows(QTableWidget):
     # ------------------------------------------------------------- its sizes
     def _fit(self):
         for row in range(self.rowCount()):
-            self._fit_row(row, last=row == self.rowCount() - 1)
+            self._fit_row(row)
+        self._fit_whole()
 
-    def _fit_row(self, row, last=True):
-        """The row is as high as what is in it, and with the ``last`` of several
-        the table as high as its rows."""
+    def _fit_row(self, row):
+        """The row is as high as what is in it. Whether it was not yet."""
         height = max(self.itemDelegate().height(self.item(row, column)) for column in range(self.columnCount()))
-        if height != self.rowHeight(row):
-            self.setRowHeight(row, height)
-        if last:
-            whole = sum(self.rowHeight(one) for one in range(self.rowCount()) if not self.isRowHidden(one))
-            if (whole, whole) != (self.minimumHeight(), self.maximumHeight()):
-                self.setFixedHeight(whole)
-            self._place_links()
+        if height == self.rowHeight(row):
+            return False
+        self.setRowHeight(row, height)
+        return True
+
+    def _fit_whole(self):
+        """The table is as high as its rows."""
+        whole = sum(self.rowHeight(row) for row in range(self.rowCount()) if not self.isRowHidden(row))
+        if (whole, whole) != (self.minimumHeight(), self.maximumHeight()):
+            self.setFixedHeight(whole)
+        self._place_links()
 
     def room(self, row, column):
         """The width for the text of that cell."""

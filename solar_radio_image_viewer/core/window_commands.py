@@ -36,7 +36,7 @@ from .compare import IMAGES, PAGES
 from .composite_controls import NOT_OF_THIS, needs_of
 from .light_curve import CURVES
 from .menus import shown_key
-from .moved import MOVED, PREFERENCES, Now
+from .moved import BEFORE, MOVED, PREFERENCES, Now
 from .places import BETWEEN, CHOICES, COMMANDS, CONVERSIONS, menu_path
 from .pointing import bring_up
 from .presets import INSTRUMENTS
@@ -119,7 +119,7 @@ FIRST = {
 # Menus of which every entry is listed otherwise: as a choice, or a recent file
 OTHERWISE = ("stokes", "stretch", "colormap", "recent files")
 # In the strip's menu or on a page, but the menus of the window have them by other names
-ELSEWHERE = ("Copy", "Hide the strip", "Title and labels…", "Reset the display", "All header entries…", "Solar activity…",
+ELSEWHERE = ("Copy", "Hide the strip", "Reset the display", "All header entries…", "Solar activity…",
              "Images of the Sun (Helioviewer)…", "Download images of this time…", "Light curve", "Delete all", "Save regions…",
              "Move the box…")
 PANEL = COMMANDS["inspector"].name  # where the pages are
@@ -132,15 +132,15 @@ WHILE_IT_PLAYS = (STRIP, PAGE_TIME, "Open tab", PANEL, *(menu_path(name).split(B
 
 
 def _once(one):
-    """The name that ``one``, of MOVED, had, as the finder compares it."""
+    """The name that ``one``, of moved.BEFORE, had, as the finder compares it."""
     return one.name.lower().rstrip("…").replace("–", "-")
 
 
 def _as_they_were():
-    """What 1.4 called them, and where it had them: {the name of a command, or
+    """What 1.4 and 1.3 called them, and where they had them: {the name of a command, or
     what is called so now: (the names, the places)}, both as tuples."""
     names, places = {}, {}
-    for one in MOVED:
+    for one in BEFORE:
         now = one.now.name if isinstance(one.now, Now) else one.now
         names.setdefault(now, []).append(_once(one))
         places.setdefault(now, []).append(one.place.lower())
@@ -242,7 +242,7 @@ def window_entries(window):
 
 
 def _give_words(entry, now, also=""):
-    """``entry`` is found by what 1.4 called what is ``now``, and where it had it."""
+    """``entry`` is found by what was called otherwise before and is ``now``, and by where it was."""
     names, places = _BEFORE.get(now, ((), ()))
     entry.once += names
     entry.also = " ".join(filter(None, (entry.also, also, *names)))
@@ -294,14 +294,15 @@ def _of_commands(window):
 
 
 def _of_what_is_shown(window, entries):
-    """What 1.4 had that is none of the ``entries``: gestures, what a right click
-    offers, what is about several images. These show where they are now."""
+    """What there was before that is none of the ``entries``: gestures, what a right
+    click offers, what is about several images. These show where they are now."""
     there = {  # (the stretch Histogram is not that of a region)
         text.rstrip("…") for entry in entries if entry.place != "Stretch" for text in (entry.text, entry.name)}
     return [
         Entry(one.new_name, one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
-              also=one.name.lower(), first=FIRST.get(one.new_name, ()), once=(_once(one),), was=one.place.lower(), shows=True)
+              also=" ".join(names), first=FIRST.get(one.new_name, ()), once=names, was=one.place.lower(), shows=True)
         for one in MOVED if isinstance(one.now, Now) and one.new_name.rstrip("…") not in there
+        for names in (tuple(_once(then) for then in BEFORE if then.key == one.key),)
     ]
 
 
