@@ -728,9 +728,9 @@ class FigureWindow(WorkWindow):
 
     # ------------------------------------------------------------ what it does
     def _up_to_date(self):
-        """The page as chosen, drawn now if that was still to come."""
+        """The page as chosen, drawn now if that was still to come, or went wrong."""
         if self._out_of_date:
-            if self._page_timer.isActive():
+            if self._steps is None:
                 self._draw_page()
             with busy("Drawing the figure", self), look(self.choices.dark):
                 while self._out_of_date:

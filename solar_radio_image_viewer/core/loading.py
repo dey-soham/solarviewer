@@ -226,17 +226,27 @@ class LoadingMixin:
             for item, values in marks:
                 item.update(values)
 
+        def there(box):
+            """The RMS box ``box`` in the pixels to come: whole ones, so that back in all
+            of them it is what it was there, not a pixel off."""
+            other = tuple(round(v * ratio) for v in box)
+            if after == 1:
+                return self._boxes_in_full.get((before, tuple(box)), other)
+            self._boxes_in_full[after, other] = tuple(box)
+            return other
+
         if ratio != 1:
             self.forget_annotation_history()  # (in the pixels there were)
             self.give_up_measuring()
-            self.current_rms_box = [round(v * ratio) for v in rms_box]
+            usual = rms_box == default_rms_box(self.current_image_data.shape)
+            self.current_rms_box = default_rms_box([-(-n // after) for n in full]) if usual else list(there(rms_box))
             if disk is not None:
                 self.solar_disk_center = tuple(v * ratio for v in disk)
             for region, box in corners:
                 region.corners = tuple(v * ratio for v in box)
             for layer, box in layers:
                 if box is not None and layer["source"] == "same":
-                    layer["rms_box"] = tuple(round(v * ratio) for v in box)
+                    layer["rms_box"] = there(box)
             for item, names in keys:
                 item.update({name: item[name] * ratio for name in names if name in item})
         return after, restore
