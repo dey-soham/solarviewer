@@ -968,7 +968,7 @@ class FileNavigationMixin:
         self._loading_remote = True
         try:
             return self._fetch_remote_file(remote_path, connection)
-        except (InterruptedError, Cancelled):
+        except Cancelled:
             self.show_status_message(f"Stopped: {os.path.basename(remote_path)} was not fetched")
             return None
         except Exception as e:
@@ -979,8 +979,8 @@ class FileNavigationMixin:
             self._loading_remote = False
 
     def _fetch_remote_file(self, remote_path, connection):
-        """As _load_remote_file, but what goes wrong is raised (Cancelled or
-        InterruptedError: the user stopped it)."""
+        """As _load_remote_file, but what goes wrong is raised (Cancelled: the
+        user stopped it)."""
         from ..remote.download_thread import DownloadThread, look_up
         from ..remote.transfer import wait_for_download
 
@@ -999,7 +999,7 @@ class FileNavigationMixin:
         thread = DownloadThread(connection, cache, remote_path, info)
         try:
             return wait_for_download(self, thread)
-        except InterruptedError:
+        except Cancelled:
             FileNavigationMixin._ending_download = thread
             raise
 

@@ -472,9 +472,10 @@ class ElidedLabel(QLabel):
 
 def breakable(text, at="/_.-", longest=0):
     """``text`` with places a wrapped label may break it: after each of the
-    characters ``at`` (a file name or path has no spaces to break at), and
-    anywhere in a stretch without one of more than ``longest`` letters."""
-    text = re.sub("([" + re.escape(at) + "])", "\\1\u200b", text)
+    characters ``at`` (a file name or path has no spaces to break at), but not
+    in a number ("110.74"), and anywhere in a stretch without one of more than
+    ``longest`` letters."""
+    text = re.sub("(?<=[" + re.escape(at) + r"])(?!(?<=[0-9]\.)[0-9])", "\u200b", text)
     if longest:
         pieces = text.split("\u200b")
         text = "\u200b".join("\u200b".join(piece) if len(piece) > longest else piece for piece in pieces)

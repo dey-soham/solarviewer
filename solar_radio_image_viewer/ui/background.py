@@ -36,10 +36,11 @@ from .activity import Spinner, begin_activity, foot_of, in_gui_thread, pills_hel
 from .busy import waiting
 from .card import Card
 from .geometry import needed_height
-from .indicator import STOP, Pace, pill_count
+from .indicator import STOP, Pace, pill_count, pill_text
 from .messages import job_bar
 from .qt_exit import closed_by_interrupt
 from .styles import SPACE_L, SPACE_M, SPACE_S
+from .widgets import WrappedLabel
 
 logger = logging.getLogger(__name__)
 
@@ -145,7 +146,8 @@ def wait_for(parent, label, future, on_cancel=None, so_far=None):
 
     ``so_far()``, if given, is asked meanwhile what the pill and the dialog
     are to say instead of ``label``: ``(label, done, total, words)``, where
-    ``words`` tell the two numbers ("142 of 380 MB"; "": as they are).
+    ``words`` tell the two numbers ("142 of 380 MB"; "": as they are), and
+    with a fifth how long it still takes, if the work knows that better.
     """
     _stop_if_over()
     if not future.done() and in_gui_thread():
@@ -171,9 +173,9 @@ def wait_for(parent, label, future, on_cancel=None, so_far=None):
     return future.result()
 
 
-def _tell(task, label, done, total, words):
+def _tell(task, label, done, total, words, left=""):
     """The pill of ``task`` says what the work says of itself (see wait_for)."""
-    text = "  ".join(filter(None, (label, words or pill_count(done, total))))
+    text = pill_text(label, left=" · ".join(filter(None, (words or pill_count(done, total), left))))
     if text != task.label:
         task.update(label=text)
 
@@ -222,10 +224,7 @@ class _WaitDialog(QDialog):
         self.setFixedWidth(WIDE)
         self.spinner = Spinner(16, self)
         self.spinner.show()
-        self.text = QLabel()
-        self.text.setObjectName("Strong")
-        self.text.setTextFormat(Qt.PlainText)  # (it names files)
-        self.text.setWordWrap(True)
+        self.text = WrappedLabel(role="Strong")  # (it names files)
         self.stop_button = QPushButton(STOP)
         self.stop_button.setAutoDefault(False)  # (Esc stops it, not Enter)
         self.stop_button.clicked.connect(self.reject)
@@ -259,15 +258,17 @@ class _WaitDialog(QDialog):
         whole.addWidget(self._card)
         self.say(label)
 
-    def say(self, label, done=0, total=0, words=""):
+    def say(self, label, done=0, total=0, words="", left=None):
         """The work has come to ``label``, ``done`` of ``total`` before it
-        (in ``words``, if not just the numbers)."""
+        (in ``words``, if not just the numbers), and takes ``left`` still
+        (None: told from how fast it went so far)."""
         self.text.setText(label)
         if total:
             self._pace.note(done, time.monotonic())
         else:
             self._pace = Pace()  # (what is counted has not begun)
-        left = self._pace.left(total, time.monotonic())
+        if left is None:
+            left = self._pace.left(total, time.monotonic())
         for note, text in ((self.far, words or pill_count(done, total)), (self.left, left)):
             note.setText(text)
             note.setVisible(bool(text))

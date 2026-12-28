@@ -168,21 +168,21 @@ an image, converting one) runs in a worker process through
 `ui/background.run_in_background()`, and work that only waits (a server, a
 copy, a program) on a thread through `run_in_thread()`: the window keeps
 drawing, and work that takes more than a second shows a card whose Stop ends
-it. Handle `Cancelled`. Process jobs are module-level functions without
-Qt (from `processing/` or `coordinates/`). Work that must stay on the GUI
-thread (drawing, building windows) goes in `ui/busy.busy("Drawing…", self)`,
-which gives the wait cursor and a pill saying what is happening; a small
-process of its own (`ui/indicator.py`) keeps the pill moving while the GUI
-thread is held up. For work in a QThread use `begin_activity(blocking=False)`
-or `track_thread()`, with `stop=` where it can be ended early and
-`update(done=…, total=…)` where it is known how far it is: the pill then says
-how long it still takes. Inside a window there are `Spinner` and
-`ActivityLabel`. Keep
-the QThread itself (in a set of its class, say) until its `finished` signal,
-not until its own signal that the work is done: Qt aborts the application when
-the object is deleted while the thread still runs. Garbage is collected on the
-GUI thread alone (`ui/garbage.py`): do not call `gc.collect()` on another one,
-where PyQt5 can crash over it.
+it. Handle `Cancelled`. Work that knows how far it is says so there
+(`wait_for(…, so_far=…)`): no wait has a dialog of its own. Process jobs are
+module-level functions without Qt (from `processing/` or `coordinates/`). Work
+that must stay on the GUI thread (drawing, building windows) goes in
+`ui/busy.busy("Drawing…", self)`, which gives the wait cursor and a pill saying
+what is happening; a small process of its own (`ui/indicator.py`) keeps the pill
+moving while the GUI thread is held up. For work in a QThread use
+`begin_activity(blocking=False)` or `track_thread()`, with `stop=` where it can
+be ended early and `update(done=…, total=…)` where it is known how far it is: the
+pill then says how long it still takes. Inside a window there are `Spinner` and
+`ActivityLabel`. Keep the QThread itself (in a set of its class, say) until its
+`finished` signal, not until its own signal that the work is done: Qt aborts the
+application when the object is deleted while the thread still runs. Garbage is
+collected on the GUI thread alone (`ui/garbage.py`): do not call `gc.collect()`
+on another one, where PyQt5 can crash over it.
 A pool of worker processes is ended with `processing/workers.stop_at_once()`:
 Python otherwise waits for its running job before the program can end. What
 waits in an event loop of its own asks `ui/qt_exit.closed_by_interrupt()`, for

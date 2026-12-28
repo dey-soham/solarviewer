@@ -7,16 +7,15 @@ next image of a server's folder.
 
 import os
 import time
+from concurrent.futures import Future
 
-from PyQt5.QtCore import QEventLoop, Qt, QTimer
-from PyQt5.QtWidgets import QApplication, QDialog
+from PyQt5.QtCore import QEventLoop
+from PyQt5.QtWidgets import QApplication
 
-from ..ui import background
-from ..ui.activity import begin_activity
-from ..ui.busy import waiting
+from ..ui.background import wait_for
 from ..ui.indicator import in_words
 from ..ui.messages import JobLine
-from ..ui.widgets import as_typed, dialog_layout
+from ..ui.widgets import as_typed
 from .browser_parts import progress_text, size_text
 
 # Seconds without a sign of life before a job on the server says so
@@ -90,60 +89,52 @@ class FetchLine(JobLine):
         self.bar.setValue(int(1000 * self._done / self._total) if self._total else 0)
 
 
-class DownloadDialog(QDialog):
-    """The file ``name`` on its way, and Stop."""
+class _OnItsWay:
+    """What the wait for the DownloadThread ``thread`` says (see ui.background.wait_for)."""
 
-    def __init__(self, name, parent=None):
-        super().__init__(parent.window() if parent is not None else None)
-        self.setWindowTitle("Fetching from the server")
-        self.setWindowModality(Qt.WindowModal)
-        self.setMinimumWidth(560)
-        layout = dialog_layout(self)
-        self.transfer = FetchLine()
-        self.transfer.fetch(name, self.reject)
-        layout.addWidget(self.transfer)
+    def __init__(self, thread):
+        self.copy = Future()  # its path, once it is there
+        self._thread = thread
+        self._doing = f"Fetching {os.path.basename(thread.remote_path)}…"
+        self._done, self._total, self._speed, self._heard = 0, 0, Speed(), time.monotonic()
+        thread.progress.connect(self._came)
+        thread.phase.connect(self._does)
+        thread.finished.connect(self.copy.set_result)
+        thread.error.connect(self._failed)
+
+    def _failed(self, why):
+        self.copy.set_exception(RuntimeError(why))
+
+    def _does(self, text):
+        self._doing, self._heard = text, time.monotonic()
+
+    def _came(self, done, total):
+        self._does(f"Fetching {os.path.basename(self._thread.remote_path)}…")
+        self._speed.note(done, self._heard)
+        self._done, self._total = done, total
+
+    def so_far(self):
+        if self._thread.isFinished() and not self.copy.done():
+            QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)  # (its last word may be on its way)
+            if not self.copy.done():
+                self.copy.set_exception(RuntimeError("the transfer ended unexpectedly"))
+        done, total, quiet, speed = self._done, self._total, time.monotonic() - self._heard, self._speed.now()
+        far, left = [progress_text(done, total)] if total else [], ""
+        if quiet >= STALL_NOTE:
+            far.append(f"nothing has come for {quiet:.0f} s")
+        elif speed and done < total:
+            far.append(f"{size_text(round(speed))}/s")
+            left = in_words((total - done) / speed)
+        # (in thousandths: bytes are too many for a bar)
+        return self._doing, 1000 * done // (total or 1), 1000 if total else 0, " · ".join(far), left
 
 
-@waiting()  # (nothing else is to begin meanwhile)
 def wait_for_download(parent, thread):
-    """Start the DownloadThread ``thread`` and wait for it, the window of
-    ``parent`` drawing meanwhile; returns the path of the copy. As every wait
-    of the application (see ui.background): a short one shows in the pill
-    alone, a longer one has a window with Stop, which raises
-    InterruptedError at once, whatever the thread waits on."""
-    name = os.path.basename(thread.remote_path)
-    ended, stopped = {}, []
-    thread.finished.connect(lambda copy: ended.update(copy=copy))
-    thread.error.connect(lambda reason: ended.update(error=reason))
-    dialog = DownloadDialog(name, parent)
-    dialog.rejected.connect(lambda: stopped.append(True))
-    thread.progress.connect(dialog.transfer.on_progress)
-    thread.phase.connect(dialog.transfer.on_phase)
+    """Start the DownloadThread ``thread`` and wait for it as for all that takes
+    a while; returns the path of the copy. Stop raises ui.background.Cancelled at
+    once, whatever the thread waits on."""
+    coming = _OnItsWay(thread)
     thread.start()
-    app = QApplication.instance()
-    due = time.monotonic() + background.SHOW_AFTER_MS / 1000
-    poll = QTimer()  # wakes the waiting below to look at the thread
-    try:
-        with begin_activity(f"Fetching {name}…", parent, blocking=False):
-            while not thread.wait(10) and time.monotonic() < due:
-                app.processEvents(QEventLoop.ExcludeUserInputEvents)
-        if not (ended or thread.isFinished()):
-            poll.start(20)
-            loop = QEventLoop()
-            with background.only_dialog(dialog):
-                dialog.show()
-                while not (ended or stopped or thread.isFinished()):
-                    loop.processEvents(QEventLoop.AllEvents | QEventLoop.WaitForMoreEvents)
-    finally:
-        poll.stop()
-        dialog.transfer.end()
-        dialog.hide()
-        dialog.deleteLater()
-    if stopped and not ended:
-        thread.cancel()
-        raise InterruptedError(f"Stopped: {name} was not fetched")
-    thread.wait()
-    app.processEvents(QEventLoop.ExcludeUserInputEvents)  # (its last word may be on its way)
-    if "copy" not in ended:
-        raise RuntimeError(ended.get("error", "the transfer ended unexpectedly"))
-    return ended["copy"]
+    copy = wait_for(parent, coming.so_far()[0], coming.copy, on_cancel=thread.cancel, so_far=coming.so_far)
+    thread.wait()  # (it has said its last word, and ends)
+    return copy
