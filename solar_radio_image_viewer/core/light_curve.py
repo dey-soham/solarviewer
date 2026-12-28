@@ -213,7 +213,7 @@ class LightCurve(QObject):
             else:
                 measure([curve.steps[place] for place in order], what.settings, took, at_once)
         except Exception:
-            logger.exception("The light curve of the timeline could not be measured")
+            logger.exception("The curve in the strip could not be measured")
         if others and self._run is run:
             return self._measure(run, what, curve, others, (file, region), file, goes_along)
         if lost and file_signature(drawn_on) != drawn:
