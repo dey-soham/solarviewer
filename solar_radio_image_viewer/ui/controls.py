@@ -228,6 +228,22 @@ class Segments(QFrame):
                 return button
         return None
 
+    def _one_stop(self):
+        """Tab comes to the one that is chosen and past the others, which the
+        arrow keys go to. (Qt sees to that itself, but only once one of them has
+        had the keys, and then for whichever that was.)"""
+        chosen = self._chosen()
+        if chosen is None or not any(button.focusPolicy() & Qt.TabFocus for button in self._buttons):
+            return
+        for button in self._buttons:
+            policy = button.focusPolicy()
+            stops = button is chosen or not chosen.isEnabled()
+            button.setFocusPolicy(Qt.FocusPolicy(policy | Qt.TabFocus if stops else policy & ~Qt.TabFocus))
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._one_stop()
+
     def _step(self, at, step):
         """The keys go ``step`` words on from ``at``, and the choice too."""
         there = [button for button in self._buttons if button is at or (button.isEnabled() and button.isVisibleTo(self))]
@@ -256,6 +272,7 @@ class Segments(QFrame):
     def follow(self, at_once=False):
         """Another one is chosen: the thumb goes there, ``at_once`` where what is
         done for it leaves no time to glide."""
+        self._one_stop()
         self._glide.stop()  # (it may be on its way to one that was chosen for a moment only)
         target = self._target()
         if target is None or self._thumb is None or at_once:
