@@ -1,23 +1,137 @@
 """
-Item delegates for combo boxes and lists.
+The rows of a list that drops down: 28 high, with a tick at the one that is
+chosen, its picture (an icon, a strip of colours), its name, and in small what
+it is for. What cannot be chosen is greyed. ``ui.popups`` gives them to every
+QComboBox; a list of one's own takes :class:`ListRows` as its delegate.
 """
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QColor, QPalette
-from PyQt5.QtWidgets import QStyledItemDelegate
-from .styles import theme_manager
+from PyQt5.QtCore import QRectF, QSize, Qt
+from PyQt5.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen
+from PyQt5.QtWidgets import QComboBox, QStyle, QStyledItemDelegate, QStyleOptionViewItem
+
+from .icons import icon_pixmap
+from .styles import FONT_CAPTION, RADIUS_S, SPACE_M, SPACE_S, text_font, theme_manager
+
+ROW, HEADING, RULE = 28, 26, 9  # pixels: a row, a heading over some, a line between them
+MARK = 16  # of a tick or an icon, SPACE_S from the row's edge and from the word
+NOTE_ROLE = Qt.UserRole + 71  # a few words on what an entry is for
+KIND_ROLE = Qt.AccessibleDescriptionRole  # Qt's for "separator" (QComboBox.insertSeparator), ours for "heading"
 
 
-class DisabledItemDelegate(QStyledItemDelegate):
-    """Custom delegate that properly renders disabled items with grayed text."""
+def draw_mark(painter, name, where, token, size=MARK):
+    """The icon ``name`` in the colour ``token``, in the middle of the QRectF
+    ``where``, sharp on the painter's screen."""
+    ratio = max(1, round(painter.device().devicePixelRatioF() + 0.49))
+    pixmap = icon_pixmap(name, size, theme_manager.palette[token], ratio=ratio)
+    painter.setRenderHint(QPainter.SmoothPixmapTransform)
+    middle = where.center()
+    painter.drawPixmap(
+        QRectF(round(middle.x() - size / 2), round(middle.y() - size / 2), size, size), pixmap, QRectF(pixmap.rect())
+    )
+
+
+class ListRows(QStyledItemDelegate):
+    """The delegate of a list. The one that is chosen is its QComboBox's, or
+    what ``chosen()`` returns, the number of a row."""
+
+    def __init__(self, parent=None, chosen=None):
+        super().__init__(parent)
+        self.chosen = chosen or (parent.currentIndex if isinstance(parent, QComboBox) else lambda: -1)
+        self.shown = 1.0  # how much of it is seen as the list comes up
+        self._names = 0  # the width of the longest name, where the notes begin
+
+    def measure(self, model):
+        """Line the notes of ``model`` up, before the list is laid out."""
+        rows = [model.index(row, 0) for row in range(model.rowCount())]
+        noted = [index for index in rows if index.data(NOTE_ROLE)]
+        self._names = max((self._name_width(index) for index in noted), default=0)
+
+    def _name_width(self, index):
+        option = QStyleOptionViewItem()
+        self.initStyleOption(option, index)
+        return QFontMetrics(option.font).horizontalAdvance(option.text)
+
+    def _told(self, option, index):
+        told = QStyleOptionViewItem(option)
+        self.initStyleOption(told, index)
+        return told
+
+    def _picture_width(self, told):
+        if told.icon.isNull():
+            return 0
+        return told.icon.actualSize(told.decorationSize).width() + SPACE_S
+
+    def sizeHint(self, option, index):
+        kind = index.data(KIND_ROLE)
+        if kind == "separator":
+            return QSize(1, RULE)
+        told = self._told(option, index)
+        if kind == "heading":
+            return QSize(QFontMetrics(text_font(FONT_CAPTION, "medium")).horizontalAdvance(told.text) + 2 * SPACE_S, HEADING)
+        width = SPACE_S + MARK + SPACE_S + self._picture_width(told) + SPACE_S
+        note = index.data(NOTE_ROLE)
+        if note:
+            width += self._names + SPACE_M + QFontMetrics(text_font(FONT_CAPTION)).horizontalAdvance(note)
+        else:
+            width += QFontMetrics(told.font).horizontalAdvance(told.text)
+        return QSize(width, ROW)
 
     def paint(self, painter, option, index):
-        # Check if item is disabled
-        if not (index.flags() & Qt.ItemIsEnabled):
-            disabled_color = QColor(theme_manager.palette["disabled"])
+        palette = theme_manager.palette
+        row, kind = QRectF(option.rect), index.data(KIND_ROLE)
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setOpacity(self.shown)
+        if kind == "separator":
+            painter.fillRect(QRectF(row.left(), row.center().y(), row.width(), 1), QColor(palette["line"]))
+            painter.restore()
+            return
+        told = self._told(option, index)
+        if kind == "heading":
+            painter.setFont(text_font(FONT_CAPTION, "medium"))
+            painter.setPen(QColor(palette["text_3"]))
+            painter.drawText(row.adjusted(SPACE_S, 2, -SPACE_S, 0), Qt.AlignVCenter | Qt.AlignLeft, told.text)
+            painter.restore()
+            return
+        offered = bool(index.flags() & Qt.ItemIsEnabled)
+        if offered and told.state & (QStyle.State_Selected | QStyle.State_MouseOver):
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(palette["fill_hover"]))
+            painter.drawRoundedRect(row, RADIUS_S, RADIUS_S)
+        mark = QRectF(row.left() + SPACE_S, row.center().y() - MARK / 2, MARK, MARK)
+        if told.features & QStyleOptionViewItem.HasCheckIndicator:
+            self._box(painter, mark, told.checkState == Qt.Checked, offered)
+        elif index.row() == self.chosen():
+            draw_mark(painter, "check", mark, "accent_text" if offered else "text_off")
+        left, right = mark.right() + SPACE_S, row.right() - SPACE_S
+        if not told.icon.isNull():
+            size = told.icon.actualSize(told.decorationSize)
+            where = QRectF(left, row.center().y() - size.height() / 2, size.width(), size.height())
+            told.icon.paint(painter, where.toAlignedRect(), Qt.AlignCenter, QIcon.Normal if offered else QIcon.Disabled)
+            left += size.width() + SPACE_S
+        painter.setFont(told.font)
+        painter.setPen(QColor(palette["text" if offered else "text_off"]))
+        name = QFontMetrics(told.font).elidedText(told.text, Qt.ElideRight, int(right - left))
+        painter.drawText(QRectF(left, row.top(), right - left, row.height()), Qt.AlignVCenter | Qt.AlignLeft, name)
+        note = index.data(NOTE_ROLE)
+        if note:
+            left += self._names + SPACE_M
+            font = text_font(FONT_CAPTION)
+            painter.setFont(font)
+            painter.setPen(QColor(palette["text_3" if offered else "text_off"]))
+            note = QFontMetrics(font).elidedText(note, Qt.ElideRight, int(right - left))
+            painter.drawText(QRectF(left, row.top(), right - left, row.height()), Qt.AlignVCenter | Qt.AlignLeft, note)
+        painter.restore()
 
-            # Modify the palette to use disabled color for text
-            option.palette.setColor(QPalette.Text, disabled_color)
-            option.palette.setColor(QPalette.HighlightedText, disabled_color)
-
-        super().paint(painter, option, index)
+    def _box(self, painter, where, ticked, offered):
+        """The box of an entry that is ticked, or not, while the list stays open."""
+        palette = theme_manager.palette
+        if ticked:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(palette["accent" if offered else "fill_hover"]))
+            painter.drawRoundedRect(where, RADIUS_S, RADIUS_S)
+            draw_mark(painter, "check", where, "on_accent" if offered else "text_off", 14)
+            return
+        painter.setPen(QPen(QColor(palette["edge" if offered else "line"]), 1))
+        painter.setBrush(QColor(palette["field"]) if offered else Qt.NoBrush)
+        painter.drawRoundedRect(where.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_S, RADIUS_S)

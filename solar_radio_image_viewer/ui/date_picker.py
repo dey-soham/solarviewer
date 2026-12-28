@@ -20,9 +20,9 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .card import Popover
 from .icons import painted_icon
-from .styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, RADIUS, set_mono, set_tone, theme_manager
-from .widgets import Popover
+from .styles import CONTROL_HEIGHT, FONT_CAPTION, RADIUS, set_tone, theme_manager
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 FIRST_YEAR = 1990  # before any of the archives
@@ -44,16 +44,13 @@ def _color(name, alpha=None):
 
 
 def _chosen():
-    """The fill and text of the chosen day, month or year: the deep accent
-    with the brightest text on dark, the accent with white on light."""
-    if theme_manager.is_dark:
-        return _color("highlight_deep"), _color("text_bright")
-    return _color("highlight"), _color("highlight_text")
+    """The fill and text of the chosen day, month or year."""
+    return _color("accent"), _color("on_accent")
 
 
 def _band():
     """The shading of the days in the window."""
-    return _color("highlight_soft") if theme_manager.is_dark else _color("highlight", 0.16)
+    return _color("accent_soft")
 
 
 def calendar_icon(size=16):
@@ -65,7 +62,7 @@ def calendar_icon(size=16):
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.Antialiasing)
-    pen = QPen(_color("text_secondary"), 1.3)
+    pen = QPen(_color("text_3"), 1.3)
     painter.setPen(pen)
     body = QRectF(2.5, 3.5, size - 5, size - 6)
     painter.drawRoundedRect(body, 2, 2)
@@ -73,7 +70,7 @@ def calendar_icon(size=16):
     for x in (5.5, size - 5.5):
         painter.drawLine(QPoint(int(x), 2), QPoint(int(x), 5))
     painter.setPen(Qt.NoPen)
-    painter.setBrush(_color("text_secondary"))
+    painter.setBrush(_color("text_3"))
     for row in range(2):
         for col in range(3):
             painter.drawRect(QRectF(5 + col * 2.6, 9 + row * 2.5, 1.4, 1.4))
@@ -248,7 +245,7 @@ class CalendarGrid(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         font = QFont(self.font())
-        font.setPointSizeF(FONT_SMALL)
+        font.setPointSizeF(FONT_CAPTION)
         if self.mode == self.DAYS:
             self._paint_days(painter, font)
         else:
@@ -258,9 +255,9 @@ class CalendarGrid(QWidget):
     def _paint_days(self, painter, font):
         w, h = CELL.width(), CELL.height()
         small = QFont(font)
-        small.setPointSizeF(FONT_META)
+        small.setPointSizeF(FONT_CAPTION)
         painter.setFont(small)
-        painter.setPen(_color("text_secondary"))
+        painter.setPen(_color("text_3"))
         for i in range(7):
             name = calendar.day_abbr[(self.first_weekday + i) % 7][:2]
             painter.drawText(QRect(i * w, 0, w, h), Qt.AlignCenter, name)
@@ -289,25 +286,25 @@ class CalendarGrid(QWidget):
                 painter.drawRoundedRect(inner, RADIUS, RADIUS)
             elif selected:  # typed, and in the future
                 painter.setBrush(Qt.NoBrush)
-                painter.setPen(QPen(_color("disabled"), 1))
+                painter.setPen(QPen(_color("text_off"), 1))
                 painter.drawRoundedRect(inner.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
             elif day == self._hover:
-                painter.setBrush(_color("highlight", 0.18))
+                painter.setBrush(_color("accent_text", 0.18))
                 painter.drawRoundedRect(inner, RADIUS, RADIUS)
             # if end and not selected:
                 # painter.setBrush(Qt.NoBrush)
-                # painter.setPen(QPen(_color("highlight"), 1))
+                # painter.setPen(QPen(_color("accent_text"), 1))
                 # painter.drawRoundedRect(inner.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
             if day == today and not selected:
                 painter.setPen(Qt.NoPen)
-                painter.setBrush(_color("highlight"))
+                painter.setBrush(_color("accent_text"))
                 painter.drawEllipse(QRectF(inner.center().x() - 1.5, inner.bottom() - 5, 3, 3))
             if not usable:
-                color = _color("disabled")
+                color = _color("text_off")
             elif selected:
                 color = _chosen()[1]
             elif not in_month:
-                color = _color("text_secondary")
+                color = _color("text_3")
             else:
                 color = _color("text")
             painter.setPen(color)
@@ -325,13 +322,13 @@ class CalendarGrid(QWidget):
                 painter.setBrush(_chosen()[0])
                 painter.drawRoundedRect(inner, RADIUS, RADIUS)
             elif value == self._hover:
-                painter.setBrush(_color("highlight", 0.18))
+                painter.setBrush(_color("accent_text", 0.18))
                 painter.drawRoundedRect(inner, RADIUS, RADIUS)
             text = calendar.month_abbr[value] if self.mode == self.MONTHS else str(value)
             if chosen:
                 painter.setPen(_chosen()[1])
             else:
-                painter.setPen(_color("text" if self._enabled(value) else "disabled"))
+                painter.setPen(_color("text" if self._enabled(value) else "text_off"))
             painter.drawText(rect, Qt.AlignCenter, text)
 
 
@@ -342,7 +339,6 @@ class TimeEdit(QLineEdit):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setInputMask("99:99:99")
-        set_mono(self, small=True)
         self.setAlignment(Qt.AlignCenter)
         self.setFixedWidth(self.fontMetrics().horizontalAdvance("00:00:00") + 28)
         self.setToolTip("Hours : minutes : seconds (UTC)\nThe arrow keys or the wheel step the part under the cursor")
@@ -430,7 +426,7 @@ class DateTimePopup(Popover):
         foot = QHBoxLayout()
         foot.setSpacing(8)
         label = QLabel("Time")
-        label.setObjectName("Hint")
+        label.setObjectName("Label")
         foot.addWidget(label)
         self.time_edit = TimeEdit()
         foot.addWidget(self.time_edit)

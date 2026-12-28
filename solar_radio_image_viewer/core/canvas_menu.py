@@ -91,7 +91,7 @@ class CanvasMenuMixin:
             entry("Show statistics", lambda: self.page.show_page("Measure"))
             entry("Edit region…", window.show_region_editor)
             entry("Copy numbers", window.copy_region_numbers)
-            entry("Delete region", self.delete_region, "Del" if self._region_tool() else "")
+            entry("Delete region", self.delete_region, "Del" if self.region_can_be_held() else "")
             menu.addSeparator()
 
         position, values = self._position_at(x, y), self._values_at(x, y)

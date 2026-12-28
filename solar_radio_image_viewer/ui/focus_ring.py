@@ -2,7 +2,7 @@
 The ring round the control that has the keys, and what Enter does there.
 
 Tab and Shift+Tab go from control to control, and where they come to has to
-be seen. Fields and drop-down lists say it with the accent on their own edge
+be seen. What is typed into says it with the accent on its own edge
 (ui/styles.py), some of our widgets in a way of their own (``marks_focus =
 True``), and everything else, from a button to a plot, with this ring round
 it. It comes with the keyboard and goes with a click: with the mouse, nobody
@@ -18,6 +18,7 @@ Tab to Cancel and Enter had the settings applied, or the download begun.
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QObject, QRect, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
+    QAbstractItemView,
     QAbstractScrollArea,
     QAbstractSpinBox,
     QApplication,
@@ -27,9 +28,11 @@ from PyQt5.QtWidgets import (
     QFrame,
     QLabel,
     QLineEdit,
+    QPlainTextEdit,
     QPushButton,
     QRadioButton,
     QTabBar,
+    QTextEdit,
     QToolButton,
 )
 
@@ -37,12 +40,18 @@ from .field_names import name_field
 from .qt_exit import before_qt_exit
 from .styles import TAB_APART
 
-REACH = 3  # pixels from a control's edge to the ring's outer one: its line, and one free between them
+REACH = 4  # pixels from a control's edge to the ring's outer one: its line of two, and two free between them
 
 
 def marks_itself(widget):
     """Whether ``widget`` shows that it has the keys without the ring."""
-    return isinstance(widget, (QLineEdit, QAbstractSpinBox, QComboBox)) or getattr(widget, "marks_focus", False)
+    if isinstance(widget, QAbstractItemView) and widget.window().windowType() == Qt.Popup:
+        return True  # (a list that has dropped down: the row the keys are on has its ground)
+    if isinstance(widget, (QTextEdit, QPlainTextEdit)):
+        return not widget.isReadOnly()
+    if isinstance(widget, QComboBox):  # (one that only drops down is a button)
+        return widget.isEditable()
+    return isinstance(widget, (QLineEdit, QAbstractSpinBox)) or getattr(widget, "marks_focus", False)
 
 
 def part_with_keys(widget):

@@ -27,8 +27,8 @@ from ..dialogs.form import readable_number
 from ..processing.image_meta import flux_scale, pixel_scales_deg
 from ..processing.maps import beam_shape, flux_density, is_kelvin, kelvin_by
 from ..processing.regions import STATISTICS, region_pixels, statistics
-from ..tools.roi_stats import NO_REGION_HINT, REGION_DELETED
-from ..ui.widgets import ElidedLabel, kicker, link_button
+from ..tools.roi_stats import NO_REGION_HINT
+from ..ui.widgets import ElidedLabel, link_button
 
 FLUX = "Flux density"
 ROWS = 4  # of the table at once: it scrolls in itself
@@ -51,12 +51,11 @@ NOTHING = Measured(dict.fromkeys(STATISTICS, np.nan), 0, np.nan)
 
 def _heading(text, *links):
     """(the row of a block's heading, its label, what its links are in):
-    ``text`` as a kicker, shortened if it is long, and ``links`` with dots
+    ``text`` as a heading, shortened if it is long, and ``links`` with dots
     between them."""
     row = QHBoxLayout()
     row.setSpacing(6)
-    label = ElidedLabel(text.upper(), "Kicker", Qt.ElideRight, least=5)
-    label.setFont(kicker("").font())
+    label = ElidedLabel(text, "Heading", Qt.ElideRight, least=5)
     row.addWidget(label, 1)
     beside = QWidget()
     keep = beside.sizePolicy()
@@ -204,7 +203,6 @@ class RegionTable(QTableWidget):
             self._pane.delete_region(self._region(row))
             if self._pane.regions:  # (the next one, to go on from)
                 self._pane.select_region(self._region(min(row, len(self._pane.regions) - 1)))
-                self._pane.show_status_message(REGION_DELETED)
         else:
             super().keyPressEvent(event)
 
@@ -219,7 +217,7 @@ class RegionPanelMixin:
 
     Host attributes/methods used:
 
-    ``confirm_clear_regions``, ``current_image_data``, ``current_wcs``,
+    ``clear_regions``, ``current_image_data``, ``current_wcs``,
     ``delete_region``, ``_downsample``, ``_fit_gaussian``, ``image_frequency``,
     ``page``, ``psf``, ``regions``, ``selected_region``,
     ``_show_roi_histogram``, ``value_unit``, ``window``
@@ -230,7 +228,7 @@ class RegionPanelMixin:
         selected one, whose table ``key_value_table`` (rows) makes."""
         self._measured_of, self._measured_regions = None, {}  # the plane measured, and what is in its regions
         window = self.window
-        self.clear_regions_btn = _link("Clear all", self.confirm_clear_regions, "Delete every region on this image")
+        self.clear_regions_btn = _link("Clear all", self.clear_regions, "Delete every region on this image. Undo brings them back")
         self.regions_block = QWidget()
         layout = QVBoxLayout(self.regions_block)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -301,7 +299,7 @@ class RegionPanelMixin:
         table follows, and the heading of the selected one."""
         region = self.selected_region
         self._region_links.setVisible(region is not None)
-        self.region_heading.setFullText((region.name if region else "Region").upper())
+        self.region_heading.setFullText(region.name if region else "Region")
         # (one that is not selected can be, there)
         self.regions_block.setVisible(len(self.regions) > (region is not None))
         self.region_table.refresh()

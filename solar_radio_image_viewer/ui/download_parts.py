@@ -13,7 +13,6 @@ from PyQt5.QtCore import QEvent, QObject, Qt, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QColor, QPainter, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication,
-    QCheckBox,
     QComboBox,
     QLabel,
     QPushButton,
@@ -26,7 +25,8 @@ from PyQt5.QtWidgets import (
 )
 
 from .background import Cancelled, run_in_thread
-from .styles import set_mono, theme_manager
+from .controls import Switch
+from .styles import theme_manager
 from .widgets import segmented
 
 LOG_LINES_SHOWN = 500  # the full log is in the log file
@@ -122,12 +122,10 @@ def load_downloader(parent, label, libraries, module):
     return importlib.import_module(module)
 
 
-def _label(text="", role=None, mono=False):
+def _label(text="", role=None):
     label = QLabel(text)
     if role:
         label.setObjectName(role)
-    if mono:
-        set_mono(label)
     return label
 
 
@@ -140,12 +138,11 @@ def _segments(labels):
         button.setCheckable(True)
         button.setAutoDefault(False)
         buttons.append(button)
-    return segmented(buttons, role="HeaderSegmented"), buttons
+    return segmented(buttons), buttons
 
 
 def _switch(checked=True):
-    switch = QCheckBox()
-    switch.setObjectName("Switch")
+    switch = Switch()
     switch.setChecked(checked)
     return switch
 
@@ -263,7 +260,7 @@ class Timeline(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(theme_manager.palette["highlight_deep"]))
+        painter.setBrush(QColor(theme_manager.palette["accent"]))
         width, y, h, gap = self.width(), 3, 6, 3
         if self.positions is not None:
             for p in self.positions:
@@ -319,8 +316,8 @@ def _write_log_line(view, cursor, line):
     stamp, message, status = line
     palette = theme_manager.palette
     muted, plain = QTextCharFormat(), QTextCharFormat()
-    muted.setForeground(QColor(palette["text_secondary"]))
-    plain.setForeground(QColor(palette["text_strong"]))
+    muted.setForeground(QColor(palette["text_3"]))
+    plain.setForeground(QColor(palette["text"]))
     indent = view.fontMetrics().horizontalAdvance("00:00  ")
     block = QTextBlockFormat()
     block.setLeftMargin(indent)

@@ -168,7 +168,7 @@ class RegionCommandsMixin:
         self._action(menu, "Edit…", self.show_region_editor,
                      "Type the name of the selected region, where it is, its size and its angle",
                      needs=SELECTION_NEEDED)
-        self._action(menu, "Clear all…", self.clear_regions,
+        self._action(menu, "Clear all", self.clear_regions,
                      "Delete every region on this image", needs=REGIONS_NEEDED)
         menu.addSeparator()
         self.region_names_action = self._switch(
@@ -388,10 +388,10 @@ class RegionCommandsMixin:
         dialog.deleteLater()
 
     def clear_regions(self):
-        """Image > Regions > Clear all…"""
+        """Image > Regions > Clear all"""
         pane = self._pane_with_regions()
         if pane is not None:
-            pane.confirm_clear_regions()
+            pane.clear_regions()
 
 
 def is_region_file(path):

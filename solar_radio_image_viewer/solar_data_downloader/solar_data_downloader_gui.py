@@ -60,7 +60,7 @@ from ..ui.download_window import (
     window_text,
 )
 from ..ui.icons import painted_icon
-from ..ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, mono_font, set_tone, theme_manager
+from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, set_tone, text_font, theme_manager
 from ..ui.widgets import kicker, kicker_row
 from ..utils.whole_files import UNFINISHED
 
@@ -790,7 +790,7 @@ class TimesFound(QWidget):
         super().__init__(parent)
         self.times = []
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self._font = mono_font(FONT_META)
+        self._font = text_font(FONT_CAPTION)
 
     def show_times(self, times):
         self.times = list(times)
@@ -813,7 +813,7 @@ class TimesFound(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setFont(self._font)
-        painter.setPen(QColor(theme_manager.palette["text_secondary"]))
+        painter.setPen(QColor(theme_manager.palette["text_3"]))
         for text, rect in self.cells():
             painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
         painter.end()
@@ -967,7 +967,7 @@ class SolarDataViewerGUI(DownloadWindow):
 
     @staticmethod
     def _row_name(text):
-        label = _label(text, "Hint")
+        label = _label(text, "Label")
         label.setFixedWidth(60)
         return label
 
@@ -1197,7 +1197,7 @@ class SolarDataViewerGUI(DownloadWindow):
         processing."""
         self._show_cadences()
         self.folder_field.show_folder(self.base_dir, self.output_dir()[len(self.base_dir):])
-        muted = theme_manager.palette["text_secondary" if self.processing_title.isEnabled() else "disabled"]
+        muted = theme_manager.palette["text_3" if self.processing_title.isEnabled() else "text_off"]
         self.processing_title.setText("Prepare for SolarViewer" + _muted(f" · {self.source.prepared}", muted))
         self.processing_desc.setText(facts(self.source.description_of(self.channel())))
 
@@ -1307,7 +1307,7 @@ class SolarDataViewerGUI(DownloadWindow):
             extra = f" · about {_cadence_text(round(gaps[len(gaps) // 2]))} apart"
         elif native and not cadence:
             extra = f" · {'typically ' if source.is_variable(self.channel()) else ''}{_cadence_text(native)} apart"
-        self._put("Cadence", _escape(text) + _muted(extra, theme_manager.palette["text_secondary"]))
+        self._put("Cadence", _escape(text) + _muted(extra, theme_manager.palette["text_3"]))
         prepared = self.calibrate_checkbox.isChecked() and source.instrument not in UNPREPARED_INSTRUMENTS
         self._put("Output", _escape(source.output if prepared else "Files as the archive sends them"))
         if bad:

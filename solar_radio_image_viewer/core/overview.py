@@ -33,7 +33,6 @@ from PyQt5.QtWidgets import (
     QActionGroup,
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QLabel,
     QHBoxLayout,
     QMenu,
@@ -62,6 +61,7 @@ from ..processing.small_pictures import (
     small_picture,
     the_same_place,
 )
+from ..ui.controls import Switch
 from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED, NOT_ON_SERVER
 from ..ui.picture_grid import Headings, PictureGrid
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor
@@ -215,7 +215,7 @@ class Overview(QWidget):
         self._pages = QStackedWidget()
         self._pages.addWidget(self.grid)
         self._none = empty_note("")
-        self._filter_button = link_button("Change filter…", pane._show_filter_dialog)
+        self._filter_button = link_button("Which files…", pane.which_files)
         self._filter_button.setToolTip("Which files of the folder are stepped through")
         self._pages.addWidget(empty_page(self._none, self._filter_button))
         layout.addWidget(self._pages, 1)
@@ -289,8 +289,7 @@ class Overview(QWidget):
         self._order_button.setMenu(menu)
         layout.addWidget(self._order_button)
 
-        self._one_range = QCheckBox("One range")
-        self._one_range.setObjectName("Switch")
+        self._one_range = Switch("One range")
         self._one_range.setFocusPolicy(Qt.TabFocus)
         self._one_range.setChecked(settings.value(*ONE_RANGE, type=bool))
         self._one_range.toggled.connect(self._choose_range)
@@ -1309,7 +1308,7 @@ class OverviewMixin:
     ``converted_to``, ``current_image_data``, ``difference``, ``_file_filter_pattern``, ``_file_list``, ``go_to_file``,
     ``image_on_screen``, ``imagename``, ``_is_remote_mode``, ``keep_range_switch``, ``_known_beside``, ``look``,
     ``look_to_come``, ``_nav_axes``, ``_overview_btn``, ``page``, ``place_in_list``, ``plane``, ``range_by_hand``,
-    ``range_locked``, ``range_rule``, ``range_unit``, ``reading``, ``refresh_file_list``, ``_show_filter_dialog``,
+    ``range_locked``, ``range_rule``, ``range_unit``, ``reading``, ``refresh_file_list``, ``which_files``,
     ``show_status_message``, ``_shown_display``, ``source_path``, ``timeline``, ``_tool_tips``, ``window``
     """
 

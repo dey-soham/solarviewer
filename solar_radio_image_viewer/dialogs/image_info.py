@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import (
 from ..processing.metadata import SECTIONS, format_metadata_text
 from ..ui.geometry import fit_to_screen
 from ..ui.header_table import HeaderTable, ValuesTable
+from ..ui.icons import as_search_field
 from ..ui.styles import SPACE_S, set_hand_cursor
 from ..ui.widgets import ElidedLabel, as_typed, button_bar, dialog_layout, empty_note
 
@@ -82,7 +83,7 @@ class ImageInfoDialog(QDialog):
         self._filter = QLineEdit()
         self._filter.setPlaceholderText("Filter keywords, values and comments…")
         self._filter.setToolTip("Only the lines of the header that hold this text")
-        self._filter.setClearButtonEnabled(True)
+        as_search_field(self._filter)
         self._filter.textChanged.connect(self._show_matching)
         self._header = HeaderTable(header)
         self._nothing = empty_note("")

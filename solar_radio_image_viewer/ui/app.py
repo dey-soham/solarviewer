@@ -28,6 +28,7 @@ from .activity import start_indicator
 from .focus_ring import start_focus_ring
 from .free_dialogs import watch_dialogs
 from .garbage import start_collecting
+from .popups import start_popups
 from .qt_exit import end_on_interrupt
 from .styles import theme_manager
 
@@ -277,13 +278,13 @@ def create_app(theme=None, argv=None):
         app.setProperty(UI_SCALE_PROPERTY, in_use)
         if app.platformName() == "wayland":
             qInstallMessageHandler(_quiet_wayland)
-        app.setStyle("Fusion")
         app.setDesktopFileName(DESKTOP_FILE_NAME)
         if not QSettings(*SETTINGS).value(LOOK_FOR_NEWER, True, type=bool):
             os.environ[NO_CASA_LOOK] = "1"  # (for the processes it starts too)
             configure_casa()
     theme_manager._current_theme = theme or saved_theme()
     theme_manager.initialize_fonts()
+    start_popups(app)
     apply_theme(app)
     theme_manager.register_callback(lambda _theme: apply_theme(app), owner=app)
     start_collecting(app)
@@ -344,23 +345,23 @@ def apply_theme(app=None):
     colors = {
         QPalette.Window: palette["window"],
         QPalette.WindowText: palette["text"],
-        QPalette.Base: palette["base"],
+        QPalette.Base: palette["field"],
         QPalette.AlternateBase: palette["surface"],
         QPalette.Text: palette["text"],
-        QPalette.Button: palette["button"],
+        QPalette.Button: palette["fill"],
         QPalette.ButtonText: palette["text"],
-        QPalette.Highlight: palette["highlight"],
-        QPalette.HighlightedText: palette["highlight_text"],
-        QPalette.Link: palette["link"],
-        QPalette.LinkVisited: palette["link"],
-        QPalette.ToolTipBase: palette["surface_elevated"],
+        QPalette.Highlight: palette["accent"],
+        QPalette.HighlightedText: palette["on_accent"],
+        QPalette.Link: palette["accent_text"],
+        QPalette.LinkVisited: palette["accent_text"],
+        QPalette.ToolTipBase: palette["overlay"],
         QPalette.ToolTipText: palette["text"],
-        QPalette.PlaceholderText: palette["text_secondary"],
+        QPalette.PlaceholderText: palette["text_3"],
     }
     for role, color in colors.items():
         qt_palette.setColor(role, QColor(color))
     for role in (QPalette.Text, QPalette.ButtonText, QPalette.WindowText, QPalette.PlaceholderText):
-        qt_palette.setColor(QPalette.Disabled, role, QColor(palette["disabled"]))
+        qt_palette.setColor(QPalette.Disabled, role, QColor(palette["text_off"]))
     app.setPalette(qt_palette)
     app.setStyleSheet(theme_manager.stylesheet)
 
