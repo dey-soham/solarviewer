@@ -1448,8 +1448,9 @@ SECTIONS = (
                  "it at the time of the image shown (without one, on yesterday). A day not fetched before "
                  "is fetched at once, its radio spectra when their page is opened.",
                  "File > Get data > Solar activity"),
-            "At the top, the arrows (`Alt+Left`, `Alt+Right`) and the date change the day; `F5` asks the "
-            "archives for it once more.",
+            "At the top, the arrows (`Alt+Left`, `Alt+Right`) and the date change the day, and a time typed "
+            "after the date, as %%2023-03-10 13:25%%, is marked. `F5` asks the archives for the day once "
+            "more, and **What is this?** says what the words on a page mean.",
             "The line under them says what was on at the time marked, or what is known of an event, and "
             "leads on from there: to your own image nearest to it, to [[helioviewer|Images of the Sun]], "
             "to the data.",
@@ -1463,6 +1464,9 @@ SECTIONS = (
             "A click on a row of **Events** or **CMEs** says all about it and marks it on the band, and "
             "**Open**, at the end of a CME's row, or `Enter` shows its page in the browser. In **Radio "
             "spectra**, **Observatories…** chooses the lanes, and a double-click opens one large.",
+            "With an image of the same day open, **Its place on your image** draws a ring on it where an "
+            "active region or a flare was when the image was taken: the Sun's turning since the time of the "
+            "list is counted in. **Show all on your image**, on the page **Regions**, does so for all of them.",
             "{Edit > Preferences…} in the main window, **Storage**, clears what was fetched.",
         )),
     ), "other"),
