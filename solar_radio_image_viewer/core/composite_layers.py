@@ -254,7 +254,7 @@ class CompositeLayersMixin:
         elif drawn.error:
             tip = f"{name}\n{drawn.error}" if name else drawn.error
         elif number == own:
-            tip = f"{name}\nThe image of this tab: the cursor, the statistics and the regions are of it"
+            tip = f"{name}\nThe image of this tab: the values under the pointer, the numbers and the regions are of it"
             if self.own_product():
                 tip += f", in {self.own_product()}"
         else:
@@ -350,7 +350,7 @@ class CompositeLayersMixin:
         composite, own = self.composite, self.own_number()
         images = (*composite.layers, *composite.pictures)
         if own is not None and images[own].path and images[own].path == images[number].path:
-            return "Measure on this one", "Has the cursor, the statistics and the regions measure on it"
+            return "Measure on this one", "The values under the pointer, the numbers and the regions are of it then"
         return STEPS_THROUGH, "Has ‹ and › go through its images, and what you measure is of it"
 
     def _colours_given(self, number):
