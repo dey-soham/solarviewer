@@ -430,11 +430,6 @@ class PyQtGraphSpectrumCanvas(QWidget):
         super().__init__(parent)
         self.main_window = parent
 
-        import logging
-
-        self.logger = logging.getLogger("PyQtGraphSpectrumCanvas")
-        self.logger.setLevel(logging.DEBUG)
-
         # Internal data references
         self._data = None  # Float array with NaNs
         self._time_axis = None
@@ -651,7 +646,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self._transparent_lut = trans_lut
 
         except Exception as e:
-            self.logger.warning(f"Failed to build LUT for {cmap_name}: {e}")
+            logger.warning(f"Failed to build LUT for {cmap_name}: {e}")
             # Fallback to grayscale
             gray = np.array([[i, i, i, 255] for i in range(256)], dtype=np.ubyte)
             self._current_lut = gray
@@ -674,7 +669,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self.colorbar_image.setLookupTable(self._current_lut)
             self.colorbar_image.setLevels([0, 255])
         except Exception as e:
-            self.logger.warning(f"Failed to update colorbar: {e}")
+            logger.warning(f"Failed to update colorbar: {e}")
 
     def _named_values(self):
         """The values to name beside the colorbar: round ones, each at least a
@@ -723,7 +718,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self.colorbar_image.setRect(pg.QtCore.QRectF(0, 0, 1, 255))
             self.colorbar_vb.setYRange(0, 255, padding=0)
         except Exception as e:
-            self.logger.warning(f"Failed to update colorbar labels: {e}")
+            logger.warning(f"Failed to update colorbar labels: {e}")
 
     def set_data(self, data, time_axis=None, freq_axis=None, filename=""):
         """Set data and optional time and frequency axes."""
@@ -1146,7 +1141,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             try:
                 self._date_text = time_axis_name(self._time_axis[0], self._time_axis[-1])
             except (OverflowError, ValueError) as e:
-                self.logger.warning(f"The times are no dates: {e}")
+                logger.warning(f"The times are no dates: {e}")
         self._style_date_label()
 
     def suited_scale(self):
@@ -1373,7 +1368,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self.roi_callback(idx_time_min, idx_time_max, idx_freq_min, idx_freq_max)
 
         except Exception as e:
-            self.logger.error(f"ROI selection error: {e}")
+            logger.error(f"ROI selection error: {e}")
 
     # ----------------------------- Profile Mode ---------------------------------
     def enable_cross_section(self, enable):
@@ -1624,7 +1619,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self._show_crosshair(x, y, val)
 
         except Exception:  # (raised at every move of the mouse it would bury the window in reports)
-            self.logger.debug("Reading the sample under the cursor failed", exc_info=True)
+            logger.debug("Reading the sample under the cursor failed", exc_info=True)
 
     def _show_crosshair(self, x, y, val):
         """1px lines through (x, y) and, 8px down and right of it, the chip, shorter

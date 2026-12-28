@@ -11,23 +11,41 @@ For worker processes, so no Qt here.
 """
 
 import os
+import re
 import shutil
 from typing import NamedTuple, Optional
 
 from .fits_io import is_casa_image, readable_image_path
-from .image_meta import brightness_unit, casa_info, fits_header, flux_scale, header_frame, image_header, sky_frame
-from .maps import in_unit
+from .image_meta import brightness_unit, casa_info, casa_obs_time, fits_header, flux_scale, header_frame, image_header, sky_frame
+from .maps import in_unit, why_not_in
 from .outputs import complete
 from .planes import header_planes
 from .stokes import get_available_stokes
 from .workers import reason
 
+# What the system and the libraries say of what failed, and what is said for it
+IN_WORDS = (
+    ("No space left on device|Not enough space on disk|Disk quota exceeded", "The disk is full"),
+    (r" in (wcs|lin)set\(\)", "The coordinates in the image's header are not valid"),
+    ("^No data in ", "There is no image in it"),
+    ("encoded as UTF-8|surrogates not allowed", "Its name has letters that are not valid: give it another name"),
+)
 NO_UNIT = "The image does not say what unit it is in (it has no BUNIT)"
 COPIED, IN_RADEC = "copied", "in RA/Dec"  # what a worker says of a new file
 
 # An image that is turned to Solar XY has room for its corners: with the Sun's axis up
 # to 26 degrees from the sky's, 1 to 1.8 times as many pixels
 SOLAR_GROWS = 1.6
+
+
+def why_not(error, image):
+    """Why the work on the ``image`` (None: on something else) failed, in words for the user."""
+    from .series_frames import why
+
+    if image is not None and isinstance(error, OSError) and error.filename == image:  # (it is gone, or may not be read)
+        return why(error)
+    said = reason(error, image)
+    return next((words for theirs, words in IN_WORDS if re.search(theirs, said)), said)
 
 
 class Kind(NamedTuple):
@@ -42,6 +60,8 @@ class Kind(NamedTuple):
     bytes_each: int = 4  # of a pixel
     packed: bool = False  # a compressed FITS file
     trouble: str = ""  # why nothing can be said of it
+    no_unit: str = ""  # why it cannot be in the other of the two units, if it cannot
+    no_turn: str = ""  # why it cannot be in the other coordinates
 
     @property
     def scale(self):
@@ -66,18 +86,34 @@ def kind_of(path):
             info = casa_info(path)
             shape, names = [int(size) for size in info.summary["shape"]], list(info.summary["axisnames"])
             channels = next((size for size, name in zip(shape, names) if str(name).lower() == "frequency"), 1)
-            return Kind(True, sky_frame(path), brightness_unit(path), tuple(get_available_stokes(path)), channels, tuple(shape[:2]))
+            kind = Kind(True, sky_frame(path), brightness_unit(path), tuple(get_available_stokes(path)), channels, tuple(shape[:2]))
+            return _with_what_it_lacks(kind, path, None, casa_obs_time(info.csys_record))
         header = image_header(path)
         if header.get("NAXIS", 0) < 2:
             raise ValueError("There is no image in it")
-        return Kind(
+        kind = Kind(
             False, header_frame(header), str(header.get("BUNIT") or "").strip(), tuple(get_available_stokes(path)),
             max(1, len(header_planes(header))), (int(header.get("NAXIS1", 0)), int(header.get("NAXIS2", 0))),
             max(4, abs(int(header.get("BITPIX", -32))) // 8),
             "XTENSION" in header or path.lower().endswith((".gz", ".fz")),
         )
+        return kind if kind.packed else _with_what_it_lacks(kind, path, header)  # (it would be unpacked for that)
     except Exception as e:  # (the header of a file can say anything, or it was cut off)
-        return Kind(is_casa_image(path), trouble=reason(e, path))
+        return Kind(is_casa_image(path), trouble=why_not(e, path))
+
+
+def _with_what_it_lacks(kind, image, header, when=None):
+    """``kind``, and what the ``image`` does not say that its conversions need: a beam, a
+    frequency, a time, a telescope. ``header`` is that of a FITS file; a CASA image was
+    taken at ``when``."""
+    from ..coordinates.observer import why_not_turned
+
+    try:
+        return kind._replace(
+            no_unit=why_not_in(image, header, "Jy/beam" if kind.scale == "k" else "K") if kind.scale else "",
+            no_turn=why_not_turned(image, header, when, to_solar=kind.frame == "radec") if kind.frame else "")
+    except Exception:  # (then a run will tell)
+        return kind
 
 
 def kinds_of(paths):

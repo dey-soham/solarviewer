@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
 from ..ui.value_rows import true_minus
-from ..ui.widgets import DecimalSpinBox
+from ..ui.widgets import DecimalSpinBox, to_type_over
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +157,13 @@ def digits_apart(values, least=2, most=6):
     return most
 
 
+def standing_alone(known):
+    """Which of the samples that are ``known`` or not no line leads to: the only one
+    there is, and one between two gaps. A plot shows them as dots."""
+    known = np.r_[False, known, False]
+    return np.flatnonzero(known[1:-1] & ~known[:-2] & ~known[2:])
+
+
 class ShortSpinBox(DecimalSpinBox):
     """A number without the zeros at its end: 15, not 15.0."""
 
@@ -261,9 +268,9 @@ def value_texts(values, apart=math.inf, largest=0.0):
 def limit_texts(low, high):
     """Two limits as their fields have them, to be typed over: four digits,
     or as many more as it takes to say where they are (1234567 to 1234577,
-    not twice 1.235e+06); below a million without a power of ten."""
+    not twice 1.235e6); below a million without a power of ten."""
     for digits in (4, 7, 10, 13):
-        texts = [f"{float(f'{v:.{digits}g}'):.{max(6, digits)}g}" for v in (low, high)]
+        texts = [to_type_over(float(f"{v:.{digits}g}"), max(6, digits)) for v in (low, high)]
         if not high > low or all(abs(float(text) - v) <= 0.01 * (high - low) for text, v in zip(texts, (low, high))):
             break
     return texts

@@ -358,7 +358,6 @@ class MainWindow(
         self._saved_cleaning = None  # the Cleaning the file was last saved with
         self._scale_chosen = False  # by hand: a file opened keeps it then
         self._scale_open = False  # to be chosen for the file being shown
-        self._setupLogger()
         self._createActions()
         self._createMenuBar()
         self._createMainWidgets()
@@ -370,18 +369,6 @@ class MainWindow(
         self._updateNavigationStats()  # (the state that it begins in)
         self.link.lost.connect(self._link_lost)
         self.link.listen(self._on_link_message)
-
-    def _setupLogger(self):
-        import logging
-
-        self.logger = logging.getLogger("DynamicSpectrumViewer")
-        self.logger.setLevel(logging.DEBUG)
-        if not self.logger.handlers:
-            ch = logging.StreamHandler()
-            ch.setLevel(logging.DEBUG)
-            formatter = logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
-            ch.setFormatter(formatter)
-            self.logger.addHandler(ch)
 
     # ------------------------------------------------------ files dropped on it
     def dragEnterEvent(self, event):
@@ -500,7 +487,7 @@ class MainWindow(
         self.canvas.cursorSample.connect(self._on_cursor_sample)
         self.canvas.samplePicked.connect(self._pin_image_time)
         self.canvas.pickTakenBack.connect(self._take_pin_back)
-        self.canvas.view.changed.connect(self._offer_view_before)
+        self.canvas.view.changed.connect(self._offer_views)
         self.canvas.view.menuRequested.connect(self._show_plot_menu)
         self.canvas.driftMeasured.connect(self.onDriftMeasured)
         self.canvas.profileTaken.connect(self.onProfileTaken)
@@ -886,16 +873,17 @@ class MainWindow(
             self.deleteRegionAct,
             none or ("" if self._selected_region else "With the tool Mask or Keep, click a box first"),
         )
-        self._offer_view_before()
+        self._offer_views()
         for act in (self.copyMeasuredAct, self.saveMeasuredAct):
             set_usable(act, none or ("" if self._measured else "Nothing is measured yet"))
 
-    def _offer_view_before(self):
-        """The command that goes back to it, while there is one. (Backspace is its key,
-        but while a box is selected it removes that.)"""
+    def _offer_views(self):
+        """The commands that go to the view before and to the one after, while there is one.
+        (Backspace is the key of the first, but while a box is selected it removes that.)"""
         self.viewBeforeAct.setShortcut("" if self._selected_region else "Backspace")
-        there = self.hdul is not None and self.canvas.view.has_before()
-        set_usable(self.viewBeforeAct, "" if there else "It is as it was at first")
+        there, view = self.hdul is not None, self.canvas.view
+        set_usable(self.viewBeforeAct, "" if there and view.has_before() else "It is as it was at first")
+        set_usable(self.viewAfterAct, "" if there and view.has_after() else "Nothing was gone back from")
 
     # --------------------------------------------------------- the pointer
     def updateHoverInfo(self, time_str, freq_str, val):

@@ -38,19 +38,20 @@ class OfSpectrum(Drawn):
 
 
 class OfComparison(Drawn):
-    """The two spectra of a comparison, as spectra_figures.draw_pair has them; there
-    is no room for both of them in one column of a paper."""
+    """The two spectra of a comparison, as spectra_figures.draw_pair has them, with what
+    is changed of them on the screen (plot_moves.PlotMoves.repeat_on). There is no room
+    for both of them in one column of a paper."""
 
     setting, called = "spectrum_comparison_export", "the spectra"
     sizes, shape = ("page", "slide", ON_SCREEN), (12, 5)
     shows = (("titles", "Titles", "Which of them is which, over them"), COLORBAR)
 
-    def __init__(self, plot, what, title, picture, pair):
+    def __init__(self, plot, what, title, picture, pair, change):
         super().__init__(plot, what, title)
-        self._drawing = picture, pair
+        self._drawing, self._change = (picture, pair), change
 
     def draw(self, figure, dark, **shown):
-        draw_pair(figure, *self._drawing, dark=dark, **shown)
+        draw_pair(figure, *self._drawing, dark=dark, change=self._change, **shown)
 
     def picture(self):
         return self.called

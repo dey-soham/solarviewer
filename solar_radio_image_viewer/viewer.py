@@ -36,7 +36,7 @@ from .ui.styles import (
 from .ui.app import apply_theme, start_again_at_exit
 from .ui import geometry
 from .ui.document_tabs import DocumentTabs
-from .ui.widgets import StatusDotButton
+from .ui.widgets import StatusDotButton, to_type_over
 from .ui.looks import LOWER_RESOLUTION
 from .utils.saved_settings import saved
 from .utils.update_checker import CHECK_AT_STARTUP, SKIPPED as SKIPPED_UPDATE, check_for_updates
@@ -958,7 +958,7 @@ class SolarRadioImageTab(
     def show_range(self, vmin_val, vmax_val):
         """Write the display range into the Min/Max boxes, showing each start."""
         for entry, value in ((self.vmin_entry, vmin_val), (self.vmax_entry, vmax_val)):
-            entry.setText(f"{value:.6g}")
+            entry.setText(to_type_over(value))
             # A long number would otherwise show its end, hiding sign and digits
             entry.setCursorPosition(0)
             entry.setToolTip(f"{value:.10g}")

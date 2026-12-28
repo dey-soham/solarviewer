@@ -36,6 +36,7 @@
 *   **Colours**: The list of colormaps has a search and shows each on the image while you go through it. The looks of AIA, HMI, LASCO and others are in the same list.
 *   **Range**: The buttons are Full, 1–99% and 0.1–99.9%, and **More** has the others. The one you choose holds for the next image, too. **Same range for all images** is one switch in place of three.
 *   **EUV Images** open brighter: between 1% and 99.7% of the values above 0, and not up to the brightest pixel.
+*   **K and Solar XY** are grey for an image that lacks what they need, a beam, a frequency, a time or a telescope, and say which. They could be pressed and ended in an error.
 *   **What Lies on the Picture** has a row each: beam, solar disk, solar grid, coordinate grid, contours and scale bar. The settings of each are a card beside its switch that acts at once; Esc takes back what was changed.
 *   **Contours** of another image follow in time: with each step the image of its folder that is nearest is taken, and the key says how far off it is.
 *   **Title, Labels and Fonts** are set in a small window beside the picture, which draws each change.
@@ -66,7 +67,7 @@
 
 ### Saving a Video
 *   **Save Video…** (menu File) begins with what the window shows, and draws the picture at once as the video will have it. Seven rows are enough for most: times, what is shown, brightness, speed, size, what is in the picture, and the file. The rest is in blocks under them, each of which says what is set.
-*   **One Range for All Images** is how it begins, so that brightness can be compared from picture to picture. Broken images do not count for it, and a line says how many there are.
+*   **One Range for All Images** is how it begins, so that brightness can be compared from picture to picture. Broken images do not count for it, and a line says how many there are: those whose peak is more than ten times that of both images beside them, taken within 25 seconds.
 *   **While It Is Made** you see its pictures, how long it will take, and **Stop**. Then **Open video** and **Show in folder** are there.
 *   **Its Name** says time and frequency, and it goes to the folder of your last video. Letters are as large as a slide needs them.
 
@@ -91,14 +92,14 @@
 *   **The Window That Was Called Time Series** (Ctrl+Shift+T) says in its first line what is measured, and **Change…** beside it sets images, frequencies, times and regions. Its pages are Light curves, Spectrum, Dynamic spectrum, Along a line and Position of the source, and only those that these images can give are there.
 *   **What a Broken Image Does**: One that stands out ten times over those beside it no longer flattens every curve. It is marked at the edge and named under the plot, and can be shown, or left out of means and fits.
 *   **Names Stand at the Curves**, the value under the pointer can be read, and a click goes to that image. A fit says how sure it is in words: "no clear change" where the slope is less than twice its error.
-*   **Save Figure…** is the window you know from the image; **Save numbers…** writes the tables of 1.4.
+*   **Save Figure…** is the window you know from the image; **Save numbers…** writes the tables of 1.4. Where a broken image is left out of the mean of one region and not of another, the table of the mean spectrum has a column of image counts for each.
 *   **At This Time** leads from the image you are at to Solar activity, to Helioviewer and to the radio spectra.
 
 ### Data From the Archives
 *   **Get Data** is one window with a side for solar images and one for radio spectra. Opened from an image it begins with the one image nearest to it in time, and a line of ticks shows every other there is. It says beforehand how many files come, how large they are and where they go.
 *   **While It Downloads** the main window says how far it is. Then the image nearest to yours opens, and can be put on top of yours at once.
 *   **A Time Without Data** is no dead end: links lead to a day, a station or an archive that has some.
-*   **Solar Activity** fetches a day as soon as it is chosen. Two lines say what was on at the time of your image, and every event leads to its spectrum, to your nearest image, to its place on your image and to the pictures of that time. Active regions can be marked on your image.
+*   **Solar Activity** fetches a day as soon as it is chosen. Two lines say what was on at the time of your image, and every event leads to its spectrum, to your nearest image, to its place on your image and to the pictures of that time. Active regions can be marked on your image, and a picture of the Sun of that day goes under it with one click.
 *   **Images of the Sun (Helioviewer)** opens with the one picture nearest in time to your image and says how far from it that is. **Put under my image** makes a composite of the two, **Beside it** shows them side by side. A movie of the time around it comes second. The list has the instruments that have images of that day, each with what it shows.
 *   **Out of Step With the Archive**: Being offline or an archive that does not answer is said once, with one **Try again**, and what was fetched before is still shown.
 
@@ -119,6 +120,16 @@
 *   **Messages of SolarViewer** (Ctrl+L), **Log console** before, can show warnings or errors alone, finds a text and has the times in a column.
 *   **When Something Goes Wrong**, the window says first what is still there, and after a crash it offers **Restore what was open**. **Help > Report a problem…** shows the whole report, and you can change it: SolarViewer sends nothing by itself.
 *   **Opening a Session** leaves what is open where it is. Its images come in new tabs, unless you choose **Replace what is open**.
+
+### Put Right
+*   **Contour Levels in K** were multiplied again at each step to the next image. They stay as you typed them.
+*   **Names of What Is Saved**: A curve or a comparison that was kept open got the name of the spectrum opened after it, and an image or movie from Helioviewer that of the instrument still loading. Each has its own name now.
+*   **A File Written Again** since it was opened was saved as it had become, unseen. Now you are asked whether to read it again first.
+*   **Fast Load** changed two things that it should leave alone: the noise box came back a pixel beside its place, and a fraction (Lfrac, Vfrac) was saved with some pixels more than without it.
+*   **Headers With an Odd Line** are read, as AIA images of level 1 have them: such an image had no time and no place on the Sun. A LASCO image whose history has tabs can be shown in RA/Dec.
+*   **A Number Still Being Typed** as Max, Min or Gamma counts for what Ctrl+S saves. The one before it was saved.
+*   **A File That Does Not Open**: It is said what is wrong with it: cut short, and by how much; still being written; empty; or a web page that was saved under the name of an image.
+*   **Folders**: One link that leads round in a circle, or into a folder that is closed to you, no longer keeps the images beside it from opening; hidden files that macOS leaves on a disc (`._name.fits`) are not taken for images; and a CASA image can be saved as FITS where the name of a folder has brackets.
 
 ## Version 1.4.0
 

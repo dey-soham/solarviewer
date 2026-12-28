@@ -13,28 +13,15 @@ with processing/outputs.py.
 import errno
 import multiprocessing
 import os
-import re
 from multiprocessing.reduction import ForkingPickler
 
 from PyQt5.QtCore import QCoreApplication, QThread, pyqtSignal
 
+from ..processing.conversions import why_not
 from ..processing.outputs import discard_part
 from ..processing.stokes import get_available_stokes
 from ..processing.workers import job_starts, jobs_started, process_pool, reason
 from ..utils.saved_settings import saved
-
-
-# What the system and the libraries say, and what is said for it here
-IN_WORDS = (
-    ("No space left on device|Not enough space on disk|Disk quota exceeded", "The disk is full"),
-    (r" in (wcs|lin)set\(\)", "The coordinates in the image's header are not valid"),
-    ("^No data in ", "There is no image in it"),
-)
-
-
-def in_words(why):
-    """``why`` something failed, in words for the user where it is only for programmers."""
-    return next((words for theirs, words in IN_WORDS if re.search(theirs, why)), why)
 
 
 def _run_task(job):
@@ -50,7 +37,7 @@ def _run_task(job):
     except Exception as e:
         # (the image comes first in the tasks of the tools)
         image = task[0] if isinstance(task, (tuple, list)) and isinstance(task[0], str) else None
-        return index, False, in_words(reason(e, image))
+        return index, False, why_not(e, image)
 
 
 def _check_folder(folder):

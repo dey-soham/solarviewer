@@ -728,6 +728,19 @@ def take_comma(*fields):
         field.setValidator(_DecimalSign(field))
 
 
+def short_power(number):
+    """The text of a ``number`` with its power of ten as one types it:
+    "2.598e6" for "2.598e+06"."""
+    return re.sub(r"e\+?(-?)0*", r"e\1", number)
+
+
+def to_type_over(value, figures=6):
+    """``value`` as a field for a number has it: to so many ``figures``, but
+    without a power of ten below a million (41302, not 4.13e4)."""
+    text = f"{value:.{figures}g}"
+    return f"{value:.0f}" if "e+" in text and abs(value) < 1e6 else short_power(text)
+
+
 class NumberEdit(QLineEdit):
     """A field for a number of any size: shown with six ``figures``, as the
     main window shows its range, and kept in full. A number counts as it is
@@ -779,9 +792,7 @@ class NumberEdit(QLineEdit):
     def _written(self):
         if math.isnan(self._value):
             return ""
-        text = f"{self._value:.{self._figures}g}"
-        # (41302 rather than 4.13e+04, however few its figures)
-        return f"{self._value:.0f}" if "e+" in text and abs(self._value) < 1e6 else text
+        return to_type_over(self._value, self._figures)
 
     def _show(self):
         if self._number(self.text()) != self._value:  # (else as it was typed)

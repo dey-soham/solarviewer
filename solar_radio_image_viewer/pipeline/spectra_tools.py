@@ -387,7 +387,7 @@ class SpectraToolsMixin:
         menu = QMenu(self)
         menu.setAttribute(Qt.WA_DeleteOnClose)
         menu.setToolTipsVisible(True)
-        menu.addActions([self.viewBeforeAct, self.resetViewAct])
+        menu.addActions([self.viewBeforeAct, *([self.viewAfterAct] if self.viewAfterAct.isEnabled() else []), self.resetViewAct])
         menu.addSeparator()
         if self._selected_region is not None:
             menu.addActions([self.deleteRegionAct, *([self.extendSelectedAct] if self._active_tool == "roi" else [])])

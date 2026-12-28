@@ -234,6 +234,16 @@ def _round_values(norm, apart=0.1):
     return chosen if len(chosen) > 2 else list(norm.inverse(np.linspace(0, 1, 6)))
 
 
+class _RoundValues(Locator):
+    """These along the colorbar of a ``norm``, whatever its limits are now."""
+
+    def __init__(self, norm):
+        self.norm = norm
+
+    def __call__(self):
+        return _round_values(self.norm)
+
+
 class Values(Formatter):
     """The values along an axis or a colorbar, as the viewer writes them (not over a
     "1e10")."""
@@ -352,12 +362,12 @@ class SpectrumPicture:
     def colorbar(self, fig, image, ax, label=""):
         """A colorbar of ``image`` beside ``ax``."""
         bar = fig.colorbar(image, ax=ax, pad=0.02)
+        # (its axis would forget them as the colours get other limits)
         if image.norm.vmax <= _just_above(image.norm.vmin):  # (all values are the same: that one)
-            bar.ax.yaxis.set_major_locator(FixedLocator([image.norm.vmin]))
+            bar.locator = FixedLocator([image.norm.vmin])
         elif self.mode != "Linear":
-            bar.ax.yaxis.set_major_locator(FixedLocator(_round_values(image.norm)))
-        bar.ax.yaxis.set_major_formatter(Values())
-        bar.ax.yaxis.set_minor_formatter(NullFormatter())
+            bar.locator = _RoundValues(image.norm)
+        bar.formatter, bar.minorformatter = Values(), NullFormatter()
         if label:
             bar.set_label(label)
         return bar
@@ -415,15 +425,19 @@ def draw_spectrum(figure, picture, parts, limits, name, drift=None, tint=(), col
     plain([ax, *bars], dark)
 
 
-def draw_pair(figure, picture, pair, titles=True, colorbar=True, dark=False):
+def draw_pair(figure, picture, pair, titles=True, colorbar=True, dark=False, change=lambda figure: None):
     """Two drawings of one spectrum side by side on the empty ``figure``. ``pair``:
-    for each its title, its parts, the limits of its colours and what they are."""
+    for each its title, its parts, the limits of its colours and what they are.
+    ``change(figure)``: what somebody has changed of them."""
     axes, bars = figure.subplots(1, 2, sharex=True, sharey=True), []
     for ax, (title, parts, limits, name) in zip(axes, pair):
         image = picture.draw(ax, parts, picture.norm(*limits))
         if image is not None and colorbar:
             bars.append(picture.colorbar(figure, image, ax, name).ax)
-        if titles:
-            ax.set_title(title, wrap=True)
+        ax.set_title(title, wrap=True)
     picture.label(axes)
+    change(figure)
+    if not titles:
+        for ax in axes:
+            ax.set_title("")
     plain([*axes, *bars], dark)
