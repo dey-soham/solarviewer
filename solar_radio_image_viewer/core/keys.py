@@ -227,6 +227,9 @@ GROUPS = (
         Row(("Ctrl+F",), "Show the names with some letters in them only"),
         Row(("Ctrl+Tab",), "The files of the server that is connected, or those of this computer", "remote ssh"),
         Row(("F5",), "Read the folder again"),
+        Row(("Esc",), "Stop fetching; else empty the filter, or close the window"),
+        Row(("Ctrl+W",), "Close the window"),
+        Row(("F1",), "These keys"),
     ), OPEN),
     Group("Connect to a server", (
         Row(("Enter",), "Connect", "remote ssh"),
@@ -234,6 +237,8 @@ GROUPS = (
         Row(("F2",), "Give that server another name", "remote ssh rename"),
         Row(("Delete",), "Take that server out of the list", "remote ssh remove"),
         Row(("Esc",), "Stop connecting; else close the window", "remote ssh cancel"),
+        Row(("Ctrl+W",), "Close the window"),
+        Row(("F1",), "These keys"),
     ), CONNECT),
     Group("Calibration tables", (
         Row(("T",), "Amplitude or phase"),
