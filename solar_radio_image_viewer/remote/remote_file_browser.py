@@ -491,6 +491,7 @@ class RemoteFileBrowser(OpenWindow):
                 self.banner.hide()
                 self._inside.clear()  # (what could not be looked into meanwhile)
                 self._settle()
+                self._scrolled.start()  # (nor could headers be read)
             return
         host, refused = self.server.host, self.connection.login_refused is not None
         what = f"{host} did not accept the sign-in" if refused else f"The connection to {host} is lost"

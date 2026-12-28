@@ -69,7 +69,7 @@ class XRayCurve(OwnWindow, PlotWindow):
         ax.xaxis_date()  # (the form for its limits asks for times)
         name_times(ax)
         ax.set_ylabel("Flux (W/m²)")
-        ax.set_title(" · ".join(filter(None, ("GOES X-ray flux", self._note))))
+        ax.set_title(" · ".join(filter(None, ("GOES X-ray flux", self._note))), wrap=True)
 
     def words_at(self, _ax, x, _y):
         """The flux at the time under the pointer, and the class of a flare with it."""

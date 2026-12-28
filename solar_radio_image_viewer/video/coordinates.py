@@ -13,7 +13,7 @@ import logging
 import os
 import shutil
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 from ..processing.fits_io import fits_image_path
 from ..processing.planes import cube_of
@@ -80,10 +80,11 @@ def frame_file(path, options):
     return converted_file(path, target, cache_dir)
 
 
-def converted_file(path, target, cache_dir):
+def converted_file(path, target, cache_dir, again=False):
     """``path`` in coordinates ``target`` ("hpc" or "radec"): ``path``
     itself (as FITS) if it already is, else the converted copy in
-    ``cache_dir`` (made now if needed)."""
+    ``cache_dir`` (made now if needed). An image that could not be converted
+    is only tried ``again`` if asked to: every frame of it asks for it."""
     from ..processing.image_meta import fits_header, file_signature
 
     # (of the user's own file: the time of one unpacked or exported from it is that of its last use)
@@ -103,6 +104,15 @@ def converted_file(path, target, cache_dir):
     out = os.path.join(cache_dir, name)
     if os.path.exists(out):
         return out
+    failed = ConversionError(
+        "could not be converted to helioprojective coordinates "
+        "(that needs its time and the telescope's position)"
+        if target == "hpc"
+        else "could not be converted to RA/Dec coordinates"
+    )
+    note = f"{out}.failed"
+    if os.path.exists(note) and not again:
+        raise failed
 
     os.makedirs(cache_dir, exist_ok=True)
     # Written under a name of its own, then renamed: other processes may be
@@ -123,12 +133,9 @@ def converted_file(path, target, cache_dir):
     if not done or not os.path.exists(partial):
         if os.path.exists(partial):
             os.remove(partial)
-        raise ConversionError(
-            "could not be converted to helioprojective coordinates "
-            "(that needs its time and the telescope's position)"
-            if target == "hpc"
-            else "could not be converted to RA/Dec coordinates"
-        )
+        with suppress(OSError):  # (a full disk, say, which is why it failed: then it is tried again)
+            open(note, "w").close()
+        raise failed
     os.replace(partial, out)
     return out
 
