@@ -77,7 +77,7 @@ BESIDE_S = 0.05
 
 # How the curve stands over its base line: (as the setting has it, in the menu, its tip)
 SCALINGS = (
-    ("auto", "By itself", "Logarithmic where the highest point is more than 20 times the middle one, else linear"),
+    ("auto", "Automatic", "Logarithmic where the highest point is more than 20 times the middle one, else linear"),
     ("linear", "Linear", "Twice the value is twice as high"),
     ("log", "Logarithmic", "Ten times the value is one step higher: faint and bright times can be read together"),
 )
@@ -1547,7 +1547,7 @@ class PaneTimeline(QObject):
             (True, "Of the selected region", "Region", OF_REGION_TIP),
         ], self._choose_region)
         self.scalings = _choice(
-            menu, "Scale", [(name, text, "Log" if name == "log" else None, tip) for name, text, tip in SCALINGS],
+            menu, "Scale", [(name, text, {"auto": "Auto", "log": "Log"}.get(name), tip) for name, text, tip in SCALINGS],
             self._choose_scaling
         )
         menu.addSeparator()
