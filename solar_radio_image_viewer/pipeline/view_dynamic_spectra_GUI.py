@@ -408,7 +408,7 @@ class MainWindow(
     # plot, the strip of the whole file and the time bar, and the panel. While no
     # spectrum is open there is the page to start from instead of all that.
     PANEL_WIDTH = 336  # at first; dragged wider or narrower, remembered
-    PANEL_LIMITS = (324, 560)  # (narrower, its buttons would not fit)
+    PANEL_LIMITS = (334, 560)  # (narrower, its buttons would not fit beside the scroll bar)
 
     def _createMainWidgets(self):
         self.current_filename = ""

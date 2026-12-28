@@ -109,7 +109,7 @@ def sky_frame(path):
     """As header_frame, for the image ``path`` (None too if it cannot be read)."""
     try:
         if is_fits(path):
-            return header_frame(fits_header(path))
+            return header_frame(_header_kept(path))
         csys = casa_info(path).coordsys()
         frame = str(csys.referencecode("direction") or "").upper()
         names = [name.upper() for name in csys.names()]
@@ -124,7 +124,7 @@ def sky_frame(path):
 
 def brightness_unit(path):
     """The unit of the values of the image ``path`` as it names it, or ""."""
-    unit = fits_header(path).get("BUNIT") if is_fits(path) else casa_info(path).brightness_unit
+    unit = _header_kept(path).get("BUNIT") if is_fits(path) else casa_info(path).brightness_unit
     return str(unit or "").strip()
 
 
@@ -481,6 +481,12 @@ def fits_header(imagename):
     Same as ``fits.getheader(readable_image_path(imagename))``, but the file
     is opened only on a cache miss. Raises whatever opening it raises.
     """
+    return _header_kept(imagename).copy()
+
+
+def _header_kept(imagename):
+    """The header itself of which fits_header gives a copy: only to be read. (To copy its
+    hundred lines takes longer than all that is looked up in it.)"""
     signature = known_signature(imagename)
     header = _cache_get(_fits_headers, signature)
     if header is None:
@@ -490,7 +496,7 @@ def fits_header(imagename):
             header = hdul[0].header.copy()
         mend_header(header)  # (of a file of which no copy could be written)
         _cache_put(_fits_headers, signature, header)
-    return header.copy()
+    return header
 
 
 def file_header(imagename):

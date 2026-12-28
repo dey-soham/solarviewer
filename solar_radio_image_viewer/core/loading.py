@@ -277,7 +277,7 @@ class LoadingMixin:
         return f"All the image's {nx:,} × {ny:,} pixels are read"
 
     def _load_target_size(self):
-        """Max dimension to downsample loads to in fast load mode, 0 for none."""
+        """The largest side, in pixels, of an image that is read at a lower resolution; 0 for none."""
         if hasattr(self, "downsample_toggle") and self.downsample_toggle.isChecked():
             return 800  # Smart downsampling to ~800px max dimension
         return 0
