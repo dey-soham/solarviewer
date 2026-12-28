@@ -157,6 +157,7 @@ ROLES = {
     "FoldHeading": "a QToolButton: a heading that folds what is under it (ui.controls.Section)",
     "PickerTitle": "the month and year over the date picker",
     "PickerArrow": "its earlier and later buttons",
+    "Value": "the QLineEdit at the right of a slider: words, until the pointer comes to change them",
     # What is on or off, and one of a few
     "Switch": "on or off, at once: ui.controls.Switch, or a QCheckBox drawn as one",
     "SmallCheck": "a QCheckBox in small type",
@@ -1168,6 +1169,20 @@ def _fields(p):
         background-color: transparent;
         border-color: {p['line']};
         color: {p['text_off']};
+    }}
+    /* (the number beside a slider: words, until the pointer comes to it) */
+    QLineEdit#Value {{
+        background-color: transparent;
+        border-color: transparent;
+        padding: 0px {SPACE_XS}px;
+    }}
+    QLineEdit#Value:hover {{
+        border-color: {p['edge']};
+    }}
+    QLineEdit#Value:focus {{
+        background-color: {p['field']};
+        border-color: {p['accent_text']};
+        padding: 0px {SPACE_XS - 1}px;
     }}
     /* (whatever the palette has for a placeholder, Qt 5 draws it at half the
        strength of the colour a field has here, too faint to read. Two words
