@@ -31,10 +31,10 @@ from PyQt5.QtWidgets import (
 )
 
 from .activity import Spinner
-from .icons import icon_pixmap, set_icon
+from .icons import IconLabel, set_icon
 from .indicator import STOP, Pace, pill_text
 from .notice import TONE_ICONS, Notice
-from .styles import SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager, themed
+from .styles import SPACE_M, SPACE_S, SPACE_XS, set_tone
 from .widgets import ElidedLabel, link_button
 
 SAID_MS = 6000
@@ -80,8 +80,7 @@ class Banner(QFrame):
         row = QHBoxLayout(self)
         row.setContentsMargins(SPACE_M, SPACE_S, SPACE_S, SPACE_S)
         row.setSpacing(SPACE_S)
-        self._tone = "info"
-        self._icon = QLabel()
+        self._icon = IconLabel()
         self.text = QLabel()
         self.text.setTextFormat(Qt.PlainText)  # (it names files)
         self.text.setWordWrap(True)
@@ -100,16 +99,11 @@ class Banner(QFrame):
             row.addWidget(widget, stretch)
         self._deed = None
         self.hide()
-        themed(self, self._style)
-
-    def _style(self, palette):
-        self._icon.setPixmap(icon_pixmap(TONE_ICONS[self._tone], 16, palette[self._tone]))
 
     def say(self, text, tone="warning", link=None):
         """Say ``text`` until it is closed, or hidden by who said it."""
-        self._tone = tone
         set_tone(self, tone)
-        self._style(theme_manager.palette)
+        self._icon.show_icon(TONE_ICONS[tone], ink=tone)
         self.text.setText(text)
         name, self._deed = link or ("", None)
         self.link.setText(name)
