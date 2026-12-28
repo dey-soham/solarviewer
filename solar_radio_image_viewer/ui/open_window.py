@@ -1922,7 +1922,10 @@ class OpenWindow(QDialog):
     def _know(self, files, _folder, facts):
         self._being_read = []
         if not isinstance(facts, Exception):
+            chosen = [(file, file.kind) for file in self.files_chosen()]
             self.model.know(zip(files, facts))
+            if any(file.kind != kind for file, kind in chosen):  # (what was taken for an image is a spectrum)
+                self._settle()
             self.view.fit_columns()
             if self._read_headers():
                 return
