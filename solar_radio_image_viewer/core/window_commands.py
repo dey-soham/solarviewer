@@ -87,11 +87,13 @@ BESIDE_IT = {
     "spectrum": "multi frequency four six panels", "three": "panels series evolution", "peak": "burst evolution panels",
     "next": "compare two panes",
 }
-# What new files can be made of files for, and what else that may be looked for as
+# What new files can be made of files for: what else that may be looked for as, and
+# the words that mean nothing else
 CONVERT = {
-    "unit": "units jy/beam k kelvin brightness temperature flux density",
-    "frame": "transform ra/dec solar xy helioprojective hpc",
-    "format": "image fits casa importfits exportfits",
+    "unit": ("units jy/beam k kelvin brightness temperature flux density", ("jy/beam to k", "k to jy/beam", "jy to k", "k to jy")),
+    "frame": ("transform ra/dec solar xy helioprojective hpc",
+              ("ra/dec to solar xy", "solar xy to ra/dec", "radec to hpc", "hpc to radec")),
+    "format": ("image fits casa importfits exportfits", ("fits to casa", "casa to fits")),
 }
 # What is done most: this the finder has before anything is typed, after what was used lately
 OFTEN = frozenset((
@@ -452,7 +454,7 @@ def _of_conversions(window):
     """The window Convert files, with what is to be changed chosen."""
     return [
         Entry(name, menu_path("convert files"), lambda what=what: window.show_convert_files(what),
-              window.commands["convert files"].statusTip(), also=CONVERT[what])
+              window.commands["convert files"].statusTip(), also=CONVERT[what][0], first=CONVERT[what][1])
         for what, name in CONVERSIONS.items()
     ]
 
