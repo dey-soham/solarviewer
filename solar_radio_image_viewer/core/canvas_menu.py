@@ -194,7 +194,7 @@ class CanvasMenuMixin:
         """What one does with the selected region, on the picture or in the table."""
         window = self.window()
         menu.commands("copy numbers", "fit a source")
-        menu.entry("Light curve", self.show_light_curve, shown_key("light curves"))
+        menu.entry("Light curve", self.show_light_curve)
         menu.entry("Name, place, size and angle…", window.show_region_editor)
         menu.entry("Delete region", self.delete_region, shown_key("delete") if self.region_can_be_held() else "")
         menu.addSeparator()

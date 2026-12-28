@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import QVBoxLayout, QWidget
 
 from ..solar_context.realtime_data import g_scale
 from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS, text_font
-from .day_axis import SCALE_INSET
+from .day_axis import SCALE_INSET, KeptPicture
 from .radio_spectra_tab import TimeRow
 
 STRIP_GAP = 2
@@ -18,6 +18,7 @@ GUTTER_LINE = 15
 KP_HEIGHT, KP_LOW = 50, 40  # and at least, in a low window
 LABEL_HEIGHT = 14  # of a bar's
 STRIP_HEIGHT, STRIP_LOW = 38, 31
+GROWN = 2.5  # times that at most, in a high window
 KP_MOST = 9
 
 
@@ -119,6 +120,7 @@ class SeriesStrip(IndexStrip):
         self.digits, self.zero, self.stepped, self.extreme = digits, zero, stepped, extreme
         self.levels = levels
         self.low, self.high = least, most
+        self._curve = KeptPicture()
 
     def has_values(self):
         return self.values is not None
@@ -162,25 +164,29 @@ class SeriesStrip(IndexStrip):
         if self.zero and self.low <= 0 <= self.high:
             painter.setPen(QPen(QColor(palette["text_3"]), 1))
             painter.drawLine(QPointF(body.left(), y(0)), QPointF(body.right(), y(0)))
-        painter.setPen(QPen(QColor(palette["curve"]), 1.2))
         hours = self.step / 60
-        run = []
 
-        def finish():
-            if len(run) == 1:
-                painter.drawPoint(run[0])
-            elif run:
-                painter.drawPolyline(QPolygonF(run))
-            run.clear()
+        def curve(painter):
+            painter.setPen(QPen(QColor(palette["curve"]), 1.2))
+            run = []
 
-        for index, value in enumerate(self.values):
-            if value is None:
-                finish()
-            elif self.stepped:
-                run += [QPointF(x(index * hours), y(value)), QPointF(x((index + 1) * hours), y(value))]
-            else:
-                run.append(QPointF(x(index * hours), y(value)))
-        finish()
+            def finish():
+                if len(run) == 1:
+                    painter.drawPoint(run[0])
+                elif run:
+                    painter.drawPolyline(QPolygonF(run))
+                run.clear()
+
+            for index, value in enumerate(self.values):
+                if value is None:
+                    finish()
+                elif self.stepped:
+                    run += [QPointF(x(index * hours), y(value)), QPointF(x((index + 1) * hours), y(value))]
+                else:
+                    run.append(QPointF(x(index * hours), y(value)))
+            finish()
+
+        self._curve.paint(painter, self, (body, x(0), x(24), self.values, self.step), curve)
 
 
 class KpStrip(IndexStrip):
@@ -284,9 +290,10 @@ class IndicesPanel(QWidget):
         """The strips together as high as ``height`` lets them be."""
         least, full = (sum(heights) for heights in zip(*(strip.heights for strip in self.strips)))
         share = min(max((height - least) / (full - least), 0), 1)
+        grown = min(max(height / full, 1), GROWN)
         for strip in self.strips:
             low, high = strip.heights
-            strip.setFixedHeight(low + int(share * (high - low)))
+            strip.setFixedHeight(int((low + share * (high - low)) * grown))
         self.layout().activate()
 
     def clear(self, text="", trouble=False):

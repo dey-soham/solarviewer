@@ -41,6 +41,7 @@ from .widgets import (
     NOT_LOADED,
     ClickableLabel,
     ElidedLabel,
+    Tiles,
     image_problem,
     megabytes_text,
     source_note,
@@ -456,6 +457,13 @@ class ImageTile(QWidget):
             self.title.setToolTip(details)
             self.label.setToolTip(ri.EOVSA_ARTEFACTS)
 
+    def open(self):
+        self.label.clicked.emit()
+
+    def ask(self, place):
+        """What else can be done with it, at ``place`` on the screen."""
+        self.customContextMenuRequested.emit(self.mapFromGlobal(place))
+
     def one_line_width(self):
         """What the title needs beside a time, whichever time it is: the same
         images at another time keep their grid."""
@@ -487,10 +495,11 @@ class GroupHeading(QWidget):
         self.hint.setToolTip("\n".join(said))
         layout.addWidget(self.hint, 1)
         for button in links:
+            layout.addSpacing(SPACE_S)
             layout.addWidget(button)
 
 
-class TileGrid(QWidget):
+class TileGrid(Tiles):
     """As many columns of square tiles as fit the width, in ``area``, under
     the heading of each group."""
 
@@ -499,7 +508,12 @@ class TileGrid(QWidget):
         self.area = area
         self.tiles = []
         self.groups = []  # (heading or None, tiles)
+        self.setAccessibleName("Images of the day")
+        area.setFocusPolicy(Qt.NoFocus)  # (the keys are at a tile, and it scrolls to that)
         area.installEventFilter(self)  # the fit reads its size, which can change while this one's does not
+
+    def shown(self):
+        return self.tiles
 
     def set_groups(self, groups):
         """These, in place of those before; a tile can be in both."""
@@ -580,11 +594,14 @@ class TileGrid(QWidget):
                 top += heading_height + SPACE_S
             for index, tile in enumerate(tiles):
                 row, column = divmod(index, columns)
+                # (the last one ends where the page does: what is left over is in the gaps)
+                left = round(column * (width - side) / (columns - 1)) if column else 0
                 tile.two_lines(two_lines)
                 tile.caption.setFixedHeight(caption)
-                tile.setGeometry(column * (side + SPACE_M), top + row * (height + SPACE_M), side, height)
+                tile.setGeometry(left, top + row * (height + SPACE_M), side, height)
             top += (len(tiles) + columns - 1) // columns * (height + SPACE_M)
         self.setMinimumHeight(self._height(columns, height))
+        self.keys_moved.emit()  # (the tile they are at was)
 
 
 class ContextImagesTabMixin:
@@ -678,7 +695,7 @@ class ContextImagesTabMixin:
         images_layout.addLayout(footer)
 
         self.day_axis.cursor_changed.connect(self._show_image_times)
-        self.clear_context_images("")
+        self.clear_context_images()
 
     @staticmethod
     def _group_tip(key):
@@ -699,12 +716,11 @@ class ContextImagesTabMixin:
         images = self.images_at.get((self.shown_date, when)) if when else self.day_images
         self.display_context_images(images, when)
 
-    def clear_context_images(self, text):
-        """Nothing fetched for the date: no tiles, nothing left of another date,
-        and ``text`` in their place."""
+    def clear_context_images(self):
+        """Nothing fetched for the date: no tiles, nothing left of another date."""
         self.day_images = None
         self.leave_image_lookups()
-        self._show_tiles([], [], None, text)
+        self._show_tiles([], [], None, "")
 
     def leave_image_lookups(self):
         """Forget what the groups were asking for (the date has gone, or the window)."""
@@ -988,10 +1004,10 @@ class ContextImagesTabMixin:
         links = []
         nearest = notes.get("nearest_sundish")
         if nearest:
-            links.append(link_button(f"Nearest SunDish map: {nearest}", lambda: self._go_to_map(nearest)))
+            links.append(link_button(f"Nearest SunDish map: {nearest}", lambda: self._go_to_map(nearest), flush=True))
         if self.radio_day == self.shown_date and any(i.key.startswith("EOVSA") for i in self.radio_images):
             words = f"Usual {len(ri.EOVSA_USUAL)} EOVSA bands" if all_eovsa_bands() else f"All {len(ri.EOVSA_BANDS)} EOVSA bands"
-            links.append(link_button(words, self._toggle_eovsa_bands))
+            links.append(link_button(words, self._toggle_eovsa_bands, flush=True))
         return said, links
 
     def _go_to_map(self, day):

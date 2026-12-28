@@ -86,11 +86,16 @@ GROUPS = (
         Row(("Esc",), "Drop what is being drawn, or put the tool away; with the tool Move, deselect. "
                       "It also stops the images that play, leaves a field, and ends the full screen"),
     )),
-    Group("Colours and range", ("full range", "range 1-99", "range 0.1-99.9", "aia look", "magnetogram look")),
+    Group("Colours and range", (
+        "full range", "range 1-99", "range 0.1-99.9", "aia look", "magnetogram look",
+        Row(("Drag",), "On the histogram: an end of the range; a double-click takes the full one", "limits min max handle"),
+    )),
     Group("Combine", (
         "composite",
         Row(("D",), "The difference from the image before, or the one shown last; again, the image itself",
             "minus the image before running base difference subtract"),
+        Row(("Double-click",), "On the line over one of several images: that one alone, large; again, all of them",
+            "enlarge pane head side by side"),
     )),
     Group("Files", (
         "open", "paste path", "connect", "save figure", "save fits", "save solar xy", "save part", "save region casa")),
@@ -99,6 +104,8 @@ GROUPS = (
         "new tab", "close tab",
         Row(("Ctrl+Tab", "Ctrl+PgDown"), "Next tab"),
         Row(("Ctrl+Shift+Tab", "Ctrl+PgUp"), "Previous tab"),
+        Row(("Double-click",), "On a tab: give it a name of your own", "rename"),
+        Row(("Middle-click",), "On a tab: close it"),
         "inspector", "full screen", "dark theme", "image information", "light curves", "move the sun", "preferences", "messages",
         "exit",
     )),
@@ -183,6 +190,7 @@ GROUPS = (
         Row(("Left", "Right"), "Mark the minute before or after"),
         Row(("[", "]"), "Mark the time of the event before or after"),
         Row(("Enter", "Double-click"), "Mark the time of the event in the list"),
+        Row(("Arrow keys",), "On the pictures of a page: to the next one. Enter opens it large"),
         Row(("Drag",), "Zoom to a part of the day; a double-click shows all of it again"),
         Row(("Esc",), "Leave the event; then the time marked; then the zoom"),
         Row(("Ctrl+Tab", "Ctrl+PgDown"), "Next page"),
