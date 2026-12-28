@@ -51,7 +51,7 @@ from .finding import find
 from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of, standing_out
 from .marks import before_it_left
-from .places import menu_path
+from .places import COMMANDS, menu_path
 from .playback import APART, SPEEDS, hands_off, pictures
 
 logger = logging.getLogger(__name__)
@@ -1551,11 +1551,19 @@ class PaneTimeline(QObject):
             self._choose_scaling
         )
         menu.addSeparator()
+        large = menu.addAction(COMMANDS["light curves"].name)
+        large.setToolTip("This curve in a window of its own, with its numbers")
+        large.triggered.connect(lambda _on: self.show_in_window())
         hide = menu.addAction("Hide the strip")
         hide.setToolTip(f"{menu_path('timeline')} shows it again")
         hide.triggered.connect(lambda _on: self._pane.window().switches[TIMELINE].setChecked(False))
         menu.aboutToShow.connect(self.refresh_choices)
         return menu
+
+    def show_in_window(self):
+        """The window Light curves and spectra, with the curve that the strip has."""
+        region = self._pane.selected_region if self._by_region else None
+        self._pane.window().show_time_series(region=region.key if region else "whole", quantity=self.quantity)
 
     def refresh_choices(self):
         """The menu, and the page Time, say how things are."""

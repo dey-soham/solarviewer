@@ -184,7 +184,8 @@ class WindowDialogsMixin:
     def show_time_series(self, page=None, region=None, quantity=None):
         """Light curves and more of the images of the folder, beside them: the one
         window of it. It shows the ``page`` of that name if there is one, or the light
-        curve of that ``region`` alone (its key), in that ``quantity`` ("flux")."""
+        curve of that ``region`` alone (its key; "whole": of the whole image), in that
+        ``quantity`` ("flux")."""
         try:
             with busy("Opening Light curves and spectra…", self):
                 from ..analysis.window import PAGES, TimeSeriesWindow
