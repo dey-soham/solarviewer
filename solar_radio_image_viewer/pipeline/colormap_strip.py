@@ -1,26 +1,12 @@
 """
-The dynamic spectrum viewer's icons, by the names its buttons have for them
-(ui/icons.py draws them), and the strips of its colormaps.
+The strips of colour that stand before the names of the spectrum viewer's colormaps.
 """
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QIcon, QPainter, QPixmap
 
-from ..ui.icons import icon as drawn_icon
 
-_NAMES = {
-    "pan": "hand", "mask": "region-blank", "keep": "region-keep", "sun": "image", "zoom_in": "zoom-in", "zoom_out": "zoom-out",
-    "reset": "maximize", "refresh": "refresh-cw", "first": "chevron-first", "prev": "chevron-left", "next": "chevron-right",
-    "last": "chevron-last", "up": "chevron-up", "down": "chevron-down", "top": "chevron-top", "bottom": "chevron-bottom",
-}
-
-
-def icon(name, palette, size=16):
-    """The icon ``name`` in the theme's colours."""
-    return drawn_icon(_NAMES.get(name, name), size)
-
-
-def colormap_swatch(name, width=36, height=8):
+def colormap_strip(name, width=36, height=8):
     """A small gradient of the colormap ``name`` (left: low), rounded."""
     import matplotlib.pyplot as plt
     import numpy as np

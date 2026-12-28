@@ -48,6 +48,7 @@ from PyQt5.QtWidgets import (
 
 from .dialogs.try_it import ARROW, TryIt
 from .ui.geometry import fit_to_screen
+from .ui.icons import as_search_field
 from .ui.styles import (
     FONT_CAPTION,
     SPACE_L,
@@ -315,7 +316,7 @@ SECTIONS = (
             "Type or paste a path in the path field (**FITS file or CASA image**) and press `Enter`; "
             "a folder opens at its first image.",
             "A tab without an image shows what you can start with: an image, a dynamic spectrum, a "
-            "session, a server, a download. **Paste path** opens the path on the clipboard. Under "
+            "session, a server, a download. **Paste a path** opens the path on the clipboard. Under "
             "**Recent** are the last files opened, each with a small picture of it.",
             "{File → Open recent} lists the last 30 images, spectra and sessions opened; the status bar "
             "shows the full path of the one under the pointer. **Clear list** empties it.",
@@ -811,7 +812,7 @@ SECTIONS = (
             "{Image → Regions → Edit…}, or **Edit…** beside its name in the **Statistics** tab.",
             "With **Rectangle** or **Ellipse** chosen, `Delete` or `Backspace` removes the selected "
             "region and `Esc` deselects it; **Delete**, beside its name, does the same, and "
-            "{Image → Regions → Clear all…} removes every region (it asks first).",
+            "{Image → Regions → Clear all} removes every region (Undo brings them back).",
             "`Ctrl+Z` undoes the last change to the regions, a deletion too, and `Ctrl+Shift+Z` "
             "makes it again.",
         )),
@@ -2149,7 +2150,7 @@ class TutorialDialog(TryIt, QDialog):
 
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search the tutorial")
-        self.search.setClearButtonEnabled(True)
+        as_search_field(self.search)
         self.search.setToolTip("Keeps the topics that mention every word typed; Enter opens the best match")
         self.search.textChanged.connect(self._filter)
         self.search.returnPressed.connect(self._open_best_match)
