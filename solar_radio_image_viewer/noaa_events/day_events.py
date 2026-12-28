@@ -276,6 +276,15 @@ def class_meaning(text):
     return ""
 
 
+def station_burst(burst):
+    """``burst`` of e-CALLISTO's list as the window with one station's spectrum
+    takes it: its begin and end, what it is called, its stations."""
+    begin, end = burst.span
+    kind = burst.burst_type.strip("- ")  # the list has --- for a type not told
+    label = " · ".join(part for part in (kind, burst.stations_text) if part)
+    return begin, max(end, begin), label, ", ".join(burst.stations_list)
+
+
 def _burst_row(burst, day):
     """One burst of e-CALLISTO's list."""
     begin, end = burst.span or (None, None)
@@ -292,6 +301,7 @@ def _burst_row(burst, day):
         "places": ["e-CALLISTO"],
         "group": "",
         "stations": burst.stations_text,
+        "seen_by": station_burst(burst) if burst.span and burst.stations_list else None,
         "values": [
             f"{_time_text(burst.begin_time)} – {_time_text(burst.end_time)}", "—", _minutes_text(begin, end),
             KIND_NAMES["Radio"], burst_type or "—", "—", "—", "—",
@@ -349,6 +359,7 @@ def list_row(flare, day):
         "peak": flare["peak"],
         "words": ["" if hours is None else clock(hours % 24) for hours in (begin, flare["peak"], flare["end"])],
         "facts": [Fact(f"in {flare['list']}'s list"), *(Fact(text) for text in (flux, flare["detail"]) if text)],
+        "spectrum": flare.get("image"),
         "label": kind,
         "title": kind if kind and not flare_size(kind) else f"{flare['class']} flare" if kind else "Flare",
         "meaning": LISTS_SEE.get(flare["list"], "") + class_meaning(kind),
@@ -420,6 +431,7 @@ def _not_seen_elsewhere(rows, seen):
         )
         same["values"][8] = f"{same['values'][8]} and e-CALLISTO, {burst['stations']}"
         same["places"].append("e-CALLISTO")
+        same["seen_by"] = burst["seen_by"]
     return alone
 
 

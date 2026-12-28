@@ -6,7 +6,7 @@ the geomagnetic, solar wind and solar indices, and the X-ray curve.
 import logging
 from datetime import datetime, time, timedelta
 
-from PyQt5.QtCore import QEvent, QObject
+from PyQt5.QtCore import QEvent, QObject, Qt
 from PyQt5.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from ..solar_context.active_regions import RISK_LEVELS, region_number
 from ..solar_context.archives import NotCovered
@@ -172,9 +172,15 @@ class _StripsOverCards(QObject):
         over.setContentsMargins(0, 0, SPACE_L, 0)
         over.addWidget(strips)
         layout.addLayout(over)
-        layout.addWidget(ScrollPage(below), 1)  # (the strips keep the time column whole)
+        self._cards = ScrollPage(below)
+        self._cards.verticalScrollBar().rangeChanged.connect(self._take_keys)
+        layout.addWidget(self._cards, 1)  # (the strips keep the time column whole)
         page.installEventFilter(self)
         below.installEventFilter(self)
+
+    def _take_keys(self, *_range):
+        """Nothing on the cards takes the keys: Tab comes to them to scroll them."""
+        self._cards.setFocusPolicy(Qt.TabFocus if self._cards.scrolls() else Qt.NoFocus)
 
     def _fit(self):
         inside = self._below.layout()

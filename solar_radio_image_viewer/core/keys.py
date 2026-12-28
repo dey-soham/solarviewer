@@ -174,6 +174,7 @@ GROUPS = (
         Row(("Left", "Right"), "Mark the minute before or after"),
         Row(("[", "]"), "Mark the time of the event before or after"),
         Row(("Enter", "Double-click"), "Mark the time of the event in the list"),
+        Row(("Arrow keys",), "On the pictures of a page: to the next one. Enter opens it large"),
         Row(("Drag",), "Zoom to a part of the day; a double-click shows all of it again"),
         Row(("Esc",), "Leave the event; then the time marked; then the zoom"),
         Row(("Ctrl+Tab", "Ctrl+PgDown"), "Next page"),

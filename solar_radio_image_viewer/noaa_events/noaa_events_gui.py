@@ -34,7 +34,6 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QMenu,
     QPushButton,
-    QScrollArea,
     QShortcut,
     QVBoxLayout,
     QWidget,
@@ -60,7 +59,7 @@ from .conditions_tab import ConditionsTabMixin
 from .context_images_tab import ContextImagesTabMixin, are_dated
 from .day_axis import DayAxis, DayBand
 from .day_events import MARKS_NOTE, band_lanes, class_order, clock, clock_hours, cme_row, day_rows
-from .day_records_view import DayRecordsMixin
+from .day_records_view import SPECTRUM_TIP, DayRecordsMixin
 from .explained import explain
 from .moment import Moment, Way, fill_menu
 from .open_image import OpenImage
@@ -121,6 +120,7 @@ GOES_FAILED = "The X-ray flux could not be fetched"
 EMPTY_LIST = "NOAA's list has nothing for this day"
 INDEX_NAMES = {"kp_index": "daily Kp", "f107_flux": "F10.7 flux"}  # the parts of the indices
 FETCH_TIP = "Fetch again (F5): asks the archives for this day once more"
+STATION_TIP = "The burst as one of its stations saw it, from the e-CALLISTO archive"
 FETCH_BUSY_TIP = "This day is being fetched"
 NO_EVENTS = "Could not fetch the events"
 NO_EVENTS_SAVED = "The events of this day are not fetched"
@@ -521,9 +521,10 @@ class NOAAEventsViewer(
         self._create_indices_view(self.pages.add(INDICES, QWidget()))
         self.pages.changed.connect(self._page_changed)
 
-        # A scroll area with the focus would keep Left and Right for itself
-        for area in self.findChildren(QScrollArea):
-            area.setFocusPolicy(Qt.TabFocus)
+        # Tab goes as one reads: the banner was there before the head was filled
+        stops = self.fetch_btn, self.banner.link, self.banner.close_button, self.moment.leave_button
+        for before, after in zip(stops, stops[1:]):
+            QWidget.setTabOrder(before, after)
         self.setFocusPolicy(Qt.ClickFocus)  # (as focusInEvent says)
         self.day_band.setFocus()
 
@@ -912,12 +913,22 @@ class NOAAEventsViewer(
         hours = self._middle_of(event)
         if hours is not None:
             when = self._time_of(hours, event["day"])
-            return self._ways_at(when, [*self._way_to_nearest(when), *self._way_to_place(event)], event)
+            own = *self._way_to_spectrum(event), *self._way_to_nearest(when), *self._way_to_place(event)
+            return self._ways_at(when, own, event)
         if "rows" not in event:
             return []
         times = [self.day_axis.cursor, *map(self._middle_of, event["rows"]), 12.0]
         when = self._time_of(next(hours for hours in times if hours is not None), event["day"])
         return self._ways_at(when, self._way_to_place(event))
+
+    def _way_to_spectrum(self, event):
+        """To the spectrum of ``event`` alone, where an archive has one: of a
+        burst from a station that saw it, of a flare on EOVSA's list."""
+        if event.get("seen_by"):
+            return [Way("Its spectrum", STATION_TIP, lambda: self.show_callisto_spectrum(event["seen_by"], event["day"]))]
+        if event.get("spectrum"):
+            return [Way("Its spectrum", SPECTRUM_TIP, lambda: self.show_flare_spectrum(event))]
+        return []
 
     def _place_of(self, event):
         """Where on the Sun ``event`` was: (what to call it, its latitude and
@@ -968,12 +979,12 @@ class NOAAEventsViewer(
         tip = f"Of the images in the folder of yours the nearest to {when:%H:%M}: {nearest:%H:%M:%S}. The main window shows it"
         return [Way(f"Your nearest image, {far}", tip, lambda: self.image.show(nearest))]
 
-    def _ways_at(self, when, to_image, event=None):
+    def _ways_at(self, when, own, event=None):
         """The ways on from ``when``: to another page of this window first, as
         that way goes once it is there, and no other must move under the pointer;
-        then ``to_image``, and to the other windows."""
+        then its ``own``, and to the other windows."""
         ways = [
-            *to_image,
+            *own,
             Way("Images of the Sun", f"Helioviewer's images about {when:%H:%M}, of any telescope", lambda: self._open_images(when, event)),
             Way("Get data…", f"Images of the Sun, or radio spectra, of about {when:%H:%M} as files", lambda: self._get_data(when)),
         ]
