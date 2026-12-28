@@ -96,6 +96,7 @@ from .core.timeline import PaneTimeline
 from .core.canvas_menu import CanvasMenuMixin
 from .core.region_commands import RegionCommandsMixin
 from .core.region_panel import RegionPanelMixin
+from .core.screen_plot import SIZES_THERE
 from .core.remote_mode import RemoteModeMixin
 from .core.session import KeptSessions
 from .core.session_window import SessionsMixin, sessions_folder
@@ -124,6 +125,7 @@ from .processing.plot_style import (
     DEFAULT_SUN_GRID_STYLE,
     clear_figure,
     default_style,
+    find_fonts,
     leave_users_settings,
 )
 
@@ -137,9 +139,13 @@ WINDOW = "windows/main"  # the setting that has its size and place
 
 def _preload_display_modules():
     """Import modules that drawing the first image otherwise waits ~1 s for:
-    astropy.wcs (plot axes) and sunpy's coordinates (solar disk size)."""
+    astropy.wcs and its axes (the plot) and sunpy's coordinates (solar disk size);
+    and find the fonts of the plot."""
     try:
         import astropy.wcs  # noqa: F401
+        import astropy.visualization.wcsaxes  # noqa: F401
+
+        find_fonts(SIZES_THERE)
         import sunpy.coordinates.sun  # noqa: F401
     except Exception:
         pass

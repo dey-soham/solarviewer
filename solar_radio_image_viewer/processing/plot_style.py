@@ -14,12 +14,14 @@ import inspect
 import math
 import os
 import re
+import threading
 
 FONT_FAMILY = ["Inter", "DejaVu Sans"]  # (the second for the signs Inter has not: ☉)
 _ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
 _FONT_FILES = ("Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf")
 _font_params = None
 _settings_are_ours = False
+_reading_tex = threading.RLock()  # (Matplotlib has one reader for all threads)
 
 
 def reset_settings():
@@ -51,7 +53,8 @@ def drawable(text):
     try:
         for line in text.split("\n"):
             if is_math_text(line):
-                read(MathTextParser("path"), line)
+                with _reading_tex:
+                    read(MathTextParser("path"), line)
     except ValueError:
         return _as_typed(text)
     return text
@@ -71,10 +74,11 @@ def _draw_slips_as_typed():
 
     @functools.wraps(read)
     def parse(parser, text, *args, **kwargs):
-        try:
-            return read(parser, text, *args, **kwargs)
-        except ValueError:
-            return read(parser, _as_typed(text), *args, **kwargs)
+        with _reading_tex:
+            try:
+                return read(parser, text, *args, **kwargs)
+            except ValueError:
+                return read(parser, _as_typed(text), *args, **kwargs)
 
     MathTextParser.parse = parse
 
@@ -104,6 +108,21 @@ def font_params():
                 "mathtext.fallback": "stixsans",
             }
     return dict(_font_params)
+
+
+def find_fonts(sizes):
+    """Have Matplotlib find the fonts of text of those ``sizes`` (points), TeX too, and
+    make its reader of it. It goes through all fonts of the computer for each of them, two
+    dozen times: 0.2 s, with the first plot or, on another thread, before it."""
+    from matplotlib.backends.backend_agg import RendererAgg
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.ticker import ScalarFormatter
+
+    ScalarFormatter()  # (that of an axis asks for them in a way of its own)
+    renderer = RendererAgg(1, 1, 72)
+    for size in sizes:
+        for text, is_tex in (("0", False), (r"$0^\mathrm{h}$", True)):
+            renderer.get_text_width_height_descent(text, FontProperties(size=size), is_tex)
 
 
 USUAL_DIAMETER = 32.0  # arcmin, the Sun's for an image without a date
