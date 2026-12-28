@@ -6,6 +6,7 @@ that glide, and buttons with their name under their icon.
 - ``Segments``: one of a few words, on a track with a thumb that glides
   (``widgets.segmented`` makes one)
 - ``SliderClicks``: what the mouse does on a slider, on any one
+- ``OnceLetGo``: what follows as a field is left, not in the middle of a click
 - ``ToolButton``: a tool with its name under its icon
 - ``Choice``: words with an arrow that open a menu of what they can be;
   ``RestOfChoice`` is one at the end of a track, for what has no word there
@@ -34,6 +35,7 @@ from PyQt5.QtCore import (
 )
 from PyQt5.QtGui import QColor, QFontMetrics, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import (
+    QApplication,
     QCheckBox,
     QFrame,
     QHBoxLayout,
@@ -382,6 +384,28 @@ class SliderClicks(QObject):
         return QStyle.sliderValueFromPosition(
             slider.minimum(), slider.maximum(), at - min(low, high), abs(high - low), high < low
         )
+
+
+class OnceLetGo(QObject):
+    """Called, it does ``act``: at once, or if the mouse is pressed as it comes up, just
+    before the click does what it does. For what follows as a field is left: it may move
+    what is below, and what was pressed would be gone from under the mouse."""
+
+    def __init__(self, act, parent):
+        super().__init__(parent)
+        self._act = act
+
+    def __call__(self):
+        if QApplication.mouseButtons() == Qt.NoButton:
+            self._act()
+        else:
+            QApplication.instance().installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.MouseButtonRelease and isinstance(watched, QWidget):
+            QApplication.instance().removeEventFilter(self)
+            self._act()
+        return False
 
 
 class ToolButton(QToolButton):
