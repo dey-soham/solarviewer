@@ -1904,7 +1904,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.freqres_combo.setToolTip(
             "The frequency channels of the spectrum. A subband is a piece of the band, most often one Measurement Set. "
             f"Auto makes one channel of each from {MANY_SUBBANDS} subbands on, else keeps the data's own (averaged, if "
-            f"there are more than {MAX_COLUMNS}).")
+            f"there are more than {MAX_COLUMNS:,}).")
         self.freq_bin_name = self.add_row("Frequency bin", self.freqres_combo)
 
         self.baselines_combo = QComboBox()
@@ -1968,6 +1968,7 @@ class DynamicSpectraDialog(WorkWindow):
             "Copies the FITS file and its plot once the job has ended; they stay on the server too. "
             "Without it they are only there.")
         self.download_edit, self.download_action = self._path_field("Folder for the copy", self._browse_download)
+        self.download_action.setToolTip("Pick the folder for the copies")
         self.download_edit.setPlaceholderText("Folder on this computer")
         self.download_edit.setToolTip("The folder for the copies. A file that is there already is kept: "
                                       "the new one gets a number.")
@@ -3008,7 +3009,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.chanavg_spin.setSpecialValueText("None" if channels == "channel" else "Auto")
         self.chanavg_spin.setToolTip({
             "auto": "How many neighbouring channels are averaged into one. Auto averages only "
-                    f"when there would be more than {MAX_COLUMNS}.",
+                    f"when there would be more than {MAX_COLUMNS:,}.",
             "channel": "How many neighbouring channels are averaged into one; None keeps each as it is.",
             "subband": "Nothing to set: all the channels of a subband are averaged into one.",
         }[channels])
