@@ -242,7 +242,7 @@ COMMANDS = {
     "find a command": Command("Help > Find a command…", ("Ctrl+K",), "command palette search help"),
     "keyboard shortcuts": Command("Help > Keyboard shortcuts", ("F1", "?"), "keys hotkeys mouse gestures manual guide help"),
     "what's new": Command("Help > What's new", (), "whats changes release notes news version"),
-    "where is it now": Command("Help > Where is it now?", (), "old names 1.4 moved gone missing help"),
+    "where is it now": Command("Help > Where is it now?", (), "old names 1.3 1.4 before moved renamed gone missing help"),
     "messages": Command("Help > Messages of SolarViewer", ("Ctrl+L",), "log console terminal errors output fault crash"),
     "report": Command("Help > Report a problem…", (), "bug fault crash error issue github help"),
     "updates": Command("Help > Check for updates…", (), "new version upgrade install"),

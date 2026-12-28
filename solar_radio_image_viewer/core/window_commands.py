@@ -36,7 +36,7 @@ from .compare import IMAGES, PAGES
 from .composite_controls import NOT_OF_THIS, needs_of
 from .light_curve import CURVES
 from .menus import shown_key
-from .moved import BEFORE, KNOWN_BY, MOVED, PREFERENCES, Now
+from .moved import BEFORE, IN_WINDOWS, KNOWN_BY, MOVED, PREFERENCES, Now
 from .places import BETWEEN, CHOICES, COMMANDS, CONVERSIONS, menu_path
 from .pointing import bring_up
 from .presets import INSTRUMENTS
@@ -131,19 +131,21 @@ WHILE_IT_PLAYS = (STRIP, PAGE_TIME, "Open tab", PANEL, *(menu_path(name).split(B
                   "stokes", "move", "play", "composite", "calculator", "about")))
 
 
-def _once(one):
-    """The name that ``one``, of moved.BEFORE, had, as the finder compares it."""
-    return one.name.lower().rstrip("…").replace("–", "-")
+def _once(names):
+    """The ``names`` that something had, as the finder compares them."""
+    return tuple(name.lower().rstrip("…").replace("–", "-") for name in names)
 
 
 def _as_they_were():
-    """What 1.4 and 1.3 called them, where they had them, and what else they were known by:
+    """What 1.4 and 1.3 called what this window has, where they had it, and what else that was known by:
     {the name of a command, or what is called so now: (the names, the places, the words)},
     each as a tuple."""
     said = {}
     for one in BEFORE:
+        if one.window:
+            continue
         names, places, words = said.setdefault(one.now.name if isinstance(one.now, Now) else one.now, ([], [], []))
-        names.append(_once(one))
+        names += _once(one.names)
         places.append(one.place.lower())
         words.append(KNOWN_BY.get(one.key, "").lower())
     return {now: tuple(map(tuple, of_it)) for now, of_it in said.items()}
@@ -297,15 +299,17 @@ def _of_commands(window):
 
 def _of_what_is_shown(window, entries):
     """What there was before that is none of the ``entries``: gestures, what a right
-    click offers, what is about several images. These show where they are now."""
+    click offers, what is about several images, what other windows have. These show
+    where they are now."""
     there = {  # (the stretch Histogram is not that of a region)
         text.rstrip("…") for entry in entries if entry.place != "Stretch" for text in (entry.text, entry.name)}
     return [
         Entry(one.new_name, one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
               also=" ".join((*names, KNOWN_BY.get(one.key, "").lower())), first=FIRST.get(one.new_name, ()), once=names,
-              was=one.place.lower(), shows=True)
-        for one in MOVED if isinstance(one.now, Now) and one.new_name.rstrip("…") not in there
-        for names in (tuple(_once(then) for then in BEFORE if then.key == one.key),)
+              was=one.place.lower(), shows=2 if one.window else 1)
+        for one in (*MOVED, *IN_WINDOWS) if one.window or isinstance(one.now, Now) and one.new_name.rstrip("…") not in there
+        for names in (_once(name for then in ([then for then in BEFORE if then.key == one.key] if one.key else [one])
+                            for name in then.names),)
     ]
 
 

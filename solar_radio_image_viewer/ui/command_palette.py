@@ -53,7 +53,8 @@ NEAR_SHOWN = 6
 HERE = "In this folder"
 # The states of what is chosen already, of several
 CHOSEN = ("in use", "shown")
-# What merely shows where it is comes so many points after what does something
+# What merely shows where it is comes so many points after what does something,
+# and what is in another window as many after that
 AFTER = 25
 # Typed with the words that tell ("how do I show the grid"), but no part of most names
 LITTLE_WORDS = frozenset(
@@ -95,7 +96,7 @@ class Entry:
     path: str = ""  # of the file it shows: that is listed once, as what fits best
     lasting: bool = True  # whether it comes first once used: not a file or a tab
     name: str = ""  # what it is always called, if its text changes ("Undo", of "Undo delete region")
-    shows: bool = False  # where it is, and does nothing: after what does something
+    shows: int = 0  # 1: where it is, and does nothing; 2: where it is in another window
     often: bool = False  # among the first before anything is typed
     low: str = field(init=False, repr=False)
     begins: tuple = field(init=False, repr=False)  # where its words start
@@ -247,11 +248,11 @@ def _points(words, entry):
     typed = " ".join(words)
     told = " ".join(telling) or typed
     if typed in entry.first or told in entry.first:
-        return 130 + AFTER * entry.shows, AS_TYPED
+        return 130 + AFTER * bool(entry.shows), AS_TYPED
     if entry.name_alone in (typed, told):
         return 125, AS_TYPED
     if typed in entry.once:
-        return 115 + AFTER * entry.shows, AS_TYPED
+        return 115 + AFTER * bool(entry.shows), AS_TYPED
     place, menu = entry.places
     in_that_menu = menu in (typed, told)
     total, counted, little, how, of_its_place = 0, 0, 0, AS_TYPED, True
