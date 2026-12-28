@@ -302,7 +302,7 @@ A path is an image (FITS or CASA), a dynamic spectrum, a saved session, or a
 folder of images, which opens at its first one. Several images open a tab each.
 
 Options:
-  -f, --fast        Start with Fast load on: large images open at a lower resolution, sooner
+  -f, --fast        Read large images at a lower resolution: they open sooner
   --theme THEME     dark or light (otherwise the theme last used); --light is short for --theme light
   --install         Install desktop integration
   --uninstall       Uninstall desktop integration

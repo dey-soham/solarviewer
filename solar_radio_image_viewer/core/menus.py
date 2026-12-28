@@ -40,6 +40,7 @@ from ..ui.errors import (
     REGIONS_NEEDED,
     SELECTED_NEEDED,
     SERIES_NEEDED,
+    SERVER_NEEDED,
     UNIT_NEEDED,
     show_error,
 )
@@ -109,6 +110,11 @@ NEEDS = {
 THERE_OR_NOT = frozenset((
     FREQUENCIES_NEEDED, COMPOSITE_NEEDED, CUBE_NEEDED, POLARIZATION_NEEDED, UNIT_NEEDED, PLACE_NEEDED, BACKGROUND_NEEDED,
 ))
+
+# Commands about a server, which are there only while there is one, and why there is
+# no need of the one that connects again
+OF_A_SERVER = ("open from server", "reconnect", "create there", "other server", "disconnect")
+NO_NEED = {"connected": "The connection to the server is there", "reconnecting": "The connection is being made again"}
 
 NONE_OPENED = "No image was opened yet"
 # The rules for the range, by the mode of core/presets.py
@@ -208,7 +214,7 @@ class MenusMixin:
 
     Host attributes/methods used:
 
-    ``_launch_pipeline_tool``, ``_on_theme_changed``, ``_open_preferences_dialog``,
+    ``_launch_pipeline_tool``, ``_on_theme_changed``, ``_open_preferences_dialog``, ``_shown_state``,
     ``_pane_to_compare``, ``_show_difference``, ``_show_region_names``, ``full_screen``, ``leave``,
     ``add_new_tab``, ``annotate_with``, ``annotation_command``, ``choose_regions``, ``choose_session``,
     ``clear_regions``, ``_close_composite``, ``close_current_tab``, ``close_tab``, ``copy_as_python``,
@@ -419,6 +425,15 @@ class MenusMixin:
                 return True
         return False
 
+    def why_not(self, name):
+        """Why the command ``name`` cannot act now, "" if it can."""
+        if name in OF_A_SERVER:  # (hidden, not greyed: they say no more than what they do)
+            if not self._shown_state:
+                return SERVER_NEEDED
+            return NO_NEED.get(self._shown_state, "") if name == "reconnect" else ""
+        action = self.commands[name]
+        return "" if action.isEnabled() else action.statusTip()
+
     # ---------------------------------------------------------------- File
     def _fill_file_menu(self, menu):
         add = partial(self._add, menu)
@@ -527,7 +542,9 @@ class MenusMixin:
         add("paste path", self.paste_path, "Open the file whose path was copied, in a terminal or a file manager")
         menu.addSeparator()
         add("preferences", self._open_preferences_dialog,
-            "The theme and the size of everything, how images open, the start, and what is kept on this computer")
+            "The theme, the size of everything, how images open, how SolarViewer starts, and where it saves")
+        add("storage", self.show_cache_manager,
+            "What SolarViewer keeps on this computer, how much room it takes, and clearing it")
 
     # ---------------------------------------------------------------- View
     def _fill_view_menu(self, menu):

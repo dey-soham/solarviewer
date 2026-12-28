@@ -25,7 +25,7 @@ from ..processing.composite_choices import TITLES
 from ..processing.series import QUANTITIES
 from ..ui.command_palette import CommandPalette, Entry, FindField, FolderFiles
 from ..ui.controls import Section
-from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED, SERVER_NEEDED
+from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED
 from ..ui.recent_files import recent_images, told_apart
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.product_names import product_name
@@ -87,11 +87,13 @@ BESIDE_IT = {
     "spectrum": "multi frequency four six panels", "three": "panels series evolution", "peak": "burst evolution panels",
     "next": "compare two panes",
 }
-# What new files can be made of files for, and what else that may be looked for as
+# What new files can be made of files for: what else that may be looked for as, and
+# the words that mean nothing else
 CONVERT = {
-    "unit": "units jy/beam k kelvin brightness temperature flux density",
-    "frame": "transform ra/dec solar xy helioprojective hpc",
-    "format": "image fits casa importfits exportfits",
+    "unit": ("units jy/beam k kelvin brightness temperature flux density", ("jy/beam to k", "k to jy/beam", "jy to k", "k to jy")),
+    "frame": ("transform ra/dec solar xy helioprojective hpc",
+              ("ra/dec to solar xy", "solar xy to ra/dec", "radec to hpc", "hpc to radec")),
+    "format": ("image fits casa importfits exportfits", ("fits to casa", "casa to fits")),
 }
 # What is done most: this the finder has before anything is typed, after what was used lately
 OFTEN = frozenset((
@@ -127,8 +129,6 @@ PANEL = COMMANDS["inspector"].name  # where the pages are
 PAGE_TIME, STRIP = "Page Time", "The strip under the picture"
 WHILE_IT_PLAYS = (STRIP, PAGE_TIME, "Open tab", PANEL, *(menu_path(name).split(BETWEEN)[0] for name in ("open", "undo", "timeline",
                   "stokes", "move", "play", "composite", "calculator", "about")))
-# Commands about a server, which are there only while there is one
-OF_A_SERVER = ("open from server", "reconnect", "create there", "other server", "disconnect")
 
 
 def _once(one):
@@ -265,7 +265,7 @@ def _said(tip):
 def _of_commands(window):
     """The commands of the menus, in their order, those that a menu does not
     show now too."""
-    entries, served = [], window.remote_connection is not None
+    entries = []
     often = AT_START if window.tab_widget.currentWidget().current_image_data is None else OFTEN
     for name, action in window.commands.items():
         command = COMMANDS[name]
@@ -277,9 +277,6 @@ def _of_commands(window):
                     entries.append(entry)
             continue
         needs, tip = window._commands.get(action, ((), action.statusTip()))
-        why_not = "" if action.isEnabled() else action.statusTip()
-        if name in OF_A_SERVER and not served:
-            why_not = SERVER_NEEDED
         state = ""
         if action.isCheckable():  # (a way to look at the images is no switch either: it is on, or it is not)
             chosen = "in use" if name in CHOICES else "on"
@@ -289,7 +286,7 @@ def _of_commands(window):
         if command.full and text == command.name:
             text, first = command.full, (*first, command.name.lower().rstrip("…"))
         entry = Entry(
-            text, command.place.rpartition(BETWEEN)[0], action.trigger, tip, keys, why_not, state,
+            text, command.place.rpartition(BETWEEN)[0], action.trigger, tip, keys, window.why_not(name), state,
             also=command.also, first=first, name=command.name, often=name in often)
         _give_words(entry, name)
         entries.append(entry)
@@ -379,13 +376,12 @@ def _why_greyed(pane, widget, line=-1):
 
 
 def _of_preferences(window):
-    """The tabs of the preferences, and the switches that are nowhere else."""
-    from ..dialogs.preferences import TABS  # (which imports this folder)
+    """The settings in the preferences, and the switches that are nowhere else."""
+    from ..dialogs.preferences import PAGES  # (which imports this folder)
 
     return [
-        Entry(name, PREFERENCES, lambda name=name: window._open_preferences_dialog(name),
-              f"The tab {name} of the preferences", also=words)
-        for name, words in TABS.items()
+        Entry(name, f"{PREFERENCES}{BETWEEN}{page}", partial(window._open_preferences_dialog, page, name), also=words)
+        for page, settings in PAGES.items() for name, words in settings.items()
     ] + [
         Entry(action.text(), f"{PREFERENCES}{BETWEEN}Images", action.trigger, action.statusTip(),
               state="on" if action.isChecked() else "off")
@@ -428,7 +424,7 @@ def _of_looks(pane):
         Entry(preset.label, "Looks of instruments", lambda name=name, variant=variant: pane.apply_instrument_preset(name, variant),
               "The colormap, the stretch and the range usual for such an image", why_not=needed,
               also="preset display presets euv")
-        for name, instrument in INSTRUMENTS.items() if instrument.in_menu
+        for name, instrument in INSTRUMENTS.items() if instrument.offered
         for variant, preset in instrument.presets.items() if preset.label not in commands
     ]
 
@@ -458,7 +454,7 @@ def _of_conversions(window):
     """The window Convert files, with what is to be changed chosen."""
     return [
         Entry(name, menu_path("convert files"), lambda what=what: window.show_convert_files(what),
-              window.commands["convert files"].statusTip(), also=CONVERT[what])
+              window.commands["convert files"].statusTip(), also=CONVERT[what][0], first=CONVERT[what][1])
         for what, name in CONVERSIONS.items()
     ]
 

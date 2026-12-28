@@ -1191,7 +1191,8 @@ def _fields(p):
     {_of(_TEXTS, ":editable:focus")} {{
         padding-left: 5px;
     }}
-    QLineEdit[tone="error"], QLineEdit[tone="error"]:hover, QLineEdit[tone="error"]:focus {{
+    {_of(_TYPED, '[tone="error"]')}, {_of(_TYPED, '[tone="error"]:hover')}, {_of(_TYPED, '[tone="error"]:focus')},
+    QComboBox[tone="error"]:editable, QComboBox[tone="error"]:editable:hover, QComboBox[tone="error"]:editable:focus {{
         border-color: {p['error']};
     }}
     {_of(_TYPED, ":disabled")}, {_of(_TEXTS, ":disabled")}, QComboBox:editable:disabled {{
@@ -2319,7 +2320,7 @@ def set_mono(widget, small=False):
 def set_tone(widget, tone):
     """Colour ``widget`` (a label or StatusButton) by ``tone``: "success",
     "warning", "error", or None for the plain colour. An "error" outlines a
-    line edit whose text is wrong."""
+    field that is typed into and wrong."""
     widget.setProperty("tone", tone)
     widget.style().unpolish(widget)
     widget.style().polish(widget)

@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ...ui.batch import PROCESSES
 from ...ui.recent_files import in_own_cache
 from ...ui.saving import NOT_IN_NAMES, SHORTER, save_folder, told_path
 from ...ui.styles import SPACE_XS
@@ -216,7 +217,8 @@ class FileMixin:
         )
         self.cores_spinbox = QSpinBox()
         self.cores_spinbox.setRange(1, max_cores)
-        self.cores_spinbox.setValue(max(1, max_cores - 1))
+        chosen = saved(PROCESSES, 0)  # (in the preferences; 0: as many as fit)
+        self.cores_spinbox.setValue(chosen if chosen > 0 else max(1, max_cores - 1))
         self.cores_spinbox.setSuffix(" frames")
         self.cores_spinbox.setAccessibleName("Frames at a time")
         block.add_row("At a time", beside(self.multiprocessing_check, (self.cores_spinbox, 1)))
@@ -282,7 +284,7 @@ class FileMixin:
         if self.remote is not None or in_own_cache(folder) or not os.access(folder, os.W_OK):
             folder = os.path.expanduser("~")
         last = saved(VIDEO_FOLDER, "")
-        folder = last if last and os.access(last, os.W_OK) else save_folder(folder)
+        folder = save_folder(folder, last if last and os.access(last, os.W_OK) else None)
         self._suggested_output = os.path.join(folder, self._telling_name())
         self.output_file_edit.setText(self._suggested_output + self.format_combo.currentData())
 
