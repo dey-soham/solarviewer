@@ -25,8 +25,8 @@ from ..ui.messages import Banner, job_bar
 from ..ui.open_image import EVERYTHING, IMAGES
 from ..ui.open_window import CASA, FOLDER, OPENS, OTHER, REST_MS, Disk, OpenWindow, Place, count_text
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
-from ..ui.widgets import kicker, link_button, rule, segmented
-from .browser_parts import WrappedLabel, size_text, waited
+from ..ui.widgets import WrappedLabel, kicker, link_button, rule, segmented
+from .browser_parts import size_text, waited
 from .download_thread import DownloadThread
 from .file_cache import RemoteFileCache
 from .server_files import Question, ServerDisk, base_finished
