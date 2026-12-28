@@ -463,7 +463,7 @@ class FrameBand(QWidget):
         # The stylesheet's button height would reach over the lane Images and take its clicks
         self.whole_range_button.setMinimumSize(0, 0)
         self.whole_range_button.setGeometry(
-            self.inset + 36 - LINK_INSET, 0, self.whole_range_button.sizeHint().width(), self.RULER - 2
+            self.inset + 36 - LINK_INSET, 1, self.whole_range_button.sizeHint().width(), self.RULER - 2
         )
 
     def resizeEvent(self, event):
@@ -531,7 +531,9 @@ class FrameBand(QWidget):
         span = self.axis.end - self.axis.start
         painter.setFont(text_font(FONT_CAPTION))
         step = tick_step(span, right - left)
-        taken = self._cursor_box(left, right)  # by the time of the image shown
+        taken = [self._cursor_box(left, right)]  # by the time of the image shown
+        if self.axis.zoomed:
+            taken.append(QRectF(self.whole_range_button.geometry()))
         hour = math.ceil(self.axis.start / step - 1e-9) * step
         while hour <= self.axis.end + 1e-6:
             x = self.axis.x_of(hour, self)
@@ -540,7 +542,7 @@ class FrameBand(QWidget):
             label = self._tick_label(hour)
             half = painter.fontMetrics().horizontalAdvance(label) / 2
             box = QRectF(x - half, 2, 2 * half, 15)
-            if taken is None or not box.adjusted(-SPACE_S, 0, SPACE_S, 0).intersects(taken):
+            if not any(other is not None and box.adjusted(-SPACE_S, 0, SPACE_S, 0).intersects(other) for other in taken):
                 painter.setPen(QColor(palette["text_2"]))
                 painter.drawText(box.adjusted(-2, 0, 2, 0), Qt.AlignCenter, label)
             hour += step
@@ -632,7 +634,7 @@ class FrameBand(QWidget):
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(palette["text"]))
         size = self.LANE - 6
-        if self.axis.first <= hours <= self.axis.last:
+        if self.axis.start <= hours <= self.axis.end:
             x = self.axis.x_of(hours, self)
             painter.drawPolygon(
                 QPolygonF([QPointF(x, y + 3), QPointF(x - size / 2, y + 3 + size), QPointF(x + size / 2, y + 3 + size)])
@@ -642,15 +644,15 @@ class FrameBand(QWidget):
             box = QRectF(x + size / 2 + 3, y, width, self.LANE)
             if box.right() > right:
                 box.moveRight(x - size / 2 - 3)
-        else:  # outside the range: at the edge it lies beyond
-            before = hours < self.axis.first
+        else:  # outside the range, or what is seen of it: at the edge it lies beyond
+            before = hours < self.axis.start
             x = left if before else right
             tip_x = x - 2 if before else x + 2
             back = tip_x + size if before else tip_x - size
             painter.drawPolygon(
                 QPolygonF([QPointF(tip_x, y + 3 + size / 2), QPointF(back, y + 3), QPointF(back, y + 3 + size)])
             )
-            gap = abs((when - self.axis.datetime_of(self.axis.first if before else self.axis.last)).total_seconds())
+            gap = abs((when - self.axis.datetime_of(self.axis.start if before else self.axis.end)).total_seconds())
             text = f"{when:%H:%M:%S} · {offset_text(gap)[1:]} {'earlier' if before else 'later'}"
             width = metrics.horizontalAdvance(text)
             box = QRectF(x + size + 4, y, width, self.LANE) if before else QRectF(x - size - 4 - width, y, width, self.LANE)
