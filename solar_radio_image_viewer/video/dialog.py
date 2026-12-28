@@ -504,8 +504,10 @@ class VideoCreationDialog(
         return "A video is still being made" if self._making_video() and not self.worker.is_cancelled else ""
 
     def stop_work(self):
-        """Stop it, as its Stop does: that takes until the frames being drawn are done."""
-        self.foot.job.stop_button.click()
+        """Stop it, as its Stop does: that takes until the frames being drawn are done.
+        (It may have ended while this was asked about.)"""
+        if self.work_to_stop():
+            self.foot.job.stop_button.click()
 
     def _cancel_video(self):
         self.worker.cancel()
@@ -532,8 +534,8 @@ class VideoCreationDialog(
         self._end_watching()
         if self.worker.problems:
             self.banner.say(_what_is_missing(self.worker.problems, len(self.worker.files)))
-        if self._after_video is not None:  # (the window closes: it was too late to stop)
-            toast(self._main_window, "Video saved", path=output_file)
+        if self._after_video is not None and self._main_window is not None:
+            toast(self._main_window, "Video saved", path=output_file)  # (the window closes: it was too late to stop)
 
     @staticmethod
     def _open_video(path):
@@ -573,12 +575,12 @@ class VideoCreationDialog(
     def may_leave(self):
         """Whether the window may close now. One that makes a video asks, and closes
         when that has stopped."""
-        if self.worker is None or not self.worker.isRunning():
-            return True
         if self.work_to_stop():
             if not ask(self, "Stop and close?", f"{self.work_to_stop()}.", "Stop and close", "Keep it open"):
                 return False
             self.stop_work()
+        if self.worker is None or not self.worker.isRunning():  # (it can have ended while that was asked)
+            return True
         self._after_video = self.reject
         return False
 
