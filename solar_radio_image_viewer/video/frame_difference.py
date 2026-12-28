@@ -82,7 +82,7 @@ def others_of(files, options, frames=None):
     here if not given). Raises NoDifference."""
     asked = asked_of(options)
     if asked.kind == "ratio" and options.get("stokes") == "PANG":
-        raise NoDifference("An angle has no ratio.")
+        raise NoDifference("An angle has no ratio")
     if frames is None:
         frames = frames_of(files, options.get("frame_times") or [None] * len(files))
     base = asked.base
@@ -106,13 +106,13 @@ def others_of(files, options, frames=None):
     if any(others):
         return others
     if asked.kind != "running":
-        raise NoDifference("The only image there is is the base.")
+        raise NoDifference("The only image there is is the base")
     if len(set(files)) < 2:
-        raise NoDifference("A running difference needs at least two frames.")
+        raise NoDifference("A running difference needs two images at least")
     if asked.seconds:
-        raise NoDifference(f"No frame has another about {asked.seconds:g} s before it.")
+        raise NoDifference(f"No image has another about {asked.seconds:g} s before it")
     many = "one" if asked.steps == 1 else asked.steps
-    raise NoDifference(f"No frame has {many} before it in time, of its frequency.")
+    raise NoDifference(f"No image has {many} before it in time, of its frequency")
 
 
 def apply_difference(files, options, others=None):

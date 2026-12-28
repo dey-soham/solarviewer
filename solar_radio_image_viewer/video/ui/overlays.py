@@ -97,6 +97,7 @@ class OverlaysMixin:
         block.add_row("Axes, fonts", beside((self.appearance_label, 1), self.reset_look_btn, self.plot_look_button))
         self._set_annotations(None)
         self._set_plot_settings(None, OWN_LOOK)
+        self._say_overlays()
 
     def _say_overlays(self, *_):
         on = [text for name, text, *_rest in OVERLAYS if getattr(self, name).isChecked()]
