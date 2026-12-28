@@ -50,7 +50,7 @@ GROUPS = (
         Row(("Right-drag",), "Zoom to the box drawn"),
         Row(("Double-click",), "Zoom in, with the tool Move; with Shift, zoom out. On an annotation, change it"),
         Row(("Middle-drag",), "Move the picture; with the tool Move, the left button does it too"),
-        Row(("Arrow keys",), "Move the picture", "pan"),
+        Row(("Arrow keys",), "Move the picture; while the whole image is shown, Left and Right go to the one before and after", "pan"),
         Row(("Right-click",), "What can be done at that place"),
         Row(("Enter",), "Draw the picture again", "redraw refresh"),
     )),
@@ -71,10 +71,13 @@ GROUPS = (
         Row(("Shift+Click",), "Select one annotation more, or one less"),
         Row(("Enter",), "Change the selected annotation"),
         Row(("Esc",), "Drop what is being drawn, or put the tool away; with the tool Move, deselect. "
-                      "It also stops the images that play, and leaves a field"),
+                      "It also stops the images that play, leaves a field, and ends the full screen"),
     )),
     Group("Colours and range", ("full range", "range 1-99", "range 0.1-99.9", "aia look", "magnetogram look")),
-    Group("Combine", ("composite", "running difference")),
+    Group("Combine", (
+        "composite",
+        Row(("D",), "The difference from the image before, or the one shown last; again, the image itself", "running base"),
+    )),
     Group("Files", (
         "open", "paste path", "connect", "save figure", "save fits", "save solar xy", "save part", "save region casa")),
     Group("Edit", ("undo", "redo", "copy picture")),

@@ -29,7 +29,7 @@ class CopyingMixin:
 
     Host attributes/methods used:
 
-    ``copy_region_numbers``, ``_drawn_panes``, ``open_paths``, ``_tab_to_export``, ``statusBar``, ``tab_widget``
+    ``copy_region_numbers``, ``_drawn_panes``, ``open_path``, ``open_paths``, ``_tab_to_export``, ``statusBar``, ``tab_widget``
     """
 
     def copy_picture(self):
@@ -105,6 +105,8 @@ class CopyingMixin:
         gone = [path for path in paths if not os.path.exists(path)]
         if gone and not self.tab_widget.currentWidget().open_server_place(gone[0]):
             toast(self, "There is no such file or folder", gone[0], tone="warning")
+        elif len(paths) == 1:
+            self.open_path(os.path.abspath(paths[0]), chosen=True)
         elif not gone:
             self.open_paths([os.path.abspath(path) for path in paths])
 

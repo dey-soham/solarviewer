@@ -41,7 +41,7 @@ class Command(NamedTuple):
 # menu shows them and does not take them: a key that two things wait for does
 # nothing in Qt.
 ON_THE_PICTURE = frozenset(
-    ("Space", "R", "1", "+", "=", "-", "C", "H", "B", "E", "L", "P", "A", "[", "]", "{", "}", "Delete", "Backspace")
+    ("Space", "R", "1", "+", "=", "-", "C", "D", "H", "B", "E", "L", "P", "A", "[", "]", "{", "}", "Delete", "Backspace")
 )
 
 COMMANDS = {

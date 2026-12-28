@@ -15,7 +15,7 @@ load, a rule in ``detect_instrument`` (processing/instruments.py).
 """
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, Optional, Tuple, Union
 
 import matplotlib
@@ -275,9 +275,10 @@ class PresetsMixin:
 
     def range_by(self, mode):
         """(vmin, vmax) of what is drawn, by a compute_range mode, and what
-        else is to be said of it. That of a difference reaches as far to both
+        else is to be said of it: of this image, or of all where they are in
+        one (image_range.py). That of a difference reaches as far to both
         sides of no change."""
-        vmin, vmax, note = self._range_found(mode)
+        vmin, vmax, note = self.one_range.of_all(mode) or self._range_found(mode)
         return *self.about_the_middle(vmin, vmax), note
 
     def _range_found(self, mode):
@@ -316,6 +317,7 @@ class PresetsMixin:
         colormap, stretch and gamma."""
         if self.current_image_data is None:
             return
+        self.range_chosen = None if mode == self.usual_range() else mode
 
         # (also part of a load, so nothing here may stop short of the plot)
         with busy("Setting the display range…", self):
@@ -335,7 +337,7 @@ class PresetsMixin:
         if self.current_image_data is None:
             return
 
-        preset = get_preset(instrument, variant)
+        preset, self.range_chosen = get_preset(instrument, variant), None
         with busy(f"Applying the {preset.label} preset…", self):
             self._apply_preset(preset, vrange)
 
@@ -375,13 +377,16 @@ class PresetsMixin:
 
     def _auto_apply_instrument_preset(self, vrange=None):
         """Apply the preset matching the loaded image (in the range
-        ``vrange`` if given). Returns True if one did."""
+        ``vrange`` if given, or by the rule the user chose). Returns True if
+        one did."""
         match = detect_instrument(
             getattr(self, "current_header", {}) or {}, self.source_path()
         )
         if match is None:
             return False
-        self.apply_instrument_preset(*match, vrange=vrange)
+        preset = get_preset(*match)
+        with busy(f"Applying the {preset.label} preset…", self):
+            self._apply_preset(replace(preset, range=self.range_chosen or preset.range), vrange)
         return True
 
     # ------------------------------------------------------------- reset
@@ -413,6 +418,7 @@ class PresetsMixin:
         what is shown now, whatever the images before it were shown in."""
         if self.current_image_data is None:
             return
+        self.range_chosen = None
         with busy("Resetting the display…", self):
             self._apply_preset(self.usual_display())
         self.show_status_message("Back to the usual look of this kind of image")

@@ -40,18 +40,22 @@ from ..ui.errors import (
     UNIT_NEEDED,
     show_error,
 )
+from ..ui.file_facts import Facts, day_text, facts_of, joined
+from ..ui.product_names import product_name
 from ..ui.qt_exit import before_qt_exit
 from ..ui.recent_files import (
+    ask_disk,
     clear_recent_images,
     forget_image,
     last_image_folder,
     recent_images,
     told_apart,
 )
-from ..ui.stokes_picker import BASE, MEANINGS, product_name
+from ..ui.stokes_picker import BASE, MEANINGS
 from ..ui.stretch_combo import STRETCHES, ZSCALE
 from ..ui.styles import theme_manager
 from ..ui.widgets import as_typed
+from .compare import INSPECTOR_SHOWN
 from .copying import AS_PYTHON
 from .difference import OVER, Difference
 from .file_navigation import what_to_open
@@ -59,6 +63,7 @@ from .last_change import deed
 from .places import COMMANDS, MENUS, ON_THE_PICTURE, menu_path, window_keys
 from .pointing import bring_up
 from .presets import AUTO_RANGES
+from .put_it import PutIt, is_of_another
 from .radial_filter import MODES
 from .region_commands import REGION_NAMES, REGIONS, is_region_file
 from .session import SESSION
@@ -71,6 +76,8 @@ logger = logging.getLogger(__name__)
 # these names
 SCROLL_ZOOM = "view/scroll_zoom"
 AUTO_PRESETS = "display/auto_presets"
+
+FACTS_WITHIN = 0.15  # s: how long a menu waits for what the files in it say of themselves
 
 # What a command can need, in the words said where it is missing, and whether
 # a pane has it (all of them need an image too)
@@ -252,7 +259,7 @@ class MenusMixin:
     Host attributes/methods used:
 
     ``_launch_pipeline_tool``, ``_on_theme_changed``, ``_open_preferences_dialog``,
-    ``_pane_to_compare``, ``_show_difference``, ``_show_region_names``, ``_toggle_fullscreen``,
+    ``_pane_to_compare``, ``_show_difference``, ``_show_region_names``, ``full_screen``, ``leave``,
     ``add_new_tab``, ``annotate_with``, ``annotation_command``, ``choose_regions``, ``choose_session``,
     ``clear_regions``, ``_close_composite``, ``close_current_tab``, ``close_tab``, ``copy_as_python``,
     ``copy_numbers``, ``copy_picture``, ``disconnect_remote``, ``export_all_regions``, ``export_casa_region``,
@@ -266,7 +273,7 @@ class MenusMixin:
     ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``, ``show_noaa_events_viewer``,
     ``show_phase_shift_dialog``, ``show_radio_calculator``, ``show_remote_connection_dialog``,
     ``show_remote_file_browser``, ``show_time_series``, ``show_unit_conversion_dialog``, ``show_update_dialog``,
-    ``show_whats_new``, ``tab_widget``, ``tabs``, ``toggle_inspector``, ``toggle_theme``
+    ``show_whats_new``, ``tab_widget``, ``tabs``, ``toggle_theme``
     """
 
     def create_menus(self):
@@ -375,6 +382,7 @@ class MenusMixin:
         action.setStatusTip(tip)
         if menu is not None:
             self.commands[name] = action
+            action.setShortcuts([QKeySequence(key) for key in window_keys(name)])
             menu.addAction(action)
         self.switches[setting] = action
         return action
@@ -547,7 +555,7 @@ class MenusMixin:
         menu.addSeparator()
         add("new tab", self.handle_add_tab, "An empty tab, for another image")
         add("close tab", self.close_current_tab, "Close this tab and what it shows")
-        add("exit", self.close, "Quit SolarViewer, and close its windows")
+        add("exit", self.leave, "Quit SolarViewer, and close its windows")
 
     def connect_to_server(self):
         """File > Connect to a server…, by its key also where it is not in the
@@ -604,7 +612,7 @@ class MenusMixin:
         menu.addSeparator()
         add("all images", self._with_pane(lambda pane: pane.toggle_overview()),
             "All the images of the folder at a glance, as small pictures in the place of the image",
-            (IMAGE_NEEDED, NOT_ON_SERVER), tick=lambda pane: pane.overview_open())
+            (IMAGE_NEEDED, NOT_ON_SERVER), settles=False, tick=lambda pane: pane.overview_open())  # (it ends no movie)
         self._switch(
             menu, "timeline", TIMELINE,
             "The images of the folder in time under the picture, with their light curve: to play and to go through",
@@ -615,15 +623,17 @@ class MenusMixin:
             self._add_conversion(menu, name, "hpc_btn", PLACE_NEEDED)
 
         menu.addSeparator()
-        add("inspector", self.toggle_inspector,
-            "How the image is shown, its numbers and what is known of it. Without the panel the picture has its room",
-            why=lambda pane: "" if pane.page.framed() else IMAGE_NEEDED, tick=lambda pane: pane.page.inspector_unfolded())
+        panel = self._switch(
+            menu, "inspector", INSPECTOR_SHOWN,
+            "How the image is shown, its numbers and what is known of it. Without the panel the picture has its room")
+        panel.toggled.connect(self._show_panels)
+        self.needs(panel, IMAGE_NEEDED)
         self.theme_action = self._add(
             menu, "dark theme", self.toggle_theme, "Light on dark, in this window and in those opened from it",
             tick=lambda pane: theme_manager.is_dark)
         self.fullscreen_action = add(
-            "full screen", self._toggle_fullscreen, "Give this window the whole screen, or take it back",
-            tick=lambda pane: self.isFullScreen())
+            "full screen", self.full_screen.toggle, "The picture alone, on the whole screen",
+            tick=lambda pane: self.full_screen.on)
 
     def _add_conversion(self, menu, name, control, needs):
         """The command ``name`` has the image in another unit or frame, one of
@@ -647,6 +657,10 @@ class MenusMixin:
     def _show_timelines(self):
         for page in self.tabs:
             page.refresh_timelines()
+
+    def _show_panels(self):
+        for page in self.tabs:
+            page.refresh_inspector()
 
     # --------------------------------------------------------------- Image
     def _fill_image_menu(self, menu):
@@ -980,19 +994,28 @@ class MenusMixin:
         if path:
             self.open_path(path)
 
+    def add_recent(self, menu, paths):
+        """Give ``menu`` a line for each of the files ``paths``: when it was taken
+        and at which frequency, and at the right its name. (What a disk that is
+        slow to answer has not said by then goes by its name.)"""
+        said, letters = ask_disk(facts_of, paths, None, FACTS_WITHIN), menu.fontMetrics()
+        for path, (name, folder) in zip(paths, told_apart(paths)):
+            facts = said.get(path, Facts())
+            name = f"{name} — {folder}" if folder else name
+            what = joined(facts.clock, facts.source, facts.date and day_text(facts.date, short=True))
+            wide = (34 if what else 60) * letters.averageCharWidth()
+            line = "\t".join(filter(None, (what, letters.elidedText(name, Qt.ElideMiddle, wide))))
+            action = menu.addAction(line.replace("&", "&&"))
+            action.setToolTip(as_typed(path))
+            action.setStatusTip(path)
+            action.triggered.connect(lambda _=False, path=path: self.open_recent_image(path))
+
     def _fill_recent_menu(self):
         """File > Open recent: the images opened lately, newest first."""
         menu = self.recent_menu
         menu.clear()
         paths = recent_images()
-        width = 60 * menu.fontMetrics().averageCharWidth()
-        for path, (name, folder) in zip(paths, told_apart(paths)):
-            name = menu.fontMetrics().elidedText(name, Qt.ElideMiddle, width)
-            text = f"{name} — {folder}" if folder else name
-            action = menu.addAction(text.replace("&", "&&"))
-            action.setToolTip(as_typed(path))
-            action.setStatusTip(path)
-            action.triggered.connect(lambda _=False, p=path: self.open_recent_image(p))
+        self.add_recent(menu, paths)
         if not paths:
             menu.addAction(NONE_OPENED).setEnabled(False)
         menu.addSeparator()
@@ -1004,14 +1027,16 @@ class MenusMixin:
 
     def open_recent_image(self, path):
         """Open ``path`` where it belongs (File > Open recent)."""
-        return self.open_path(path)
+        return self.open_path(path, chosen=True)
 
-    def open_path(self, path, tab=None, new_tab=False):
+    def open_path(self, path, tab=None, new_tab=False, chosen=False):
         """Open the local ``path`` where it belongs: a dynamic spectrum in
         the dynamic spectrum viewer, a region file on the image of ``tab``,
         an image, or the first one of a folder, in ``tab``, else in the
         current tab (in a new one if that shows an image from a server or,
-        with ``new_tab``, any image). Every way of
+        with ``new_tab``, any image). One that the user has ``chosen`` does not
+        take the place of an image of another instrument: it opens in a new
+        tab, with a line that puts it on that one or beside it. Every way of
         opening a file comes through here or ``open_paths``. Returns whether
         it loaded (None if the user cancelled), as ``open_image_path``."""
         kind, found = self._look_into(path)
@@ -1021,6 +1046,12 @@ class MenusMixin:
             tab = self.tab_widget.currentWidget()
             if tab is None or getattr(tab, "_is_remote_mode", False) or (new_tab and tab.imagename):
                 tab = self.add_new_tab(os.path.basename(found.rstrip("/")))
+        if chosen and is_of_another(tab, found):
+            opened = self._open_in_own_tab(found, None, None)
+            if opened:
+                new = self.tab_widget.currentWidget()
+                new.page.put_line = PutIt(new, tab)
+            return opened
         return tab.open_image_path(found)
 
     def open_paths(self, paths):

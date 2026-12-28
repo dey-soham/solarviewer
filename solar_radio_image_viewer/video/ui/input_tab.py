@@ -197,17 +197,17 @@ class InputTabMixin:
             enable_with_reason(
                 widget,
                 used,
-                "Lfrac, Vfrac, Q/I, U/I, U/V and PANG are left blank where what they are\n"
+                "The ratios (L/I, V/I…) and the angle are left blank where what they are\n"
                 f"made from is below this many times the RMS (σ), measured in a box\n({box})",
-                "Used by Lfrac, Vfrac, Q/I, U/I, U/V and PANG only",
+                "Used by the ratios (L/I, V/I…) and the angle only",
             )
         for widget in (self._ratio_words[1], self.sun_radius_edit):
             enable_with_reason(
                 widget,
                 used,
-                "How far from the Sun's centre Lfrac, Vfrac, Q/I, U/I, U/V and PANG are\n"
+                "How far from the Sun's centre the ratios (L/I, V/I…) and the angle are\n"
                 "shown, in arcminutes; 0 for the whole image",
-                "Used by Lfrac, Vfrac, Q/I, U/I, U/V and PANG only",
+                "Used by the ratios (L/I, V/I…) and the angle only",
             )
 
     def _show_product(self, stokes):

@@ -34,9 +34,10 @@ from ..processing.image_data import (
     read_image,
     read_new_image,
 )
-from ..processing.stokes import StokesUnavailable, missing_planes, product_title, uses_rms
+from ..processing.stokes import StokesUnavailable, missing_planes, uses_rms
 from ..ui.errors import show_error
 from ..ui.messages import toast
+from ..ui.product_names import product_words
 from ..ui.stokes_picker import offer_products
 from .places import menu_path
 
@@ -396,7 +397,7 @@ class LoadingMixin:
             return
 
         # One piece of work for the user, from the read to the drawing
-        label = f"Loading Stokes {stokes}…"
+        label = f"Loading {product_words(stokes)}…"
         with busy(label, self):
             if self.window():
                 self.show_status_message(label)
@@ -409,18 +410,14 @@ class LoadingMixin:
         except Exception as e:
             import traceback
 
-            cancelled = isinstance(e, Cancelled)
-            self.show_status_message(
-                f"Loading Stokes {stokes} cancelled" if cancelled else f"Could not show Stokes {stokes}"
-            )
+            cancelled, what = isinstance(e, Cancelled), product_words(stokes)
+            self.show_status_message(f"Loading {what} cancelled" if cancelled else f"Could not show {what}")
             if isinstance(e, StokesUnavailable):
                 # e.g. "The image has no Stokes Q plane (its planes are I, V)."
-                toast(self, f"Cannot show Stokes {stokes}", str(e), tone="warning")
+                toast(self, f"Cannot show {what}", str(e), tone="warning")
             elif not cancelled:
-                said = why_not_shown(f"Stokes {stokes} of {self.shown_name()}", e)
-                show_error(
-                    self, f"Could not show Stokes {stokes}", "\n\n".join(filter(None, said)), traceback.format_exc()
-                )
+                said = why_not_shown(f"{product_words(stokes, first=True)} of {self.shown_name()}", e)
+                show_error(self, f"Could not show {what}", "\n\n".join(filter(None, said)), traceback.format_exc())
             # Back to the product still on screen
             shown = getattr(self, "_range_stokes", "I")
             if self.stokes_combo.currentText() != shown:
@@ -438,7 +435,7 @@ class LoadingMixin:
             self.show_status_message(
                 self.blank_product_note()
                 or dropped
-                or f"Stokes {stokes}: {self.range_words(dmin, dmax)}"
+                or f"{product_words(stokes, first=True)}: {self.range_words(dmin, dmax)}"
             )
 
     def _update_stokes_combo_state(self, available_stokes):
@@ -459,10 +456,10 @@ class LoadingMixin:
             return
         missing = missing_planes(requested, available)
         if missing == [requested]:
-            why = f"it has no Stokes {requested}"
+            why = f"it has no {product_words(requested)}"
         else:
-            why = f"Stokes {requested} needs {', '.join(missing)}, which it lacks"
-        self.stokes_note = f"{why}: showing {product_title(shown) or 'Stokes I'}"
+            why = f"{product_words(requested, first=True)} needs {', '.join(missing)}, which it lacks"
+        self.stokes_note = f"{why}: showing {product_words(shown)}"
         self.stokes_combo.blockSignals(True)
         self.stokes_combo.setCurrentText(shown)
         self.stokes_combo.blockSignals(False)

@@ -506,7 +506,8 @@ class CanvasMixin(PictureNotesMixin):
         elif key in _ARROW_PAN_STEPS and self.overview_open():
             self._overview.grid.go(key, event.modifiers())
         elif key in _ARROW_PAN_STEPS:
-            self.pan_view(*_ARROW_PAN_STEPS[key])
+            if not self.step_by_arrow(event):
+                self.pan_view(*_ARROW_PAN_STEPS[key])
         elif key in TOOL_KEYS:
             # As its button: on a compare page, every pane's (a chosen tool
             # stays chosen)
@@ -809,10 +810,11 @@ class CanvasMixin(PictureNotesMixin):
             page.pane_drawn(self)
 
     def _mouse_left(self):
-        """The mouse left the canvas. (The readout stays, to be read or
-        copied; a click on the next image's button refreshes it.)"""
+        """The mouse left the canvas. (What was under it can be read a while
+        longer, and a click on the next image's button refreshes it.)"""
         self._mouse_at = None
         self._cursor_left()
+        self.cursor_readout.pointer_left()
 
     def _cursor_left(self):
         """The mouse left the image: no crosshair in the other panes."""

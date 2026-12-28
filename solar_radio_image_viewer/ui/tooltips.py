@@ -22,10 +22,11 @@ import re
 from typing import NamedTuple
 
 from PyQt5.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt
-from PyQt5.QtGui import QColor, QCursor, QFontMetrics, QPainter, QTextLayout, QTextOption
+from PyQt5.QtGui import QColor, QCursor, QPainter, QTextLayout, QTextOption
 from PyQt5.QtWidgets import QAbstractButton, QAbstractItemView, QMenu, QTabBar, QToolButton, QWidget
 
 from . import geometry
+from .item_delegates import width_of
 from .styles import FONT_BODY, FONT_CAPTION, RADIUS_S, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, text_font, theme_manager
 
 WIDEST = 300  # pixels, of the card
@@ -164,7 +165,7 @@ class Card:
 
     def __init__(self, tip, offered=True):
         self._keys, self._small = tip.keys, text_font(FONT_CAPTION)
-        self._caps = [max(CAP, QFontMetrics(self._small).horizontalAdvance(key) + 2 * SPACE_XS + 4) for key in tip.keys]
+        self._caps = [max(CAP, width_of(key, self._small) + 2 * SPACE_XS + 4) for key in tip.keys]
         keys = sum(self._caps) + SPACE_XS * (len(self._caps) - 1)
         below = keys > WIDEST / 3  # (two long ones would leave no room for the text beside them)
         beside = keys + SPACE_L if self._caps and not below else 0
