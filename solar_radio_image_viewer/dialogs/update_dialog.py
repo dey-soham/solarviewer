@@ -32,6 +32,7 @@ from ..ui.widgets import ElidedLabel, WrappedLabel, button_bar, discard, link_bu
 from ..ui.work_window import Block, closes_with_its_key, set_role
 from ..utils import update_checker as updates
 from ..utils.own_process import working_folder
+from ..utils.saved_settings import saved
 from ..version import __version__
 
 logger = logging.getLogger(__name__)
@@ -187,7 +188,7 @@ class UpdateDialog(SnugDialog):
         self.startup_switch.setToolTip(
             f"Off: SolarViewer asks nothing at startup. {menu_path('updates')} still looks when you open it."
         )
-        self.startup_switch.setChecked(self.settings.value(updates.CHECK_AT_STARTUP, True, type=bool))
+        self.startup_switch.setChecked(saved(updates.CHECK_AT_STARTUP, True))
         self.startup_switch.toggled.connect(lambda on: self.settings.setValue(updates.CHECK_AT_STARTUP, on))
         self.body.addWidget(self.startup_switch)
 
@@ -490,7 +491,7 @@ class UpdateDialog(SnugDialog):
     def _on_update_error(self, error):
         if error == QProcess.FailedToStart and self._pip is not None:
             program = self._pip.program()
-            self._update_failed(f"Could not start {program}.", self._end_of_pip())
+            self._update_failed(f"{program} could not be started.", self._end_of_pip())
 
     def _update_failed(self, reason, quitting=False):
         said = "".join(self._output).strip()

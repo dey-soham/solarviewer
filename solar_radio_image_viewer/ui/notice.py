@@ -6,7 +6,7 @@ unless the pointer is on it. Say something with one through ``ui.messages.toast`
 """
 
 from PyQt5.QtCore import QEvent, QPoint, QRect, Qt, QTimer
-from PyQt5.QtWidgets import QFrame, QGraphicsOpacityEffect, QGridLayout, QLabel, QSizePolicy, QToolButton
+from PyQt5.QtWidgets import QFrame, QGraphicsOpacityEffect, QGridLayout, QSizePolicy, QToolButton
 
 from .activity import settle_pills
 from .controls import Glide
@@ -14,7 +14,7 @@ from .geometry import uncovered
 from .icons import IconLabel, set_icon
 from .saving import show_in_folder, told_path
 from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S
-from .widgets import ElidedLabel, link_button
+from .widgets import ElidedLabel, WrappedLabel, link_button
 
 STAYS_MS = 6000
 READ_MS = 4000  # longer for each more thing there is to read, and once the pointer leaves it
@@ -49,17 +49,13 @@ class Notice(QFrame):
         self._icon = IconLabel(size=20)
         self.text = ElidedLabel(role="NoticeText", mode=Qt.ElideRight)
         self.path = ElidedLabel(role="SecondaryText", mode="path")
-        self.notes = QLabel()
-        self.notes.setObjectName("SecondaryText")
-        self.notes.setTextFormat(Qt.PlainText)
-        self.notes.setWordWrap(True)
+        self.notes = WrappedLabel(role="SecondaryText")
         self.notes.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.link = link_button("", self._go)
         self.link.setFixedHeight(CONTROL_HEIGHT)
         self.close_button = QToolButton()
         self.close_button.setObjectName("RowButton")
         self.close_button.setFixedSize(24, 24)
-        self.close_button.setToolTip("Close (it goes by itself)")
         self.close_button.setAccessibleName("Close")
         self.close_button.clicked.connect(self.hide)
         for button in (self.link, self.close_button):
@@ -82,11 +78,6 @@ class Notice(QFrame):
         window.installEventFilter(self)
 
     # ----------------------------------------------------------- what it says
-    def saved(self, what, path, *notes):
-        """``what`` ("Figure") was saved as ``path``; ``notes`` are what the
-        user may not expect of the file."""
-        self.say(f"{what} saved", *notes, path=path)
-
     def say(self, text, *notes, path="", link=None, tone="success"):
         """``text`` on a line, the ``path`` of the file it is about on another,
         with "Show in folder", then the ``notes``. ``link`` is (a verb, what it
@@ -107,6 +98,7 @@ class Notice(QFrame):
         name, self._deed = link or ("", None)
         self.link.setText(name)
         self.link.setVisible(link is not None)
+        self.close_button.setToolTip("Close" if self._stays is None else "Close (it goes by itself)")
         self.setAccessibleName(" ".join(filter(None, [text, path, *notes])))
         there = not self.isHidden() and not self._leaving
         self._settle()

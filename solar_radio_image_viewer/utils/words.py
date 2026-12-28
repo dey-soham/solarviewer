@@ -1,7 +1,10 @@
 """
-Numbers in words, as every window, message and program writes them: with the word
-for what is counted, their digits grouped, how large a file is, how long something lasts, and a power.
+Numbers and paths in words, as every window, message and program writes them: with the
+word for what is counted, their digits grouped, how long something lasts, a power, and a
+path from the home folder on. (How large a file is: sizes.py; why something failed: reasons.py.)
 """
+
+import os
 
 
 def counted(number, one, several=""):
@@ -14,6 +17,15 @@ def grouped(value):
     """What was measured, without decimals, its digits grouped from five on: "2950", "15,400"."""
     text = f"{value:.0f}"
     return f"{int(text):,}" if len(text.lstrip("-")) > 4 else text
+
+
+def told_path(path):
+    """``path`` as a message says it: "~" for the home folder, "" for none. One that was typed
+    without its folder, or is a server's, stays as it is."""
+    if not path or not os.path.isabs(path):
+        return path or ""
+    whole, home = os.path.abspath(path), os.path.expanduser("~")
+    return "~" + whole[len(home):] if (whole + os.sep).startswith(home + os.sep) else whole
 
 
 def duration(seconds):

@@ -14,7 +14,7 @@ import time
 
 from PyQt5.QtCore import QThread, pyqtSignal
 
-from ..ui.saving import NO_ROOM
+from ..utils.reasons import NO_ROOM, why_failed
 from .file_cache import server_name
 from .ssh_manager import SSHConnection
 
@@ -37,9 +37,9 @@ def why_not_fetched(error):
     no numbers, and no paths of the cache."""
     if getattr(error, "errno", None) in NO_ROOM:
         return "the disk of this computer is full"
-    why = getattr(error, "strerror", None) or str(error) or type(error).__name__
-    # (only an error of this computer names a file)
-    return f"its copy could not be written ({why})" if getattr(error, "filename", None) else why
+    if getattr(error, "filename", None):  # (only an error of this computer names a file)
+        return "its copy could not be written on this computer"
+    return why_failed(error)
 
 
 class DownloadThread(QThread):
@@ -143,10 +143,7 @@ class DownloadThread(QThread):
             if self._is_cancelled or isinstance(e, InterruptedError):
                 return  # the user stopped it: no error
             if self._stalled:
-                self.error.emit(
-                    f"The server sent nothing for {self._stall_timeout:.0f} seconds. "
-                    "Check the network connection and try again."
-                )
+                self.error.emit(f"the server sent nothing for {self._stall_timeout:.0f} s")
             else:
                 self.error.emit(why_not_fetched(e))
         finally:

@@ -304,7 +304,7 @@ class FileMixin:
         return name.strip(" .")[:120] or "Video"
 
     def browse_output_file(self, *_):
-        """Choose the folder, the name and the format."""
+        """Choose the folder, the name and the format. Returns whether that was done."""
         filters = {ext: f"{text} (*{ext})" for text, ext in OUTPUT_FORMATS}
         # (Save video asks before it replaces a file)
         filepath, chosen = QFileDialog.getSaveFileName(
@@ -318,6 +318,7 @@ class FileMixin:
         if filepath:
             ext = next((e for e, f in filters.items() if f == chosen), self.format_combo.currentData())
             self.output_file_edit.setText(with_extension(filepath, ext))
+        return bool(filepath)
 
     def _on_format_changed(self, _index):
         """Give the video's file the ending of the chosen format."""

@@ -48,7 +48,7 @@ from functools import partial
 import numpy as np
 from astropy.io import fits
 
-from ..utils.network import plain_reason, prefer_ipv4
+from ..utils.network import noted_reason, prefer_ipv4
 from ..utils.sizes import size_text
 from ..utils.whole_files import NotWhole, check_whole, is_whole, whole_file
 
@@ -123,7 +123,7 @@ def _download(url, required=True):
             if getattr(e, "code", None) == 404 and not required:
                 return None
             last = e
-    raise CalibrationError(f"could not fetch {url}: {plain_reason(last)}")
+    raise CalibrationError(f"could not fetch {url}: {noted_reason(last)}")  # (the file's history says so)
 
 
 def _store(local, data, url):

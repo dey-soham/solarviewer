@@ -139,7 +139,7 @@ def load_downloader(parent, label, libraries, module):
             run_in_thread(parent, label, _import_quietly, libraries)
         except Cancelled:
             if hasattr(parent, "statusBar"):
-                parent.statusBar().showMessage("Cancelled", 5000)
+                parent.statusBar().showMessage("Stopped: the window was not opened", 5000)
             return None
     return importlib.import_module(module)
 

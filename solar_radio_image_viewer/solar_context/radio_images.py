@@ -15,7 +15,7 @@ from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from typing import Dict, List, Optional, Tuple
 
-from ..utils.network import patience
+from ..utils.network import patience, refused
 from ..version import __version__
 from .context_images import ContextImage
 
@@ -91,7 +91,7 @@ def _get(url, **kwargs):
     try:
         return requests.get(url, timeout=patience(TIMEOUT), headers={"User-Agent": USER_AGENT}, **kwargs)
     except requests.RequestException as e:
-        raise RadioProblem("could not reach the archive") from e
+        raise RadioProblem("the archive could not be reached") from e
 
 
 # ------------------------------------------------------------ SunDish
@@ -240,7 +240,7 @@ def good_index_row(row) -> bool:
 def fetch_sundish_index() -> bytes:
     response = _get(SUNDISH_INDEX)
     if response.status_code != 200:
-        raise RadioProblem(f"the index answered HTTP {response.status_code}")
+        raise RadioProblem(refused("the index", response.status_code))
     if response.content.lstrip()[:1] == b"<":
         raise RadioProblem("the index came back as a web page")
     return response.content
@@ -334,7 +334,7 @@ def sundish_file_name(url: str) -> str:
     is made once for a date, and it is what the captions go on."""
     with _get(url, stream=True) as response:
         if response.status_code != 200:
-            raise RadioProblem(f"the file answered HTTP {response.status_code}")
+            raise RadioProblem(refused("the file", response.status_code))
         named = FILE_NAME.search(response.headers.get("Content-Disposition", ""))
     return named.group(1) if named else ""
 
@@ -444,7 +444,7 @@ def fetch_eovsa(day: date) -> Tuple[List[ContextImage], str, Optional[bytes]]:
     if response.status_code == 404:
         return [], "No EOVSA band maps for this date", None
     if response.status_code != 200:
-        raise RadioProblem(f"the archive answered HTTP {response.status_code}")
+        raise RadioProblem(refused("the archive", response.status_code))
     if response.content[:3] != b"\xff\xd8\xff":
         raise RadioProblem("the archive did not send an image")
     if b"\xff\xd9" not in response.content[-64:]:  # it would stay as the tile's thumbnail
@@ -480,9 +480,9 @@ def fetch_srh_stamps(day: date) -> List[str]:
     try:
         response = requests.post(SRH_PAGE, data=form, timeout=patience(TIMEOUT), headers={"User-Agent": USER_AGENT})
     except requests.RequestException as e:
-        raise RadioProblem("could not reach the archive") from e
+        raise RadioProblem("the archive could not be reached") from e
     if response.status_code != 200:
-        raise RadioProblem(f"the archive answered HTTP {response.status_code}")
+        raise RadioProblem(refused("the archive", response.status_code))
     page = response.content.decode("latin-1")
     if "selected_date" not in page and not SRH_FILE.search(page):
         raise RadioProblem("the archive sent another page")  # its own has the form, data or none
@@ -534,7 +534,7 @@ def fetch_lwa_movie(day: date) -> Tuple[List[ContextImage], str]:
     if response.status_code == 404:
         return [], "No OVRO-LWA movie for this date"
     if response.status_code != 200:
-        raise RadioProblem(f"the portal answered HTTP {response.status_code}")
+        raise RadioProblem(refused("the portal", response.status_code))
     try:
         answer = response.json()
     except ValueError as e:

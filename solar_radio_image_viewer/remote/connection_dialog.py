@@ -51,6 +51,7 @@ from ..ui.saving import not_written
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, WrappedLabel, discard, link_button, quiet_button
 from ..ui.work_window import WorkWindow, YouWillGet
+from ..utils.reasons import why_failed
 from ..utils.words import counted
 from .browser_parts import waited
 from .connection_parts import (
@@ -1222,7 +1223,7 @@ class ConnectionDialog(WorkWindow):
         parts.append(f"{p.username + '@' if p.username else ''}{p.host.rsplit('@', 1)[-1]}")
         command = shlex.join(parts)
         QApplication.clipboard().setText(command)
-        toast(self, "Copied", command)
+        toast(self, "Command copied", command)
 
     def _import_ssh_config(self):
         """Add hosts of ~/.ssh/config, by their names there: what the file
@@ -1232,7 +1233,7 @@ class ConnectionDialog(WorkWindow):
         except Cancelled:
             return
         except Exception as e:
-            self.banner.say(f"~/.ssh/config could not be read: {e}", "error")
+            self.banner.say(f"~/.ssh/config could not be read: {why_failed(e)}.", "error")
             return
         known = {p.name for p in self._profiles} | {p.host for p in self._profiles}
         new = [target for target in hosts if target.name not in known]
