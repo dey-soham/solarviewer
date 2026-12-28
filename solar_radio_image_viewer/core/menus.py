@@ -779,6 +779,7 @@ class MenusMixin:
             menu, "region names", REGION_NAMES,
             "Write the names of the regions beside them where there are several, here and in figures")
         self.region_names_action.toggled.connect(self._show_region_names)
+        self.region_names_action.triggered.connect(self._with_pane(lambda pane: pane.close_overview()))  # (to see them)
         add("load regions", self.choose_regions, "Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image",
             IMAGE_NEEDED)
         menu.addSeparator()
