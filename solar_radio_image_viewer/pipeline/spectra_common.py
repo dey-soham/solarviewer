@@ -328,10 +328,3 @@ def _channel_medians(data):
     with np.errstate(over="ignore", invalid="ignore"):  # (of two values that are infinite, or nearly)
         medians[with_values] = np.where(low == high, low, (low + high) / 2)
     return medians
-
-
-def _size_text(nbytes):
-    for unit in ("bytes", "KB", "MB", "GB"):
-        if nbytes < 1024 or unit == "GB":
-            return f"{nbytes:.0f} {unit}" if unit == "bytes" else f"{nbytes:.1f} {unit}"
-        nbytes /= 1024
