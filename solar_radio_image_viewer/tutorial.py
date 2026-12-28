@@ -320,7 +320,7 @@ SECTIONS = (
             "session, a server, a download. **Paste a path** opens the path on the clipboard. Under "
             "**Recent** are the last files opened, each with a small picture of it.",
             "{File > Open recent} lists the last 30 images, spectra and sessions opened; the status bar "
-            "shows the full path of the one under the pointer. **Clear list** empties it.",
+            "shows the full path of the one under the pointer. **Forget the recent files** empties it.",
             "Drop files or folders on the window: the first opens in the current tab if it is empty, "
             "the others in new tabs.",
             "An image that takes a while shows **Please wait** with **Cancel**, which stops the "
