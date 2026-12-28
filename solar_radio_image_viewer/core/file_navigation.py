@@ -753,7 +753,7 @@ class FileNavigationMixin:
         own = line.own_order
         at, count = (line.place_on_screen(), len(line.steps)) if own else (place, total)
         before, after = (at - 1, at + 1) if own else self._neighbours()
-        planes = self.planes().kind.lower() if line.along_planes else ""
+        planes = line.kind if line.along_planes else ""
         # Nothing to step to while the server of the images is not connected
         away = self._why_away() if self._is_remote_mode and not planes and self._server_connection() is None else ""
         looks = self._steps_look_again() and not planes  # ... at the end of the folder
@@ -763,12 +763,12 @@ class FileNavigationMixin:
             (self._next_file_btn, "Next", "].", after < count, "last"),
             (self._last_file_btn, "Last", "}", count > 0 and at != count - 1, "last"),
         ):
-            of_planes = planes and len(keys) > 1  # (the buttons on the strip: these keys go through the files still)
-            name = f"{name} {planes if of_planes else 'image'}"
+            name = f"{name} {planes or 'image'}"
             more = looks and end == "last"  # (there may be images written since)
             button.setEnabled((there or more) and not away)
             button.setAccessibleName(name)
-            tip = f"{name} ({keys[-1] if of_planes else keys[0]})"
+            key = keys[0] if not planes else keys[1:] if line.has_all_planes else ""  # (the first go through the files still)
+            tip = f"{name} ({key})" if key else name
             if not there:
                 tip += ", once an image is open" if not count else (
                     ": looks for files written after this one" if more else f": this is the {end} one"

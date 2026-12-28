@@ -6,8 +6,8 @@ the strip under the image, which is there for cubes only.
 import os
 from contextlib import contextmanager
 
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QHBoxLayout, QLineEdit, QSizePolicy, QStackedWidget, QWidget
+from PyQt5.QtCore import QTimer
+from PyQt5.QtWidgets import QHBoxLayout, QWidget
 
 from ..processing.contour_layers import forget_loaded
 from ..processing.image_parts import write_plane
@@ -16,119 +16,60 @@ from ..processing.temp_files import session_folder
 from ..tools.converted_view import CONVERTING, FAILED
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
-from ..ui.styles import set_tone
 from ..ui.timeline import Arrows, Words
 from .session import pane_entry
 
 
-def plane_words(planes, plane):
-    """What names a plane in the strip: ("102.30 MHz", "channel 3 of 64"), or
-    without values ("3 of 64", "channel")."""
-    kind, value = planes.kind.lower(), planes[plane].value
-    place = f"{plane + 1:,} of {len(planes):,}"
+def channel_words(axis, at):
+    """What names a step ``at`` along an ``axis`` of a cube in the strip: ("102.30
+    MHz", "channel 3 of 64"), or without values ("3 of 64", "channel")."""
+    kind, value, place = axis.kind.lower(), axis.text(at), f"{at + 1:,} of {axis.size:,}"
     return (value, f"{kind} {place}") if value else (place, kind)
 
 
-class _PlaneField(QLineEdit):
-    """Where the plane to go to is typed. It takes Enter and Esc itself: the
-    window has uses of its own for them."""
-
-    entered = pyqtSignal(str)
-    left = pyqtSignal()
-
-    def __init__(self):
-        super().__init__()
-        self.setAlignment(Qt.AlignCenter)
-        self.setAccessibleName("Plane to go to")
-        self.textEdited.connect(lambda _text: set_tone(self, None))
-
-    def keyPressEvent(self, event):
-        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
-            self.entered.emit(self.text())
-        elif event.key() == Qt.Key_Escape:
-            self.left.emit()
-        else:
-            super().keyPressEvent(event)
-
-    def focusOutEvent(self, event):
-        super().focusOutEvent(event)
-        if event.reason() != Qt.PopupFocusReason:  # (its own menu)
-            self.left.emit()
-
-
 class PlaneStepper(QWidget):
-    """The planes of a cube, in the strip: the one shown, and up and down to
-    the next. The plane pressed gives way to a field for the one to go to."""
+    """The channel of a cube in the strip: the one shown, a press on which opens
+    the list of them, and up and down to the next."""
 
     def __init__(self, pane):
         super().__init__()
         self._pane = pane
-        self._text, self._field, self._arrows = Words("Channel"), _PlaneField(), Arrows()
-        self._back, self._on = self._arrows.down, self._arrows.up
-        self._arrows.stepped.connect(lambda way: pane.step_by_button("next" if way > 0 else "prev", "plane"))
+        self._text, self._arrows = Words("Channel"), Arrows()
+        self._arrows.stepped.connect(lambda way: pane.channels.step(way))
         self._text.clicked.connect(self.ask)
-        self._field.entered.connect(self._go)
-        self._field.left.connect(self._leave)
-        self._pages = QStackedWidget()
-        self._pages.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-        for page in (self._text, self._field):
-            self._pages.addWidget(page)
+        pane.timeline.changed.connect(self.renew)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self._pages)
+        layout.addWidget(self._text)
         layout.addWidget(self._arrows)
         self.hide()
 
-    def show_planes(self, planes, plane):
-        """``plane`` of ``planes`` is shown; the control goes with a cube, and
-        where the planes themselves are along the strip, which says it all."""
-        self.setVisible(len(planes) > 1 and not self._pane.timeline.along_planes)
-        if len(planes) < 2:
+    def renew(self):
+        """Say which channel is on screen. It is not there for an image that is no
+        cube, nor where the strip itself goes through the channels."""
+        (axis, at), line = self._pane.channels.on_screen(), self._pane.timeline
+        there = axis is not None and not line.has_all_planes
+        if there != self.isVisibleTo(line.strip):
+            self.setVisible(there)
+            line.strip.give_way()
+        if not there:
             return
-        self._text.set_words(*plane_words(planes, plane))
-        ends = [plane_words(planes, at) for at in (0, len(planes) // 2, len(planes) - 1)]
+        self._text.set_words(*channel_words(axis, at))
+        ends = [channel_words(axis, at) for at in (0, axis.size // 2, axis.size - 1)]
         self._text.keep_room(*(max(texts, key=len) for texts in zip(*ends)))
-        self._pane.timeline.strip.give_way()
-        self._text.setToolTip(f"{planes[plane].label}\nPress to go to another: {planes.asked_for}")
-        self._text.setAccessibleName(f"{planes[plane].label}: go to another")
-        self._field.setToolTip(f"{planes.asked_for[0].upper()}{planes.asked_for[1:]}. Enter goes there, Esc does not")
-        kind = planes.kind.lower()
-        for button, way, key, there, end in (
-            (self._back, "Previous", ",", plane > 0, "first"),
-            (self._on, "Next", ".", plane < len(planes) - 1, "last"),
-        ):
-            button.setEnabled(there)
-            button.setAccessibleName(f"{way} {kind}")
-            button.setToolTip(f"{way} {kind} ({key})" + ("" if there else f": this is the {end}"))
+        name = " · ".join(filter(None, (f"{axis.kind} {at + 1:,} of {axis.size:,}", axis.text(at))))
+        self._text.setToolTip(f"{name}\nGo to a {axis.kind.lower()}…")
+        self._text.setAccessibleName(f"{name}: go to another")
+        self._arrows.tell(self._pane.channels.current(), axis.size, *self._pane.channels.steps)
+        line.strip.give_way()
 
     def ask(self):
-        """The field, in the place of the plane shown."""
-        self._field.setText(str(self._pane.plane_on_screen() + 1))
-        set_tone(self._field, None)
-        self._pages.setCurrentWidget(self._field)
-        self._field.selectAll()
-        self._field.setFocus(Qt.OtherFocusReason)
-
-    def _go(self, text):
-        pane = self._pane
-        try:
-            plane = pane.planes().find(text, pane.plane_on_screen())
-        except ValueError as e:
-            set_tone(self._field, "error")
-            pane.show_status_message(str(e))
-            return
-        self._leave()
-        pane.go_to_plane(plane)
-
-    def _leave(self):
-        """The plane shown is back in the place of the field. The keys go to
-        the image, unless another widget has them by now: one just clicked."""
-        if self._pages.currentWidget() is self._field:
-            typing = self._field.hasFocus()
-            self._pages.setCurrentWidget(self._text)
-            if typing:
-                self._pane.canvas.setFocus()
+        """Choose another from the list of them."""
+        if self._pane.timeline.has_all_planes:
+            self._pane.find_image()  # (the strip goes through them)
+        else:
+            self._pane.choose_channel(self._text)
 
 
 class PlanesMixin:
@@ -231,9 +172,14 @@ class PlanesMixin:
         self._plane_read = read.planes, read.plane
         if own:
             self._planes = read.planes
-        if self.plane_stepper is not None:
-            self.plane_stepper.show_planes(self._planes, self.plane)
         self.timeline.take_planes(read.signature if own else None)
+        self.show_channel()
+
+    def show_channel(self):
+        """The strip and the page Time say which channel of a cube is on screen."""
+        if self.plane_stepper is not None:
+            self.plane_stepper.renew()
+            self.channels.follow()
 
     def show_plane(self, index, display=None):
         """Show the plane of the image with the number ``index`` (from 0), as
