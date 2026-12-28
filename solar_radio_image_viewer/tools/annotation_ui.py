@@ -134,6 +134,7 @@ class AnnotatePart(ToolPart):
             [(name, name, f"{word}: what is chosen, and the next ones") for name, word in self.SIZE_NAMES.items()],
             lambda name: card.pane.set_annotation_size(name),
         )
+        sizes.setProperty("letters", "true")
         for name, button in self.size_buttons.items():
             button.setAccessibleName(f"Size {self.SIZE_NAMES[name].lower()}")
         self.radii_button = _opens("Solar radii", self._radii_menu())
