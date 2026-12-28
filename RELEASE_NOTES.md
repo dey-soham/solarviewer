@@ -40,6 +40,11 @@
 *   **Contours** of another image follow in time: with each step the image of its folder that is nearest is taken, and the key says how far off it is.
 *   **Title, Labels and Fonts** are set in a small window beside the picture, which draws each change.
 
+### All Images
+*   **All Images** (O, **Overview** before) shows the whole folder at once, each picture as large as fits, in order of time or by time and frequency. The brightest is marked, and so are those that seem broken. The one under the pointer is shown larger, with its peak. Type a time or a number to go to it.
+*   **What You Select** can be put side by side, made into a composite, a figure or a video, or stepped through alone: the foot of the page has a button for each. Its range is found from the images selected, so that no burst is cut off.
+*   **By Time and Frequency** is there about a second after it is asked for, with ten thousand images, too. It took 25 seconds.
+
 ### Measuring
 *   **The Page Measure** opens by itself when a region is drawn, and its numbers change while it is dragged. It gives the place of the peak, and a click on a number copies it with all its digits.
 *   **Fit a Source** (Ctrl+G) fits at once and draws the ellipse on the picture. The fit follows the region and the image.
