@@ -187,13 +187,13 @@ class DocumentTabBar(QTabBar):
             cross = self.tabButton(index, QTabBar.RightSide) or self.tabButton(index, QTabBar.LeftSide)
             if cross is not None:
                 cross.setVisible(index in (self.currentIndex(), self._pointed_at))
+                cross.setToolTip("Close this tab (Ctrl+W)" if index == self.currentIndex() else "Close this tab")
 
     def tabInserted(self, index):
         super().tabInserted(index)
         cross = self.tabButton(index, QTabBar.RightSide) or self.tabButton(index, QTabBar.LeftSide)
         if cross is not None:
             cross.setAccessibleName("Close tab")
-            cross.setToolTip("Close this tab (Ctrl+W: the one shown)")
         self._show_crosses()
 
     def tabRemoved(self, index):

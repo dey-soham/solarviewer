@@ -1975,6 +1975,9 @@ def _bars_of_progress(p):
         background-color: {p['window']};
         border-top: 1px solid {p['line']};
     }}
+    QStatusBar[bare="true"] {{
+        border-top-color: {p['window']};
+    }}
     QStatusBar, QStatusBar QLabel {{
         color: {p['text_3']};
         font-size: {FONT_CAPTION}pt;
