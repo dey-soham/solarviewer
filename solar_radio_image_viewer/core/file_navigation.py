@@ -15,6 +15,7 @@ from typing import NamedTuple
 from PyQt5 import sip
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
 
+from ..processing.companions import frequency_folders
 from ..processing.fits_io import (
     IMAGE,
     SPECTRUM,
@@ -30,7 +31,7 @@ from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import waiting
 from ..ui.errors import show_error
-from ..ui.open_image import choose_image
+from ..ui.open_image import choose_to_open
 from ..ui.previews import drawer
 from ..ui.recent_files import forget_image, keep_picture, remember_image
 from ..ui.widgets import as_typed
@@ -101,9 +102,10 @@ def what_to_open(path):
     """What opening the local ``path`` means, as (kind, path): IMAGE,
     SPECTRUM, SESSION or REGIONS, and the file to open, which for a folder is
     the first image in it, else the first dynamic spectrum, else the first file
-    named like one (to be told what is wrong with it). Or (None, why there is
-    nothing to open, for the user). Reads folders and headers, so on a
-    thread."""
+    named like one (to be told what is wrong with it); and for one that has
+    folders of images at several frequencies the first image at the middle one.
+    Or (None, why there is nothing to open, for the user). Reads folders and
+    headers, so on a thread."""
     name = os.path.basename(path.rstrip("/")) or path
     try:
         os.stat(path)
@@ -135,6 +137,9 @@ def what_to_open(path):
     for kind in (SPECTRUM, IMAGE):
         if kind in others:
             return kind, others[kind]
+    of_frequencies = [folder for _mhz, folder in sorted(frequency_folders(path)) if any(_find_images(folder, "*"))]
+    if of_frequencies:
+        return what_to_open(of_frequencies[len(of_frequencies) // 2])
     return None, f"The folder {name} holds no FITS files or CASA images" + (
         ". The folders in it are not looked into." if folders else "."
     )
@@ -268,9 +273,12 @@ class FileNavigationMixin:
                 self._select_remote_file(main_window)
                 return
 
-        path = choose_image(self, directory=self.source_folder())
-        if path:
-            self.open_path(path)
+        folder, image = self.source_folder(), self.source_path()
+        paths = choose_to_open(self, image if image and os.path.dirname(os.path.abspath(image)) == folder else folder)
+        if len(paths) == 1:
+            self.open_path(paths[0])
+        elif paths:
+            main_window.open_paths(paths)
 
     def open_path(self, path):
         """Open ``path`` where it belongs: an image in this tab, a dynamic

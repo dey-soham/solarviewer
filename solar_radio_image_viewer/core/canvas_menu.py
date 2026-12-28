@@ -19,6 +19,7 @@ from ..processing.layer_geometry import radec_system
 from ..processing.sky_view import plain_position
 from ..tools.geometry import pixel_at
 from ..tools.roi_stats import CLICK_PX
+from ..ui.messages import toast
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +125,10 @@ class CanvasMenuMixin:
     def _copy(self, text):
         QApplication.clipboard().setText(text)
         lines = text.splitlines()
-        self.show_status_message(f"Copied {len(lines)} values" if len(lines) > 1 else f"Copied {text}")
+        if len(lines) > 1:
+            toast(self, f"{len(lines)} values copied")
+        else:
+            toast(self, "Copied", text)
 
     def _position_at(self, x, y):
         """The coordinates of the place as the axes have them, in plain text,

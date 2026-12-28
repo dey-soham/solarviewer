@@ -23,6 +23,7 @@ from ..ui.background import Cancelled, one_wait, run_in_thread
 from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, show_error
+from ..ui.messages import toast
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
 from ..ui.saving import ask_save_path
 from ..version import __version__
@@ -137,7 +138,7 @@ class SessionsMixin:
             return
         self._session_path = path
         remember_session(path)
-        self.statusBar().showMessage(f"Session saved: {os.path.basename(path)} · {summary(state)}")
+        toast(self, "Session saved", summary(state), path=path)
         if files.notes:
             self.say_unopened([(note, None) for note in files.notes], title="Not everything is in the session")
 

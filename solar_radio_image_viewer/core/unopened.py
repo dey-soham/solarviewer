@@ -224,7 +224,7 @@ class Unopened(Stead):
         """The view, and what is marked on the pane's image: where a step to this
         one puts them."""
         _own_marks(self)
-        self._ruler_start = self._profile_start = self._profile_dialog = None  # (a line that is begun is not of it)
+        self._ruler_start = self._profile_start = None  # (a line that is begun is not of it)
         self._measured_image, view = self.imagename, _view_to(self.pane, opened.path)
         header = self._cached_fits_header or {}
         wcs = self._get_wcs_object(self._cached_fits_flag, header, self._cached_csys, self._cached_summary)

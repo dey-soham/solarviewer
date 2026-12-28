@@ -63,6 +63,7 @@ from ..processing.small_pictures import (
 )
 from ..ui.controls import Switch
 from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED, NOT_ON_SERVER
+from ..ui.messages import toast
 from ..ui.picture_grid import Headings, PictureGrid
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor
 from ..ui.timeline import EPOCH, moment, time_text
@@ -1223,7 +1224,7 @@ class Overview(QWidget):
         apart = len({os.path.dirname(path) for path in paths}) > 1
         names = [os.path.join(os.path.basename(os.path.dirname(path)), os.path.basename(path)) for path in paths]
         QApplication.clipboard().setText("\n".join(names if apart else map(os.path.basename, paths)))
-        self._pane.show_status_message(f"Copied the names of {len(paths):,} image{'' if len(paths) == 1 else 's'}")
+        toast(self._pane, f"Names of {len(paths):,} images copied" if len(paths) > 1 else "Name of the image copied")
 
     # ------------------------------------------------------ in sight, and gone
     def showEvent(self, event):
