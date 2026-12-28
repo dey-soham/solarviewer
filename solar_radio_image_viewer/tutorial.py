@@ -152,7 +152,7 @@ SECTIONS = (
              "and frequency: that is what SolarViewer is for. These pages say how, one thing at a time."),
         Heading("Begin"),
         Bullets((
-            Item("**First steps** shows the main things on the window itself, on seven small cards. What a card asks "
+            Item("**First steps** shows the main things on the window itself, on a few small cards. What a card asks "
                  "for can be done at once. [[main-window]] has all its parts.", "Help > First steps"),
             Item("**Try an example** opens images of a made-up burst, and its spectrum. Nothing has to be "
                  "downloaded.", "Help > Try an example"),
@@ -725,7 +725,8 @@ SECTIONS = (
              "day fetched once opens again offline.", "File > Get data > Solar activity"),
         Bullets((
             "The band has the whole day on one axis of time: the X-rays that the GOES satellites measured, and lanes of "
-            "events. A click marks a time, for all pages; a drag zooms.",
+            "events. A click marks a time, for all pages. Drag over it to see a part of the day, and press `R` for all of "
+            "it.",
             "The line over it says what was on at that time, and leads on from there: to your own image nearest to it, "
             "to Helioviewer, to the data.",
             "**Its place on your image** draws a ring where a flare or an active region was when your image was taken.",

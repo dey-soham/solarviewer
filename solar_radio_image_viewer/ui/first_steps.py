@@ -199,10 +199,10 @@ class WhatYouSee(Step):
 
     def asks(self, now):
         pane = now.pane
-        # (without a beam or a frequency there is no K, without a time no Solar XY)
+        # (what the image does not say enough for ends in a message)
         if pane.tb_btn.current_label() == "Jy/beam" and pane.psf and pane.image_frequency():
             return "Press K: the values are temperatures then"
-        if pane.hpc_btn.current_label() == "RA/Dec" and pane.sun_on_image()[0] is not None:
+        if pane.hpc_btn.current_label() == "RA/Dec" and pane.says_enough_for_solar_xy():
             return "Press Solar XY: the Sun's middle is at 0"
         return ""
 

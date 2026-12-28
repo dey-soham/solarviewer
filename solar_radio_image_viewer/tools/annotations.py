@@ -1117,6 +1117,7 @@ class AnnotationCommandsMixin:
         rectangle, ellipse)."""
         pane = self._annotation_pane()
         if pane is not None:
+            pane.close_overview()  # (it goes on the image)
             pane.set_annotation_tool(tool)
             pane.canvas.setFocus()
 

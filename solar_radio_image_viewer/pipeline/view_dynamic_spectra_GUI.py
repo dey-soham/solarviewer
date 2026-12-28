@@ -731,17 +731,27 @@ class MainWindow(
         if freqs is None:
             said.append(counted(self._channel_count(), "channel"))
         else:
-            low, high = float(np.min(freqs)), float(np.max(freqs))
-            factor, unit = (1000.0, "kHz") if high < 1 else (1.0, "MHz")
-            wide = factor * (high - low) / max(1, len(freqs) - 1)
-            places = 0 if wide >= 0.5 else 1 if wide >= 0.05 else 2
-            low, high = round(low * factor, places), round(high * factor, places)
-            if low == int(low) and high == int(high):
-                places = 0
-            said.append(f"{low:,.{places}f} to {high:,.{places}f} {unit}" if len(freqs) > 1 else f"{low:,.{places}f} {unit}")
+            said.append(self._frequencies(float(np.min(freqs)), float(np.max(freqs)), len(freqs)))
         if self._image_name():
             said.append(self._image_name())
         return ", ".join(said)
+
+    @staticmethod
+    def _frequencies(low, high, channels):
+        """The frequencies (MHz) that so many channels reach over: "20 to 80 MHz", or of
+        a receiver in space "20 kHz to 13.8 MHz"; of one channel its own, "52.53 MHz"."""
+        if 0 < low < 1 <= high and channels > 1:
+            return f"{1000 * low:.4g} kHz to {high:.4g} MHz"
+        factor, unit = (1000.0, "kHz") if high < 1 else (1.0, "MHz")
+        low, high = low * factor, high * factor
+        wide = (high - low) / max(1, channels - 1)
+        places = 0 if wide >= 0.5 else 1 if wide >= 0.05 else 2
+        while channels > 1 and places < 4 and round(low, places) == round(high, places):
+            places += 1
+        low, high = round(low, places), round(high, places)
+        if low == int(low) and high == int(high):
+            places = 0
+        return f"{low:,.{places}f} to {high:,.{places}f} {unit}" if channels > 1 else f"{low:,.{places}f} {unit}"
 
     def _shown_part(self):
         """How much of the file is on the plot, and in what steps."""
@@ -1297,9 +1307,15 @@ class MainWindow(
         )
 
     def _apply_set(self):
-        """Averaging or a sensitivity just set, applied now and not in a
-        moment: what is saved or compared has it, all of it."""
-        for timer, apply in ((self._bin_timer, self._apply_binning), (self._rfi_timer, self._rfi_settings_changed)):
+        """What was just set, and a number still being typed, applied now and not
+        in a moment: what is saved or compared has it, all of it."""
+        field = QtWidgets.QApplication.focusWidget()
+        if field in (self.gammaValue, self.vminEntry, self.vmaxEntry):
+            field.editingFinished.emit()  # (a key like Ctrl+E does not leave the field)
+        for timer, apply in (
+            (self._bin_timer, self._apply_binning), (self._rfi_timer, self._rfi_settings_changed),
+            (self._gamma_timer, self._apply_gamma_change),
+        ):
             if timer.isActive():
                 timer.stop()
                 apply()
@@ -1388,9 +1404,11 @@ class MainWindow(
 
 def main():
     """The command viewds."""
+    from ..crash_handler import look_after
     from ..ui.app import create_app
     from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command
+    from .launch import NAMES
 
     parser = command("Dynamic spectrum viewer: flag, clean, measure and save dynamic spectra")
     parser.add_argument("file", nargs="?", help="A dynamic spectrum to open")
@@ -1399,6 +1417,7 @@ def main():
     app = create_app(args.theme)
     w = MainWindow(theme=theme_manager.current_theme)
     w.show()
+    look_after(w, NAMES["dynamic_spectrum_viewer"])
     close_on_interrupt(w)
     if args.file:
         QTimer.singleShot(0, lambda: w.openFile(args.file))

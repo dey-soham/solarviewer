@@ -63,6 +63,7 @@ from .compare import INSPECTOR_SHOWN
 from .copying import AS_PYTHON
 from .difference import OVER, Difference
 from .file_navigation import what_to_open
+from .image_range import SAME_RANGE_TIP
 from .last_change import deed
 from .places import COMMANDS, DIFFERENCES, LAYOUTS, MENUS, ON_THE_PICTURE, window_keys
 from .pointing import bring_up
@@ -218,7 +219,7 @@ class MenusMixin:
     Host attributes/methods used:
 
     ``_launch_pipeline_tool``, ``_on_theme_changed``, ``_open_preferences_dialog``, ``_shown_state``,
-    ``_pane_to_compare``, ``_show_difference``, ``_show_region_names``, ``full_screen``, ``leave``,
+    ``_pane_to_compare``, ``_say_region_names``, ``_show_difference``, ``_show_region_names``, ``full_screen``, ``leave``,
     ``add_new_tab``, ``annotate_with``, ``annotation_command``, ``choose_regions``, ``choose_session``,
     ``clear_regions``, ``_close_composite``, ``close_current_tab``, ``close_tab``, ``copy_as_python``,
     ``copy_numbers``, ``copy_path``, ``copy_picture``, ``disconnect_remote``, ``export_all_regions``, ``export_casa_region``,
@@ -662,9 +663,7 @@ class MenusMixin:
             self._add(ranges, name, self._with_pane(lambda pane, mode=mode: pane.choose_range(mode)), tip,
                       (IMAGE_NEEDED, ONE_IMAGE_NEEDED), tick=lambda pane, mode=mode: pane._rule_in_use() == mode)
         ranges.addSeparator()
-        self._add(ranges, "same range", **self._pressing("keep_range_switch"),
-                  tip="The next images in the range, the stretch and the colours of this one: they can be compared",
-                  needs=IMAGE_NEEDED)
+        self._add(ranges, "same range", **self._pressing("keep_range_switch"), tip=SAME_RANGE_TIP, needs=IMAGE_NEEDED)
         add("usual look", self._with_pane(lambda pane: pane.reset_display()),
             "The colormap, the stretch, the gamma and the range that are usual for this kind of image", (IMAGE_NEEDED, ONE_IMAGE_NEEDED))
 
@@ -780,6 +779,7 @@ class MenusMixin:
             menu, "region names", REGION_NAMES,
             "Write the names of the regions beside them where there are several, here and in figures")
         self.region_names_action.toggled.connect(self._show_region_names)
+        self.region_names_action.triggered.connect(self._say_region_names)
         add("load regions", self.choose_regions, "Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image",
             IMAGE_NEEDED)
         menu.addSeparator()

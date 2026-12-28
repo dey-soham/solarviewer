@@ -12,9 +12,10 @@ from PyQt5.QtWidgets import QButtonGroup, QLabel, QPushButton, QVBoxLayout
 from ..solar_context.realtime_data import SolarWindData, storm_words
 from ..ui.download_parts import abandon
 from ..ui.styles import SPACE_L, SPACE_S
+from ..ui.value_rows import true_minus
 from ..ui.widgets import segmented
 from .day_events import flare_size, list_row
-from .indices_view import kp_text, storm_tone, true_minus
+from .indices_view import kp_text, storm_tone
 from .large_view import FullImageViewer
 from .radio_spectra_tab import NOT_FETCHED, hhmm
 from .widgets import EventTable, source_note

@@ -1,6 +1,8 @@
 """
 The UTC day the solar activity window is about: which part of it is on screen,
-the cursor, and the time column every time-aligned view shares.
+the cursor, and the time column every time-aligned view shares. The part is
+zoomed and moved over each of them as every plot of the program is
+(ui/plot_moves.py), and all the others go along.
 """
 
 import math
@@ -8,20 +10,31 @@ from datetime import datetime, time, timedelta
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
-from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
+from PyQt5.QtWidgets import QMenu, QToolTip, QWidget
 
+from ..dialogs.form import readable_number
+from ..ui.painted_plot import paint_part, paint_pointer, paint_reading
+from ..ui.plot_moves import AxisMoves, within
+from ..ui.plot_window import ZOOM_KEYS, add_moves, how_to_go_about
 from ..ui.styles import FONT_CAPTION, RADIUS_S, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
-from .day_events import clock, flare_size
+from ..ui.value_rows import true_minus
+from .day_events import clock, flare_class, flare_size
 
 
 class DayAxis(QObject):
-    """The day on screen. Hours are floats from 00:00 UTC of ``day``, 0 to 24."""
+    """The day on screen. Hours are floats from 00:00 UTC of ``day``, 0 to 24.
+
+    A widget that shows it is given to :meth:`shown_on`. It has ``clicked(point)`` then, for
+    a click on its column (what that returns takes it back, if it was the first of a
+    double-click), and ``menu_at(point)`` for one with the right button anywhere on it."""
 
     window_changed = pyqtSignal()
     cursor_changed = pyqtSignal()
     cursor_set = pyqtSignal()  # someone chose where it goes, even where it is
     chosen_changed = pyqtSignal()
     column_changed = pyqtSignal()
+    ALL = "Whole day"  # what the whole of it is called
+    HAS_KEYS = True  # (see take_key)
     MIN_SPAN = 0.5
     LAST_MINUTE = 1439 / 60  # the cursor stays in the day: 24:00 is the next one's
 
@@ -29,8 +42,16 @@ class DayAxis(QObject):
         super().__init__(parent)
         self.day, self.cursor = None, None  # date; hours or None
         self.chosen = None  # from when to when the event was that is chosen, in hours
-        self.start, self.end = 0.0, 24.0  # the part of the day shown
+        self.first, self.last = 0.0, 24.0
+        self.start, self.end = self.first, self.last  # the part of the day shown
         self._left, self._right = 0, 1  # the time column, in window coordinates
+        self._take_back = None  # what makes the click before undone
+        self.moves = AxisMoves(self, self)
+        self.moves.begin()
+        self.window_changed.connect(self.moves.follow)
+        self.moves.clicked.connect(self._clicked)
+        self.moves.unclicked.connect(self._unclicked)
+        self.moves.menuRequested.connect(lambda point, widget: widget.menu_at(point))
 
     def set_day(self, day):
         """Keeps window and cursor: stepping days compares the same clock time."""
@@ -39,21 +60,93 @@ class DayAxis(QObject):
         self.cursor_changed.emit()
 
     def set_window(self, start, end):
-        start, end = min(start, end), max(start, end)
-        if end - start < self.MIN_SPAN:
-            middle = (start + end) / 2
-            start, end = middle - self.MIN_SPAN / 2, middle + self.MIN_SPAN / 2
-        if start < 0.0:
-            start, end = 0.0, end - start
-        if end > 24.0:
-            start, end = start - (end - 24.0), 24.0
-        start, end = max(start, 0.0), min(end, 24.0)
+        """Show the part from ``start`` to ``end``: ``MIN_SPAN`` at least, and in the day."""
+        start, end = within((self.first, self.last), sorted((start, end)), self.MIN_SPAN)
         if (start, end) != (self.start, self.end):
             self.start, self.end = start, end
             self.window_changed.emit()
 
     def whole_day(self):
-        self.set_window(0.0, 24.0)
+        self.set_window(self.first, self.last)
+
+    # What moves it (ui/plot_moves.py)
+
+    look_at = set_window
+
+    @property
+    def whole(self):
+        return self.first, self.last
+
+    @property
+    def view(self):
+        return self.start, self.end
+
+    @property
+    def least(self):
+        return self.MIN_SPAN
+
+    def shown_on(self, widget, ground, double=True):
+        """``ground()``: the QRectF of its column on ``widget``. ``double``: whether a
+        double-click goes closer, or is the widget's own matter."""
+        self.moves.listen(widget, ground, lambda x: self.hours_at(x, widget), painted=True, double=double)
+
+    def show_menu(self, widget, point, menu=None):
+        """The menu of a place on ``widget``: what the ``menu`` has already, and the zoom."""
+        menu = menu or QMenu(widget)
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        if menu.actions():
+            menu.addSeparator()
+        add_moves(menu, self.moves, keys=self.HAS_KEYS, whole=self.ALL)
+        menu.popup(widget.mapToGlobal(point))
+
+    def paint_told(self, widget, painter, palette, told, pointer, top, bottom):
+        """What a curve on ``widget`` says at the ``pointer``, with a line from ``top`` to
+        ``bottom``: ``told`` is (the hours that it is of, the words for that, where on the
+        widget its point is and the colour of that, or None)."""
+        hours, words, point = told
+        x = self.x_of(hours, widget)
+        paint_pointer(painter, palette, x, top, bottom)
+        if point is not None:
+            painter.setPen(QPen(QColor(palette["window"]), 1.5))
+            painter.setBrush(QColor(point[1]))
+            painter.drawEllipse(QPointF(x, point[0]), DOT, DOT)
+        painter.setFont(text_font(FONT_CAPTION))
+        said = " · ".join(filter(None, (f"{self.time_text(hours)} UTC", words)))
+        paint_reading(widget, painter, palette, [said], x, pointer.y())
+
+    def time_text(self, hours):
+        return clock(min(hours, self.LAST_MINUTE))
+
+    def _clicked(self, point, widget):
+        self._take_back = widget.clicked(point)
+
+    def _unclicked(self):
+        """The view stays, even if what is marked again is not in it."""
+        if self._take_back is not None:
+            view = self.view
+            self._take_back()
+            self.moves.along(*view)
+
+    def mark_at(self, x, widget):
+        """The time at the column ``x`` of ``widget`` is marked. Returns what takes that back."""
+        before = self.cursor
+        self.set_cursor(self.hours_at(x, widget))
+        return lambda: self.set_cursor(before)
+
+    def take_key(self, event):
+        """Left or Right: the cursor a minute along; and the keys that zoom every plot.
+        False for any other key."""
+        does = ZOOM_KEYS.get(event.key())
+        if does is not None and not event.modifiers() & ~(Qt.ShiftModifier | Qt.KeypadModifier):
+            getattr(self.moves, does)()
+            return True
+        if event.modifiers() & ~Qt.KeypadModifier or event.key() not in (Qt.Key_Left, Qt.Key_Right):
+            return False
+        step = -1 if event.key() == Qt.Key_Left else 1
+        here = self.cursor if self.cursor is not None else (self.start + self.end) / 2
+        # From the minute on show, to a whole one, as the tables give them
+        self.set_cursor((round(here * 60) + step) / 60)
+        return True
 
     def set_cursor(self, hours, by_reader=True):
         """``None`` clears it. Outside a zoom it brings the zoom along, as
@@ -79,23 +172,15 @@ class DayAxis(QObject):
             self.chosen_changed.emit()
 
     def _reveal(self, hours):
-        """A step past the edge pans by the step, a jump centres on ``hours``."""
+        """A step past the edge pans by the step; a jump centres on ``hours``, and there is
+        a way back from it."""
         span = self.end - self.start
         shift = hours - self.end if hours > self.end else hours - self.start if hours < self.start else 0
         if abs(shift) > span / 2:
             shift = hours - (self.start + self.end) / 2
-        if shift:
             self.set_window(self.start + shift, self.end + shift)
-
-    def arrow_key(self, event):
-        """Left or Right: the cursor a minute along. False for any other key."""
-        if event.modifiers() != Qt.NoModifier or event.key() not in (Qt.Key_Left, Qt.Key_Right):
-            return False
-        step = -1 if event.key() == Qt.Key_Left else 1
-        here = self.cursor if self.cursor is not None else (self.start + self.end) / 2
-        # From the minute on show, to a whole one, as the tables give them
-        self.set_cursor((round(here * 60) + step) / 60)
-        return True
+        elif shift:
+            self.moves.along(self.start + shift, self.end + shift)
 
     def set_column(self, left, right):
         """Called by ``DayBand`` only: the band owns the time column."""
@@ -105,9 +190,19 @@ class DayAxis(QObject):
 
     def x_of(self, hours, widget):
         """Where ``hours`` falls, in ``widget``'s own x."""
-        offset = widget.mapTo(widget.window(), QPoint(0, 0)).x()
-        span = (self._right - self._left) / (self.end - self.start)
-        return self._left - offset + (hours - self.start) * span
+        return self.across(widget)(hours)
+
+    def across(self, widget):
+        """``x_of`` for many hours, on that ``widget``."""
+        left = self._left - widget.mapTo(widget.window(), QPoint(0, 0)).x()
+        per_hour, start = (self._right - self._left) / (self.end - self.start), self.start
+        return lambda hours: left + (hours - start) * per_hour
+
+    def in_view(self, step, count):
+        """The numbers of the values in view, and of the one beside them at either end, of
+        ``count`` that are ``step`` minutes apart from 00:00 on."""
+        first, last = (hours * 60 / step for hours in self.view)
+        return range(max(math.floor(first) - 1, 0), min(math.ceil(last) + 2, count))
 
     def hours_at(self, x, widget):
         """The inverse of ``x_of``."""
@@ -140,7 +235,7 @@ LANE_NAMES = {
     "Radio": "Radio bursts",
     "CME": "CMEs, km/s",  # (the unit of its labels, once for them all)
 }
-HINT = "Click to mark a time. Drag to zoom, double-click for the whole day."
+HINT = "Click to mark a time. {}."  # and how it is zoomed
 EVENT_HINT = "Click for more of it. Right-click for what there is to do with it."
 IMAGE_TIP = "Your image, {}. Click to go to its time"
 MARK = 4  # half the width of the open image's mark on the ruler
@@ -150,6 +245,9 @@ EDGE_INSET = 14  # how far it reaches past the column, short of the day map
 PROTON_LOW, PROTON_HIGH = -1, 5  # log10 pfu of the lane: fixed, so that days compare
 S1_PFU = 10.0
 PROTONS_NAME = "Protons ≥10 MeV"
+PROTONS_TIP = "The flux of protons of 10 MeV and more. S1 is 10 pfu."
+DOT = 3.0  # the radius of the point on the curve that the pointer is at
+ALONE = 1.5  # that of a value with none known beside it
 
 
 def paint_tag(painter, palette, box):
@@ -175,6 +273,28 @@ def _has_flux(value):
     return value is not None and value > 0
 
 
+def decades_of(fluxes):
+    """The powers of ten that the scale of a curve of ``fluxes`` goes from and to, two of
+    them at least; None if there are none."""
+    known = list(fluxes)
+    if not known:
+        return None
+    low = math.floor(math.log10(min(known)))
+    return low, max(math.ceil(math.log10(max(known))), low + 2)
+
+
+def goes_text(flux):
+    """An X-ray flux, and the class of a flare with it."""
+    return f"{true_minus(readable_number(flux, 3))} W/m² · {flare_class(flux)}"
+
+
+def pfu_text(flux):
+    """A flux of protons, or that none is known."""
+    if flux is None:
+        return "no data"
+    return f"{flux:.0f} pfu" if flux >= 100 else f"{flux:.3g} pfu"
+
+
 def goes_reach(flux):
     """``Curve 16:24–24:00`` of a day's flux missing half an hour or more at an
     end, "" otherwise: an eclipse's hole in the middle explains itself."""
@@ -183,6 +303,26 @@ def goes_reach(flux):
         return ""
     first, last = known[0], known[-1] + 1
     return "" if first < 30 and last > 1410 else f"Curve {clock(first / 60)}–{clock(last / 60)}"
+
+
+def draw_curve(painter, points):
+    """A line through the ``points`` (None: nothing is known there, and it breaks). One
+    that no other is beside would be none, and is a dot."""
+    run = []
+    for point in (*points, None):
+        if point is not None:
+            run.append(point)
+            continue
+        if len(run) == 1:
+            pen = painter.pen()
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(pen.color())
+            painter.drawEllipse(run[0], ALONE, ALONE)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+        elif run:
+            painter.drawPolyline(QPolygonF(run))
+        run = []
 
 
 class KeptPicture:
@@ -234,14 +374,14 @@ class DayBand(QWidget):
         self._image = None  # when the open image was taken, in hours
         self._images = None  # and the first and the last of its folder
         self.flux = None  # one value per minute, None in a gap
+        self._decades = None  # the powers of ten that its scale goes from and to
         self.goes_text = ""  # what the GOES lane says while it has no curve
         self.protons = None  # the day's proton record, see day_records.fetch_protons
         self.protons_text = ""  # what the proton lane says while it has no curve
         self._goes_height = self.GOES
         self._goes_curve, self._proton_curve = KeptPicture(), KeptPicture()
-        self._press = None  # the x a drag started from
-        self._drag = None
-        self._before_click = None  # (the cursor the click before just replaced,)
+        self._pointer = None  # where on it that is, while it is over it
+        self.axis.shown_on(self, self._column)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
         self.setAccessibleName("Day band")
@@ -296,7 +436,7 @@ class DayBand(QWidget):
             self.update()
 
     def set_flux(self, flux):
-        self.flux, self.goes_text = flux, ""
+        self.flux, self.goes_text, self._decades = flux, "", decades_of(filter(_has_flux, flux))
         self.update()
 
     def set_goes_text(self, text):
@@ -362,6 +502,11 @@ class DayBand(QWidget):
     def _in_column(self, x):
         return self.axis.x_of(self.axis.start, self) - 1 <= x <= self.axis.x_of(self.axis.end, self) + 1
 
+    def _column(self):
+        """The lanes with the ruler over them, all that has a time."""
+        left, right = self.axis.x_of(self.axis.start, self), self.axis.x_of(self.axis.end, self)
+        return QRectF(left, 0, right - left, self.height())
+
     # Painting
 
     def paintEvent(self, event):
@@ -381,7 +526,13 @@ class DayBand(QWidget):
             y += self.LANE + 2
         self._paint_protons(painter, palette, y, left, right)
         self._paint_cursor(painter, palette, left, right, bottom)
-        self._paint_drag(painter, palette, left, right, bottom)
+        part = self.axis.moves.part_on(self)
+        if part is not None:
+            box = QRectF(left, self.RULER - 2, right - left, bottom - self.RULER + 2)
+            paint_part(painter, palette, box, *(self.axis.x_of(hours, self) for hours in part))
+        told = self.told_at(self._pointer) if part is None and self._pointer is not None else None
+        if told is not None:
+            self.axis.paint_told(self, painter, palette, told, self._pointer, self.RULER - 2, bottom)
         painter.end()
 
     def _paint_ruler(self, painter, palette, left, right, bottom):
@@ -475,14 +626,12 @@ class DayBand(QWidget):
         if self.flux is None:
             self._paint_message(painter, palette, area, self.goes_text)
             return
-        known = [v for v in self.flux if _has_flux(v)]
-        if not known:
+        if self._decades is None:
             self._paint_message(painter, palette, area, "No GOES data for this date")
             return
         self._say_goes_reach(painter, area)
-        low = math.floor(math.log10(min(known)))
-        high = max(math.ceil(math.log10(max(known))), low + 2)
-        y_of = lambda value: top + height - 1 - (math.log10(value) - low) / (high - low) * (height - 2)
+        low, high = self._decades
+        y_of = self._height_of
 
         painter.setFont(text_font(FONT_CAPTION))
         room = height / (high - low) >= 11
@@ -498,17 +647,18 @@ class DayBand(QWidget):
         def curve(painter):
             painter.setClipRect(area)
             painter.setPen(QPen(QColor(GOES_COLOUR), 1.2))
-            run = []
-            for minute, value in enumerate(self.flux):
-                if _has_flux(value):
-                    run.append(QPointF(self.axis.x_of(minute / 60, self), y_of(value)))
-                elif run:
-                    painter.drawPolyline(QPolygonF(run))
-                    run = []
-            if run:
-                painter.drawPolyline(QPolygonF(run))
+            across = self.axis.across(self)
+            draw_curve(painter, (
+                QPointF(across(minute / 60), y_of(self.flux[minute])) if _has_flux(self.flux[minute]) else None
+                for minute in self.axis.in_view(1, len(self.flux))
+            ))
 
         self._goes_curve.paint(painter, self, (area, self.axis.start, self.axis.end, self.flux), curve)
+
+    def _height_of(self, flux):
+        """Where in the lane of GOES that is."""
+        low, high = self._decades
+        return self.RULER + self._goes_height - 1 - (math.log10(flux) - low) / (high - low) * (self._goes_height - 2)
 
     def _paint_lane(self, painter, palette, name, y, left, right):
         height = self.LANE
@@ -594,9 +744,7 @@ class DayBand(QWidget):
     def _proton_label(self):
         """The lane's name, or with a cursor on the lane its reading."""
         flux = self.proton_flux(self.axis.cursor) if self.axis.cursor is not None else None
-        if flux is None:
-            return PROTONS_NAME
-        return f"≥10 MeV {flux:.0f} pfu" if flux >= 100 else f"≥10 MeV {flux:.3g} pfu"
+        return PROTONS_NAME if flux is None else f"≥10 MeV {pfu_text(flux)}"
 
     def _paint_protons(self, painter, palette, y, left, right):
         """One thin curve on a fixed log scale, with S1 marked: flat and low
@@ -619,8 +767,8 @@ class DayBand(QWidget):
         painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QRectF(left - 18, s1 - 7, 18 - SCALE_INSET, 14), Qt.AlignRight | Qt.AlignVCenter, "S1")
 
-        step = self.protons["step"] / 60
-        origin, per_hour = self.axis.x_of(0, self), (right - left) / (self.axis.end - self.axis.start)
+        step, across = self.protons["step"] / 60, self.axis.across(self)
+        wide = max(across(step) - across(0), 1.0)
 
         def curve(painter):
             painter.setClipRect(area)
@@ -628,21 +776,15 @@ class DayBand(QWidget):
             over.setFillRule(Qt.WindingFill)
             for index, flux in enumerate(self.protons["values"]):
                 if flux is not None and flux >= S1_PFU:
-                    x = origin + index * step * per_hour
-                    over.addRect(QRectF(x, y_of(flux), max(step * per_hour, 1.0), y + height - 1 - y_of(flux)))
+                    over.addRect(QRectF(across(index * step), y_of(flux), wide, y + height - 1 - y_of(flux)))
             shade = QColor(palette["warning"])
             shade.setAlpha(110)
             painter.fillPath(over, shade)
             painter.setPen(QPen(QColor(palette["text_3"]), 1))
-            run = []
-            for index, flux in enumerate(self.protons["values"]):
-                if flux is not None:
-                    run.append(QPointF(origin + index * step * per_hour, y_of(flux)))
-                elif run:
-                    painter.drawPolyline(QPolygonF(run))
-                    run = []
-            if run:
-                painter.drawPolyline(QPolygonF(run))
+            draw_curve(painter, (
+                QPointF(across(index * step), y_of(flux)) if flux is not None else None
+                for index, flux in enumerate(self.protons["values"])
+            ))
 
         self._proton_curve.paint(painter, self, (area, self.axis.start, self.axis.end, self.protons), curve)
         known = [(index, flux) for index, flux in enumerate(self.protons["values"]) if flux is not None]
@@ -650,7 +792,7 @@ class DayBand(QWidget):
         if peak is not None and peak[1] >= S1_PFU:
             painter.save()
             painter.setClipRect(area)
-            self._paint_proton_peak(painter, palette, peak, origin + peak[0] * step * per_hour, y, height, right)
+            self._paint_proton_peak(painter, palette, peak, across(peak[0] * step), y, height, right)
             painter.restore()
 
     def _paint_proton_peak(self, painter, palette, peak, x, y, height, right):
@@ -663,15 +805,13 @@ class DayBand(QWidget):
         painter.setPen(QColor(palette["warning"] if level < 3 else palette["error"]))
         painter.drawText(box, Qt.AlignCenter, text)
 
-    def _proton_tip(self, x):
-        record, hours = self.protons, self.axis.hours_at(x, self)
+    def _proton_tip(self):
+        """What the lane is. (What it has there stands beside the pointer.)"""
+        record = self.protons
         if record is None:
             return self.protons_text
-        flux = self.proton_flux(hours)
-        reading = "No value" if flux is None else f"{flux:.3g} pfu"
         return (
-            f"{clock(hours)} UTC: {reading} at ≥10 MeV. S1 is 10 pfu.\n"
-            f"{record['satellite']}, {record['source']}."
+            f"{PROTONS_TIP}\n{record['satellite']}, {record['source']}."
             + (f"\n{record['note']}." if record.get("note") else "")
         )
 
@@ -721,69 +861,69 @@ class DayBand(QWidget):
         text = box.adjusted(EDGE_ARROW, 0, 0, 0) if before else box.adjusted(0, 0, -EDGE_ARROW, 0)
         painter.drawText(text, Qt.AlignCenter, self.axis.cursor_text())
 
-    def _paint_drag(self, painter, palette, left, right, bottom):
-        if self._drag is None:
-            return
-        x0, x1 = sorted((max(left, min(right, self._press)), max(left, min(right, self._drag))))
-        colour = QColor(palette["accent_text"])
-        colour.setAlpha(60)
-        painter.fillRect(QRectF(x0, self.RULER - 2, x1 - x0, bottom - self.RULER + 2), colour)
+    def told_at(self, pos):
+        """What the curve under ``pos`` says (DayAxis.paint_told), None where there is none."""
+        if not self._in_column(pos.x()):
+            return None
+        hours = min(max(self.axis.hours_at(pos.x(), self), 0.0), self.axis.LAST_MINUTE)
+        protons = self.height() - 2 - self.PROTONS
+        if self.RULER <= pos.y() < self.RULER + self._goes_height and self._decades is not None:
+            minute = round(hours * 60)
+            flux = self.flux[minute]
+            if not _has_flux(flux):
+                return minute / 60, "no data", None
+            return minute / 60, goes_text(flux), (self._height_of(flux), GOES_COLOUR)
+        if protons <= pos.y() < protons + self.PROTONS and self.protons is not None:
+            return hours, pfu_text(self.proton_flux(hours)), None
+        return None
 
     # Pointer and keys
 
-    def mousePressEvent(self, event):
-        self._before_click = None  # a press starts a click of its own
+    def _on_edge_marker(self, pos):
         edge = self._edge_marker()
-        if event.button() == Qt.LeftButton and edge is not None and edge.contains(QPointF(event.pos())):
-            self.axis.set_cursor(self.axis.cursor)
-        elif event.button() == Qt.LeftButton and self._in_column(event.x()):
-            self._press = event.x()
+        return edge is not None and edge.contains(QPointF(pos))
+
+    def mousePressEvent(self, event):
         super().mousePressEvent(event)
+        if event.button() == Qt.LeftButton and self._on_edge_marker(event.pos()):
+            self.axis.moves.cancel()  # (none begins there, nor a click)
+            self.axis.set_cursor(self.axis.cursor)
+
+    def clicked(self, point):
+        """(DayAxis)"""
+        event = self._event_at(point)
+        if event is not None:
+            self.event_pressed.emit(event)
+        elif self._on_image_mark(point):
+            self.image_pressed.emit()
+        else:
+            return self.axis.mark_at(point.x(), self)
+
+    def menu_at(self, point):
+        """(DayAxis)"""
+        event = self._event_at(point)
+        if event is not None:
+            self.menu_asked.emit(event, self.mapToGlobal(point))
+        else:
+            self.axis.show_menu(self, point)
 
     def mouseMoveEvent(self, event):
-        edge = self._edge_marker()
-        if edge is not None and edge.contains(QPointF(event.pos())):
-            self.setCursor(Qt.PointingHandCursor)
-        else:
-            self.unsetCursor()
-        if self._press is not None and abs(event.x() - self._press) >= QApplication.startDragDistance():
-            self._drag = event.x()
-            self.update()
         super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event):
-        press, drag = self._press, self._drag
-        self._press = self._drag = None
-        if press is None:
-            return
-        event_there = self._event_at(event.pos()) if drag is None else None
-        if event_there is not None:
-            self.event_pressed.emit(event_there)
-        elif drag is None and self._on_image_mark(event.pos()):
-            self.image_pressed.emit()
-        elif drag is None:
-            self._before_click = (self.axis.cursor,)
-            self.axis.set_cursor(self.axis.hours_at(press, self))
-        else:
-            self.axis.set_window(self.axis.hours_at(press, self), self.axis.hours_at(drag, self))
+        self._pointer = event.pos()
+        if not event.buttons():
+            if self._on_edge_marker(event.pos()):
+                self.setCursor(Qt.PointingHandCursor)
+            else:
+                self.unsetCursor()
         self.update()
 
-    def mouseDoubleClickEvent(self, event):
-        self._press = self._drag = None
-        self.axis.whole_day()
-        before, self._before_click = self._before_click, None
-        if before and event.button() == Qt.LeftButton and self._in_column(event.x()):
-            self.axis.set_cursor(before[0])  # the pair's first click was not meant as one
-
-    def cancel_drag(self):
-        """Forget a drag under way; True if there was one."""
-        dragging = self._drag is not None
-        self._press = self._drag = None
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self._pointer = None
         self.update()
-        return dragging
 
     def keyPressEvent(self, event):
-        if not self.axis.arrow_key(event):
+        if not self.axis.take_key(event):
             super().keyPressEvent(event)
 
     def focusInEvent(self, event):
@@ -793,11 +933,6 @@ class DayBand(QWidget):
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
         self.update()
-
-    def contextMenuEvent(self, event):
-        row = self._event_at(event.pos())
-        if row is not None:
-            self.menu_asked.emit(row, event.globalPos())
 
     def _item_at(self, pos):
         """The item of a lane at ``pos``: of several there the shortest, which
@@ -823,8 +958,7 @@ class DayBand(QWidget):
         return None if item is None else item[5]
 
     def _tip_at(self, pos):
-        edge = self._edge_marker()
-        if edge is not None and edge.contains(QPointF(pos)):
+        if self._on_edge_marker(pos):
             return EDGE_TIP
         item = self._item_at(pos)
         if item is not None:
@@ -833,8 +967,8 @@ class DayBand(QWidget):
             return IMAGE_TIP.format(clock(self._image))
         protons = self.height() - 2 - self.PROTONS
         if protons <= pos.y() < protons + self.PROTONS and self._in_column(pos.x()):
-            return self._proton_tip(pos.x())
-        return HINT if self._in_column(pos.x()) else ""
+            return self._proton_tip()
+        return HINT.format(how_to_go_about(self.axis.moves)) if self._in_column(pos.x()) else ""
 
     def event(self, event):
         if event.type() == QEvent.ToolTip:

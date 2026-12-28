@@ -3,8 +3,8 @@ The time band of Images of the Sun (Helioviewer), its seekbar: the frames of a l
 marks on a UTC ruler, each at the time the archive observed it; the radio
 image's time beside them; the flares of the range under them; and a cursor
 on the frame shown. Clicks and keys choose frames, playback glides the
-cursor along, and the band is zoomed by dragging, as Solar Activity's day
-band is.
+cursor along, and the band is zoomed and moved as Solar Activity's day
+band is, and every plot.
 
 ``HelioAxis`` is Solar Activity's ``DayAxis`` freed from the day: hours still
 count from 00:00 UTC of the day the range starts on, but run past 24 when the
@@ -19,11 +19,13 @@ from datetime import datetime, time, timedelta, timezone
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QThread, QTimer, QVariantAnimation, pyqtSignal
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
-from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
+from PyQt5.QtWidgets import QToolTip, QWidget
 
 from . import helioviewer_api as hv
 from .helioviewer_data import FAILED, LOADING, READY
 from .noaa_events.day_axis import EDGE_ARROW, EDGE_INSET, EDGE_TIP, GUTTER, LINK_INSET, DayAxis, flare_size, paint_tag
+from .ui.painted_plot import paint_part
+from .ui.plot_window import how_to_go_about
 from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
 from .ui.time_ruler import clock, tick_step
 from .ui.widgets import link_button
@@ -35,7 +37,7 @@ MARK = 5  # px, a frame's dot
 CURRENT = 7  # px, the dot of the frame shown
 DENSE_PX = 6  # px per frame; with less room the marks become one bar
 END_ROOM = SPACE_L  # px after the column, for the last time written over it
-HINT = "Click to show the nearest image. Drag to zoom in, double-click for the whole range."
+HINT = "Click to show the nearest image. {}."  # and how it is zoomed
 NO_FLARES = "No flares listed for this range"
 YOUR_IMAGE = "Radio image"  # the label of a mark that is the open image's time
 
@@ -62,13 +64,14 @@ class HelioAxis(DayAxis):
     into the next day, and down to ten minutes. ``first`` and ``last`` are the
     range's edges in hours from 00:00 UTC of ``day``."""
 
+    ALL = "Whole range"
+    HAS_KEYS = False  # (those that zoom are the picture's there)
     MIN_SPAN = 10 / 60
     MAX_SPAN = 48.0
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.day = datetime.now(timezone.utc).date()  # until a range is set
-        self.first, self.last = 0.0, 24.0
 
     def set_range(self, start, end):
         """The range the band covers: ``day`` is its first day, and the window
@@ -98,28 +101,6 @@ class HelioAxis(DayAxis):
     def datetime_of(self, hours):
         return datetime.combine(self.day, time()) + timedelta(hours=hours)
 
-    def set_window(self, start, end):
-        """The part of the range shown: at least ten minutes, within the range."""
-        start, end = min(start, end), max(start, end)
-        span = min(max(end - start, self.MIN_SPAN), self.MAX_SPAN, self.last - self.first)
-        if span != end - start:
-            middle = (start + end) / 2
-            start, end = middle - span / 2, middle + span / 2
-        if start < self.first:
-            start, end = self.first, self.first + span
-        if end > self.last:
-            start, end = self.last - span, self.last
-        if (start, end) != (self.start, self.end):
-            self.start, self.end = start, end
-            self.window_changed.emit()
-
-    def whole_range(self):
-        self.set_window(self.first, self.last)
-
-    def whole_day(self):
-        """What a double-click on a day band asks for: here, the whole range."""
-        self.whole_range()
-
     @property
     def zoomed(self):
         return self.end - self.start < self.last - self.first - 1e-9
@@ -145,6 +126,9 @@ class HelioAxis(DayAxis):
 
     def cursor_text(self):
         return "" if self.cursor is None else clock(self.cursor)
+
+    def time_text(self, hours):
+        return clock(hours)[:5]
 
 
 def frame_tip(frame, original=None):
@@ -222,18 +206,16 @@ class FrameBand(QWidget):
         self.flares = []  # (start, peak, end, label, tip) datetimes
         self._events = None  # the event rows once fetched; None before, or after a failure
         self._events_note = ""  # what the flare lane says of them, or in their place
-        self._compact = False
-        self._press = None  # the x a drag started from
-        self._drag = None
-        self._before_click = None  # (the frame the click before just replaced,)
+        self._pointer = None  # where on it that is, while it is over it
         self._peak_step = None  # (frame index, peak hours): the last flare stepped to
         self._glide = QVariantAnimation(self)
         self._glide.valueChanged.connect(lambda value: self.axis.move_cursor(value))
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
         self.setAccessibleName("Images through time")
-        self.whole_range_button = link_button("Whole range", self.axis.whole_range, self)
-        self.whole_range_button.setToolTip("Back to the whole range (double-click the band, or Esc)")
+        self.axis.shown_on(self, self._column)
+        self.whole_range_button = link_button(HelioAxis.ALL, self.axis.whole_day, self)
+        self.whole_range_button.setToolTip("Back to the whole range (Esc)")
         self.whole_range_button.hide()
         self.axis.window_changed.connect(self._place_button)
         for signal in (self.axis.window_changed, self.axis.cursor_changed):
@@ -251,7 +233,7 @@ class FrameBand(QWidget):
         names = ["Images"]
         if self.mark is not None:
             names.append(self._mark_name())
-        if (self._events is not None or self._events_note) and not self._compact:
+        if self._events is not None or self._events_note:
             names.append("X-ray")
         return names
 
@@ -263,12 +245,6 @@ class FrameBand(QWidget):
     def _set_height(self):
         self.setFixedHeight(self.RULER + len(self.lanes()) * (self.LANE + 2) + 2)
         self.update()
-
-    def set_compact(self, compact):
-        """A narrow window does without the flare lane."""
-        if compact != self._compact:
-            self._compact = compact
-            self._set_height()
 
     def set_range(self, start, end):
         """The range to show, padded a little at each end; frames keep their places."""
@@ -479,6 +455,11 @@ class FrameBand(QWidget):
     def _in_column(self, x):
         return self.axis.x_of(self.axis.start, self) - 1 <= x <= self.axis.x_of(self.axis.end, self) + 1
 
+    def _column(self):
+        """The lanes with the ruler over them, all that has a time."""
+        left, right = self.axis.x_of(self.axis.start, self), self.axis.x_of(self.axis.end, self)
+        return QRectF(left, 0, right - left, self.height())
+
     def _visible(self):
         """The indices of the frames inside the window, in order."""
         start, end = self.axis.start, self.axis.end
@@ -517,7 +498,10 @@ class FrameBand(QWidget):
             painter.restore()
             y += self.LANE + 2
         self._paint_cursor(painter, palette, left, right, bottom)
-        self._paint_drag(painter, palette, left, right, bottom)
+        part = self.axis.moves.part_on(self)
+        if part is not None:
+            box = QRectF(left, self.RULER - 2, right - left, bottom - self.RULER + 2)
+            paint_part(painter, palette, box, *(self.axis.x_of(hours, self) for hours in part))
         painter.end()
 
     def _tick_label(self, hour):
@@ -765,63 +749,44 @@ class FrameBand(QWidget):
         text = box.adjusted(EDGE_ARROW, 0, 0, 0) if before else box.adjusted(0, 0, -EDGE_ARROW, 0)
         painter.drawText(text, Qt.AlignCenter, self._cursor_label())
 
-    def _paint_drag(self, painter, palette, left, right, bottom):
-        if self._drag is None:
-            return
-        x0, x1 = sorted((max(left, min(right, self._press)), max(left, min(right, self._drag))))
-        colour = QColor(palette["accent_text"])
-        colour.setAlpha(60)
-        painter.fillRect(QRectF(x0, self.RULER - 2, x1 - x0, bottom - self.RULER + 2), colour)
-
     # Pointer and keys
 
-    def mousePressEvent(self, event):
-        self._before_click = None  # a press starts a click of its own
+    def _on_edge_marker(self, pos):
         edge = self._edge_marker()
-        if event.button() == Qt.LeftButton and edge is not None and edge.contains(QPointF(event.pos())):
-            self.axis.set_cursor(self.axis.cursor)
-        elif event.button() == Qt.LeftButton and self._in_column(event.x()):
-            self._press = event.x()
+        return edge is not None and edge.contains(QPointF(pos))
+
+    def mousePressEvent(self, event):
         super().mousePressEvent(event)
+        if event.button() == Qt.LeftButton and self._on_edge_marker(event.pos()):
+            self.axis.moves.cancel()  # (none begins there, nor a click)
+            self.axis.set_cursor(self.axis.cursor)
 
     def mouseMoveEvent(self, event):
-        edge = self._edge_marker()
-        if edge is not None and edge.contains(QPointF(event.pos())):
-            self.setCursor(Qt.PointingHandCursor)
-        else:
-            self.unsetCursor()
-        if self._press is not None and abs(event.x() - self._press) >= QApplication.startDragDistance():
-            self._drag = event.x()
-            self.update()
         super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event):
-        press, drag = self._press, self._drag
-        self._press = self._drag = None
-        if press is None:
-            return
-        if drag is None:
-            self._before_click = (self.current,)
-            index = self.nearest(self.axis.hours_at(press, self))
-            if index is not None:
-                self._choose(index)
-        else:
-            self.axis.set_window(self.axis.hours_at(press, self), self.axis.hours_at(drag, self))
+        self._pointer = event.pos()
+        if not event.buttons():
+            if self._on_edge_marker(event.pos()):
+                self.setCursor(Qt.PointingHandCursor)
+            else:
+                self.unsetCursor()
         self.update()
 
-    def mouseDoubleClickEvent(self, event):
-        self._press = self._drag = None
-        self.axis.whole_range()
-        before, self._before_click = self._before_click, None
-        if before and event.button() == Qt.LeftButton and self._in_column(event.x()) and before[0] is not None:
-            self._choose(before[0])  # the pair's first click was not meant as one
-
-    def cancel_drag(self):
-        """Forget a drag under way; True if there was one."""
-        dragging = self._drag is not None
-        self._press = self._drag = None
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self._pointer = None
         self.update()
-        return dragging
+
+    def clicked(self, point):
+        """The nearest frame is shown. Returns what takes that back (DayAxis)."""
+        before, index = self.current, self.nearest(self.axis.hours_at(point.x(), self))
+        if index is None:
+            return None
+        self._choose(index)
+        return None if before is None else lambda: self._choose(before)
+
+    def menu_at(self, point):
+        """(DayAxis)"""
+        self.axis.show_menu(self, point)
 
     def keyPressEvent(self, event):
         key, modifiers = event.key(), event.modifiers()
@@ -846,8 +811,10 @@ class FrameBand(QWidget):
         elif key in (Qt.Key_Less, Qt.Key_Comma):
             self.fps_step.emit(-1)
         elif key == Qt.Key_Escape:
-            if not self.cancel_drag() and self.axis.zoomed:
-                self.axis.whole_range()
+            if self.axis.moves.cancel():
+                pass
+            elif self.axis.zoomed:
+                self.axis.whole_day()
             else:
                 super().keyPressEvent(event)
         else:
@@ -877,8 +844,7 @@ class FrameBand(QWidget):
         return index if abs(self.x_of_frame(index) - x) <= CURRENT else None
 
     def _tip_at(self, pos):
-        edge = self._edge_marker()
-        if edge is not None and edge.contains(QPointF(pos)):
+        if self._on_edge_marker(pos):
             return EDGE_TIP
         left = self.axis.x_of(self.axis.start, self)
         y = self.RULER
@@ -903,7 +869,7 @@ class FrameBand(QWidget):
                     if abs(pos.x() - max(left, min(self.axis.x_of(self.axis.end, self), x))) <= self.LANE:
                         return self.mark[2]
             y += self.LANE + 2
-        return HINT if self._in_column(pos.x()) else ""
+        return HINT.format(how_to_go_about(self.axis.moves)) if self._in_column(pos.x()) else ""
 
     def event(self, event):
         if event.type() == QEvent.ToolTip:

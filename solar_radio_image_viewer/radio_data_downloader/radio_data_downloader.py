@@ -795,17 +795,6 @@ def ecallisto_files(start, end, station=None):
     return sorted(found, key=lambda f: (f["station"].upper(), f["focus"], f["start"]))
 
 
-def ecallisto_stations(start, end):
-    """The stations with files in [start, end]: {station: {"files": n,
-    "receivers": [focus codes]}}."""
-    stations = {}
-    for item in ecallisto_files(start, end):
-        entry = stations.setdefault(item["station"], {"files": 0, "receivers": set()})
-        entry["files"] += 1
-        entry["receivers"].add(item["focus"])
-    return {name: {"files": e["files"], "receivers": sorted(e["receivers"])} for name, e in stations.items()}
-
-
 def fetch_ecallisto_observatories(date: str, progress_callback=None) -> List[str]:
     """The stations with files on ``date`` ('YYYY-MM-DD')."""
     try:

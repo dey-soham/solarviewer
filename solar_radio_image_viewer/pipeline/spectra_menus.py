@@ -27,19 +27,28 @@ from .spectra_common import ShortSpinBox, clock, folder_apart
 BETWEEN = " > "  # in the place of a command
 REMEMBERED = 20  # commands that were chosen in the finder last
 
-# Other words that somebody may look for a command with
+# Other words that somebody may look for a command with, among them those of the menus
+# and buttons that the versions before 2.0 had ("Auto-flag page", "Overview contrast")
+_OF_THE_STRIP = "overview contrast percentile percentiles"
 ALSO = {
     "Open…": "load file fits", "Open from a server…": "remote ssh sftp cluster", 
     "Spectrum information…": "metadata header keywords fits view telescope properties",
     "Save figure…": "export image picture plot png pdf svg paper print", "Save cleaned FITS…": "write store data flagged",
     "Remove interference and background": "clean rfi flag normalise normalize bandpass",
-    "Remove interference": "rfi flag flagging clean", "Remove the background": "bandpass normalise normalize median quiet",
+    "Remove interference": "rfi flag flagging clean auto-flag page", "Remove the background": "bandpass normalise normalize median quiet",
     "Interference settings…": "rfi flagging detectors convrfi sumthreshold fill",
     "Mask": "blank hide flag box", "Keep": "protect burst box", "Drift": "type iii burst speed velocity rate newkirk",
     "Profile": "light curve spectrum cross section cut plot", "Move": "pan drag hand tool",
-    "Show all": "reset view whole home fit", "Compare with the original": "before after cleaned raw",
+    "Show all": "reset view whole home fit", "Compare with the original": "before after cleaned raw vs versus",
     "Revert to the original": "reset undo all clean",
     "Create from Measurement Sets…": "make ms dynspec casa", "Download radio spectra…": "fetch callisto rstn wind stereo",
+    "Previous page": "pages", "Next page": "pages", "Remove the selected box": "delete region mask keep",
+    "Hide the selected mask's channels at all times": "extend mask to all pages",
+    "Hide all masks' channels at all times": "extend masks to all pages",
+    "SolarViewer's image at this time": "solar image at cursor open",
+    "As the spectrum": _OF_THE_STRIP, "Lowest to highest": f"{_OF_THE_STRIP} minimum to maximum", "0.1–99.9%": _OF_THE_STRIP,
+    "1–99%": _OF_THE_STRIP, "2–98%": _OF_THE_STRIP, "5–95%": _OF_THE_STRIP, "Percentiles…": f"{_OF_THE_STRIP} custom",
+    "Every sample of a server's file": "overview from every sample on server files",
 }
 
 
@@ -468,7 +477,6 @@ class SpectraMenusMixin:
         self._tick_the_strip()
         self._draw_strip()
 
-    # ------------------------------------------------- where spectra come from
     # ------------------------------------------------- where spectra come from
     def downloadSpectra(self):
         """The window that downloads them, on its side with the radio spectra; what

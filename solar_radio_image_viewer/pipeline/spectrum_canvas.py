@@ -1208,18 +1208,6 @@ class PyQtGraphSpectrumCanvas(QWidget):
         the theme, so that on a dark image it is dark."""
         return get_palette("light" if self._image_is_light else "dark")["surface"]
 
-    def set_smart_scale(self, scale_option):
-        """Set the percentile scale option."""
-        self._smart_scale = scale_option
-        self.draw_spectrum()
-
-    def set_manual_range(self, vmin, vmax):
-        """Set manual vmin/vmax values."""
-        self._vmin_manual = vmin
-        self._vmax_manual = vmax
-        if self._smart_scale == "Manual":
-            self.draw_spectrum()
-
     # -------------------------- ROI Selector ------------------------------------
     def enable_roi_selector(self, enable, callback=None):
         """Enable or disable ROI selection mode: a drag with the left button

@@ -12,7 +12,7 @@ from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
 
 from ..dialogs.form import readable_number
-from ..ui.painted_plot import ROW, PaintedPlot
+from ..ui.painted_plot import ROW, PaintedPlot, paint_reading
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager
 from ..ui.value_rows import true_minus
 from .histogram import AT_ONCE, COLOURS, FLOOR
@@ -146,7 +146,7 @@ class HistogramPlot(PaintedPlot):
             painter.setPen(self._pen_of(palette, curve.name))
             points = zip(self.across(curve.x, box), self._up(box, curve.y, most))
             painter.drawPolyline(QPolygonF([QPointF(x, y) for x, y in points]))
-        self.paint_part(painter, palette, box)
+        self.paint_taken(painter, palette, box)
         painter.setClipping(False)
         self._paint_legend(painter, palette, box)
         if self._over is not None and self.moves.part is None and not self._elsewhere:
@@ -243,7 +243,7 @@ class HistogramPlot(PaintedPlot):
         rows = [f"{count} {pixels}", f"{values} {self._histogram.unit}".rstrip()]
         x = float(np.mean(self.across(self._bars.edges[self._over:self._over + 2], box)))
         above = float(self._up(box, self._bars.counts[self._over], most)) - SPACE_XS
-        self.paint_reading(painter, palette, rows, x, SPACE_S, above - len(rows) * ROW / 2 - SPACE_XS)
+        paint_reading(self, painter, palette, rows, x, above - len(rows) * ROW / 2 - SPACE_XS, away=SPACE_S)
 
     # ----------------------------------------------------------- the pointer
     def point_at(self, x):

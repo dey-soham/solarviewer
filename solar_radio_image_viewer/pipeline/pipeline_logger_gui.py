@@ -18,11 +18,9 @@ import os
 import re
 import sys
 import threading
-import time
 from bisect import bisect_left, bisect_right
 from contextlib import nullcontext
 from heapq import nlargest
-from queue import Empty, Queue
 
 from PyQt5.QtCore import (
     QAbstractTableModel,
@@ -224,57 +222,34 @@ class LogFileLoader(QThread):
 
 
 class LogMonitorThread(QThread):
-    """Thread for monitoring log queue and emitting signals when new logs arrive."""
+    """Looks every half second what a log file has got since."""
 
-    log_received = pyqtSignal(object)  # Signal emitted when new log is received
     # New lines of the file, together: a line at a time would flood the window.
     # Generation, list of LogRecord, how many of the last are of a line without
     # its end: they give way to the next ones, which have it as far as it got
     logs_received = pyqtSignal(object, object, object)
     restarted = pyqtSignal(object)  # generation: the lines to come are a new file's
 
-    def __init__(self, log_queue, parent=None, log_file=None):
-        super().__init__(parent)
-        self.log_queue = log_queue
+    def __init__(self, log_file=None):
+        super().__init__()
         self.log_file = log_file
-        self.running = True
         self.last_file_position = 0  # the end of its whole lines
         self._tail = b""  # what the file has just before that position
         self._begun = b""  # and after it: a line without its end
         self._changed = None  # when the file was changed, at the last look
         self._lines = LogLines()
-        self.last_file_check = 0
-        self.file_check_interval = 0.5  # Check file every 0.5 seconds
+        self.file_check_interval = 0.5  # seconds
         self.following = True  # False: the file is left alone (Follow is off)
         self.generation = 0  # bumped when another file or position is set
         self._lock = threading.Lock()  # never held during a read
+        self._stopped = threading.Event()
         _ALIVE.add(self)
         self.finished.connect(lambda: _ALIVE.discard(self))
 
     def run(self):
-        """Main thread loop to check for new logs."""
-        while self.running:
-            try:
-                # Get log record from queue with timeout
-                log_record = self.log_queue.get(block=True, timeout=0.1)
-                self.log_received.emit(log_record)
-            except Empty:
-                # No logs in queue, check if we should monitor file directly
-                current_time = time.time()
-                if (
-                    self.following
-                    and self.log_file
-                    and os.path.exists(self.log_file)
-                    and (current_time - self.last_file_check)
-                    >= self.file_check_interval
-                ):
-                    self.last_file_check = current_time
-                    self._check_log_file()
-
-                # Small sleep to reduce CPU usage
-                time.sleep(0.01)
-            except Exception as e:
-                logger.warning(f"Error in log monitor thread: {e}")
+        while not self._stopped.wait(self.file_check_interval):
+            if self.following and self.log_file and os.path.exists(self.log_file):
+                self._check_log_file()
 
     def _check_log_file(self):
         """Check if the log file has changed and process new entries."""
@@ -373,7 +348,7 @@ class LogMonitorThread(QThread):
     def stop(self):
         """Stop the thread. A read stuck on a dead network disk does not hold
         up the window closing: the thread ends when the read does."""
-        self.running = False
+        self._stopped.set()
         self.wait(2000)
 
 
@@ -1049,9 +1024,7 @@ class PipelineLoggerGUI(FileViewer):
         set_hand_cursor(self)
 
         # Set up log monitor with no initial log file
-        self.log_queue = Queue()
-        self.log_monitor = LogMonitorThread(self.log_queue)
-        self.log_monitor.log_received.connect(self.on_log_received)
+        self.log_monitor = LogMonitorThread()
         self.log_monitor.logs_received.connect(self.on_logs_received)
         self.log_monitor.restarted.connect(self._on_restarted)
 
@@ -1528,16 +1501,10 @@ class PipelineLoggerGUI(FileViewer):
         self._follows, self._place = follows, place
 
     # ------------------------------------------------------------ new lines
-    def on_log_received(self, log_record):
-        """Handler for when a new log record is received."""
-        self._add([log_record])
-
     def on_logs_received(self, generation, log_records, unfinished=0):
         """Handler for new lines of the log file."""
-        if generation == self.log_monitor.generation:  # (or sent just before another file was opened)
-            self._add(log_records, unfinished)
-
-    def _add(self, log_records, unfinished=0):
+        if generation != self.log_monitor.generation:
+            return  # (sent just before another file was opened)
         follows, last = self._follows, self.log_model.numbers[-1] if self.log_model.numbers else 0
         self.log_model.add_logs(log_records, unfinished)
         if follows and self.auto_scroll_check.isChecked():
@@ -1688,10 +1655,10 @@ class PipelineLoggerGUI(FileViewer):
 
     def _export_logs(self):
         """Save the lines as a CSV file."""
-        logs = self._logs_to_export()
+        suggested = f"{os.path.splitext(self.path)[0]}.csv"
+        logs = self._logs_to_export()  # (while it asks, a log that is being read can take the place of this one)
         if logs is None:
             return
-        suggested = f"{os.path.splitext(self.path)[0]}.csv"
         filename, _ = ask_save_path(self, "Save as CSV", suggested, "CSV files (*.csv)", ".csv")
         if not filename:
             return
@@ -1714,6 +1681,8 @@ class PipelineLoggerGUI(FileViewer):
     def _logs_to_export(self):
         """The whole log or, as the user chooses while the filters hide some
         of it, the lines shown; None if cancelled."""
+        if self._search_timer.isActive():  # (what was just typed counts)
+            self._apply_search()
         logs, shown = self.log_model.logs, self.log_model.filtered_logs
         if len(shown) == len(logs):
             return list(logs)
@@ -1745,9 +1714,11 @@ def main():
     """The command viewlogs."""
     import argparse
 
+    from ..crash_handler import look_after
     from ..ui.app import create_app
     from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command
+    from .launch import NAMES
 
     parser = command("Log files: read and search the logs of pipelines, and follow them as they grow")
     parser.add_argument("logfile", nargs="?", help="A log file to open")
@@ -1759,6 +1730,7 @@ def main():
     if args.logfile:
         window.open_first(args.logfile)
     window.show()
+    look_after(window, NAMES["log_viewer"])
     close_on_interrupt(window)
     sys.exit(app.exec_())
 
