@@ -8,7 +8,7 @@ from PyQt5.QtWidgets import QCheckBox, QComboBox, QDialog, QLabel
 from ...core.loading import BEAM_TIP
 from ...tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
 from ...ui.overlay_row import OverlayRow
-from ...ui.widgets import chips, link_button
+from ...ui.widgets import chips, link_button, quiet_button
 from ..annotations import annotation_counts, annotations_from_viewer, has_annotations
 from .helpers import beside, enable_with_reason, offer
 
@@ -89,7 +89,7 @@ class OverlaysMixin:
 
         self.plot_look_button = link_button("Change…", self._edit_plot_settings)
         self.plot_look_button.setToolTip("Labels, title, fonts, colours, ticks, borders and padding")
-        self.reset_look_btn = link_button("Reset", lambda: self._set_plot_settings(None, OWN_LOOK))
+        self.reset_look_btn = quiet_button("Reset", lambda: self._set_plot_settings(None, OWN_LOOK))
         self.reset_look_btn.setToolTip("Back to the video's own look")
         self.appearance_label = QLabel()
         self.appearance_label.setObjectName("Label")
