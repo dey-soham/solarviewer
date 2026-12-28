@@ -107,7 +107,7 @@ class MapPage(Page):
     # -------------------------------------------------------- the colours
     def build_colours(self, column):
         """Add the choice of the colormap and the range to the ``column``."""
-        self.colormap_box = ColormapSelector(self, RADIO_COLORMAPS, sorted(matplotlib.colormaps))
+        self.colormap_box = ColormapSelector(self, RADIO_COLORMAPS)
         self.colormap_box.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.colormap_box.colormapSelected.connect(self._choose_colormap)
         self.colormap_box.colormapSeen.connect(self._see_colormap)

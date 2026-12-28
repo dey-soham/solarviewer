@@ -327,7 +327,7 @@ class SolutionsTab(PlotTab):
             ("last", "chevron-last", "Last page", lambda: self.pages() - 1),
         ):
             button = QPushButton()
-            button.setObjectName("NavButton")
+            button.setObjectName("IconOnlyNBGButton")
             set_icon(button, icon)
             button.setAccessibleName(spoken)
             button.clicked.connect(lambda _checked, page=page: self.show_page(page()))
