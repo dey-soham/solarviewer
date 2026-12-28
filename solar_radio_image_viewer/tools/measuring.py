@@ -392,7 +392,7 @@ class MeasuringMixin:
         self._put_line(name, (x1 + dx, y1 + dy, x2 + dx, y2 + dy), done=True)
 
     def _log_line(self, name):
-        """What the line has measured, for the log console."""
+        """What the line has measured, for Messages of SolarViewer."""
         if name == RULER:
             self._log_distance(*ends_of(self._ruler_ends))
         elif self.profile_panel is not None:

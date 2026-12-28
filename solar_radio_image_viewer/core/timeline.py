@@ -1579,7 +1579,7 @@ class PaneTimeline(QObject):
             (True, "Of the selected region", "Region", OF_REGION_TIP),
         ], self._choose_region)
         self.scalings = _choice(
-            menu, "Scale", [(name, text, {"auto": "Auto", "log": "Log"}.get(name), tip) for name, text, tip in SCALINGS],
+            menu, "Scale", [(name, text, {"log": "Log"}.get(name), tip) for name, text, tip in SCALINGS],
             self._choose_scaling
         )
         menu.addSeparator()

@@ -55,7 +55,7 @@ class OfImages(Subject):
 
     setting, shows = SETTING, SHOWN
     sharp = "text, lines and image"
-    auto = "Auto: the image is as large as on the screen", "Auto: as tall as the image needs"
+    auto = "Automatic: the image is as large as on the screen", "Automatic: as tall as the image needs"
     pane = form = None
 
     def panes(self):
@@ -181,10 +181,10 @@ class ExportFigureDialog(FigureWindow):
     def _add_what(self):
         options = []
         if self.of_page is not None:
-            options.append((False, "This image", "The image of the pane that is active"))
+            options.append((False, "This image", "The image of the picture that is chosen"))
             count = len(self.of_page.places)
             if count > 1:
-                options.append((True, f"All {count} panes", "The images of the page as one figure"))
+                options.append((True, f"All {count} pictures", "The images of the page as one figure"))
         if self.of_chosen is not None:
             count = len(self.of_chosen.images)
             options.append((CHOSEN, f"{count} chosen", f"The {count} images chosen among all images"))

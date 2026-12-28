@@ -1,5 +1,5 @@
 """
-The Sun grid (lines of heliographic longitude and latitude on the disk) and
+The solar grid (lines of heliographic longitude and latitude on the disk) and
 the scale bar with its compass, of the image shown: their drawing
 (processing/sun_artists.py).
 
@@ -24,7 +24,7 @@ GRID_TIP = "Lines of equal coordinate over the picture"
 
 
 class SunOverlaysMixin(DiskSwitchMixin):
-    """The Sun grid and the scale bar: their drawing.
+    """The solar grid and the scale bar: their drawing.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
 
@@ -52,7 +52,7 @@ class SunOverlaysMixin(DiskSwitchMixin):
         return "" if all(map(math.isfinite, centre)) else "the Sun is not on this image's sky"
 
     def _no_sun_grid(self):
-        """Why the image shown can have no Sun grid, or ""."""
+        """Why the image shown can have no solar grid, or ""."""
         unknown = self._no_sun()
         if unknown:
             return unknown
@@ -84,7 +84,7 @@ class SunOverlaysMixin(DiskSwitchMixin):
         return lambda points: self.solar_disk_center + size * (place(points) - centre)
 
     def sun_grid(self, globe, place, zero):
-        """The Sun grid of an image, whose ``globe`` and the rest are as
+        """The solar grid of an image, whose ``globe`` and the rest are as
         _globe gives them."""
         # (the solar disk has the limb, where that is drawn)
         limb = self.sun_grid_style["limb"] and not self.disk_is_drawn()
@@ -92,7 +92,7 @@ class SunOverlaysMixin(DiskSwitchMixin):
 
     def on_the_sun(self, lon, lat):
         """Where the Sun's surface at the Stonyhurst ``lon`` and ``lat`` (degrees,
-        arrays) is on the image shown, one that a Sun grid can be on: its pixels
+        arrays) is on the image shown, one that a solar grid can be on: its pixels
         (n, 2), and how far before the limb it is for the image's observer, in
         solar radii: less than 0 behind it."""
         globe, place, _zero = self._globe()
@@ -117,7 +117,7 @@ class SunOverlaysMixin(DiskSwitchMixin):
         self.on_checkbox_changed()
 
     def _draw_sun_overlays(self, ax):
-        """The Sun grid and the scale bar on ``ax``, those that are shown, in
+        """The solar grid and the scale bar on ``ax``, those that are shown, in
         place of the ones there. A switch is greyed, saying why, for an image
         that cannot have what it shows."""
         remove_from(ax, SunGrid, ScaleBar)

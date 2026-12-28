@@ -1,6 +1,6 @@
 """
 What is drawn of the Sun's geometry over an image, as Matplotlib artists: the
-Sun grid with its labels, the scale bar with its compass, the plasma levels
+solar grid with its labels, the scale bar with its compass, the plasma levels
 with their names.
 
 All of them go by what is on screen: where the view is and how large the Sun
@@ -348,7 +348,7 @@ class NamedLines(OnScreen):
         self._names.draw(above)
 
 
-# ------------------------------------------------------------- the Sun grid
+# ------------------------------------------------------------- the solar grid
 # How far apart the lines are, in degrees, where that is left to the grid: by
 # the disk's radius on screen, up to so many points
 AUTO_SPACING = ((60, 30), (250, 15), (1200, 10), (math.inf, 5))

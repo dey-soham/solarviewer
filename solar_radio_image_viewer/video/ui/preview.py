@@ -43,6 +43,7 @@ from ...ui.styles import (
     theme_manager,
 )
 from ...ui.widgets import WrappedLabel, link_button, with_widest_digits
+from ...utils.sizes import progress_text
 from ...utils.words import counted
 from .helpers import reason_of
 
@@ -297,7 +298,7 @@ class PreviewRenderer(QObject):
 
         def report(done, total, fetched, count):
             self._say(
-                request_id, f"Fetching from {remote.label} ({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)…", fetched, count
+                request_id, f"Fetching from {remote.label} ({progress_text(done, total)})…", fetched, count
             )
 
         def fetch(paths):

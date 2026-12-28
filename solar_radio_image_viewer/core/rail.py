@@ -103,7 +103,7 @@ class RailMixin(ToolCardMixin):
 
     def setup_tools(self):
         """The actions of the tools and of the ways to look. Their tooltips say
-        it all, "Rectangle (B): drag …": the palette reads them, too."""
+        it all, "Region (B): drag …": the palette reads them, too."""
         self.pan_action = self._tool_action(
             "Move (H): drag the picture, scroll to zoom, double-click to go closer. "
             "The middle button drags it with every tool",
@@ -112,12 +112,12 @@ class RailMixin(ToolCardMixin):
         )
         self.pan_action.setChecked(True)
         self.rect_action = self._tool_action(
-            "Rectangle (B): drag on the picture to draw a region, and see what is in it (Shift: a square)",
+            "Region (B): drag a rectangle on the picture, and see what is in it (Shift: a square)",
             lambda: self.set_region_mode(RegionMode.RECTANGLE),
             checkable=True,
         )
         self.ellipse_action = self._tool_action(
-            "Ellipse (E): drag on the picture to draw a region, and see what is in it (Shift: a circle)",
+            "Region, ellipse (E): drag an ellipse on the picture, and see what is in it (Shift: a circle)",
             lambda: self.set_region_mode(RegionMode.ELLIPSE),
             checkable=True,
         )
