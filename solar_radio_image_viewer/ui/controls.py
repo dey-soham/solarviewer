@@ -683,7 +683,9 @@ class Section(QWidget):
         head.addWidget(self.aside)
         self.action = action
         if action is not None:
+            action.setProperty("dense", "true")
             head.addWidget(action)
+        head.addStrut(CONTROL_SMALL)  # (the same with a button in it and without)
         outer.addLayout(head)
         self.content = QWidget()
         self.body = QVBoxLayout(self.content)
