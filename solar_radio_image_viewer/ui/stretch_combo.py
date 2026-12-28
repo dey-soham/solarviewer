@@ -3,19 +3,21 @@ The stretches (how the values between Min and Max are spread over the
 colours) as the user reads them, and the box to choose one in.
 """
 
-from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QComboBox
 
+from .item_delegates import NOTE_ROLE
+
+ZSCALE = "zscale"
 # The key that presets, settings and sessions know a stretch by: (its name,
-# what it does to the values)
+# what it is for)
 STRETCHES = {
     "linear": ("Linear", "The values as they are"),
-    "sqrt": ("Square root", "Their square root: brings out faint features"),
-    "log": ("Log", "Their logarithm: brings out very faint features"),
-    "arcsinh": ("Arcsinh", "Like the logarithm for large values, and right for small and negative ones"),
-    "power": ("Power", "A power of them, the gamma of the Display tab: below 1 brings out faint features"),
-    "zscale": ("ZScale", "The values as they are, in a range found in the image's background: Min and Max are not used"),
-    "histeq": ("Histogram eq.", "Histogram equalization: every colour covers as many pixels"),
+    "sqrt": ("Square root", "Brings out what is faint"),
+    "log": ("Log", "Faint and bright together"),
+    "arcsinh": ("Arcsinh", "As Log, below zero too"),
+    "power": ("Power", "Gamma under 1 brings out what is faint"),
+    "histeq": ("Histogram", "Each colour on as many pixels"),
+    ZSCALE: ("ZScale", "Linear, in a range it finds itself"),
 }
 
 
@@ -26,13 +28,18 @@ def stretch_name(key):
 
 class StretchCombo(QComboBox):
     """The box of the stretches, by their names. Its text, read or set, is
-    the key: what everything that reads the box compares and keeps."""
+    the key: what everything that reads the box compares and keeps.
 
-    def __init__(self, parent=None):
+    ZScale is a stretch to the program, and a rule for the range to the user:
+    where the rules for the range offer it (``zscale`` False), the list has it
+    only while it is chosen."""
+
+    def __init__(self, parent=None, zscale=True):
         super().__init__(parent)
-        for index, (key, (name, tip)) in enumerate(STRETCHES.items()):
+        self._zscale = zscale
+        for index, (key, (name, said)) in enumerate(STRETCHES.items()):
             self.addItem(name, key)
-            self.setItemData(index, tip, Qt.ToolTipRole)
+            self.setItemData(index, said, NOTE_ROLE)
         self.setAccessibleName("Stretch")
         self.setToolTip("Stretch: how the values between Min and Max are spread over the colours")
 
@@ -41,3 +48,7 @@ class StretchCombo(QComboBox):
 
     def setCurrentText(self, key):
         self.setCurrentIndex(self.findData(key))
+
+    def showPopup(self):
+        self.view().setRowHidden(self.findData(ZSCALE), not self._zscale and self.currentText() != ZSCALE)
+        super().showPopup()

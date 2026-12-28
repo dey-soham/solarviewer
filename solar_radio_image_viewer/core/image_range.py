@@ -51,7 +51,7 @@ SAME_RANGE_TIP = (
     "Off: each has its own.\n"
     "An image in another unit, or of another Stokes product, always has its own."
 )
-RULES = (*AUTO_RANGES, "zero_max", "zero_p99.5")  # what a range is found by from an image alone
+RULES = tuple(AUTO_RANGES)  # what a range is found by from an image alone
 WHOLE = View((1, 1), (-0.5, 0.5), (-0.5, 0.5), (1, 1), (), "")  # (of the values, not for a picture)
 KEPT = 20_000  # images whose ends are kept, some 300 bytes each
 AT_A_TIME = max(1, WORKERS // 2)  # images being read: the other processes are free for what the user does
@@ -126,9 +126,15 @@ def one_for_all(ends, rule):
         return None
     most = np.full(len(ends), np.nan)
     most[there] = [ends[place].most for place in there]
-    broken, at = standing_out(most, np.ones(len(ends), bool)), RULES.index(rule)
-    held = np.array([ends[place].by_rule[at] for place in there if place not in broken])
-    return float(held[:, 0].min()), float(held[:, 1].max()), broken
+    broken = standing_out(most, np.ones(len(ends), bool))
+    return (*around([ends[place] for place in there if place not in broken], rule), broken)
+
+
+def around(ends, rule):
+    """The range that holds those which ``rule`` gives the images with the
+    ``ends``, each of which counts."""
+    held = np.array([one.by_rule[RULES.index(rule)] for one in ends])
+    return float(held[:, 0].min()), float(held[:, 1].max())
 
 
 class _Series:

@@ -13,7 +13,6 @@ import copy
 import logging
 import math
 import os
-from dataclasses import asdict, fields
 
 from matplotlib.colors import is_color_like
 
@@ -41,7 +40,7 @@ from .compare import overlay_box, overlay_style
 from .difference import DIFFERENCE, RATIO, Look
 from .file_navigation import ServerImage
 from .display_page import LARGEST
-from .presets import AUTO_RANGES, Preset
+from .presets import AUTO_RANGES
 from .session import pane_entry, restore_pane, unknown_entries
 
 logger = logging.getLogger(__name__)
@@ -208,16 +207,14 @@ def _save_difference(pane, files):
 
 
 def _look_to_save(pane, look, files):
-    preset, product = look.opened
     return {
         **look._asdict(),
         "image": look.image and [_name_image(pane, look.image[0], files), look.image[1]],
-        "opened": preset and [asdict(preset), product],
     }
 
 
 def _kept_look(pane, saved, files):
-    image, display, opened = saved["image"], saved["display"], saved["opened"]
+    image, display = saved["image"], saved["display"]
     if display:
         of, low, high = display
         display = tuple(of), float(low), float(high)
@@ -228,16 +225,8 @@ def _kept_look(pane, saved, files):
         tuple(saved["filters"]),
         saved["rule"],
         display,
-        (_preset(opened[0]), opened[1]) if opened else (None, None),
         bool(saved.get("by_hand")),
     )
-
-
-def _preset(saved):
-    known = {field.name: saved[field.name] for field in fields(Preset) if field.name in saved}
-    if isinstance(known["range"], list):
-        known["range"] = tuple(known["range"])
-    return Preset(**known)
 
 
 def _restore_difference(pane, saved, files):
@@ -282,7 +271,6 @@ def _save_display(pane, _files):
     # with none, it opens in the range it has by itself)
     shown = pane._shown_display() if pane.passing is None else pane.passing.display
     (product, unit), low, high = shown or (pane.range_key(), None, None)
-    opened = getattr(pane, "_opened_display", None)
     return {
         "range": [low, high],
         "of": [product, unit],
@@ -297,8 +285,6 @@ def _save_display(pane, _files):
         "keep_for_next": pane.range_locked,
         "rule_for_next": pane.range_chosen,
         "by_preset": bool(getattr(pane, "_was_preset_image", False)),
-        # (what Reset goes back to)
-        "opened": opened and {**asdict(opened), "product": pane._opened_product},
     }
 
 
@@ -319,9 +305,6 @@ def _restore_display(pane, saved, _files):
     _set_quietly(pane.background_checkbox, saved["less_background"])
     _set_quietly(pane.keep_range_switch, bool(saved["keep_for_next"]))
     pane._was_preset_image = bool(saved["by_preset"])
-    opened = saved["opened"]
-    if opened:
-        pane._opened_display, pane._opened_product = _preset(opened), opened["product"]
 
 
 def _hold_rule(pane, saved, _files):

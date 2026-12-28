@@ -927,8 +927,8 @@ class TimelineStrip(QFrame):
         layout.setSpacing(0)
 
         # (their tooltips come with the file list: core/file_navigation.py)
-        self.previous_button = self._step_button("Previous image", "skip-back")
-        self.next_button = self._step_button("Next image", "skip-forward")
+        self.previous_button = self._step_button("Previous image", "chevron-left")
+        self.next_button = self._step_button("Next image", "chevron-right")
         self.play_button = QPushButton()
         self.play_button.setObjectName("PlayButton")
         self.play_button.setFocusPolicy(Qt.NoFocus)  # (the image keeps the keys)

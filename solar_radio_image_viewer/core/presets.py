@@ -27,7 +27,7 @@ from ..processing.instruments import WAVELENGTHS, colormap_of, detect_instrument
 from ..processing.ranges import display_range, range_found  # noqa: F401
 from ..ui.busy import busy
 from ..ui.errors import BACKGROUND_NEEDED, IMAGE_NEEDED, ITSELF_NEEDED, ONE_IMAGE_NEEDED
-from ..ui.looks import as_shown, usual_look
+from ..ui.looks import as_shown, difference_look, usual_look
 from ..ui.stretch_combo import stretch_name
 
 logger = logging.getLogger(__name__)
@@ -51,6 +51,8 @@ AUTO_RANGES = {
     "p1_99": AutoRange("1–99%", "The 1st to the 99th percentile", "F6"),
     "p01_999": AutoRange("0.1–99.9%", "The 0.1 to the 99.9 percentile", "F7"),
     "p5_95": AutoRange("5–95%", "The 5th to the 95th percentile"),
+    # What pictures in the EUV open in, and a composite draws them in
+    "above_0": AutoRange("1–99.7% above 0", "The 1st to the 99.7th percentile of the values above 0: for pictures of the Sun's disk"),
     "median_rms": AutoRange("Median ± 3 × noise", "The median, three times the noise (σ, of the RMS box) either side"),
 }
 
@@ -90,7 +92,7 @@ class Instrument:
 def _aia(wavelength, stretch="sqrt", gamma=None):
     return Preset(
         f"AIA {wavelength} Å",
-        "zero_max",
+        "above_0",
         stretch,
         colormap_of("AIA", wavelength),
         None,
@@ -146,7 +148,7 @@ INSTRUMENTS = {
     "EIT": Instrument(
         "SOHO/EIT",
         {
-            w: Preset(f"SOHO EIT {w}", "zero_max", "sqrt", colormap_of("EIT", w), "inferno")
+            w: Preset(f"SOHO EIT {w}", "above_0", "sqrt", colormap_of("EIT", w), "inferno")
             for w in WAVELENGTHS["EIT"]
         },
         default_variant=171,
@@ -165,7 +167,7 @@ INSTRUMENTS = {
     "IRIS": Instrument(
         "IRIS SJI",
         {
-            w: Preset(f"IRIS SJI {w}", "zero_p99.5", "sqrt", colormap_of("IRIS", w), "viridis")
+            w: Preset(f"IRIS SJI {w}", "above_0", "sqrt", colormap_of("IRIS", w), "viridis")
             for w in WAVELENGTHS["IRIS"]
         },
         default_variant=1330,
@@ -174,16 +176,16 @@ INSTRUMENTS = {
         "GOES SUVI",
         {
             w: Preset(
-                f"GOES SUVI {w}", "zero_p99.5", "sqrt", colormap_of("SUVI", w), "inferno"
+                f"GOES SUVI {w}", "above_0", "sqrt", colormap_of("SUVI", w), "inferno"
             )
             for w in WAVELENGTHS["SUVI"]
         },
-        unknown_variant=Preset("GOES SUVI", "zero_p99.5", "sqrt", "inferno", "inferno"),
+        unknown_variant=Preset("GOES SUVI", "above_0", "sqrt", "inferno", "inferno"),
     ),
     "STEREO": Instrument(
         "STEREO",
         {
-            "EUVI": Preset("STEREO EUVI", "minmax", "sqrt", colormap_of("STEREO", "EUVI"), "inferno"),
+            "EUVI": Preset("STEREO EUVI", "above_0", "sqrt", colormap_of("STEREO", "EUVI"), "inferno"),
             "COR1": Preset("STEREO COR1", "p1_99", "sqrt", colormap_of("STEREO", "COR1"), "afmhot"),
             "COR2": Preset("STEREO COR2", "p1_99", "sqrt", colormap_of("STEREO", "COR2"), "afmhot"),
         },
@@ -240,9 +242,9 @@ class PresetsMixin:
 
     Host attributes/methods used:
 
-    ``about_the_middle``, ``blank_product_note``, ``cmap_combo``,
+    ``about_the_middle``, ``blank_product_note``, ``choose_range``, ``cmap_combo``,
     ``current_header``, ``current_image_data``, ``current_rms_box``, ``difference_of``, ``display_data``,
-    ``display_unit``, ``gamma_entry``, ``imagename``, ``plot_image``, ``put_gamma``,
+    ``display_unit``, ``gamma_entry``, ``imagename``, ``is_ratio``, ``plot_image``, ``put_gamma``,
     ``set_range``, ``show_range``, ``show_range_preset``,
     ``show_status_message``, ``stretch_combo``, ``update_gamma_slider_state``,
     ``usual_range``, ``vmax_entry``, ``vmin_entry``
@@ -364,18 +366,15 @@ class PresetsMixin:
 
         self.show_range(vmin, vmax)
         self._set_look(preset.stretch, cmap, gamma)
+        stretch, gamma = self.stretch_combo.currentText(), self._current_gamma()  # (Power with 1 is Linear)
         # A redraw still queued from an earlier widget change (schedule_plot)
         # would replace this one with the rounded values in the entry boxes
         if getattr(self, "_plot_timer", None) is not None:
             self._plot_timer.stop()
-        self.plot_image(
-            vmin, vmax, preset.stretch, cmap, gamma, interpolation="nearest"
+        self.plot_image(vmin, vmax, stretch, cmap, gamma, interpolation="nearest")
+        self.show_status_message(
+            f"{preset.label} preset: {self.range_words(vmin, vmax)}, {cmap}, {stretch_name(stretch)}"
         )
-
-        if self.window():
-            self.show_status_message(
-                f"{preset.label} preset: {self.range_words(vmin, vmax)}, {cmap}, {stretch_name(preset.stretch)}"
-            )
 
     def _auto_apply_instrument_preset(self, vrange=None):
         """Apply the preset matching the loaded image (in the range
@@ -405,47 +404,25 @@ class PresetsMixin:
         match = detect_instrument(getattr(self, "current_header", {}) or {}, self.source_path())
         return None if match is None else get_preset(*match)
 
-    def note_opened_display(self, held=None):
-        """Remember how the image just loaded was opened, for Reset: with
-        its instrument's preset (when presets are applied on opening),
-        else in its usual_range, in the stretch and colormap in use; with
-        the display kept for it (``held``, its vmin and vmax), as that."""
-        self._opened_product = getattr(self, "_range_stokes", None)
-        if self.current_image_data is None:
-            self._opened_display = None
-            return
-        stretch, cmap = self.stretch_combo.currentText(), self.cmap_combo.currentText()
-        if held is not None:
-            self._opened_display = Preset(
-                "", tuple(held), stretch, cmap, None, self._current_gamma(),
-                self.radial_filter, self.background_subtracted,
-            )
-            return
-        preset = self.own_preset()
-        if preset is None:
-            self._opened_display = Preset("", self.usual_range(), stretch, cmap, None, self._current_gamma())
-            return
-        gamma = self._current_gamma() if preset.gamma is None else preset.gamma
-        self._opened_display = Preset(
-            preset.label, preset.range, preset.stretch, resolve_cmap(preset, cmap), None, gamma,
-            preset.radial, preset.background,
-        )
+    def usual_display(self):
+        """The Preset of the usual look of the kind of image that is shown: of
+        its instrument, of a difference, or else that chosen in Preferences."""
+        own = self.own_preset()
+        if own is not None:
+            return own
+        difference = self.difference_of() is not None
+        stretch, cmap, gamma = difference_look(self.is_ratio()) if difference else usual_look()
+        return Preset("", None, stretch, cmap, None, gamma)
 
     def reset_display(self):
-        """Back to how the image opened: its range (worked out again for
-        what is shown now, another Stokes product say), stretch, gamma and
-        colormap, unfiltered unless its preset filters it."""
-        opened = getattr(self, "_opened_display", None)
-        if self.current_image_data is None or opened is None:
+        """Back to the usual look of this kind of image, in the range found for
+        what is shown now, whatever the images before it were shown in."""
+        if self.current_image_data is None:
             return
-        if not isinstance(opened.range, str) and getattr(self, "_range_stokes", None) != self._opened_product:
-            # Numbers are of the Stokes product they were given for
-            opened = replace(opened, range=None)
         self.range_chosen = None
         with busy("Resetting the display…", self):
-            self._apply_preset(opened)
-        if self.window():
-            self.show_status_message("Display reset to how the image opened")
+            self._apply_preset(self.usual_display())
+        self.show_status_message("Back to the usual look of this kind of image")
 
 
 class PresetMenuMixin:
@@ -481,7 +458,7 @@ class PresetMenuMixin:
             self.needs(action, needs)
 
         for mode, auto in AUTO_RANGES.items():
-            add_action(preset_menu, auto.name, auto.tip, auto.shortcut, ONE_IMAGE_NEEDED, "apply_auto_range", mode)
+            add_action(preset_menu, auto.name, auto.tip, auto.shortcut, ONE_IMAGE_NEEDED, "choose_range", mode)
         preset_menu.addSeparator()
 
         for name, inst in INSTRUMENTS.items():

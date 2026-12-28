@@ -244,8 +244,7 @@ class Ecallisto(Source):
     every = "*"  # the choice that stands for every station
 
     def note(self, station):
-        return (f"Each station its own band, about 45–870 MHz · every 0.25 s · 15 min files · "
-                f"{rdd.ECALLISTO_FIRST_YEAR} to now")
+        return f"Each station its own band, about 45–870 MHz · every 0.25 s · {rdd.ECALLISTO_FIRST_YEAR} to now"
 
     def title(self, station):
         return "e-CALLISTO " + ("every station" if station in (self.every, "") else station)

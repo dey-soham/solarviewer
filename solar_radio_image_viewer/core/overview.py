@@ -71,7 +71,7 @@ from ..ui.widgets import as_typed, empty_note, empty_page, link_button, segmente
 from ..utils.saved_settings import saved
 from .figure_toolbar import _CanvasBar
 from .folder_watch import POLL_MS
-from .image_range import RULES, SAME_RANGE_WORDS, ends_of, is_known, learn, one_for_all
+from .image_range import RULES, SAME_RANGE_WORDS, around, ends_of, is_known, learn, one_for_all
 from .light_curve import spread
 from .playback import APART, AT_ONCE, pictures
 from .timeline import frequency_names
@@ -87,6 +87,7 @@ LEAST = 24  # px, the shorter side of a picture
 
 SETTLE_MS = 200  # after the last change of the size, or of the view, the images are read for it
 LOOK_MS = 300  # the images of other frequencies are waited for this long, at first
+LOOKING = "Looking for images at other frequencies…"
 LONG_S = 1.5  # and once that takes longer than this it waits, in its turn, for the pictures in sight
 RANGE_MS = 300  # how often the range of all is found again while images are read
 TOLD = 0.02  # it changes by this part of itself at least, till all are read
@@ -181,7 +182,7 @@ class Overview(QWidget):
         self._paths, self._numbers = [], {}  # the images, each by a number of its own, which it keeps
         self._steps = None  # the timeline's, that are shown
         self._files = None  # the pane's file list they are of
-        self._table, self._why_no_table = None, "Looking for images at other frequencies…"
+        self._table, self._why_no_table = None, LOOKING
         self._asked = None  # what stands for the look at the folders that goes on
         self._missing = 0  # pictures in sight that are to be made
         self._waits = False  # the first of the pictures wait for it
@@ -249,6 +250,7 @@ class Overview(QWidget):
         self._drawn = pane.canvas.mpl_connect("draw_event", lambda _event: self._settle.start(0))
         pane.one_range.changed.connect(self._follow_range)  # (for which nothing may be drawn)
         set_hand_cursor(self)
+        self._offer_ways()
         self._show_foot()
 
     # --------------------------------------------------------------- the bars
@@ -430,7 +432,8 @@ class Overview(QWidget):
         self.grid.set_current(-1)
         for of_images in (self._numbers, self._paths, self._known, self._to_know, self._norms, self._painted):
             of_images.clear()
-        self._table, self._missing = None, 0
+        self._table, self._why_no_table, self._missing = None, LOOKING, 0
+        self._offer_ways()
 
     def look_for_others(self, anew=False):
         """Find the images of other frequencies, on a thread: ``anew``, or only
@@ -475,7 +478,7 @@ class Overview(QWidget):
             (self._both if wanted else self._times).setChecked(True)
         if self._waits:
             self._wait_no_more()
-        elif self._both.isChecked() or shown:
+        elif self._as_table() or shown:
             self._arrange()
         self._offer_ways()
 
@@ -489,8 +492,15 @@ class Overview(QWidget):
         """The pictures are arranged now, by what is known of them."""
         self._wait.stop()
         self._waits = False
+        if self._table is None:
+            self._times.setChecked(True)
         self._arrange()
         self.grid.centre_on(self._on_screen())
+
+    def _as_table(self):
+        """Whether they stand as a table. (One can be chosen and not be there
+        yet: that of the folder opened last.)"""
+        return self._table is not None and self._both.isChecked()
 
     def _offer_ways(self):
         self._both.setEnabled(self._table is not None)
@@ -500,7 +510,7 @@ class Overview(QWidget):
         for button in (self._times, self._both):
             # (Tab stops at one button of a group: for Qt at the one that had the keys last)
             button.setFocusPolicy(Qt.TabFocus if button.isChecked() else Qt.NoFocus)
-        table = self._both.isChecked()
+        table = self._as_table()
         self._order_button.setEnabled(not table)
         tip = next(tip for name, _text, tip in ORDERS if name == self._order)
         self._order_button.setToolTip(
@@ -511,9 +521,9 @@ class Overview(QWidget):
     def _tell_ranges(self):
         """The tip of the switch says which range it is: of the table, that of
         each frequency."""
-        table = self._both.isChecked()
-        of_all = "all images of a frequency" if table else "all images"
-        lines = [f"One range for {of_all}, so that their brightness can be compared. Off: each has its own"]
+        table = self._as_table()
+        of_all = "All the images of a frequency" if table else "All the images"
+        lines = [f"{of_all} in one range, so that their brightness can be compared. Off: each in a range of its own"]
         if self._one_range.isChecked():
             rows = frequency_names(self._table.frequencies) if table else [""]
             for (kind, row), norm in sorted(self._norms.items(), key=lambda item: item[0][1]):
@@ -587,7 +597,7 @@ class Overview(QWidget):
 
     def _arrange(self):
         """Have the pictures of the images there are stand as they are to."""
-        table = self._table if self._both.isChecked() else None
+        table = self._table if self._as_table() else None
         self._suit_size()
         size = self._picture_size()
         if table is not None:
@@ -730,7 +740,7 @@ class Overview(QWidget):
         if self._size_chosen:
             return
         steps, usual = range(self._size.minimum(), self._size.maximum()), round(SIZE[1] / STEP)
-        if self._table is not None and self._both.isChecked():
+        if self._as_table():
             rows, room = len(self._table.paths), self.height() - self._bar.sizeHint().height()
             steps = [
                 step for step in steps[: usual - steps[0] + 1]
@@ -963,7 +973,7 @@ class Overview(QWidget):
     def _group(self, number, picture):
         """What an image is drawn in one range with: those like it, and in a
         table those of its frequency."""
-        return picture.kind, self.grid.cells.where(number)[0] if self._both.isChecked() else 0
+        return picture.kind, self.grid.cells.where(number)[0] if self._as_table() else 0
 
     def _find_all_ranges(self):
         """Have the ranges found anew: images all over the list are read first."""
@@ -996,7 +1006,7 @@ class Overview(QWidget):
         kind, row = group
         if self._rule not in RULES:
             return self._rule
-        steps = self._table.paths[row] if self._both.isChecked() else self._steps  # (in the order of time)
+        steps = self._table.paths[row] if self._as_table() else self._steps  # (in the order of time)
         ends = [self._ends.get(self._numbers.get(step)) for step in steps]
         found = one_for_all([one if one is not None and one.kind == kind[:2] else None for one in ends], self._rule)
         return self._rule if found is None else self._pane.about_the_middle(*found[:2])
@@ -1136,7 +1146,7 @@ class Overview(QWidget):
             norm = self._norms.get(group) or self._norm([one.values for one in alike])
             for one in alike:
                 images[one.path] = Unopened(pane, one, look, norm, others=one_range)
-        cells = [self.grid.cells.where(self._numbers[one.path]) for one in there] if self._both.isChecked() else []
+        cells = [self.grid.cells.where(self._numbers[one.path]) for one in there] if self._as_table() else []
         return [images[one.path] for one in there], cells, [one for one in opened if one.left_out]
 
     def _to_compare_with(self, path):
@@ -1198,8 +1208,29 @@ class Overview(QWidget):
         return f"A tab has room for {MAX_PANES} images" if len(paths) > MAX_PANES else ""
 
     def _compare(self):
-        images = [(path, self.range_of(path)) for path in self.selection()]
+        paths, one = self.selection(), self._one_range.isChecked()
+        ranges = self._ranges_among(paths) if one else {path: self.range_of(path) for path in paths}
+        # (one that is not read yet opens in the range it has by itself, or in the one the user has set)
+        unread = None if self._held is not None else (None, None)
+        images = [(path, ranges.get(path) or unread) for path in paths]
         self._pane.window().open_side_by_side(self._pane, images, self._pane.range_rule)
+
+    def _ranges_among(self, paths):
+        """path -> the (vmin, vmax) in which each of the images at ``paths`` is
+        compared with the others of them: one that is found from them alone, as
+        in the panes they come to, whatever their frequencies."""
+        groups, ranges = {}, {}
+        for path in paths:
+            known = self._known.get(self._numbers[path])
+            if known is not None and known.sample is not None:
+                groups.setdefault(known.kind, {})[path] = known
+        for alike in groups.values():
+            rule, ends = self._rule, [self._ends.get(self._numbers[path]) for path in alike]
+            if rule in RULES and None not in ends:
+                rule = self._pane.about_the_middle(*around(ends, rule))
+            norm = self._norm(list(alike.values()), rule)
+            ranges.update(dict.fromkeys(alike, (float(norm.vmin), float(norm.vmax))))
+        return ranges
 
     @staticmethod
     def _why_no_video(paths):

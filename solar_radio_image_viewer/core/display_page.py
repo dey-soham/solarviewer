@@ -28,15 +28,16 @@ from PyQt5.QtWidgets import (
 from ..dialogs.form import readable_number
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ..tools.image_stats import IMAGE_STATISTICS_TIPS
-from ..tools.sun_overlays import SCALE_BAR_TIP, SUN_GRID_TIP
+from ..tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
 from ..ui.controls import Section, Switch
+from ..ui.errors import say_image_needed
 from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
 from ..ui.icons import set_icon
 from ..ui.looks import GAMMA_MAX, GAMMA_MIN, RADIO_COLORMAPS
 from ..ui.overlay_row import OverlayRow
 from ..ui.searchable_combobox import ColormapSelector
-from ..ui.stretch_combo import StretchCombo, stretch_name
+from ..ui.stretch_combo import ZSCALE, StretchCombo, stretch_name
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S, SPACE_XL, set_tone
 from ..ui.widgets import inline_unit, link_button, segmented, take_comma
 from .image_range import SAME_RANGE_TIP, SAME_RANGE_WORDS
@@ -51,8 +52,7 @@ FIELDS_AT = 88  # pixels from the left edge of every row to its field
 # The rules of the range with a button (modes of presets.AUTO_RANGES), and those
 # behind its last one: ZScale too, which is a stretch that has a range of its own
 RANGE_PRESETS = ("minmax", "p1_99", "p01_999")
-MORE_RANGES = ("p5_95", "median_rms")
-ZSCALE = "zscale"
+MORE_RANGES = ("above_0", "p5_95", "median_rms")
 # The stretches that have a gamma: Linear is Power with a gamma of 1
 WITH_GAMMA = ("linear", "power")
 GAMMA_STEPS = 20  # of the slider, to a gamma of 1
@@ -189,8 +189,9 @@ class DisplayPageMixin:
         self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
         self.cmap_combo.colormapSelected.connect(self.update_display)
+        self.cmap_combo.colormapSeen.connect(self.update_display)  # (while one goes through the list)
         section.body.addWidget(_row("Colormap", self.cmap_combo))
-        self.stretch_combo = StretchCombo()
+        self.stretch_combo = StretchCombo(zscale=False)  # (it is among the rules of the range)
         self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
         self.stretch_combo.activated.connect(lambda _index: self._give_power_a_gamma())
         section.body.addWidget(_row("Stretch", self.stretch_combo))
@@ -586,15 +587,18 @@ class DisplayPageMixin:
             said = AUTO_RANGES[rule].name
         elif self.range_by_hand:
             said = "By hand"
+        elif self.range_fixed:
+            said = "Fixed"
         self.range_state_label.setText(said)
         self.range_state_label.setToolTip(tip)
 
     def show_range_preset(self, mode, by_hand=False):
         """The range shown came from the rule ``mode`` (a compute_range mode;
-        None or numbers: it was given, ``by_hand`` by the user): its button is
-        lit, and the range is worked out by it again when the image is read
-        again."""
+        numbers: those that a magnetogram, say, always has; None: it was given,
+        ``by_hand`` by the user): its button is lit, and the range is worked out
+        by it again when the image is read again."""
         self.range_rule, self.range_by_hand = mode if isinstance(mode, str) else None, by_hand
+        self.range_fixed = isinstance(mode, tuple)
         self._light_the_rule()
 
     # ---------------------------------------------------------- on the picture
@@ -629,7 +633,7 @@ class DisplayPageMixin:
             "Solar grid", "solar-grid", SUN_GRID_TIP, "Solar grid settings", self.show_sun_grid_settings
         )
         self.show_grid_checkbox, self.grid_settings_button = row(
-            "Coordinate grid", "coordinate-grid", "Lines of equal coordinate over the picture",
+            "Coordinate grid", "coordinate-grid", GRID_TIP,
             "Coordinate grid settings", self.show_grid_settings,
         )
         self.show_contours_checkbox, self.contour_settings_button = row(
@@ -640,6 +644,61 @@ class DisplayPageMixin:
             "Scale bar", "scale-bar", SCALE_BAR_TIP, "Scale bar settings", self.show_scale_bar_settings
         )
         return section
+
+    def _open_card(self, key):
+        """The settings of the overlay ``key`` ("beam"), in a card beside its
+        row. The menus and the search field ask for it too."""
+        from ..dialogs.overlay_cards import show_overlay_card
+
+        if self.current_image_data is None:
+            say_image_needed(self)
+            return
+        switch = getattr(self, f"show_{key}_checkbox")
+        row = next(row for row in self._overlay_rows if row.switch is switch)
+        self.page.show_page("Display")
+        if row.isHidden():
+            self.show_status_message(switch.toolTip())  # (why this image has none)
+            return
+        self.display_page.ensureWidgetVisible(row)
+        show_overlay_card(self, key, row)
+
+    def show_beam_settings(self):
+        self._open_card("beam")
+
+    def set_solar_disk_center(self):
+        self._open_card("solar_disk")
+
+    def show_sun_grid_settings(self):
+        self._open_card("sun_grid")
+
+    def show_grid_settings(self):
+        self._open_card("grid")
+
+    def show_scale_bar_settings(self):
+        self._open_card("scale_bar")
+
+    def restyle_overlay(self, key):
+        """Draw the overlay ``key`` ("beam") in the look it has now. All the
+        rest of the picture stays as it was drawn, so that it follows a slider."""
+        ax = self._nav_axes()
+        if ax is None or self._plot_pending():
+            return  # (it will be drawn so)
+        if key == "beam" and self.shown_composite() is None:
+            self._update_beam_position(ax)
+        elif key == "grid" and hasattr(ax, "coords"):
+            ax.coords.grid(True, **self.grid_style)
+        elif key == "solar_disk":
+            self._draw_solar_disk(ax)
+            self._draw_sun_overlays(ax)  # (the solar grid lies on the disk)
+        elif key in ("sun_grid", "scale_bar"):
+            self._draw_sun_overlays(ax)
+        if self.shown_composite() is not None or key == "solar_disk" and self.radial_filter != "off":
+            self.schedule_plot()  # (a composite has beams of its own; the filter's rings are round the disk)
+            return
+        # (what is drawn is of this look: the next change of the colours need not draw it all)
+        state = f"{'sun_overlay' if key in ('sun_grid', 'scale_bar') else key}_settings"
+        self._last_rendered_state[state] = self._get_render_state()[state]
+        self.canvas.draw_idle()
 
     # -------------------------------------------------------- how it is read
     def _reading_section(self):

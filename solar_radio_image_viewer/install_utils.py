@@ -6,6 +6,9 @@ import subprocess
 from pathlib import Path
 from .version import __version__
 
+# The logo with a clear ground: N.png is N pixels square (resources/logo.py)
+LOGOS = Path(__file__).parent / "assets" / "logo"
+
 # Inlined desktop template
 DESKTOP_TEMPLATE = """[Desktop Entry]
 Version=1.0
@@ -14,7 +17,7 @@ Name=SolarViewer
 Comment=Visualize and analyze solar radio images
 
 Exec={exec_path} %F
-Icon={icon_path}
+Icon=solarviewer
 Terminal=false
 Categories=Science;Astronomy;Education;
 Keywords=Solar;Radio;Astronomy;Image;Viewer;
@@ -65,37 +68,17 @@ def uninstall_desktop_integration():
 def _install_linux():
     print("Installing SolarViewer desktop integration (Linux)...")
 
-    # Define paths
-    # Assuming this file is in solar_radio_image_viewer/install_utils.py
-    package_dir = Path(__file__).parent
-    assets_dir = package_dir / "assets"
-    icon_source = assets_dir / "icon.png"
-
     # Destination paths (user specific)
     home = Path.home()
     applications_dir = home / ".local" / "share" / "applications"
-    icons_dir = home / ".local" / "share" / "icons" / "hicolor" / "128x128" / "apps"
-
-    # Ensure directories exist
+    icons_base = home / ".local" / "share" / "icons" / "hicolor"
     applications_dir.mkdir(parents=True, exist_ok=True)
-    icons_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Install Icon
-    target_icon_path = icons_dir / "solarviewer.png"
-    if icon_source.exists():
-        shutil.copy2(icon_source, target_icon_path)
-        print(f"Icon installed to: {target_icon_path}")
-    else:
-        # Fallback if running from source without package structure or different layout
-        print(f"Warning: Icon not found at {icon_source}")
-        # Try to find it relative to current working directory if developed locally
-        alt_icon = Path.cwd() / "solar_radio_image_viewer" / "assets" / "icon.png"
-        if alt_icon.exists():
-            shutil.copy2(alt_icon, target_icon_path)
-            print(f"Icon installed to: {target_icon_path}")
-        else:
-            print("Could not find icon file.")
-            # We proceed anyway, but icon will be missing
+    # 1. Install the icon, at each size the desktop has a folder for
+    for logo, target in _desktop_icons(icons_base).items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(logo, target)
+    print(f"Icon installed in: {icons_base}")
 
     # 2. Find Executable
     executable_path = shutil.which("solarviewer")
@@ -114,9 +97,7 @@ def _install_linux():
     print(f"Found executable at: {executable_path}")
 
     # 3. Create and Install Desktop File
-    content = DESKTOP_TEMPLATE.format(
-        exec_path=_exec_argument(executable_path), icon_path=target_icon_path
-    )
+    content = DESKTOP_TEMPLATE.format(exec_path=_exec_argument(executable_path))
     target_desktop_path = applications_dir / "solarviewer.desktop"
 
     with open(target_desktop_path, "w") as f:
@@ -140,7 +121,7 @@ def _install_linux():
     try:
         from subprocess import run, DEVNULL
 
-        icons_base = home / ".local" / "share" / "icons" / "hicolor"
+        os.utime(icons_base)  # (a list of icons made before, by another program, no longer holds)
         run(["gtk-update-icon-cache", str(icons_base)], stdout=DEVNULL, stderr=DEVNULL)
         print("Icon cache updated.")
     except Exception:
@@ -151,6 +132,15 @@ def _install_linux():
 
     print("\nInstalled. SolarViewer is in the application menu now.")
     return True
+
+
+def _desktop_icons(icons_base):
+    """{the logo at a size: where the desktop looks for it}, for the sizes
+    that it has a folder for."""
+    return {
+        LOGOS / f"{size}.png": icons_base / f"{size}x{size}" / "apps" / "solarviewer.png"
+        for size in (16, 22, 24, 32, 48, 64, 128, 256, 512)
+    }
 
 
 def _uninstall_linux():
@@ -164,12 +154,12 @@ def _uninstall_linux():
         desktop_file.unlink()
         print(f"Removed: {desktop_file}")
 
-    # 2. Remove Icon
-    icons_dir = home / ".local" / "share" / "icons" / "hicolor" / "128x128" / "apps"
-    icon_file = icons_dir / "solarviewer.png"
-    if icon_file.exists():
-        icon_file.unlink()
-        print(f"Removed: {icon_file}")
+    # 2. Remove the icon
+    icons_base = home / ".local" / "share" / "icons" / "hicolor"
+    for icon_file in _desktop_icons(icons_base).values():
+        if icon_file.exists():
+            icon_file.unlink()
+            print(f"Removed: {icon_file}")
 
     # 3. Remove Symlinks
     _remove_local_bin_symlinks()
@@ -190,7 +180,6 @@ def _uninstall_linux():
     try:
         from subprocess import run, DEVNULL
 
-        icons_base = home / ".local" / "share" / "icons" / "hicolor"
         if icons_base.exists():
             run(
                 ["gtk-update-icon-cache", str(icons_base)],
@@ -211,10 +200,6 @@ def _uninstall_linux():
 
 def _install_mac():
     print("Creating SolarViewer.app bundle (macOS)...")
-
-    package_dir = Path(__file__).parent
-    assets_dir = package_dir / "assets"
-    icon_source = assets_dir / "icon.png"
 
     install_dir = Path.home() / "Applications"
     install_dir.mkdir(exist_ok=True)
@@ -290,17 +275,8 @@ export PATH="{bin_dir}:$PATH"
         f.write(launcher_content)
     launcher_path.chmod(0o755)
 
-    # 4. Handle Icon (Convert PNG to ICNS)
-    # Reuse previous logic: use sips/iconutil or copy png
-    if icon_source.exists():
-        _create_mac_icon(icon_source, resources_dir)
-    else:
-        # Try finding it elsewhere
-        alt_icon = Path.cwd() / "solar_radio_image_viewer" / "assets" / "icon.png"
-        if alt_icon.exists():
-            _create_mac_icon(alt_icon, resources_dir)
-        else:
-            print("Warning: Icon files not found.")
+    # 4. The icon, as macOS wants it (made from the largest by sips and iconutil)
+    _create_mac_icon(LOGOS / "1024.png", resources_dir)
 
     print(f"\nInstalled: {app_bundle}")
 

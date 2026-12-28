@@ -9,6 +9,7 @@ from .regions import statistics
 from .rms import noise_box
 
 PERCENTILES = {"p01_999": (0.1, 99.9), "p1_99": (1, 99), "p5_95": (5, 95)}
+PICTURE = 1, 99.7  # of what a picture that fills its frame, as those of the EUV do, has above 0
 LARGE = 1_000_000  # pixels: from as many on the percentiles are found the quicker way
 
 
@@ -57,13 +58,16 @@ def compute_range(data, mode):
         return float("nan"), float("nan")
     if mode == "minmax":
         return float(np.nanmin(data)), float(np.nanmax(data))
-    if mode == "zero_max":
-        return 0.0, float(np.nanmax(data))
-    if mode == "zero_p99.5":
-        # 99.5 percentile avoids hot pixels
-        return 0.0, float(_percentiles(data, (99.5,))[0])
     if mode in PERCENTILES:
         return _percentiles(data, PERCENTILES[mode])
+    if mode == "above_0":
+        # As a composite draws a picture (composite_images.span): averaged down,
+        # so that a few hot pixels do not count
+        from .resampling import Pyramid
+
+        values = Pyramid(data).smaller(512)[0] if np.ndim(data) == 2 else data  # (some of its values)
+        values = values[values > 0]
+        return tuple(float(v) for v in np.percentile(values, PICTURE)) if values.size else compute_range(data, "minmax")
     if mode == "median_rms":
         median_val = _median(data)
         rms_val = np.sqrt(np.nanmean((data - median_val) ** 2))
