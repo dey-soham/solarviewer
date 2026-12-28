@@ -1,80 +1,85 @@
 """
-Export figure… of the images selected in the overview: the same window
-(dialogs/export_figure.py) for a page of up to 24 images that are open in no
-pane, with the choices that only many images need.
+What Save figure… (dialogs/export_figure.py) asks of images that were chosen
+among all of the folder: a page of up to 24 that are open in no pane, one after
+the other or as a table of times and frequencies.
 """
 
-from PyQt5.QtWidgets import QCheckBox, QLabel, QSpinBox
+from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QSpinBox
 
 from ..core.figure_page import INCH, Words, columns_for
 from ..processing.figure_words import by_row_and_column, told_apart
-from .export_figure import LONGEST, ON_SCREEN, SIZES, Choices, ExportFigureDialog
-from .form import field_label, form_block
+from .export_figure import CARDS, ON_SCREEN, Choices, Form, Subject, one_of
 
 SETTING = "figure_export_selection"
 FULL = 2 / 3  # images that fill so much of a table are laid out as one at first
 NAMED = 12  # images left out, in the tip that says why
 
 
-class ExportSelectionDialog(ExportFigureDialog):
-    """Choose how the figure of ``images`` (each an unopened.Unopened) is to
-    look. ``cells`` are their places (row, column) where the overview has them
-    in a table of frequencies and times, and ``left_out`` those that cannot be
-    shown (each an opened_image.Opened)."""
+class OfChosen(Subject):
+    """``images`` (each an unopened.Unopened) chosen among all. ``cells`` are
+    their places (row, column) where the overview has them in a table of
+    frequencies and times, and ``left_out`` those that cannot be shown (each an
+    opened_image.Opened)."""
 
     setting = SETTING
     # (so many images are not on the screen in any size a page could have)
-    sizes = {name: size for name, size in SIZES.items() if name != ON_SCREEN}
+    sizes = tuple(size for size in CARDS if size != ON_SCREEN)
 
-    def __init__(self, parent, images, cells, left_out, save):
+    def __init__(self, images, cells, left_out):
         self.images, self.cells, self.left_out = images, cells, left_out
+        self.pane = images[0]
+        self.choices = Choices.last(self.setting, size="page", dark=False, kind="PDF")
         self._facts = [image.facts() for image in images]
         rows, columns = (len({cell[at] for cell in cells}) for at in (0, 1))
         self._table = rows > 1 and columns > 1
         self.by_frequency = self._table and len(images) >= FULL * rows * columns
-        super().__init__(parent, images[0], dict.fromkeys(images), save)
 
-    def _last_choices(self):
-        return Choices.last(self.setting, size="page", dark=False)
+    def subject(self):
+        return " · ".join(filter(None, [f"{len(self.images)} images", told_apart(self._facts).title]))
+
+    def cannot_be_shown(self):
+        """What to say of those left out, "" if none are, and why each is."""
+        if not self.left_out:
+            return "", ""
+        reasons = [f"{one.path.rstrip('/').rsplit('/', 1)[-1]}: {one.left_out}" for one in self.left_out[:NAMED]]
+        count = len(self.left_out)
+        said = f"{count} of the images chosen cannot be shown" if count > 1 else "One of the images chosen cannot be shown"
+        return f"{said}. {reasons[0]}", "\n".join(reasons + (["…"] if count > NAMED else []))
 
     # ------------------------------------------------------------ the choices
-    def _add_what(self, layout):
-        grid = form_block(layout, f"{len(self.images)} images", longest=LONGEST)
-        row = 0
+    def make_form(self, choose):
+        """Its own settings; ``choose(name, value)`` takes one of the choices."""
+        self.form = form = Form()
         if self._table:
-            buttons, self.way_buttons = self._one_of(
+
+            def choose_way(by_frequency):
+                self.by_frequency = by_frequency
+                self._offer_ways()
+                choose()
+
+            row, self.way_buttons = one_of(
                 (
-                    (False, "Times", "One after the other, in the order of the overview"),
+                    (False, "One by one", "In the order of the overview"),
                     (True, "Times and frequencies", "A row for each frequency, a column for each time, as in the overview"),
                 ),
                 self.by_frequency,
-                self._choose_way,
+                choose_way,
             )
-            grid.addLayout(buttons, 0, 0, 1, 2)
-            row = 1
-        self.columns_spin = ColumnsSpinBox(self._columns, len(self.images))
-        self.columns_spin.valueChanged.connect(lambda _columns: self._draw_page_soon())
-        grid.addWidget(field_label("Columns"), row, 0)
-        grid.addWidget(self.columns_spin, row, 1)
-        self.times_box, self.letters_box = QCheckBox("Times"), QCheckBox("Letters")
-        for at, (box, name) in enumerate(((self.times_box, "times"), (self.letters_box, "letters"))):
+            form.rows.add("Images", row, wide=True)
+        self.columns_spin = ColumnsSpinBox(self.columns, len(self.images))
+        self.columns_spin.valueChanged.connect(lambda _columns: choose())
+        form.rows.add("Columns", self.columns_spin)
+        corners = QHBoxLayout()
+        self.times_box, self.letters_box = QCheckBox("Times"), QCheckBox("(a), (b)…")
+        for box, name in ((self.times_box, "times"), (self.letters_box, "letters")):
             box.setChecked(getattr(self.choices, name))
-            box.toggled.connect(lambda on, name=name: self._choose(name, on))
-            grid.addWidget(box, row + 1, at)
-        self.letters_box.setToolTip("(a), (b)… in the corner of each image")
-        if self.left_out:
-            count = len(self.left_out)
-            note = QLabel(f"{count} more cannot be shown")
-            note.setObjectName("Hint")
-            reasons = [f"{one.path.rstrip('/').rsplit('/', 1)[-1]}: {one.left_out}" for one in self.left_out[:NAMED]]
-            note.setToolTip("\n".join(reasons + (["…"] if count > NAMED else [])))
-            grid.addWidget(note, row + 2, 0, 1, 2)
+            box.toggled.connect(lambda on, name=name: choose(name, on))
+            corners.addWidget(box)
+        corners.addStretch()
+        self.letters_box.setToolTip("A letter in the corner of each image, for the caption to name them by")
+        form.rows.add("Corners", corners)
         self._offer_ways()
-
-    def _choose_way(self, by_frequency):
-        self.by_frequency = by_frequency
-        self._offer_ways()
-        self._draw_page_soon()
+        return form
 
     def _offer_ways(self):
         self.columns_spin.setEnabled(not self.by_frequency)
@@ -87,26 +92,31 @@ class ExportSelectionDialog(ExportFigureDialog):
             else "What tells the images apart, in the corner of each: the time, and the frequency if there are several"
         )
 
+    def says(self):
+        columns = self.columns()
+        how = "times and frequencies" if self.by_frequency else f"{columns} column{'s' if columns > 1 else ''}"
+        return ", ".join([how] + [name for name in ("times", "letters") if getattr(self.choices, name) and not self.by_frequency])
+
     # ----------------------------------------------- what the choices come to
-    def _columns(self):
+    def columns(self):
         """How many columns the images are in, one after the other."""
         if self.columns_spin.value():
             return self.columns_spin.value()
-        scale = self._text() / self.pane.plot_settings["axis_label_fontsize"]
-        wide, tall = (side / INCH / scale for side in self._sides())
+        scale = self.text() / self.pane.plot_settings["axis_label_fontsize"]
+        wide, tall = (side / INCH / scale for side in self.sides())
         own_colorbars = self.choices.shown["colorbar"] and len({image.scale() for image in self.images}) > 1
         return columns_for(len(self.images), self.images[0].shape(), wide, tall, scale, own_colorbars)
 
-    def _more_room(self):
-        return super()._more_room() if self.by_frequency else "Choose a larger size, smaller text or fewer columns."
+    def more_room(self):
+        return super().more_room() if self.by_frequency else "Choose a larger size, smaller text or fewer columns."
 
     def panes(self):
         if self.by_frequency:
             return dict(zip(self.images, self.cells))
-        columns = self._columns()
+        columns = self.columns()
         return {image: divmod(number, columns) for number, image in enumerate(self.images)}
 
-    def _words(self):
+    def words(self):
         said = by_row_and_column(self._facts, self.cells) if self.by_frequency else told_apart(self._facts)
         own = self.pane.plot_settings.get("title", "").strip()
         title = (own or said.title) if self.choices.shown["title"] else ""
@@ -114,9 +124,8 @@ class ExportSelectionDialog(ExportFigureDialog):
             return Words(title)
         return Words(title, dict(zip(self.images, said.corners)), said.heads, said.sides)
 
-    def _offer_shown(self):
-        super()._offer_shown()
-        self.shown_boxes["title"].setToolTip("What the images have in common: the day, the frequency, what took them")
+    def title_tip(self):
+        return "What the images have in common: the day, the frequency, what took them"
 
 
 class ColumnsSpinBox(QSpinBox):
