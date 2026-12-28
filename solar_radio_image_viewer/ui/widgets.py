@@ -77,7 +77,10 @@ from PyQt5.QtWidgets import (
 
 from .controls import Segments
 from .geometry import fit_width_to_text
-from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, STATUS_DOT, set_tone, theme_manager, themed
+from .styles import (
+    CONTROL_HEIGHT, FONT_CAPTION, RADIUS_S, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, STATUS_DOT, set_tone, text_font,
+    theme_manager, themed,
+)
 
 
 def dialog_layout(dialog):
@@ -1070,27 +1073,61 @@ def key_caps(keys):
     """``keys``, which do the same ("Ctrl+Y", "Ctrl+Shift+Z"), drawn as keys:
     a cap for each one pressed, "+" between them and "or" between the
     alternatives, as many on a line as there is room for."""
-    cell = QWidget()
-    lines = QVBoxLayout(cell)
-    lines.setContentsMargins(0, 0, 0, 0)
-    lines.setSpacing(SPACE_XS)
-    line, taken = None, 0
+    lines, taken = [], 0
     for index, key in enumerate(keys):
-        wide = sum(3 + len(part) for part in key_parts(key))  # (in letters: a cap takes the room of three more)
-        if line is None or taken + wide > CAPS_IN_LINE:
-            line, taken = QHBoxLayout(), 0
-            line.setContentsMargins(0, 0, 0, 0)
-            line.setSpacing(SPACE_XS)
-            lines.addLayout(line)
+        parts = key_parts(key)
+        wide = sum(3 + len(part) for part in parts)  # (in letters: a cap takes the room of three more)
+        if not lines or taken + wide > CAPS_IN_LINE:
+            lines.append([])
+            taken = 0
         taken += wide
-        for word, role in ([("or", "Caption")] if index else []) + [
-            pair
-            for i, part in enumerate(key_parts(key))
-            for pair in ([("+", "Caption")] if i else []) + [(part, "Key")]
-        ]:
-            label = QLabel("−" if word == "-" else word)  # (as wide as the "+" of the key beside it)
-            label.setObjectName(role)
-            line.addWidget(label)
-    for i in range(lines.count()):
-        lines.itemAt(i).layout().addStretch()
-    return cell
+        if index:
+            lines[-1].append(("or", False))
+        for number, part in enumerate(parts):
+            if number:
+                lines[-1].append(("+", False))
+            lines[-1].append(("−" if part == "-" else part, True))  # (as wide as the "+" of the key beside it)
+    return KeyCaps(lines, " or ".join(keys))
+
+
+class KeyCaps(QWidget):
+    """What ``key_caps`` makes: ``lines`` of words, each with whether it is a
+    cap. It paints them all: as labels they were four of five widgets in the
+    window of the shortcuts, and most of the time that took to open."""
+
+    HEIGHT, INSET = 18, 9.5  # pixels: of a cap, and at either side of its word
+
+    def __init__(self, lines, name):
+        super().__init__()
+        self.setAccessibleName(name)
+        self.lines = lines
+        letters = QFontMetricsF(text_font(FONT_CAPTION))
+        self._widths = [
+            [math.ceil(letters.horizontalAdvance(word)) + (2 * self.INSET if cap else 0) for word, cap in line]
+            for line in lines
+        ]
+
+    def sizeHint(self):
+        across = max(sum(widths) + SPACE_XS * (len(widths) - 1) for widths in self._widths)
+        return QSize(math.ceil(across), len(self.lines) * (self.HEIGHT + SPACE_XS) - SPACE_XS)
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+    def paintEvent(self, _event):
+        painter, palette = QPainter(self), theme_manager.palette
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setFont(text_font(FONT_CAPTION))
+        place = QRectF(0, (self.height() - self.sizeHint().height()) // 2, 0, self.HEIGHT)
+        for line, widths in zip(self.lines, self._widths):
+            for (word, cap), width in zip(line, widths):
+                place.setWidth(width)
+                if cap:
+                    painter.setPen(Qt.NoPen)
+                    painter.setBrush(QColor(palette["fill"]))
+                    painter.drawRoundedRect(place, RADIUS_S, RADIUS_S)
+                painter.setPen(QColor(palette["text_2" if cap else "text_3"]))
+                painter.drawText(place, Qt.AlignCenter, word)
+                place.translate(width + SPACE_XS, 0)
+            place.moveTo(0, place.bottom() + SPACE_XS)
+        painter.end()
