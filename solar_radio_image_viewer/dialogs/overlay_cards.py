@@ -5,7 +5,7 @@ the contours (contour_card.py), beside the row or the button that asked for it.
 Each choice is drawn at once, Esc takes back what was changed since the card was
 opened, and Reset goes back to how the thing looks at first.
 
-They are of an image tab or of the window of Create video: of what has the look
+They are of an image tab or of the window Save video: of what has the look
 of a thing in ``{key}_style``, its switch in ``show_{key}_checkbox`` (or
 ``show_{key}_check``), and draws it with ``restyle_overlay(key)`` or
 ``schedule_plot()``.

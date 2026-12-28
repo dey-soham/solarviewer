@@ -456,7 +456,7 @@ def write_gif(images, stamps, refs, file_path, duration_ms, progress, cancelled,
 
 def write_mp4(images, stamps, refs, file_path, fps, progress, cancelled, frames=(), overlay=None):
     """Write the frames as an H.264 MP4 video (with imageio's ffmpeg writer,
-    as Create Video does). Raises _Stop if ``cancelled()``."""
+    as Save video does). Raises _Stop if ``cancelled()``."""
     import imageio
 
     total = len(images)
