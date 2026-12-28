@@ -115,7 +115,7 @@ GOES_NOT_FETCHED = "Not fetched"
 GOES_FAILED = "The X-ray flux could not be fetched"
 EMPTY_LIST = "NOAA's list has nothing for this day"
 INDEX_NAMES = {"kp_index": "daily Kp", "f107_flux": "F10.7 flux"}  # the parts of the indices
-FETCH_TIP = "Fetch again (F5): asks the archives for this day once more"
+FETCH_TIP = "Fetch again (F5): asks the archives for the lists and images of this day once more"
 STATION_TIP = "The burst as one of its stations saw it, from the e-CALLISTO archive"
 FETCH_BUSY_TIP = "This day is being fetched"
 NO_EVENTS = "Could not fetch the events"
@@ -537,7 +537,7 @@ class NOAAEventsViewer(
             ("[", lambda: self.day_band.step_event(-1)),
             ("]", lambda: self.day_band.step_event(1)),
             ("Esc", self._clear_time),
-            ("F5", lambda: self.fetch_data()),
+            ("F5", self.fetch_again),
             ("Ctrl+F", self._to_date_field),
             ("Ctrl+Tab", lambda: self.pages.step(1)),
             ("Ctrl+Shift+Tab", lambda: self.pages.step(-1)),
@@ -570,7 +570,7 @@ class NOAAEventsViewer(
         self.help_btn = head.add_step("What is this?", self.explain)
         self.help_btn.setObjectName("GhostButton")
         self.help_btn.setToolTip("What this page shows, and what its words mean")
-        self.fetch_btn = head.add_step(icon_button("refresh-cw", "Fetch again", "F5", self.fetch_data))
+        self.fetch_btn = head.add_step(icon_button("refresh-cw", "Fetch again", "F5", self.fetch_again))
         self.fetch_btn.setToolTip(FETCH_TIP)
 
     def _to_date_field(self):
@@ -1064,11 +1064,17 @@ class NOAAEventsViewer(
 
     # -------------------------------------------------------------- the fetch
 
-    def fetch_data(self, with_spectra=None, day=None):
-        """Ask for ``day``, or the one in the field: its lists and images, then
-        its curves and, one job at a time, its spectra. Without ``with_spectra``,
-        those are asked for if somebody has looked at their page, or looks at it
-        now."""
+    def fetch_again(self):
+        """The archives are asked for the day in the field also where its lists and
+        images are kept: they add to them for months. What does not come stays as it
+        is kept."""
+        self.fetch_data(again=True)
+
+    def fetch_data(self, with_spectra=None, day=None, again=False):
+        """Ask for ``day``, or the one in the field: its lists and images, those
+        that are kept too if it is ``again``, then its curves and, one job at a
+        time, its spectra. Without ``with_spectra``, those are asked for if
+        somebody has looked at their page, or looks at it now."""
         if "fetch" in self._jobs:
             if not self.worker.only_cached:
                 return
@@ -1084,9 +1090,9 @@ class NOAAEventsViewer(
         if _in_the_future(day):
             self._show_nothing(day, NOT_YET.format(day=day))
             return
-        self._start_fetch(day, with_spectra=with_spectra)
+        self._start_fetch(day, with_spectra=with_spectra, again=again)
 
-    def _start_fetch(self, day, only_cached=False, with_spectra=False):
+    def _start_fetch(self, day, only_cached=False, with_spectra=False, again=False):
         self._fetch_spectra = with_spectra
         if not only_cached:
             self._missing = {}
@@ -1102,7 +1108,7 @@ class NOAAEventsViewer(
         if self.worker is not None:
             abandon(self.worker)  # (it can be returning from run() still)
 
-        self.worker = FetchWorker(day, only_cached=only_cached)
+        self.worker = FetchWorker(day, force_refresh=again, only_cached=only_cached)
         self.worker.done.connect(self.on_fetch_finished)
         self.worker.error.connect(self.on_fetch_error)
         self.worker.progress.connect(self.on_fetch_progress)
