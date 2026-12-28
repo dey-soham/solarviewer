@@ -686,7 +686,7 @@ class RenderingMixin(ScreenPlotMixin):
         # Draw now rather than when idle, so it happens under the wait cursor
         self.canvas.draw()
 
-        if self.cursor_readout.state_label.text() == "no image":
+        if self.cursor_readout.state == "no image":
             self.cursor_readout.set_state(READOUT_HINT)
 
         # Save state for next update

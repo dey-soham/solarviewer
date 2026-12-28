@@ -372,6 +372,9 @@ class SplitButton(QWidget):
         self.button.setText(words if shown else "")
         self.button.setToolTip(self.button.toolTip() or words)
         self.button.setAccessibleName(words)
+        self.button.setProperty("bare", not shown)  # (the icon has the same room at both its sides then)
+        self.button.style().unpolish(self.button)
+        self.button.style().polish(self.button)
 
 
 class Section(QWidget):
@@ -404,7 +407,8 @@ class Section(QWidget):
         head.addStretch()
         self.aside = QLabel(aside or "")
         self.aside.setObjectName("Caption")
-        self.aside.setVisible(aside is not None)
+        if aside is None:  # (shown before it has its place, it would be a window for a moment)
+            self.aside.hide()
         head.addWidget(self.aside)
         self.action = action
         if action is not None:

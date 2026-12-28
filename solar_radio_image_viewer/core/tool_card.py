@@ -7,19 +7,21 @@ stands over the pane that is worked on. What it has for each tool (a ToolPart)
 is made when the tool is first taken.
 """
 
-from PyQt5 import sip
-from PyQt5.QtCore import QEvent, QPoint, QRect, QRectF, QSettings, Qt
-from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
-from PyQt5.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QWidget
+from PyQt5.QtCore import QPoint, QRect, QSettings, Qt
+from PyQt5.QtGui import QPolygonF
+from PyQt5.QtWidgets import QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from ..tools import RegionMode
 from ..tools.annotation_model import moved
+from ..tools.measuring import PROFILE, RULER
+from ..tools.ruler import LEGS
 from ..ui.controls import Glide, Switch
-from ..ui.styles import RADIUS_LG, SPACE_L, SPACE_S, set_hand_cursor, theme_manager
+from ..ui.styles import SPACE_L, SPACE_S, set_hand_cursor
 from ..ui.widgets import segmented
 from ..utils.saved_settings import saved
+from .floating import Floating
 
-MOVE, REGION, RULER, PROFILE, ANNOTATE = "move", "region", "ruler", "profile", "annotate"
+MOVE, REGION, ANNOTATE = "move", "region", "annotate"
 
 # What to do now, by the tool and how far one is with it
 LINES = {
@@ -123,30 +125,70 @@ def keeps_drawing():
     return saved(KEEP_DRAWING, False)
 
 
-def _part(tool, card):
-    """What the card has for ``tool``."""
-    if tool == REGION:
-        return RegionPart(card)
-    return ToolPart()
+class RulerPart(ToolPart):
+    def __init__(self, card):
+        super().__init__()
+        self.legs = Switch("Δx, Δy")
+        self.legs.setToolTip("Draw how far the line goes along the rows and the columns of the image")
+        self.legs.toggled.connect(lambda on: self._show_legs(card, on))
+        self.options.layout().addWidget(self.legs)
+        self.copy = quiet("Copy", "Copy what the ruler measures: a spreadsheet takes it as cells", lambda: card.pane.copy_ruler())
+        self.remove = quiet("Remove", "Remove the ruler (Delete). Undo brings it back", lambda: card.pane.remove_line(RULER))
+        self.deeds.layout().addWidget(self.copy)
+        self.deeds.layout().addWidget(self.remove)
+
+    @staticmethod
+    def _show_legs(card, on):
+        QSettings("SolarViewer", "SolarViewer").setValue(LEGS, on)
+        card.pane.refresh_measurements()
+
+    def refresh(self, pane):
+        self.legs.setChecked(pane.shows_legs())
+        for button in (self.copy, self.remove):
+            button.setEnabled(pane._ruler_ends is not None)
 
 
-class ToolCard(QFrame):
+class ProfilePart(ToolPart):
+    def __init__(self, card):
+        super().__init__()
+        ways, self.buttons = choice(
+            (
+                ("line", "Along a line", "The values from one end of a line to the other"),
+                ("radial", "Through a centre", "The values either way from a point: from its middle outwards"),
+            ),
+            lambda way: card.pane.set_profile_way(way),
+        )
+        self.options.layout().addWidget(ways)
+
+    def refresh(self, pane):
+        self.buttons[pane._profile_method].setChecked(True)
+
+
+PARTS = {REGION: RegionPart, RULER: RulerPart, PROFILE: ProfilePart}
+
+
+def quiet(word, tip, do):
+    """A button without a ground until the pointer is on it."""
+    button = QPushButton(word)
+    button.setObjectName("GhostButton")
+    button.setToolTip(tip)
+    button.clicked.connect(lambda _on: do())
+    return button
+
+
+class ToolCard(Floating):
     """The card of a page. It stands at the upper edge of the picture, in its
     middle, or at the lower edge where it would cover what is worked on: it goes
     there, too, when the pointer comes to it with something in the hand. Dragged
     by its ground it stays where it is put; a double-click puts it back."""
 
     def __init__(self, page):
-        super().__init__(page._grid_host)
+        super().__init__(page)
         self.setObjectName("ToolCard")
-        self.pane = None  # whose tool it shows
         self._tool = None
         self._parts = {}
         self._low = False  # whether it stands at the lower edge
-        self._free = None  # where it was dragged to: parts of the room there is for it
         self._gave_way = False
-        self._held = None  # by the mouse: where, on it
-        self._dragged = False
         grid = self._grid = QGridLayout(self)
         grid.setContentsMargins(PAD, PAD, PAD, PAD)
         grid.setHorizontalSpacing(SPACE_L)
@@ -160,28 +202,27 @@ class ToolCard(QFrame):
         self.done_button.clicked.connect(lambda: self.pane.end_tool())
         grid.addWidget(self.done_button, 0, 3)
         self._rise = Glide(self, self._lift, RISE_MS)
-        self.setCursor(Qt.ArrowCursor)
-        self.hide()
 
     # ------------------------------------------------------ what it shows
     def show_tool(self, pane):
         """What the tool in the hand of ``pane`` is and does now; away with the
         card for Move, or where there is no picture."""
         tool = pane.tool_in_hand()
-        seen = pane.canvas.isVisibleTo(self.parentWidget()) and pane.current_image_data is not None
-        self._follow(pane)
-        if tool in (MOVE, ANNOTATE) or not seen:
-            self._put_away(for_good=tool == MOVE)
+        self.follow(pane)
+        if tool in (MOVE, ANNOTATE) or not self.picture_seen():
+            if tool == MOVE:
+                self._tool = None
+            self.hide()
             return
         taken = tool != self._tool
         self._tool = tool
         part = self._parts.get(tool)
         if part is None:
-            part = self._parts[tool] = _part(tool, self)
+            part = self._parts[tool] = PARTS[tool](self)
             self._grid.addWidget(part.options, 0, 0)
             self._grid.addWidget(part.deeds, 0, 2)
             set_hand_cursor(self)
-            for button in self.findChildren(QPushButton):
+            for button in self.findChildren(QAbstractButton):
                 button.setFocusPolicy(Qt.TabFocus)  # (a click leaves the keys to the picture)
         part.refresh(pane)
         for name, other in self._parts.items():
@@ -197,20 +238,9 @@ class ToolCard(QFrame):
             self._rise.go(0.0, 1.0)
         self.raise_()
 
-    def _put_away(self, for_good):
-        if for_good:
-            self._tool = None
-        if self.isVisible():
-            self.hide()
-            self._repaint()
-
-    def _follow(self, pane):
-        if pane is self.pane:
-            return
-        if self.pane is not None and not sip.isdeleted(self.pane.canvas):
-            self.pane.canvas.removeEventFilter(self)
-        self.pane = pane
-        pane.canvas.installEventFilter(self)
+    def picture_changed(self):
+        if self._tool is not None:
+            self.show_tool(self.pane)
 
     def _fit(self, tool):
         """All in one row, or where the pane has no room for that the line under
@@ -229,53 +259,38 @@ class ToolCard(QFrame):
         self.resize(self.sizeHint())
 
     # ------------------------------------------------------ where it stands
-    def _area(self):
-        """The picture in the pane, in the places of the widget the card is on."""
-        canvas = self.pane.canvas
-        area = canvas.rect()
-        if self.pane._nav_axes() is not None:
-            area = self.pane._region_layer.axes_rect().toAlignedRect() & area
-        return area.translated(canvas.mapTo(self.parentWidget(), QPoint(0, 0)))
-
     def _place_at(self, low):
         """The upper left corner of the card at the upper or the lower edge."""
-        area, host = self._area(), self.parentWidget().rect()
+        area = self.picture_area()
         x = area.center().x() - self.width() // 2
         y = area.bottom() + 1 - EDGE - self.height() if low else area.top() + EDGE
-        return self._kept_in(QPoint(x, y), host)
-
-    def _kept_in(self, corner, host):
-        right, foot = host.width() - SPACE_S - self.width(), host.height() - SPACE_S - self.height()
-        return QPoint(max(SPACE_S, min(corner.x(), right)), max(SPACE_S, min(corner.y(), foot)))
+        return self.kept_in(QPoint(x, y))
 
     def place(self):
         """Where it belongs now."""
         if self.pane is None or self._held is not None:
             return
-        host = self.parentWidget().rect()
         if self._free is not None:
-            across, down = self._free
-            corner = self._kept_in(QPoint(
-                round(across * (host.width() - self.width())), round(down * (host.height() - self.height()))
-            ), host)
+            corner = self.free_place()
         else:
             corner = self._place_at(self._low)
             work = self.pane.worked_on()
             if work is not None:
-                work = work.translated(self.pane.canvas.mapTo(self.parentWidget(), QPoint(0, 0)))
-                other = self._place_at(not self._low)
+                work, other = self.over_canvas(work), self._place_at(not self._low)
                 if QRect(corner, self.size()).intersects(work) and not QRect(other, self.size()).intersects(work):
                     corner, self._low = other, not self._low
         # (the numbers beside the picture may have another width by a pixel or two)
         if (corner - self.pos()).manhattanLength() > 2 or not self.isVisible():
-            self.move(corner)
-            self._repaint()
+            self.put(corner)
+
+    def put_back(self):
+        self._low = False
+        self.place()
 
     def _lift(self, risen):
         """On its way up to its place."""
-        corner = self._place_at(self._low) if self._free is None else self.pos()
-        self.move(corner + QPoint(0, round(RISE * (1 - risen))) if self._free is None else corner)
-        self._repaint()
+        if self._free is None and self._held is None:
+            self.put(self._place_at(self._low) + QPoint(0, round(RISE * (1 - risen))))
 
     def keep_clear(self, place):
         """The pointer has something in the hand at ``place`` (of the widget the
@@ -285,67 +300,19 @@ class ToolCard(QFrame):
             return
         if self.geometry().adjusted(-NEAR, -NEAR, NEAR, NEAR).contains(place):
             self._gave_way, self._free = True, None
-            self._low = self.geometry().center().y() < self._area().center().y()
+            self._low = self.geometry().center().y() < self.picture_area().center().y()
             self._rise.stop()
-            self.move(self._place_at(self._low))
-            self._repaint()
+            self.put(self._place_at(self._low))
 
     def let_go(self):
         """Nothing is in the hand any more."""
         self._gave_way = False
-
-    def _repaint(self):
-        """All of the canvas under it: of a part the edges would show on a
-        screen with a fractional scale."""
-        if self.pane is not None:
-            self.pane.canvas.update()
-            self.pane.place_notes()  # (they go out of its way)
-
-    # ---------------------------------------------------------- the events
-    def eventFilter(self, _canvas, event):
-        """The canvas has another size, or goes behind another page."""
-        if event.type() in (QEvent.Resize, QEvent.Show, QEvent.Hide) and self._tool is not None and self.pane is not None:
-            self.show_tool(self.pane)
-        return False
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self._held, self._dragged = event.pos(), False
-
-    def mouseMoveEvent(self, event):
-        if self._held is not None and event.buttons() & Qt.LeftButton:
-            self._rise.stop()
-            self._dragged = True
-            self.move(self._kept_in(self.mapToParent(event.pos() - self._held), self.parentWidget().rect()))
-            self._repaint()
-
-    def mouseReleaseEvent(self, event):
-        self._held = None
-        if self._dragged:
-            host = self.parentWidget()
-            self._free = (
-                self.x() / max(1, host.width() - self.width()), self.y() / max(1, host.height() - self.height())
-            )
-
-    def mouseDoubleClickEvent(self, event):
-        self._free, self._low, self._held = None, False, None
-        self.place()
-
-    def wheelEvent(self, event):
-        event.accept()  # (not one of the inspector or the page)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
             self.pane.end_tool()
             return
         super().keyPressEvent(event)
-
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(QColor(theme_manager.palette["line"]), 1))
-        painter.setBrush(QColor(theme_manager.palette["overlay"]))
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_LG, RADIUS_LG)
 
 
 class ToolCardMixin:
@@ -357,9 +324,10 @@ class ToolCardMixin:
 
     ``annotating``, ``annotation_checkpoint``, ``annotation_step``,
     ``_annot_changed``, ``_annot_undo``, ``canvas``, ``edit_region``,
-    ``_grab_at``, ``_nav_axes``, ``page``, ``_profile_cut``, ``_profile_mode``,
-    ``profile_step``, ``region_mode``, ``_region_layer``, ``_ruler_ends``,
-    ``_ruler_mode``, ``ruler_step``, ``selected_annotation``,
+    ``_grab_at``, ``_measured_line``, ``measure_grab``, ``_nav_axes``,
+    ``nudge_line``, ``page``, ``_profile_cut``, ``_profile_mode``,
+    ``profile_panel``, ``profile_step``, ``region_mode``, ``_region_layer``,
+    ``_ruler_ends``, ``_ruler_mode``, ``ruler_step``, ``selected_annotation``,
     ``selected_annotation_outline``, ``selected_region``, ``series_layers``,
     ``set_region_mode``
     """
@@ -421,10 +389,10 @@ class ToolCardMixin:
 
     def keep_card_clear(self, event):
         """The mouse ``event`` is of work on the picture."""
-        card = self._shown_card()
         gui = event.guiEvent
-        if card is not None and gui is not None:
-            card.keep_clear(self.canvas.mapTo(card.parentWidget(), gui.pos()))
+        for one in (self._shown_card(), self.profile_panel):
+            if one is not None and gui is not None:
+                one.keep_clear(self.canvas.mapTo(one.parentWidget(), gui.pos()))
 
     def card_can_come_back(self):
         card = self._shown_card()
@@ -444,7 +412,7 @@ class ToolCardMixin:
     def takes_hold(self, event):
         """Whether a press there with the tool Move takes hold of something
         drawn, instead of the picture."""
-        return self._grab_at(event) is not None
+        return self._grab_at(event) is not None or self.measure_grab(event) is not None
 
     _nudged = None  # (what the arrow keys moved last, the change that was before the first of them)
 
@@ -477,11 +445,16 @@ class ToolCardMixin:
         if tool == REGION:
             region = self.selected_region
             return region if region is not None and not region.away else None
+        if tool in (RULER, PROFILE):
+            return None if self._measured_line(tool) is None else tool
         if tool == ANNOTATE and self.selected_annotation is not None:
             return self.selected_annotation[1]
         return None
 
     def _move_chosen(self, chosen, dx, dy):
+        if chosen in (RULER, PROFILE):
+            self.nudge_line(chosen, dx, dy)
+            return
         if chosen is self.selected_region:
             x1, y1, x2, y2 = chosen.corners
             self.edit_region(chosen, (x1 + dx, y1 + dy, x2 + dx, y2 + dy))
