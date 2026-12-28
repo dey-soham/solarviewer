@@ -62,9 +62,10 @@ class Pointed(QWidget):
         """What can be done here; or, ``of_it``, in a line what is under the pointer:
         that is not cut short for what is said at the right."""
         if self._words or (text, of_it) != (self._line, self._of_it):
+            if self._words or of_it or self._of_it:  # (another line is cut to the room there is, and asks for none)
+                self.updateGeometry()
             self._words, self._kind, self._line, self._of_it = [], None, text, of_it
             self.setAccessibleName(text)
-            self.updateGeometry()
             self.update()
 
     def _metrics(self):
