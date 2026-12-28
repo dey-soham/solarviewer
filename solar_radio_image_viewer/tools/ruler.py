@@ -1,60 +1,63 @@
 """
-Ruler (distance measurement) tool for SolarViewer.
+The Ruler: the angle on the sky between two points of the image, how that is in
+solar radii and megametres where the Sun is on it, and the way it goes.
 """
 
 import logging
 import math
 
 from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import QApplication
 
-from ..shape_annotations import pixel_scales_deg
-from .measuring import length_text, point_text, take_off
-from .preview import contrast_colors, halo, measure_preview
+from ..dialogs.form import readable_number
+from ..processing.plasma import R_SUN_KM
+from ..shape_annotations import pixel_scales_deg, world_degrees
+from ..utils.saved_settings import saved
+from .measuring import ENDS, RULER, ends_of, length_text, point_text, take_off
+from .preview import contrast_colors, halo
 
 logger = logging.getLogger(__name__)
 
+LEGS = "ruler/legs"  # the setting: whether how far a line goes along rows and columns is drawn
+
+
+def position_angle(start, end, to_west=False):
+    """The way from ``start`` to ``end``, places on the sky (longitude and
+    latitude in degrees), as an angle from north through east, 0 to 360°.
+    ``to_west``: the longitude grows to the west, as Solar X does."""
+    (lon1, lat1), (lon2, lat2) = (tuple(map(math.radians, place)) for place in (start, end))
+    across = lon2 - lon1
+    east = math.sin(across) * math.cos(lat2)
+    north = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(across)
+    return math.degrees(math.atan2(-east if to_west else east, north)) % 360
+
 
 class RulerMixin:
-    """Ruler / angular distance measurement tool.
+    """The Ruler of a pane.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
 
     Host attributes/methods used:
 
-    ``canvas``, ``current_wcs``, ``imagename``, ``_measured_image``,
-    ``refresh_tool_card``, ``region_tool_changed``, ``share_tool``, ``show_status_message``, and
-    MeasuringMixin
+    ``canvas``, ``current_wcs``, ``disk_is_outside``, ``region_tool_changed``,
+    ``share_tool``, ``shown_title``, ``show_status_message``,
+    ``sun_on_image``, and MeasuringMixin
 
-    A measurement is drawn as a right-angled triangle: the measured line is
-    the hypotenuse, and the legs show its horizontal and vertical parts, each
-    labelled with its length. It is drawn in the colours that contrast with
-    the colormap (see :func:`contrast_colors`).
-
-    ``_ruler_start`` is the first click of a line, ``{"x", "y"}``, until the
-    second; ``_ruler_ends`` the line measured last, ``{"x1", "y1", "x2",
-    "y2"}``; ``_ruler_marks`` what is drawn of either.
+    The line is painted over the picture (measuring.MeasureLayer) with its
+    length at its middle. In a figure (core/pane_figure.py) it is drawn by
+    Matplotlib: ``_ruler_marks`` are the artists of that.
     """
 
     def _toggle_ruler_mode(self, checked):
-        """Toggle ruler mode for distance measurement"""
+        """The Ruler is taken, or put away: the line it has measured stays."""
         self._ruler_mode = checked
-        self.region_tool_changed()  # (the regions are left be while measuring)
-        for cid in self._ruler_cids:
-            self.canvas.mpl_disconnect(cid)
-        self._ruler_cids = []
         if not checked:
-            self._clear_ruler()
-            self.show_status_message("Ruler off")
-            return
-        self.canvas.setCursor(Qt.CrossCursor)
-        self._ruler_cids = [
-            self.canvas.mpl_connect("button_press_event", self._ruler_on_click),
-            self.canvas.mpl_connect("motion_notify_event", self._ruler_on_motion),
-        ]
-        self.share_tool()  # (on a compare page, every pane's)
-        self.show_status_message(
-            "Ruler: click two points to measure between them (Shift: along a row or a column)"
-        )
+            self.give_up_measuring()
+        self.region_tool_changed()  # (the regions are left be while measuring)
+        self.refresh_measurements()
+        if checked:
+            self.canvas.setCursor(Qt.CrossCursor)
+            self.share_tool()  # (on a compare page, every pane's)
 
     def ruler_step(self):
         """How far one is with a line, for the line of the tool's card."""
@@ -62,123 +65,24 @@ class RulerMixin:
             return "end"
         return "there" if self._ruler_ends is not None else "begin"
 
-    def _clear_ruler(self):
-        """No line, whole or half drawn."""
-        self._ruler_start = self._ruler_ends = None
-        take_off(self._ruler_marks)
-        self.refresh_tool_card()
-        measure_preview(self).end()
-        self.canvas.draw_idle()
-
-    def _ruler_on_click(self, event):
-        """The first click of a line, or the second, which measures it."""
-        point = self._measure_clicked(event)
-        if point is None:
+    def put_ruler(self, line, done=True):
+        """The ruler lies along ``line`` (x1, y1, x2, y2); ``done`` once the
+        mouse has let go of it: then it says what it measures."""
+        self._ruler_ends = dict(zip(ENDS, line))
+        self.refresh_measurements()
+        if not done:
+            self._say_line(RULER, line)
             return
-        if self._ruler_start is None:
-            self._ruler_ends = None
-            self._ruler_start = {"x": point[0], "y": point[1]}
-            self._measured_image = self.imagename
-            self._draw_ruler()
-            self.canvas.draw_idle()
-            self.show_status_message(
-                f"From pixel {point_text(*point)}: click the second point "
-                "(Shift: along a row or a column, Esc: give it up)"
-            )
-            return
-        line = self._line_to(self._ruler_start, point, event)
-        if line[:2] == line[2:]:
-            return  # (a double click is one point)
-        self._ruler_start = None
-        self._ruler_ends = dict(zip(("x1", "y1", "x2", "y2"), line))
-        measure_preview(self).end()
-        self._draw_ruler()
-        self.canvas.draw_idle()
+        text = f"{self._distance_text(*line)} from pixel {point_text(*line[:2])} to {point_text(*line[2:])}"
+        angle = self._sky_angle(*line)
         self.show_status_message(
-            f"{self._distance_text(*line)} from pixel {point_text(*line[:2])} to {point_text(*line[2:])}"
-        )
-        self._log_distance(*line)
-
-    def _ruler_on_motion(self, event):
-        """The triangle follows the mouse from the first click to the second."""
-        line = self._following_line(self._ruler_start, event)
-        if line is None:
-            return
-        x1, y1, x2, y2 = line
-        lines = [((x1, y1), (x2, y2), 1.2, 1.0)]
-        if x1 != x2 and y1 != y2:
-            lines += [((x1, y1), (x2, y1), 0.8, 0.9), ((x2, y1), (x2, y2), 0.8, 0.9)]
-        self._preview_lines(lines)
-        dx, dy = self._leg_texts(*line)
-        self.show_status_message(
-            f"{self._distance_text(*line)}, Δx {dx}, Δy {dy}: click the second point "
-            "(Shift: along a row or a column, Esc: give it up)",
-            flush=False,
+            text if angle is None else f"{text}; position angle {angle:.1f}°, from north through east"
         )
 
-    # ------------------------------------------------------------ the marks
-    def _draw_ruler(self):
-        """The first point of a line, or the line measured, on the image."""
-        take_off(self._ruler_marks)
-        self.refresh_tool_card()
-        if self._nav_axes() is None:
-            return
-        if self._ruler_start is not None:
-            self._ruler_marks.append(self._point_mark(self._ruler_start["x"], self._ruler_start["y"]))
-        elif self._ruler_ends is not None:
-            self._ruler_marks += self._triangle_marks(**self._ruler_ends)
-
-    def _triangle_marks(self, x1, y1, x2, y2):
-        """The measured line with its length by its middle, on the side away
-        from the legs, and the legs with theirs."""
-        ax = self._nav_axes()
-        line, shadow = contrast_colors(self)
-        marks = [
-            self._line_mark(
-                [x1, x2],
-                [y1, y2],
-                "-o",
-                color=line,
-                linewidth=1.5,
-                markersize=6,
-                path_effects=halo(shadow, 1.5),
-            )
-        ]
-
-        def label(text, x, y, offset, ha, va, size):
-            marks.append(
-                ax.annotate(
-                    text,
-                    (x, y),
-                    xytext=offset,
-                    textcoords="offset points",
-                    ha=ha,
-                    va=va,
-                    fontsize=size,
-                    color=line,
-                    bbox=dict(boxstyle="round,pad=0.25", facecolor=shadow, alpha=0.6, edgecolor="none"),
-                    annotation_clip=True,
-                )
-            )
-
-        offset, ha, va = _distance_label_placement(x1, y1, x2, y2)
-        label(self._distance_text(x1, y1, x2, y2), (x1 + x2) / 2, (y1 + y2) / 2, offset, ha, va, 10)
-        if x1 == x2 or y1 == y2:
-            return marks  # (along a row or a column there are no legs)
-
-        # The right angle is at the end's x and the start's y; the labels sit
-        # on the outer sides of the legs, away from the hypotenuse
-        marks.append(
-            self._line_mark(
-                [x1, x2, x2], [y1, y1, y2], "--", color=line, linewidth=0.8, path_effects=halo(shadow, 0.8)
-            )
-        )
-        dx, dy = self._leg_texts(x1, y1, x2, y2)
-        below = y2 > y1  # the hypotenuse is above the horizontal leg
-        label(dx, (x1 + x2) / 2, y1, (0, -6 if below else 6), "center", "top" if below else "bottom", 8)
-        right = x2 > x1  # the hypotenuse is left of the vertical leg
-        label(dy, x2, (y1 + y2) / 2, (6 if right else -6, 0), "left" if right else "right", "center", 8)
-        return marks
+    @staticmethod
+    def shows_legs():
+        """Whether how far the line goes along the rows and the columns is drawn."""
+        return saved(LEGS, False)
 
     # ----------------------------------------------------------- the lengths
     def _angular_lengths(self, x1, y1, x2, y2):
@@ -194,6 +98,27 @@ class RulerMixin:
         dx, dy = abs(x2 - x1) * scale_x, abs(y2 - y1) * scale_y
         return dx, dy, math.hypot(dx, dy)
 
+    def _sky_angle(self, x1, y1, x2, y2):
+        """The position angle of the line from its begin to its end, in degrees
+        from north through east; None off the sky."""
+        if not self.current_wcs:
+            return None
+        try:
+            start, end = (world_degrees(self.current_wcs, x, y) for x, y in ((x1, y1), (x2, y2)))
+            return position_angle(start, end, to_west=self._sky_axes()[0] == "Solar X")
+        except Exception:
+            logger.debug("The way of a line is not known", exc_info=True)
+            return None
+
+    def _lengths_on_sun(self, arcsec):
+        """A length on the sky in (solar radii, megametres), at the distance of
+        the Sun's centre; None where the Sun is not on the image."""
+        centre, diameter, _where = self.sun_on_image()
+        if centre is None or not diameter or self.disk_is_outside(centre):
+            return None
+        radii = arcsec / (diameter * 30)
+        return radii, radii * R_SUN_KM / 1000
+
     def _distance_text(self, x1, y1, x2, y2):
         pixels = f"{math.hypot(x2 - x1, y2 - y1):.1f} px"
         lengths = self._angular_lengths(x1, y1, x2, y2)
@@ -205,6 +130,53 @@ class RulerMixin:
         if lengths is None:
             return f"{abs(x2 - x1):.1f} px", f"{abs(y2 - y1):.1f} px"
         return length_text(lengths[0]), length_text(lengths[1])
+
+    def ruler_texts(self, line):
+        """What stands at the line: its length and its position angle, and its
+        length on the Sun where that is on the image."""
+        lengths, angle = self._angular_lengths(*line), self._sky_angle(*line)
+        if lengths is None:
+            x1, y1, x2, y2 = line
+            return [f"{math.hypot(x2 - x1, y2 - y1):.1f} px"]
+        texts = [length_text(lengths[2]) + (f" · PA {angle:.1f}°" if angle is not None else "")]
+        on_sun = self._lengths_on_sun(lengths[2])
+        if on_sun is not None:
+            texts.append(f"{readable_number(on_sun[0], 3)} R☉ · {readable_number(on_sun[1], 3)} Mm")
+        return texts
+
+    def ruler_table(self):
+        """What the ruler measures, as text: a name, a number and its unit in
+        each line, which a spreadsheet takes as cells."""
+        line = ends_of(self._ruler_ends)
+        x1, y1, x2, y2 = line
+        lengths, angle = self._angular_lengths(*line), self._sky_angle(*line)
+        rows = []
+        if lengths is not None:
+            rows.append(("Length", lengths[2], "arcsec"))
+            for value, unit in zip(self._lengths_on_sun(lengths[2]) or (), ("R☉", "Mm")):
+                rows.append(("Length", value, unit))
+        rows.append(("Length", math.hypot(x2 - x1, y2 - y1), "px"))
+        if angle is not None:
+            rows.append(("Position angle", angle, "deg from north through east"))
+        for name, value, pixels in zip(("Δx", "Δy"), lengths or (None, None), (x2 - x1, y2 - y1)):
+            rows.append((name, abs(pixels), "px") if value is None else (name, value, "arcsec"))
+        table = [f"Ruler on {self.shown_title()}", *(f"{name}\t{value:.9g}\t{unit}" for name, value, unit in rows)]
+        for name, x, y in (("Begins at", x1, y1), ("Ends at", x2, y2)):
+            table.append(f"{name}\t{x:.2f}\t{y:.2f}\tpx")
+            if lengths is not None:
+                try:
+                    first, second = self._sky_point(x, y)
+                    axis_x, axis_y, unit = self._sky_axes()
+                    table.append(f"{name}\t{first:.9g}\t{second:.9g}\t{axis_x}, {axis_y} ({unit})")
+                except Exception:
+                    logger.debug("An end of the ruler is off the sky", exc_info=True)
+        return "\n".join(table) + "\n"
+
+    def copy_ruler(self):
+        """Copy, on the tool's card."""
+        if self._ruler_ends is not None:
+            QApplication.clipboard().setText(self.ruler_table())
+            self.show_status_message("Copied what the ruler measures")
 
     def _log_distance(self, x1, y1, x2, y2):
         """The measurement as a table in the log console."""
@@ -236,6 +208,59 @@ class RulerMixin:
                     row += f" {lengths[k] / 60:>10.2f} arcmin"
             print(row)
         print("=" * 60 + "\n")
+
+    # ----------------------------------------------------------- in a figure
+    def _draw_ruler(self):
+        """The line on the axes of a figure, as the screen has it."""
+        take_off(self._ruler_marks)
+        if self._nav_axes() is not None and self._ruler_ends is not None:
+            self._ruler_marks += self._line_marks(*ends_of(self._ruler_ends))
+
+    def _line_marks(self, x1, y1, x2, y2):
+        """The measured line with what it measures by its middle, on the side
+        away from its legs, and those with theirs if they are shown."""
+        ax = self._nav_axes()
+        line, shadow = contrast_colors(self)
+        marks = [
+            self._line_mark(
+                [x1, x2], [y1, y2], "-o", color=line, linewidth=1.5, markersize=6, path_effects=halo(shadow, 1.5)
+            )
+        ]
+
+        def label(text, x, y, offset, ha, va, size):
+            marks.append(
+                ax.annotate(
+                    text,
+                    (x, y),
+                    xytext=offset,
+                    textcoords="offset points",
+                    ha=ha,
+                    va=va,
+                    fontsize=size,
+                    color=line,
+                    bbox=dict(boxstyle="round,pad=0.25", facecolor=shadow, alpha=0.6, edgecolor="none"),
+                    annotation_clip=True,
+                )
+            )
+
+        offset, ha, va = _distance_label_placement(x1, y1, x2, y2)
+        label("\n".join(self.ruler_texts((x1, y1, x2, y2))), (x1 + x2) / 2, (y1 + y2) / 2, offset, ha, va, 10)
+        if x1 == x2 or y1 == y2 or not self.shows_legs():
+            return marks  # (along a row or a column there are no legs)
+
+        # The right angle is at the end's x and the start's y; the labels sit
+        # on the outer sides of the legs, away from the hypotenuse
+        marks.append(
+            self._line_mark(
+                [x1, x2, x2], [y1, y1, y2], "--", color=line, linewidth=0.8, path_effects=halo(shadow, 0.8)
+            )
+        )
+        dx, dy = self._leg_texts(x1, y1, x2, y2)
+        below = y2 > y1  # the hypotenuse is above the horizontal leg
+        label(dx, (x1 + x2) / 2, y1, (0, -6 if below else 6), "center", "top" if below else "bottom", 8)
+        right = x2 > x1  # the hypotenuse is left of the vertical leg
+        label(dy, x2, (y1 + y2) / 2, (6 if right else -6, 0), "left" if right else "right", "center", 8)
+        return marks
 
 
 def _distance_label_placement(x1, y1, x2, y2):

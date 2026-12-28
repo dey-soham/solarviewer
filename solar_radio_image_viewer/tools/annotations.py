@@ -92,7 +92,7 @@ class Change(NamedTuple):
     """A change that can be undone or redone."""
 
     number: int  # later changes have higher ones, whichever pane they are of
-    what: str  # "Annotation", "Region" or "Line"
+    what: str  # "Annotation", "Region", "Line" (of a time-distance map), "Ruler" or "Profile"
     kept: object  # what to go back to
 
 
@@ -289,8 +289,8 @@ class AnnotationsMixin:
     # ------------------------------------------------------------------
 
     def remember_change(self, what, kept):
-        """``what`` ("Annotation", "Region" or "Line") is about to be changed:
-        ``kept``, how it is now, is what undoing goes back to."""
+        """``what`` ("Annotation", "Region" and others: Change) is about to be
+        changed: ``kept``, how it is now, is what undoing goes back to."""
         self._withdraw_undo()
         self._annot_undo.append(Change(next(_numbers), what, kept))
         del self._annot_undo[:-HISTORY]
@@ -375,7 +375,10 @@ class AnnotationsMixin:
             return
         self._withdraw_undo()
         getattr(pane, history).remove(change)
-        restore = {"Region": pane.restore_regions, "Line": pane.restore_line}.get(change.what, pane._annot_restore)
+        restore = {
+            "Region": pane.restore_regions, "Line": pane.restore_line, "Ruler": pane.restore_ruler,
+            "Profile": pane.restore_cut,
+        }.get(change.what, pane._annot_restore)
         getattr(pane, other).append(Change(next(_numbers), change.what, restore(change.kept)))
         self._annot_changed()
         self.show_status_message(f"{change.what} change {done}")
