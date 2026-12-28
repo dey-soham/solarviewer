@@ -100,6 +100,7 @@ from ..ui.widgets import (
     PathEdit,
     as_typed,
     discard,
+    elided_path,
     link_button,
     segmented,
     toggle_row,
@@ -3237,14 +3238,14 @@ class DynamicSpectraDialog(WorkWindow):
     def _data_menu(self):
         menu = QMenu(self)
         menu.setToolTipsVisible(True)  # (the whole paths)
-        menu.addAction("Folder of Measurement Sets…", self._browse_folder)
-        menu.addAction("One or more Measurement Sets…", self._browse_files)
+        menu.addAction("Choose a folder…", self._browse_folder)
+        menu.addAction("Several Measurement Sets…", self._browse_files)
         now = self.data_edit.text().strip()
         lately = [path for path in MEASUREMENT_SETS.paths() if path != now][:LATELY]
         if lately:
             menu.addSeparator()
         for path in lately:
-            action = menu.addAction(menu.fontMetrics().elidedText(told_path(path), Qt.ElideMiddle, 360).replace("&", "&&"))
+            action = menu.addAction(elided_path(menu.fontMetrics(), told_path(path), 360).replace("&", "&&"))
             action.setToolTip(as_typed(path))
             action.triggered.connect(lambda _=False, path=path: self.data_chosen(path))
         return menu
