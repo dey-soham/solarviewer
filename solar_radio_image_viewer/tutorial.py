@@ -724,6 +724,8 @@ SECTIONS = (
             "The line over it says what was on at that time, and leads on from there: to your own image nearest to it, "
             "to Helioviewer, to the data.",
             "**Its place on your image** draws a ring where a flare or an active region was when your image was taken.",
+            "A click on one of the images of the Sun there shows it large. **Put under my image** makes a "
+            "[[composites|composite]] of it and yours.",
             "`Alt+Left` and `Alt+Right` go to the day before and after. **What is this?** says what the words of a page "
             "mean.",
         )),
