@@ -470,8 +470,9 @@ SECTIONS = (
             "**Step only through these** leaves the others out: the strip, its keys and Play go through "
             "these alone, until you choose **All files**.",
         )),
-        Para("What you make of them is in one range that is found from the images you chose, and one that "
-             "seems broken does not count."),
+        Para("With **Same range for all images** what you make of them is in one range, too: it is found "
+             "from the images you chose, and one that seems broken does not count. A video always begins "
+             "with that."),
     )),
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
