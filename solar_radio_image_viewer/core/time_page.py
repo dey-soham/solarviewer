@@ -12,7 +12,6 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QMenu,
     QPushButton,
-    QSizePolicy,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -127,6 +126,22 @@ class PartFields(QWidget):
             self._typed(place, text)
 
 
+class FittingLabel(ElidedLabel):
+    """Says as much as there is room for: the first of its texts (``setTexts``)
+    that fits, or the last one shortened. The whole is in its tooltip."""
+
+    _shorter = ()
+
+    def setTexts(self, whole, *shorter):
+        self._shorter = shorter
+        self.setFullText(whole)
+
+    def elided(self, mode, width):
+        metrics, texts = self.fontMetrics(), (self._full, *self._shorter)
+        fits = (text for text in texts if metrics.horizontalAdvance(text) <= width - 2)
+        return next(fits, metrics.elidedText(texts[-1], mode, max(0, width - 2)))
+
+
 class SpectrumSection(Section):
     """The frequencies there are images at, or the channels of the cube: the
     ``spectrum`` as a list, and up and down to the next."""
@@ -136,7 +151,7 @@ class SpectrumSection(Section):
 
         super().__init__(spectrum.kind)
         self._spectrum = spectrum
-        self.said, self.arrows = ElidedLabel(role="Caption", mode=Qt.ElideRight), Arrows(beside=True)
+        self.said, self.arrows = FittingLabel(role="Caption", mode=Qt.ElideRight), Arrows(beside=True)
         self.said.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.head.addWidget(self.said, 1)
         self.head.addWidget(self.arrows)
@@ -151,7 +166,7 @@ class SpectrumSection(Section):
         rows, spectrum = self.rows, self._spectrum
         said = rows.when, rows.unit, rows.in_powers
         self.set_title(spectrum.kind)
-        self.said.setFullText(spectrum.words(*said, short=True))
+        self.said.setTexts(*spectrum.in_short(*said))
         whole = spectrum.words(*said)
         for widget in (self.said, self.rows):
             widget.setToolTip(whole)
@@ -194,10 +209,13 @@ class TimePageMixin:
         self._to_label, self._zone_label = QLabel("to"), QLabel("UTC")
         self._to_label.setContentsMargins(SPACE_XS, 0, 0, 0)  # (as beside a link that does not begin the line)
         lines.addLayout(self._line(self._first_file_btn, self._to_label, self._last_file_btn, self._zone_label, apart=0))
-        self._highest_label = ElidedLabel(mode=Qt.ElideRight, least=12)
-        self._highest_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self._highest_label = FittingLabel(mode=Qt.ElideRight, least=12)
         self.highest_button = link_button("Go there", self._go_to_highest)
-        lines.addLayout(self._line(self._highest_label, self.highest_button, apart=0))
+        highest = QHBoxLayout()
+        highest.addStrut(LINE)
+        highest.addWidget(self._highest_label, 1)
+        highest.addWidget(self.highest_button)
+        lines.addLayout(highest)
         section.body.addLayout(lines)
 
         self._playlist_btn = QPushButton("Find an image…")
@@ -295,25 +313,26 @@ class TimePageMixin:
         where = self.shown_name() if line.along_planes else self._folder_name()
         chosen = "" if line.along_planes else self.files_chosen()
         what = f"{count:,} {kind}{'s' * (count != 1)}" + (f" named {chosen}" if chosen else "")
+        self.series_label.setMode(Qt.ElideRight if chosen else Qt.ElideMiddle)  # (which files comes first)
         self.series_label.setFullText(" · ".join(filter(None, (what, where))))
         self.series_label.setToolTip(as_typed("\n".join(filter(None, (
             self.source_path() if line.along_planes else folder,
-            "" if line.along_planes else f"Those named {self._file_filter_pattern}" + " (Which files… has the others)" * bool(chosen),
+            "" if line.along_planes else f"Those named {self._file_filter_pattern}",
         )))))
 
         for button, place, word in ((self._first_file_btn, 0, "First"), (self._last_file_btn, count - 1, "Last")):
-            button.setText(strip.when_text(place) if named else f"{word} {kind}")
+            button.setText(strip.when_in_short(place) if named else f"{word} {kind}")
         self._to_label.setText("to" if named else "·")
         self._zone_label.setVisible(named and strip.timed)
 
         highest, word = track.highest, line.highest_word
         self.highest_button.setVisible(highest >= 0)
         if highest >= 0:
-            when = strip.when_text(highest) if named else strip.number_text(highest)
-            value = f"{readable_number(track.values[highest])} {line.unit}".strip()
-            self._highest_label.setFullText(f"{word} {when} · {value}")
+            when = strip.when_in_short(highest) if named else strip.number_text(highest)
+            value = f"{word} {when} · {readable_number(track.values[highest])}"
+            self._highest_label.setTexts(f"{value} {line.unit}".strip(), value, f"{word} {when}")
         else:
-            self._highest_label.setFullText(f"{word}: being measured" if line.measures else "")
+            self._highest_label.setTexts(f"{word}: being measured" if line.measures else "")
 
         self.follow_switch.setChecked(line.following)
         why_not = line.why_not_follow()
