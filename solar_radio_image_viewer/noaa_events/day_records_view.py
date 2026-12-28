@@ -12,13 +12,13 @@ from PyQt5.QtWidgets import QButtonGroup, QLabel, QPushButton, QVBoxLayout
 
 from ..solar_context.realtime_data import SolarWindData, storm_words
 from ..ui.download_parts import abandon
-from ..ui.styles import SPACE_S
+from ..ui.styles import SPACE_L, SPACE_S
 from ..ui.widgets import segmented
 from .day_events import flare_size, list_row
 from .indices_view import kp_text, storm_tone, true_minus
 from .large_view import FullImageViewer
 from .radio_spectra_tab import NOT_FETCHED, hhmm
-from .widgets import EventTable, set_cell_tone, source_note
+from .widgets import EventTable, source_note
 from .workers import DayRecords
 
 LIST_COLUMNS = ["Peak (UTC)", "Time (UTC)", "List", "Class", "Peak flux", "Peak frequency", "Spectrum", "Detail"]
@@ -90,7 +90,7 @@ class DayRecordsMixin:
 
     def _create_lists_view(self, page):
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, 0, SPACE_L, 0)
         layout.setSpacing(SPACE_S)
         self.list_group = QButtonGroup(self)
         buttons = []
@@ -306,13 +306,12 @@ class DayRecordsMixin:
             return
         strip.set_values(record["kp"], record["hp30"])
         known = [value for value in record["kp"] if value is not None]
-        self.geo_kp_avg_label.setText(f"{sum(known) / len(known):.1f}")
-        self.geo_kp_vals_label.setText(" ".join(kp_text(value) for value in known))
         peak = max(known)
-        self.geo_storm_label.setText(storm_words(peak))
-        set_cell_tone(self.geo_storm_label, storm_tone(peak))
+        self.geomagnetic.say("Kp average", f"{sum(known) / len(known):.1f}")
+        self.geomagnetic.say("3-hour Kp values", " ".join(kp_text(value) for value in known))
+        self.geomagnetic.say("Storm level", storm_words(peak), tone=storm_tone(peak))
         if record["ap"] is not None:
-            self.geo_ap_label.setText(f"{record['ap']:.0f}")
+            self.geomagnetic.say("Ap index", f"{record['ap']:.0f}")
 
     def _show_dst_record(self, record):
         strip = self.indices.dst
@@ -334,12 +333,11 @@ class DayRecordsMixin:
             else:
                 strip.clear("No values in this record for this date")
         texts, tone = wind_summary(record)
-        self.sw_speed_label.setText(texts["speed"])
-        self.sw_density_label.setText(texts["density"])
-        self.sw_bz_label.setText(texts["bz"])
-        self.sw_temp_label.setText(texts["temperature"])
-        self.sw_status_label.setText(texts["status"])
-        set_cell_tone(self.sw_status_label, tone)
+        self.wind.say("Speed", texts["speed"])
+        self.wind.say("Density", texts["density"])
+        self.wind.say("Bz (GSM)", texts["bz"])
+        self.wind.say("Temperature", texts["temperature"])
+        self.wind.say("Status", texts["status"], tone=tone)
         self.wind_card.show()
 
     def _show_forecast_record(self, record):
@@ -347,12 +345,11 @@ class DayRecordsMixin:
         if "said" in record or not record.get("days") or self.shown_date != today:
             self.forecast_card.hide()  # (a forecast saved on another day stays there)
             return
-        self.fc_issued_label.setText(f"{record['issued']} UTC")
-        self.fc_days_label.setText(", ".join(record["days"]))
-        self.fc_kp_label.setText(", ".join(f"{value:.2f}" for value in record["kp"]))
-        self.fc_s1_label.setText(", ".join(record["s1"]))
-        self.fc_r1_label.setText(", ".join(record["r1"]))
-        self.fc_r3_label.setText(", ".join(record["r3"]))
+        self.forecast.say("Issued", f"{record['issued']} UTC")
+        self.forecast.say("For", ", ".join(record["days"]))
+        self.forecast.say("Largest Kp", ", ".join(f"{value:.2f}" for value in record["kp"]))
+        for name, key in (("S1 or greater", "s1"), ("R1–R2", "r1"), ("R3 or greater", "r3")):
+            self.forecast.say(name, ", ".join(record[key]))
         self.forecast_card.show()
 
     def _say_record_status(self):
