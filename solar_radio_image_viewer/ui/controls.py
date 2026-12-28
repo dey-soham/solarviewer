@@ -305,6 +305,8 @@ class Segments(QFrame):
             self._glide.stop()
             self._thumb = self._target()  # (laid out anew: the thumb is where its button is)
             self.update()
+        elif kind == QEvent.EnabledChange:
+            self._stop_at_chosen()
         elif kind == QEvent.KeyPress and event.key() in self.KEYS and not event.modifiers() & ~Qt.KeypadModifier:
             if watched is self._rest and event.key() in (Qt.Key_Up, Qt.Key_Down):
                 return False
