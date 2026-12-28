@@ -34,7 +34,7 @@ from .icons import set_icon
 from .item_delegates import KIND_ROLE, NOTE_ROLE
 from .styles import FIELD_INSET, FONT_CAPTION, SPACE_S, SPACE_XS, text_font, theme_manager
 from .timeline import EPOCH, Scale
-from .widgets import elided_path
+from .widgets import LinkedLabel, elided_path
 
 LOG_LINES_SHOWN = 500  # the full log is in the log file
 
@@ -231,9 +231,8 @@ class SteadyCombo(QComboBox):
         painter.end()
 
 
-class LinkText(QLabel):
-    """Rich text that wraps. The Tab key reaches the links in it, and passes
-    it by when there are none."""
+class LinkText(LinkedLabel):
+    """Rich text that wraps. The Tab key passes it by when there are no links in it."""
 
     def __init__(self, role=""):
         super().__init__()
@@ -246,11 +245,6 @@ class LinkText(QLabel):
     def setText(self, text):
         super().setText(text)
         self.setFocusPolicy(Qt.StrongFocus if "<a " in text else Qt.NoFocus)
-
-    def focusInEvent(self, event):
-        super().focusInEvent(event)
-        if event.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason):  # (Qt would wait for another Tab to come to the link)
-            self.focusNextPrevChild(event.reason() == Qt.TabFocusReason)
 
 
 class FolderField(QFrame):
