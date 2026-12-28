@@ -1,6 +1,6 @@
 """
-Widgets of the solar events viewer: clickable thumbnails, the zoomable image
-view, a line that gives way and the events table.
+Widgets of the Solar activity window: clickable thumbnails, the zoomable image
+view, a line that gives way and the table of events.
 """
 
 import re
