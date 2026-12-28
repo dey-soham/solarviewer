@@ -9,8 +9,13 @@ from pathlib import Path
 from PyQt5.QtWidgets import QMenu
 
 from ..dialogs import whats_new
+from ..processing.example_data import FREQUENCIES, example_folder, make_example
+from ..ui.background import Cancelled, run_in_thread
 from ..ui.empty_canvas import EmptyCanvas, Recent, Small, Start, about_file, picture_of
+from ..ui.errors import show_error
 from ..ui.file_facts import facts_of, folder_text, joined
+from ..ui.messages import toast
+from ..ui.recent_files import remember_image
 from .session import SUFFIX, SessionError, images_in, read_session, summary
 
 logger = logging.getLogger(__name__)
@@ -72,8 +77,10 @@ class StartPageMixin:
             *starts,
             Start("server", "From a server…", "Over SSH, without copying them first",
                   window.show_remote_connection_dialog, "Ctrl+Shift+R"),
-            Start("cloud-download", "Get data…", "Images and spectra of a day, from public archives",
+            Start("cloud-download", "Get data…", "Images and spectra from public archives",
                   self._choose_data),
+            Start("sun", "Try an example", "Images of a made-up burst, and its spectrum",
+                  self.open_example),
         ]
 
     def _helps(self):
@@ -128,6 +135,24 @@ class StartPageMixin:
         menu.addAction("Download dynamic spectra…", window.launch_radio_data_downloader_gui)
         self.empty_canvas.open_menu(menu)
         menu.deleteLater()
+
+    def open_example(self):
+        """Open the example at the image in which its burst begins. It is made the
+        first time. Its spectrum is among the recent files from then on."""
+        try:
+            example = run_in_thread(self, "Making the example…", make_example)
+        except Cancelled:
+            return
+        except OSError as e:
+            where, why = e.filename or example_folder(), e.strerror or e
+            show_error(self, "No example", f"It is made the first time, and {where} could not be written: {why}.")
+            return
+        remember_image(example.spectrum)
+        if self.open_path(example.first):
+            toast(
+                self, f"A made-up burst: {example.images} images, {FREQUENCIES[0]:.0f} to {FREQUENCIES[-1]:.0f} MHz",
+                tone="info",
+            )
 
     def _show_recent_menu(self):
         """File > Open recent, at the page's button for it."""

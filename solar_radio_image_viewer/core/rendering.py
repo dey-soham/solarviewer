@@ -22,6 +22,7 @@ from ..processing.instruments import image_source
 from ..processing.planes import header_of, info_of
 from ..processing.stokes import product_title
 from ..processing.differences import Words, in_words
+from ..processing.example_data import MADE_UP, is_made_up
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import colour_legend, contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
@@ -753,6 +754,7 @@ class RenderingMixin(ScreenPlotMixin):
             and self.show_contours_checkbox.isChecked()
         ):
             self.draw_contours(ax)
+            self.case_contours(ax)
 
         self.redraw_measurements()
         self._apply_layout_settings()
@@ -1052,12 +1054,7 @@ class RenderingMixin(ScreenPlotMixin):
                     hasattr(self, "show_grid_checkbox")
                     and self.show_grid_checkbox.isChecked()
                 ):
-                    ax.coords.grid(
-                        True,
-                        color=self.grid_style.get("color", "white"),
-                        alpha=self.grid_style.get("alpha", 0.5),
-                        linestyle=self.grid_style.get("linestyle", "--"),
-                    )
+                    ax.coords.grid(True, **self.grid_lines())
                 else:
                     ax.coords.grid(False)
                 ax.tick_params(axis="both", which="major", labelsize=10)
@@ -1121,6 +1118,8 @@ class RenderingMixin(ScreenPlotMixin):
         full = self._full_title(title, self.stokes_combo.currentText())
         if self.shown_composite() is not None:
             title = full = self.composite_title(full, image_time)
+        if is_made_up(header):
+            full = f"{full} · {MADE_UP}"
         self.plot_title = title
         # (on the screen the header says it)
         ax.set_title("" if self.on_screen or self.compact_plot else full)
@@ -1335,8 +1334,9 @@ class RenderingMixin(ScreenPlotMixin):
                 self._make_compact(ax, cb, *_drawn_range(self.image_plot.norm, stretch, vmin, vmax))
             if self.shown_composite() is not None:
                 self._apply_layout_settings()  # (its key is of the theme)
-            if ax.get_legend() is not None:
-                colour_legend(ax.get_legend())  # (of the contours)
+            if ax.get_legend() is not None:  # (of the contours)
+                colour_legend(ax.get_legend())
+                self.case_contours(ax)
         else:
             self.figure.set_facecolor(theme_manager.palette["canvas"])
         self.canvas.draw_idle()
@@ -1404,7 +1404,8 @@ class RenderingMixin(ScreenPlotMixin):
     def beam_ellipse(self, ax, major_pix, minor_pix, pa_deg):
         """A beam of this size (pixels) and angle, in the lower left corner
         of the view."""
-        return beam_ellipse(ax, major_pix, minor_pix, pa_deg, self.beam_style)
+        beam = beam_ellipse(ax, major_pix, minor_pix, pa_deg, self.beam_style)
+        return self.sharpen(beam) if self.on_screen else beam
 
     # ---- A quick picture of a display range while it is dragged: the
     # image at a few hundred pixels a side (the norm is applied to every

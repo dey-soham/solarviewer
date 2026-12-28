@@ -298,8 +298,7 @@ class CompositeLayersMixin:
         (Each new drawing offers them first: show_image_context.)"""
         if painted:
             for control in (
-                self.stokes_combo, self.stretch_combo, self.cmap_combo, self.cmap_combo.search_button,
-                *self._threshold_controls,
+                self.stokes_combo, self.stretch_combo, self.cmap_combo, *self._threshold_controls,
             ):
                 control.setEnabled(False)
                 control.setToolTip(ONE_IMAGE_NEEDED)

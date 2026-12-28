@@ -30,6 +30,7 @@ from PyQt5.QtWidgets import (
     QApplication,
     QFrame,
     QLabel,
+    QListView,
     QMenu,
     QMenuBar,
     QProxyStyle,
@@ -346,16 +347,20 @@ def _place_list(container):
         delegate.measure(model)
         view.doItemsLayout()
     column = box.modelColumn()
-    rows = min(box.count(), box.maxVisibleItems() if box.maxVisibleItems() != 10 else ROWS)  # (10 is Qt's own)
-    heights = [view.sizeHintForRow(row) for row in range(box.count())]
+    hidden = view.isRowHidden if isinstance(view, QListView) else lambda row: False
+    heights = [view.sizeHintForRow(row) for row in range(box.count()) if not hidden(row)]
+    rows = min(len(heights), box.maxVisibleItems() if box.maxVisibleItems() != 10 else ROWS)  # (10 is Qt's own)
     height = sum(heights[:rows]) + 2 * INSET
     width = max(view.sizeHintForColumn(column), view.minimumWidth()) + 2 * INSET
-    if rows < box.count():
+    if rows < len(heights):
         width += view.verticalScrollBar().sizeHint().width()
     at = box.mapToGlobal(QPoint(0, 0))
     room = geometry.screen_round(at + QPoint(box.width() // 2, box.height() // 2))
     width = min(max(width, box.width()), room.width())
-    x = max(min(at.x(), room.right() + 1 - width), room.left())
+    window, x = box.window().geometry(), at.x()
+    if x + width > window.right() + 1 and at.x() + box.width() - width >= window.left():
+        x = at.x() + box.width() - width  # (their right edges in line: it stays over its window)
+    x = max(min(x, room.right() + 1 - width), room.left())
     below, above = at.y() + box.height() + SPACE_XS, at.y() - SPACE_XS
     space_below, space_above = room.bottom() + 1 - below, above - room.top()
     if height <= space_below or space_below >= space_above:
