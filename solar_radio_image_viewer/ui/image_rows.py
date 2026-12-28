@@ -12,7 +12,7 @@ from PyQt5.QtCore import QEvent, QPoint, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
-from .icons import set_icon
+from .icons import IconLabel, set_icon
 from .styles import CONTROL_HEIGHT, CONTROL_SMALL, SPACE_XS, set_tone, theme_manager, themed
 from .widgets import ElidedLabel, as_typed
 
@@ -218,8 +218,7 @@ class LayerRow(_Row):
         self.swatch.setAccessibleName("Its colour")
         self.swatch.clicked.connect(self._ask_colour)
         self.name, self.offset, self.value = QLabel(), _Offset(), QLabel()
-        self.own = QLabel("‹ ›")
-        self.own.setObjectName("Meta")
+        self.own = IconLabel("chevron-left-right", ink="text_3")
         self.own.setToolTip("‹ and › go through the images of this one, and what you measure is of it")
         self.value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.eye = _RowButton(self, "eye", "Hide it, or show it", self._turn_eye)

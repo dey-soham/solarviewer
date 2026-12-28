@@ -94,6 +94,7 @@ class Step:
 
     title = ""
     side = "below"  # of the thing: where the card stands if there is room for it
+    at_end = False  # of that side, and not where it begins
     apart = 6  # pixels from the thing to its ring
     goes_on = True  # by itself, once what it asks for is done
     main = "Next"  # the word of its main button
@@ -195,6 +196,7 @@ class WhatYouSee(Step):
 class RangeAndColours(Step):
     title = "Range and colours"
     side = "left"
+    at_end = True  # (where the buttons are that it asks for)
 
     def wanted(self, now):
         return now.pane.composite is None  # (each of its images has a range of its own)
@@ -344,7 +346,8 @@ class ThroughTime(Step):
         return "Press Space again to stop" if now.player.playing else "Press Space, or click on the curve"
 
     def state(self, now):
-        return now.path, now.pane.plane
+        # (playing too: the first time a second or two go by before the next image comes)
+        return now.path, now.pane.plane, now.player.playing
 
     def of(self, now):
         return now.pane
@@ -587,11 +590,11 @@ class StepCard(QFrame):
             self.key_left.emit(event)
 
 
-def place_beside(ring, size, room, side, spare=None):
+def place_beside(ring, size, room, side, spare=None, at_end=False):
     """Where a card of ``size`` stands in ``room`` beside the QRect ``ring``: on that
-    ``side`` of it if there is place, or on another; with none, in the corner of the room
-    where it hides the least of it. Of two places as good it takes the one where it hides
-    less of the QRect ``spare``."""
+    ``side`` of it if there is place, where the ring begins or ``at_end``, or on another;
+    with none, in the corner of the room where it hides the least of it. Of two places as
+    good it takes the one where it hides less of the QRect ``spare``."""
     left, top = room.left(), room.top()
     right, bottom = room.right() + 1 - size.width(), room.bottom() + 1 - size.height()
 
@@ -621,7 +624,8 @@ def place_beside(ring, size, room, side, spare=None):
 
     corners = [QPoint(x, y) for y in (bottom, top) for x in (left, right)]
     others = [corner for name in ("below", "left", "right", "above") for corner in places[name]]
-    return min([*places[side], *others, *corners], key=hidden)  # (the first of the best)
+    first = places[side][:: -1 if at_end else 1]
+    return min([*first, *others, *corners], key=hidden)  # (the first of the best)
 
 
 # ------------------------------------------------------------- one after the other
@@ -794,7 +798,8 @@ class FirstSteps(QObject):
         self.card.skip.setVisible(step is not steps[-1])
         self._shade.setGeometry(self._window.rect())
         room = self._window.rect().adjusted(EDGE, EDGE, -EDGE, -EDGE)
-        corner = place_beside(ring, QSize(WIDTH, self.card.height()), room, step.side, step.spare(now))
+        size = QSize(WIDTH, self.card.height())
+        corner = place_beside(ring, size, room, step.side, step.spare(now), step.at_end)
         self._shade.show_there(ring, corner, now.place(now.pane.canvas), glide=self._new)
         for part in (self._shade, self.card):
             if part.isHidden():
