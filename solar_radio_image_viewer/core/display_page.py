@@ -37,7 +37,7 @@ from ..ui.product_names import product_words
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import ZSCALE, StretchCombo, stretch_name
 from ..ui.styles import SPACE_L, SPACE_S
-from ..ui.widgets import field_row, inline_unit, link_button, segmented, take_comma
+from ..ui.widgets import field_row, inline_unit, segmented, take_comma
 from .image_range import SAME_RANGE_TIP, SAME_RANGE_WORDS
 from .loading import BEAM_TIP
 from .panels import NO_IMAGE, STATS_TO_COME
