@@ -5,15 +5,18 @@ the main window has, or point at where it is (the tutorial's).
 
 import re
 
-from PyQt5.QtWidgets import QAbstractButton, QAction, QSizePolicy
+from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtWidgets import QAbstractButton, QAbstractSpinBox, QAction, QApplication, QLineEdit, QSizePolicy
 
+from ..core.full_screen import HIDES
 from ..core.moved import PAGE, THERE_FOR
 from ..core.places import BETWEEN, COMMANDS
 from ..core.pointing import part_of
-from ..ui.geometry import bring_forward
+from ..ui.geometry import bring_forward, go_aside
 from ..ui.widgets import link_button
 
 _NAMES = {command.place: name for name, command in COMMANDS.items()}
+LOOKS_MS = 100  # from one look of a window that went aside, whether it can come back, to the next
 
 
 def action_name(action):
@@ -83,6 +86,26 @@ def find_target(window, target):
     return find_button(window, target[1]) if isinstance(target, tuple) else find_action(window, target)
 
 
+def _there_for(window, place):
+    """What brings ``place``, a part of a page that ``window`` does not have now."""
+    needs = next((THERE_FOR[what] for what in (place, place.partition(BETWEEN)[0]) if what in THERE_FOR), "")
+    pane = window.tab_widget.currentWidget()
+    if not needs and pane is not None and pane.shown_composite() is not None:
+        return "It is there for the image alone: C shows that"
+    return f"It is there for {needs or 'an image'}"
+
+
+def _in_the_middle(window):
+    """Whether something is going on at ``window``: a place is pointed at, a button of the
+    mouse is down, a menu or a dialog is open, a field is typed into."""
+    typed = QApplication.focusWidget()
+    return (
+        window.pointer.card is not None or QApplication.mouseButtons() != Qt.NoButton
+        or QApplication.activePopupWidget() is not None or QApplication.activeModalWidget() is not None
+        or isinstance(typed, (QLineEdit, QAbstractSpinBox)) and typed.underMouse()
+    )
+
+
 def _target_words(target):
     if isinstance(target, tuple):
         kind, name = target
@@ -124,18 +147,32 @@ class TryIt:
 
     def _point_at(self, found, target):
         """Point at ``found``, a part of a page. This window, which may lie over it,
-        goes out of the way, and is back with the link beside the place. False, and
-        it stays, if the part is not to be seen."""
+        goes out of the way, and is back with the link beside the place, or once that is
+        no longer pointed at. False, and it stays, if the part is not to be seen."""
         page, _, part = target.partition(BETWEEN)
-        if not self._main.pointer.point_at_part(
+        if self._main.full_screen.on or not self._main.pointer.point_at_part(
                 found, part or page, part and page, back=self._come_back, returns=f"Back to {self.back_to}"):
+            self.refresh_try_links()
             return False
-        self.hide()
+        go_aside(self)
         self._main.activateWindow()
+        self._come_back_by_itself()
         return True
 
     def _come_back(self):
         bring_forward(self)
+
+    def _come_back_by_itself(self):
+        """Back as soon as nothing goes on at the main window, which keeps the keys. (What
+        one was reading was gone for good with a click on the place, or a key.)"""
+        if self.isVisible() or not self._main.isVisible():
+            return
+        if _in_the_middle(self._main):
+            QTimer.singleShot(LOOKS_MS, self._come_back_by_itself)
+            return
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.show()
+        self.setAttribute(Qt.WA_ShowWithoutActivating, False)
 
     def refresh_try_links(self):
         """Each Try it link is there if the main window has its command, and
@@ -147,9 +184,12 @@ class TryIt:
                 found = find_target(self._main, target)
                 if is_part(target):  # (it comes with an image, or with several)
                     button.setVisible(self._main is not None)
-                    button.setEnabled(found is not None)
-                    needs = next((THERE_FOR[place] for place in (target, target.partition(BETWEEN)[0]) if place in THERE_FOR), "an image")
-                    button.setToolTip(f"Points at it in the main window: {target}" if found is not None else f"It is there for {needs}")
+                    button.setEnabled(found is not None and not self._main.full_screen.on)
+                    if self._main is not None:
+                        button.setToolTip(
+                            f"Points at it in the main window: {target}" if button.isEnabled()
+                            else HIDES if found is not None else _there_for(self._main, target)
+                        )
                     alive.append((button, target))
                     continue
                 button.setVisible(found is not None)

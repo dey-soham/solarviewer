@@ -118,7 +118,7 @@ class Pointer(QObject):
         if not path or not action.isVisible():
             return False
         bar, title = path[0]
-        if bar.isNativeMenuBar() or not bar.isVisible():
+        if bar.isNativeMenuBar() or not bar.isVisible() or not bar.height():  # (on the full screen it has none)
             return False
         self._ring = QFrame(self._window)
         self._ring.setObjectName("FocusRing")
