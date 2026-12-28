@@ -802,7 +802,7 @@ class RenderingMixin(ScreenPlotMixin):
                     self._cached_summary = info.summary
                     self._cached_csys_record = info.csys_record
                 except Exception as e:
-                    logger.error(f"Error getting image metadata: {e}")
+                    logger.error(f"The image's coordinates could not be read: {e}")
                     self.show_status_message(f"The image's coordinates could not be read: {e}")
 
             self._cached_imagename = self.imagename

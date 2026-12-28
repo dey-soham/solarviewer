@@ -203,7 +203,7 @@ def apart(pane, other):
             if None not in centres:
                 found = separation(*centres)
     except Exception:
-        logger.debug("Could not tell whether two panes overlap", exc_info=True)
+        logger.debug("Could not tell whether two pictures overlap", exc_info=True)
     if len(_APART) > 256:
         _APART.clear()
     _APART[keys] = found
