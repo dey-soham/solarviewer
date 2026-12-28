@@ -115,7 +115,7 @@ class StartPageMixin:
                   window.show_first_steps),
             Start("", "Keyboard shortcuts", "Every key and mouse gesture, with a field to find one (F1)",
                   window.show_keyboard_shortcuts),
-            Start("", news, "The main things, each with a link to try it", window.show_whats_new),
+            Start("", news, "The main new things, and where they are", window.show_whats_new),
         ]
 
     def _connected_to(self):
