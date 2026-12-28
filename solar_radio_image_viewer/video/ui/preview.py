@@ -1,6 +1,6 @@
 """
-The Create Video window's preview: rendering frames in a worker process,
-the frame shown (drag a box on it), and its panel.
+The preview of the window Save video: rendering frames in a worker process,
+the frame shown (drag a box on it), and what is under it to go through them.
 """
 
 import logging
@@ -15,9 +15,9 @@ import numpy as np
 from PyQt5.QtCore import QObject, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QLabel,
-    QProgressBar,
     QPushButton,
     QSizePolicy,
     QSlider,
@@ -28,11 +28,22 @@ from PyQt5.QtWidgets import (
 
 from ...processing.image_meta import file_signature
 from ...processing.planes import cube_of
-from ...remote.browser_parts import ElidedLabel, WrappedLabel
-from ...ui.activity import ActivityLabel
+from ...remote.browser_parts import WrappedLabel
+from ...ui.activity import begin_activity
 from ...ui.icons import set_icon
-from ...ui.styles import SPACE_L, SPACE_M, SPACE_S, set_tone, theme_manager
-from ...ui.widgets import as_typed, segmented
+from ...ui.messages import Banner
+from ...ui.styles import (
+    CONTROL_HEIGHT,
+    RADIUS_LG,
+    SPACE_L,
+    SPACE_M,
+    SPACE_S,
+    SPACE_XS,
+    set_tone,
+    theme_manager,
+)
+from ...ui.widgets import link_button, with_widest_digits
+from .helpers import counted
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +92,7 @@ class PreviewRenderer(QObject):
         self.render_all = False
         self.all_fetched = False
         self.fetched_frames = 0  # frames with a local copy (read by the window)
+        self.failure = ""  # why the frame rendered last could not be, if it is no fault of its image
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
@@ -117,7 +129,7 @@ class PreviewRenderer(QObject):
                     self._scans.clear()
                     return
                 request, self._request = self._request, None
-            request_id = request[0]
+            request_id, self.failure = request[0], ""
             try:
                 frame, problems, geometry = self._render(*request)
             except NothingToShow as e:
@@ -130,7 +142,7 @@ class PreviewRenderer(QObject):
                 if self._superseded():
                     continue  # what is newer takes over; this one's work stops
                 logger.error(f"Preview failed: {e}")
-                self._say(request_id, f"Preview failed: {e}")
+                self.failure = str(e)
                 frame, problems, geometry = None, [], {}
             if not self._stopped:
                 self.rendered.emit(request_id, frame, problems, geometry)
@@ -159,7 +171,7 @@ class PreviewRenderer(QObject):
             return self._frames[frame_key]
 
         if self._executor is None:
-            self._say(request_id, "Starting the preview renderer…")
+            self._say(request_id, "Getting ready to draw…")
             # Frames are rendered one at a time; reading all of them (range,
             # line plot, steady levels) uses all the processes
             self._workers = max(1, min(4, multiprocessing.cpu_count() - 1))
@@ -183,7 +195,7 @@ class PreviewRenderer(QObject):
             ):
                 return False
             waiting = request_id if newer is None else newer[0]
-            self._say(waiting, f"Reading frames: {done:,} of {total:,}", done, total)
+            self._say(waiting, "Reading the images…", done, total)
             return True
 
         options = prepare_video_options(files, options, self._executor, progress)
@@ -196,7 +208,7 @@ class PreviewRenderer(QObject):
         if self._superseded():
             raise RuntimeError("Superseded")
 
-        self._say(request_id, "Rendering…")
+        self._say(request_id, "Drawing the image…")
         try:
             _, frame, problems, geometry = self._executor.submit(
                 process_image_wrapper, (files[index], index, options, global_stats)
@@ -206,6 +218,8 @@ class PreviewRenderer(QObject):
             self._executor.shutdown(wait=False, cancel_futures=True)
             self._executor = None
             raise
+        if geometry:  # (what is to be said of the range that all have goes with each)
+            geometry = {**geometry, "of_all": global_stats if options.get("range_mode") == 2 else None}
         self._keep_frame(frame_key, (frame, problems, geometry))
         return frame, problems, geometry
 
@@ -230,11 +244,7 @@ class PreviewRenderer(QObject):
 
         def report(done, total, fetched, count):
             self._say(
-                request_id,
-                f"Fetching from {remote.label}: {fetched:,} of {count:,} images "
-                f"({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)",
-                int(done / 1e6),
-                int(total / 1e6),
+                request_id, f"Fetching from {remote.label} ({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)…", fetched, count
             )
 
         def fetch(paths):
@@ -245,10 +255,7 @@ class PreviewRenderer(QObject):
                     progress=report,
                     cancelled=self._superseded,
                     checking=lambda done, total: self._say(
-                        request_id,
-                        f"Checking the images on {remote.label}: {done:,} of {total:,}",
-                        done,
-                        total,
+                        request_id, f"Checking the images on {remote.label}…", done, total
                     ),
                 )
 
@@ -293,20 +300,18 @@ class PreviewRenderer(QObject):
         todo = [p for p in paths if p not in self._converted.get((target, cache_dir), set())]
         if not todo:
             return
-        images = f"{len(todo):,} image{'s' if len(todo) > 1 else ''}"
         if target == "native":
-            text = f"Reading {images} (CASA)"
+            text = "Reading the CASA images…"
         else:
-            name = "helioprojective" if target == "hpc" else "RA/Dec"
-            text = f"Converting {images} to {name} coordinates"
-        self._say(request_id, f"{text}…")
+            text = f"Converting the images to {'Solar XY' if target == 'hpc' else 'RA/Dec'}…"
+        self._say(request_id, text)
         converted = self._converted.setdefault((target, cache_dir), set())
         futures = {self._executor.submit(_convert_one, (p, target, cache_dir)): p for p in todo}
         try:
             for count, future in enumerate(as_completed(futures), 1):
                 if not future.cancelled():
                     converted.add(futures[future])
-                self._say(request_id, f"{text}: {count:,} of {len(todo):,}", count, len(todo))
+                self._say(request_id, text, count, len(todo))
                 if self._superseded():
                     raise RuntimeError("Superseded")
         finally:
@@ -315,10 +320,11 @@ class PreviewRenderer(QObject):
 
 
 class PreviewImage(QLabel):
-    """The preview frame, as it will be written: on a ground of the theme,
-    with a thin edge, so that a white frame ends where it ends. Dragging a box
+    """The preview frame, as it will be written: on a desk neither white nor
+    black, with a thin edge, so that a white frame ends where it ends. Dragging a box
     on it emits ``dragged`` with the box in pixels of the frame (left, top,
-    right, bottom). Without a frame it shows its text."""
+    right, bottom). Without a frame it shows its text. ``over`` is a line that
+    can lie on it, at its top."""
 
     dragged = pyqtSignal(float, float, float, float)
 
@@ -329,6 +335,7 @@ class PreviewImage(QLabel):
         self._fitted = None  # it, in the size it is shown
         self._start = None  # (widget point, frame point) where the drag began
         self._box = None  # QRect being dragged, in widget pixels
+        self.over = None
 
     def show_frame(self, frame):
         """Show ``frame``, rows of RGB pixels."""
@@ -353,7 +360,7 @@ class PreviewImage(QLabel):
     def frame_rect(self):
         """Where the frame is: whole, in the middle, clear of the edges."""
         width, height = self.frame_size
-        room = QRectF(self.rect()).adjusted(SPACE_M, SPACE_M, -SPACE_M, -SPACE_M)
+        room = QRectF(self.rect()).adjusted(SPACE_L, SPACE_L, -SPACE_L, -SPACE_L)
         scale = min(room.width() / width, room.height() / height)
         shown = QRectF(0, 0, width * scale, height * scale)
         shown.moveCenter(room.center())
@@ -390,12 +397,26 @@ class PreviewImage(QLabel):
                 self.dragged.emit(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
         super().mouseReleaseEvent(event)
 
+    def place_over(self):
+        """The line over the picture is as wide as it needs to be, in the middle."""
+        if self.over is None or self.over.isHidden():
+            return
+        width = min(self.over.wanted_width(), self.width() - 2 * SPACE_M)
+        self.over.resize(width, max(self.over.sizeHint().height(), self.over.heightForWidth(width)))
+        self.over.move((self.width() - width) // 2, SPACE_M)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.place_over()
+
     def paintEvent(self, event):
         palette = theme_manager.palette
         painter = QPainter(self)
-        painter.setPen(QColor(palette["line"]))
-        painter.setBrush(QColor(palette["surface"]))
-        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(palette["fill"]))
+        painter.drawRoundedRect(QRectF(self.rect()), RADIUS_LG, RADIUS_LG)
+        painter.setRenderHint(QPainter.Antialiasing, False)
         if self._frame is not None:
             self._draw_frame(painter, palette)
         painter.end()
@@ -408,7 +429,7 @@ class PreviewImage(QLabel):
         if self._fitted is None or self._fitted.size() != size:
             self._fitted = self._frame.scaled(size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         painter.drawPixmap(shown, self._fitted, QRectF(self._fitted.rect()))
-        painter.setPen(QColor(palette["line"]))
+        painter.setPen(QColor(palette["edge"]))
         painter.setBrush(Qt.NoBrush)
         painter.drawRect(shown.toRect().adjusted(-1, -1, 0, 0))
         if self._box is not None:
@@ -449,172 +470,200 @@ def zoom_region(bounds, whole, factor=None, size=None):
     return None if new == list(whole) else tuple(new)
 
 
-class _Line(ElidedLabel):
-    """One line, shortened in its middle where it does not fit, so that the
-    preview keeps its size; all of it is in its tooltip."""
+class DragHint(Banner):
+    """Over the picture: what a drag on it is for now, when it is not to zoom."""
 
-    def __init__(self):
-        super().__init__(mode=Qt.ElideMiddle)
-
-    def setText(self, text):
-        super().setText(text)
-        self.setToolTip(as_typed(text))
+    def wanted_width(self):
+        words = self.text.fontMetrics().horizontalAdvance(self.text.text())
+        return words + self.link.sizeHint().width() + 2 * CONTROL_HEIGHT + 5 * SPACE_M
 
 
 class PreviewPanel(QWidget):
-    """The video frame being previewed, with a frame slider and Play."""
+    """The video frame being previewed, large, and under it Play, a slider through
+    the frames, when the one that is seen was taken and which it is, and the buttons
+    that zoom."""
+
+    drag_left = pyqtSignal()  # it is not for what it was asked for any more
 
     def __init__(self, parent=None):
         super().__init__(parent)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACE_S, SPACE_L, SPACE_L, SPACE_L)
-        layout.setSpacing(SPACE_S)
-
-        header_row = QHBoxLayout()
-        header_row.setSpacing(SPACE_M)
-        self.title = QLabel("Preview")
-        self.title.setObjectName("Heading")
-        header_row.addWidget(self.title)
-        # In its place, what a drag on the frame is for when it is not for the
-        # region (on two lines where the window is small)
-        self.drag_hint = QLabel()
-        self.drag_hint.setWordWrap(True)
-        set_tone(self.drag_hint, "warning")
-        self.drag_hint.hide()
-        header_row.addWidget(self.drag_hint, 1)
-        header_row.addStretch()
-        # Zoom buttons as in the main window; they set the video's region
-        self.zoom_buttons = {}
-        self._zoom_tips = {}
-        self.play_button = QToolButton()
-        for name, icon, title, tip in (
-            ("in", "zoom-in", "Zoom in", "show the middle half of the region"),
-            ("out", "zoom-out", "Zoom out", "show twice the region"),
-            ("reset", "maximize", "Whole image", "show all of it, no region"),
-            ("degree", "sun", "1° × 1°", "show 1° × 1° around the middle of the region"),
-        ):
-            button = QToolButton()
-            button.setAutoRaise(True)
-            set_icon(button, icon)
-            button.setAccessibleName(title)
-            self._zoom_tips[name] = f"{title}: {tip}"
-            self.zoom_buttons[name] = button
-        header_row.addWidget(segmented(list(self.zoom_buttons.values())))
-        layout.addLayout(header_row)
-        self.set_zoomable(False)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        self._work = None  # what is under way for the preview, an ui.activity.Activity
 
         self.image_label = PreviewImage()
-        self.image_label.setObjectName("Hint")
+        self.image_label.setObjectName("Label")
         self.image_label.setWordWrap(True)
         self.image_label.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
         self.image_label.setAlignment(Qt.AlignCenter)
         self.image_label.setMinimumSize(320, 240 - SHARED)
         self.image_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         layout.addWidget(self.image_label, 1)
-
-        self.status_label = ActivityLabel(parent=self, label=_Line())
-        self.status_label.label.setObjectName("SecondaryText")
-        layout.addWidget(self.status_label)
-
-        # How far along, when that is known (images fetched, frames read)
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setObjectName("ThinProgress")
-        self.progress_bar.setTextVisible(False)
-        self.progress_bar.hide()
-        layout.addWidget(self.progress_bar)
+        self.drag_hint = self.image_label.over = DragHint(self.image_label)
+        self.drag_hint.close_button.clicked.connect(self.drag_left)
 
         # What could not be drawn on the frame shown
         self.problems_label = WrappedLabel()
+        self.problems_label.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, 0)
         set_tone(self.problems_label, "warning")
         self.problems_label.hide()
         layout.addWidget(self.problems_label)
 
         # Images on a server: what the preview shows so far, and all of it
-        remote_row = QHBoxLayout()
+        self.remote_row = QWidget()
+        remote_row = QHBoxLayout(self.remote_row)
+        remote_row.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, 0)
+        remote_row.setSpacing(SPACE_S)
         self.remote_note = QLabel()
-        self.remote_note.setObjectName("SecondaryText")
+        self.remote_note.setObjectName("Hint")
         self.remote_note.setWordWrap(True)
+        self.remote_note.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         remote_row.addWidget(self.remote_note, 1)
-        self.render_all_button = QPushButton("Render all frames")
+        self.render_all_button = link_button("Fetch all")
         self.render_all_button.setToolTip(
-            "Fetch every frame's images from the server, so all frames can be\n"
-            "previewed and played (they stay cached for the video)"
+            "Fetch the images of every frame from the server, so that all can be\n"
+            "seen and played here (they are kept for the video)"
         )
-        remote_row.addWidget(self.render_all_button)
-        self.stop_fetch_button = QPushButton("Stop")
-        self.stop_fetch_button.setToolTip(
-            "Stop fetching: frames fetched so far stay cached for next time"
-        )
+        self.stop_fetch_button = link_button("Stop")
+        self.stop_fetch_button.setToolTip("Stop fetching: what is here so far is kept for next time")
         self.stop_fetch_button.hide()
+        remote_row.addWidget(self.render_all_button)
         remote_row.addWidget(self.stop_fetch_button)
-        layout.addLayout(remote_row)
+        layout.addWidget(self.remote_row)
         self.show_remote(False)
 
         controls = QHBoxLayout()
+        controls.setContentsMargins(SPACE_M, SPACE_S, SPACE_S, SPACE_S)
+        controls.setSpacing(SPACE_S)
+        self.play_button = QPushButton()
+        self.play_button.setObjectName("PlayButton")
+        self.play_button.setAutoDefault(False)
         self.play_button.setCheckable(True)
-        self.play_button.setAutoRaise(True)
-        set_icon(self.play_button, "play")
-        self.play_button.setAccessibleName("Play")
-        self.play_button.toggled.connect(lambda on: set_icon(self.play_button, "pause" if on else "play"))
-        self.set_playable("There are no frames to play")
+        self.play_button.toggled.connect(self._show_playing)
         controls.addWidget(self.play_button)
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(0, 0)
         self.slider.setEnabled(False)  # until the frames are known
-        self.slider.setToolTip("Frame to preview (arrow keys step one frame)")
+        self.slider.setToolTip("The frame that is seen (the arrow keys go from one to the next)")
         self.slider.setAccessibleName("Frame")
         controls.addWidget(self.slider, 1)
-        self.frame_label = QLabel()
-        self.frame_label.setObjectName("SecondaryText")
-        self.frame_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.frame_label.setMinimumWidth(110)
-        controls.addWidget(self.frame_label)
+        controls.addSpacing(SPACE_XS)
+        # When it was taken, and which of how many it is
+        self._words = QWidget()
+        words = QVBoxLayout(self._words)
+        words.setContentsMargins(0, 0, 0, 0)
+        words.setSpacing(0)
+        self.time_label, self.frame_label = QLabel(), QLabel()
+        for label, role in ((self.time_label, "Strong"), (self.frame_label, "Caption")):
+            label.setObjectName(role)
+            label.setTextFormat(Qt.PlainText)
+            words.addWidget(label)
+        controls.addWidget(self._words)
+        rule = QFrame()
+        rule.setObjectName("VRule")
+        rule.setFixedHeight(CONTROL_HEIGHT - SPACE_S)
+        controls.addSpacing(SPACE_XS)
+        controls.addWidget(rule)
+        # As in the main window; they set the part of the image that the video shows
+        self.zoom_buttons, self._zoom_tips = {}, {}
+        for name, icon, title, tip in (
+            ("out", "zoom-out", "Zoom out", "twice as much of the image"),
+            ("in", "zoom-in", "Zoom in", "the middle half of what is seen"),
+            ("reset", "maximize", "Whole image", "all there is of it"),
+            ("degree", "sun", "1° × 1°", "a degree of the sky, around the middle of what is seen"),
+        ):
+            button = QToolButton()
+            button.setObjectName("IconOnlyNBGButton")
+            button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
+            set_icon(button, icon, 16)
+            button.setAccessibleName(title)
+            self._zoom_tips[name] = f"{title}: {tip}"
+            self.zoom_buttons[name] = button
+            controls.addWidget(button)
         layout.addLayout(controls)
-
-        self.show_message("Choose the images on the Input tab to see the video's frames here")
+        self._why_not_playable = ""
+        self.set_playable("There is nothing to play yet")
+        self.set_zoomable(False)
+        self.show_place()
 
     def minimumSizeHint(self):
         """With room for a frame 240 px high. What is said under it takes its lines
         from that, so that the window does not grow for it."""
         smallest, said = super().minimumSizeHint(), self.problems_label
-        line = said.minimumSizeHint().height() + SPACE_S if said.isVisibleTo(self) else 0
+        line = said.minimumSizeHint().height() if said.isVisibleTo(self) else 0
         return QSize(smallest.width(), smallest.height() - line + SHARED)
 
-    def show_working(self, text, done=0, total=0):
-        """Something is under way for the preview: ``text``, a spinner, and a
-        bar if ``done`` of ``total`` is known."""
-        self.status_label.start(text)
-        if total > 0:
-            self.progress_bar.setRange(0, total)
-            self.progress_bar.setValue(min(done, total))
-        self.progress_bar.setVisible(total > 0)
+    # --- what is under way, and what is wrong
 
-    def show_idle(self, text=None):
-        """Nothing is under way any more; ``text`` replaces what was said."""
-        self.status_label.stop(self.status_label.text() if text is None else text)
-        self.progress_bar.hide()
+    def show_working(self, text, done=0, total=0, stop=None):
+        """Something is under way for the preview: ``text``, over the picture, with
+        how far it is if ``done`` of ``total`` is known, and Stop if ``stop()``
+        ends it. (Nothing is said of what is over at once.)"""
+        if self._work is None:
+            self._work = begin_activity(text, self, blocking=False, over=self.image_label, stop=stop)
+        self._work.update(text, done, total)
+
+    def show_idle(self):
+        """Nothing is under way any more."""
+        if self._work is not None:
+            self._work.finish()
+            self._work = None
+
+    def working(self):
+        """What is under way, in words, "" for nothing."""
+        return self._work.text if self._work is not None else ""
+
+    def show_problems(self, problems):
+        """List what could not be drawn (or hide the list if nothing)."""
+        self.problems_label.setText("\n".join(message for message in problems))
+        self.problems_label.setVisible(bool(problems))
+
+    # --- images on a server
 
     def show_remote(self, on, all_fetched=False, fetched=0, total=0):
-        """The note (and Render All button) for images on a server."""
-        self.remote_note.setVisible(on and not all_fetched)
-        self.render_all_button.setVisible(on and not all_fetched)
-        if all_fetched or not on:
+        """How many of the images on a server are here, and what fetches all."""
+        missing = on and not all_fetched
+        self.remote_row.setVisible(missing)
+        if not missing:
             self.stop_fetch_button.hide()
         self.remote_note.setText(
-            f"Preview of {fetched:,} of {total:,} frames (the first, middle and last, "
-            "and those you go to); the range and line plot use these until all "
-            "are rendered. The video uses all frames."
+            f"{fetched:,} of {counted(total, 'image')} are here, and those that you go to are fetched. "
+            "The range and the light curve are of these until all are; the video has all of them"
         )
+
+    # --- going through the frames
+
+    def show_place(self, time="", which="", tip=""):
+        """The frame that is seen: its ``time``, ``which`` of how many it is, and
+        its file as the tooltip."""
+        for label, text in ((self.time_label, time), (self.frame_label, which)):
+            label.setText(text)
+            label.setVisible(bool(text))
+            label.setToolTip(tip)
+            label.ensurePolished()
+            label.setMinimumWidth(label.fontMetrics().horizontalAdvance(with_widest_digits(label.fontMetrics(), text)))
+        self._words.setVisible(bool(time or which))
 
     def set_playable(self, reason=""):
         """Offer Play, or say in its tooltip why not."""
+        self._why_not_playable = reason
         if reason:
             self.play_button.setChecked(False)
         self.play_button.setEnabled(not reason)
-        self.play_button.setToolTip(
-            reason
-            or ("Pause" if self.play_button.isChecked() else "Play the preview at the video's frame rate")
+        self._show_playing()
+
+    def _show_playing(self, *_):
+        button, playing = self.play_button, self.play_button.isChecked()
+        set_icon(button, "pause" if playing else "play", 16, ink="accent_text" if playing else "text")
+        button.setAccessibleName("Pause" if playing else "Play")
+        button.setToolTip(
+            self._why_not_playable or ("Pause" if playing else "Play it here, as fast as the video goes")
         )
+        if button.property("playing") != playing:
+            button.setProperty("playing", playing)
+            button.style().unpolish(button)
+            button.style().polish(button)
 
     def set_zoomable(self, shown, on_sky=False):
         """Enable the zoom buttons for a frame that is ``shown``, the 1° × 1°
@@ -626,19 +675,23 @@ class PreviewPanel(QWidget):
             button.setEnabled(not reason)
             button.setToolTip(reason or self._zoom_tips[name])
 
+    # --- the picture
+
     def ask_for_drag(self, text):
-        """Say, in the header, what the next drag on the frame is for ("" for
-        a region, as always)."""
-        self.drag_hint.setText(text)
-        self.drag_hint.setVisible(bool(text))
-        self.title.setVisible(not text)
+        """Say, over the picture, what the next drag on it is for ("" for
+        a part of the image, as always)."""
+        if text:
+            self.drag_hint.say(text, "info", ("Leave it", self.drag_left.emit))
+            self.drag_hint.raise_()
+            self.image_label.place_over()
+        else:
+            self.drag_hint.hide()
         self._tell_drag()
 
     def _tell_drag(self):
         frame = self.image_label.frame_size is not None
-        self.image_label.setToolTip(
-            (self.drag_hint.text() or "Drag a box to show only that part of the image") if frame else ""
-        )
+        asked = "" if self.drag_hint.isHidden() else self.drag_hint.text.text()
+        self.image_label.setToolTip((asked or "Drag a box to show only that part of the image") if frame else "")
 
     def show_frame(self, frame):
         self.image_label.show_frame(frame)
@@ -647,8 +700,3 @@ class PreviewPanel(QWidget):
     def show_message(self, text):
         self.image_label.show_text(text)
         self._tell_drag()
-
-    def show_problems(self, problems):
-        """List what could not be drawn (or hide the list if nothing)."""
-        self.problems_label.setText("\n".join(message for message in problems))
-        self.problems_label.setVisible(bool(problems))
