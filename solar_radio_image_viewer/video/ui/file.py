@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinB
 from ...ui.recent_files import in_own_cache
 from ...ui.saving import NOT_IN_NAMES, save_folder, told_path
 from ...ui.styles import SPACE_XS
-from ...ui.widgets import ElidedLabel, link_button
+from ...ui.widgets import ElidedLabel, as_typed, link_button
 from ...utils.saved_settings import saved
 from ..creator import QUALITY_CRF
 from ..output import EXTENSIONS, H264_EXTENSIONS, with_extension, with_format
@@ -105,6 +105,7 @@ class SaveAs(QWidget):
 
     def _tell(self, *_):
         said, self._said = self._said, self.text()
+        self.folder_label.setToolTip(as_typed(self._said))
         if self._said != said:
             self.textChanged.emit(self._said)
 

@@ -340,9 +340,8 @@ class VideoCreationDialog(
         elif self._preview_files:
             self.will(self._will_be())
             self.create_btn.setToolTip("Make the video (Ctrl+Enter)")
-        else:  # (the images are being looked for)
-            self.will("")
-            self.create_btn.setEnabled(False)
+        else:
+            self._say("", why_not="The images are being looked for")
 
     def create_video(self):
         """Make the video of what is set."""

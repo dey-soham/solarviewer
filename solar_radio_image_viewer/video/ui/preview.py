@@ -589,6 +589,7 @@ class PreviewPanel(QWidget):
         self.slider.setEnabled(False)  # until the frames are known
         self.slider.setToolTip("The frame that is seen (the arrow keys go from one to the next)")
         self.slider.setAccessibleName("Frame")
+        self.slider.setMinimumWidth(6 * SPACE_L)  # (else it is a handle alone in the smallest window)
         controls.addWidget(self.slider, 1)
         controls.addSpacing(SPACE_XS)
         # When it was taken, and which of how many it is

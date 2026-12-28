@@ -9,7 +9,7 @@ from PyQt5.QtWidgets import QComboBox, QLineEdit
 from ...ui.indicator import pill_text
 from ...ui.messages import toast
 from ...ui.widgets import as_typed
-from ..titles import has_tenths, time_text
+from ..titles import has_tenths, of_one_day, time_text
 from .colours import GLOBAL, PER_FRAME
 from .preview import AT_ONCE, frame_point_to_region, zoom_region
 
@@ -40,16 +40,17 @@ class PreviewMixin:
                 where = f" on {spec.remote.label}" if spec.remote is not None else ""
                 self.files_found_label.start(f"Reading the folder{where}…")
             self._planner.request(self._plan_request, spec)
-            if self._preview_geometry is None and self.remote is None:
+            if self._preview_geometry is None and not self._why_no_video:
                 self._draw_at_once(self._video_options())
         elif self._plan is not None:
             self._preview_plan(self._plan)
 
     def _draw_at_once(self, options):
-        """While the frames are being looked for, the image of the main window is seen
-        as its frame will be, but for what is of all of them."""
+        """The window has just opened: while the frames are being looked for, the image
+        of the main window is seen as its frame will be, if that is of no others."""
         of_others = options.get("composite") or options["line_plot"]["enabled"] or options["difference"] != "none"
-        if not self.reference_image or of_others or any(one["source"] == "series" for one in options["contour_layers"]):
+        of_others = of_others or any(layer["source"] == "series" for layer in options["contour_layers"])
+        if of_others or not self.reference_image or self.remote is not None:
             return
         if options["range_mode"] == GLOBAL:
             options["range_mode"] = PER_FRAME
@@ -144,9 +145,8 @@ class PreviewMixin:
         files, times = self._preview_files, self._frame_times
         when = times[index] if index < len(times) else None
         text = time_text(when, has_tenths(times)) if when else ""
-        if isinstance(when, datetime):  # (the day only where there are several)
-            days = {other.date() for other in times if isinstance(other, datetime)}
-            text = f"{text[11:] if len(days) == 1 else text} UTC"
+        if isinstance(when, datetime):
+            text = f"{text[11:] if of_one_day(times) else text} UTC"
         self.preview_panel.show_place(text, f"{index + 1:,} of {len(files):,}", as_typed(files[index]))
 
     def _place_in(self, files):
@@ -172,7 +172,7 @@ class PreviewMixin:
             self._preview_geometry = {**geometry, **self._requested}
             self.preview_panel.set_zoomable(True, bool(geometry["pixel_scale_deg"]))
             self.preview_panel.show_frame(frame)
-        elif request_id == AT_ONCE and self._preview_geometry is None and not self._why_no_video:
+        elif request_id == AT_ONCE and self._preview_geometry is None and not self._why_no_video:  # (still)
             self.preview_panel.show_frame(frame)
 
     def _on_preview_rendered(self, request_id, frame, problems, geometry):
