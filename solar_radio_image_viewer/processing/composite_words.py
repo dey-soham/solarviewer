@@ -13,9 +13,9 @@ from datetime import timedelta
 from typing import NamedTuple
 
 from .composite_rules import ABOVE_NOISE, NO_IMAGE, frequency_text
+from .image_meta import SOON, offset_text
 
 NUMBERS = "no", "one", "two", "three", "four", "five", "six", "seven", "eight"
-SOON = 0.5  # seconds: what is no further from the title's time is not said to be
 # From how many seconds on what offset_text says is longer: "+2.4 s", "+12.4 s", "+3 min 29 s"...
 _LONGER = SOON, 10, 60, 600, 3600, 36_000, 86_400, 864_000
 NONE_THERE = "no image"
@@ -490,24 +490,6 @@ def _offset_of(drawn, time):
     if time is None:
         return ""
     return "no time" if drawn.time is None else offset_text((drawn.time - time).total_seconds())
-
-
-def offset_text(seconds):
-    """"+2.4 s", "−3 min 29 s", "+1 h 05 min", "+2 d 03 h", "+27 d"; "" for next
-    to nothing."""
-    if abs(seconds) < SOON:
-        return ""
-    sign, tenths = "+" if seconds > 0 else "−", round(10 * abs(seconds))
-    if tenths < 600:
-        return f"{sign}{tenths / 10:.1f} s"
-    minutes, rest = divmod(round(abs(seconds)), 60)
-    if minutes < 60:
-        return f"{sign}{minutes} min {rest:02d} s"
-    hours, rest = divmod(round(abs(seconds) / 60), 60)
-    if hours < 24:
-        return f"{sign}{hours} h {rest:02d} min"
-    days, rest = divmod(round(abs(seconds) / 3600), 24)
-    return f"{sign}{days} d {rest:02d} h" if days < 10 else f"{sign}{round(days + rest / 24)} d"
 
 
 def when_text(taken, picture=None):

@@ -1,21 +1,25 @@
 """
-Tables to read rather than to work in, whose long texts wrap: a FITS header,
-and names with what goes with them.
+A FITS header as a table to read and to copy from, whose long texts wrap.
 """
 
 from PyQt5.QtCore import QRect, Qt
-from PyQt5.QtGui import QColor, QFontMetrics
+from PyQt5.QtGui import QColor, QFontMetrics, QKeySequence
 from PyQt5.QtWidgets import (
     QAbstractItemView,
+    QAction,
+    QApplication,
     QHeaderView,
     QStyleOptionViewItem,
     QTableWidget,
     QTableWidgetItem,
 )
 
-from .styles import FONT_CAPTION, SPACE_S, SPACE_XS, mono_font, themed
+from .messages import toast
+from .styles import FONT_CAPTION, SPACE_S, mono_font, themed
 
 _TEXT_MARGIN = 3  # px that Qt keeps on each side of a text, within the padding
+TEXTS = ("COMMENT", "HISTORY", "")  # the keywords of lines that are a text, without a comment
+CARD = 80  # characters: a line of a header
 
 
 class _WrappingTable(QTableWidget):
@@ -56,13 +60,14 @@ class _WrappingTable(QTableWidget):
         own measure forgets the padding, and a last line is then cut.)"""
         option = self.viewOptions()
         option.features |= QStyleOptionViewItem.WrapText
-        rooms = [self.columnWidth(column) - 2 * self.PADDING for column in range(self.columnCount())]
+        widths = [self.columnWidth(column) for column in range(self.columnCount())]
         measures = {}  # of each font: (its QFontMetrics, how tall one line is)
         for row in range(self.rowCount()):
             if self.isRowHidden(row):
                 continue
             height = 0
-            for column, room in enumerate(rooms):
+            for column in range(self.columnCount()):
+                room = sum(widths[column : column + self.columnSpan(row, column)]) - 2 * self.PADDING
                 index = self.model().index(row, column)
                 text = index.data()
                 font = index.data(Qt.FontRole) or self.font()
@@ -77,47 +82,50 @@ class _WrappingTable(QTableWidget):
             self.setRowHeight(row, height)
 
 
-class ValuesTable(_WrappingTable):
-    """``rows``, {name: text}, one under the other."""
-
-    PADDING = SPACE_XS
-
-    def __init__(self, rows, parent=None):
-        super().__init__(len(rows), 2, parent)
-        self.setObjectName("KeyValue")
-        self.horizontalHeader().setVisible(False)
-        for row, pair in enumerate(rows.items()):
-            for column, text in enumerate(pair):
-                item = QTableWidgetItem(text)
-                item.setTextAlignment(Qt.AlignLeft | Qt.AlignTop)
-                self.setItem(row, column, item)
-        self.resizeColumnToContents(0)
-        themed(self, self._tint)
-
-    def _tint(self, palette):
-        for row in range(self.rowCount()):
-            self.item(row, 0).setForeground(QColor(palette["text_2"]))
-
-
 class HeaderTable(_WrappingTable):
     """The FITS header ``header`` as Keyword | Value | Comment: the keyword
     as wide as the longest, the value as wide as its values up to a share of
-    the room, the comment taking the rest."""
+    the room, the comment taking the rest; a line that is a text (HISTORY) goes
+    over both. The lines that are selected can be copied, as the file has them,
+    or the value of the last one alone."""
 
     VALUE_SHARE = 0.62  # of the room after the keyword, at most, for the value
 
     def __init__(self, header, parent=None):
         super().__init__(len(header.cards), 3, parent)
         self.setHorizontalHeaderLabels(["Keyword", "Value", "Comment"])
-        self.setAlternatingRowColors(True)
+        self.setTabKeyNavigation(False)  # (Tab goes on to what is beside it)
+        self._cards = list(header.cards)
         self._fill(header)
         self.resizeColumnToContents(0)
-        self.resizeColumnToContents(1)
-        self._value_wants = self.columnWidth(1)
         themed(self, self._tint)
+        for text, slot, keys in (("Copy lines", self.copy_lines, QKeySequence.Copy), ("Copy value", self.copy_value, None)):
+            action = QAction(text, self)
+            action.triggered.connect(slot)
+            if keys is not None:
+                action.setShortcut(QKeySequence(keys))
+                action.setShortcutContext(Qt.WidgetShortcut)
+            self.addAction(action)
+        self.setContextMenuPolicy(Qt.ActionsContextMenu)
+
+    def copy_lines(self):
+        """The lines selected."""
+        rows = sorted(index.row() for index in self.selectionModel().selectedRows() if not self.isRowHidden(index.row()))
+        if rows:
+            wholes = [self._cards[row].image for row in rows]
+            lines = [whole[at : at + CARD].rstrip() for whole in wholes for at in range(0, len(whole), CARD)]
+            QApplication.clipboard().setText("\n".join(lines) + "\n")
+            toast(self, "Line copied" if len(rows) == 1 else f"{len(rows)} lines copied")
+
+    def copy_value(self):
+        """The value of the line that was clicked last."""
+        if self.currentRow() >= 0:
+            QApplication.clipboard().setText(self.item(self.currentRow(), 1).text())
+            toast(self, f"{self.item(self.currentRow(), 0).text()} copied", self.item(self.currentRow(), 1).text())
 
     def _fill(self, header):
-        mono = mono_font(FONT_CAPTION)
+        mono, longest = mono_font(FONT_CAPTION), 0
+        letters = QFontMetrics(mono)
         for row, card in enumerate(header.cards):
             value = card.value
             if isinstance(value, bool):
@@ -127,6 +135,11 @@ class HeaderTable(_WrappingTable):
                 item = QTableWidgetItem(text)
                 item.setFont(mono)
                 self.setItem(row, column, item)
+            if card.keyword in TEXTS:
+                self.setSpan(row, 1, 1, 2)
+            else:
+                longest = max(longest, letters.horizontalAdvance(value))
+        self._value_wants = longest + 2 * (self.PADDING + _TEXT_MARGIN) + 1
 
     def _tint(self, palette):
         for row in range(self.rowCount()):

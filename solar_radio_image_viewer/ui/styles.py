@@ -1288,6 +1288,9 @@ def _fields(p):
         border-radius: {RADIUS}px;
         padding: 0px {SPACE_S + 6}px 0px {FIELD_INSET}px;  /* (as wide as its list, which has a column of ticks) */
     }}
+    QComboBox[tight="true"]:!editable {{  /* (its width is given: its words go as far as the arrow) */
+        padding-right: 0px;
+    }}
     QComboBox:!editable:hover {{
         background-color: {p['fill_hover']};
     }}
