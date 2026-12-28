@@ -306,6 +306,7 @@ class TextEditor(QLineEdit):
         self.setPlaceholderText("Type, then Enter")
         self.setCursor(Qt.IBeamCursor)
         self._done = True
+        self.clicked_away = False  # whether something else has the keys, as it was clicked
         self.textChanged.connect(self._fit)
         self.hide()
 
@@ -323,7 +324,7 @@ class TextEditor(QLineEdit):
             f"background: rgba({ground.red()}, {ground.green()}, {ground.blue()}, {GROUND}); "
             f"border: 1px solid {CHOSEN.name()}; border-radius: {RADIUS_S}px; padding: 0px {SPACE_S}px;}}"
         )
-        self._done = False
+        self._done = self.clicked_away = False
         self.setText(text)
         self.ensurePolished()
         self._fit()
@@ -369,4 +370,6 @@ class TextEditor(QLineEdit):
 
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
-        self.finish(True)
+        if event.reason() != Qt.PopupFocusReason:  # (its own menu, to paste)
+            self.clicked_away = event.reason() == Qt.MouseFocusReason
+            self.finish(True)
