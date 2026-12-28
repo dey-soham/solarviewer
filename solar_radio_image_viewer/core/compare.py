@@ -67,7 +67,7 @@ from ..ui.controls import Switch
 from ..ui.geometry import COVERED
 from ..ui.icons import icon, set_icon
 from ..ui.indicator import paint_ring, spin_now
-from ..ui.styles import _qt_deleted, set_hand_cursor, set_tone, theme_manager
+from ..ui.styles import CONTROL_SMALL, _qt_deleted, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import (
     ScrollPage,
     as_typed,
@@ -721,6 +721,8 @@ class PaneFrame(QFrame):
         self.notice.hide()
         row.addWidget(self.notice)
         self.link_button = QToolButton()
+        self.link_button.setObjectName("RowButton")
+        self.link_button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
         self.link_button.setCheckable(True)
         self.link_button.setChecked(True)
         self.link_button.setAccessibleName("Follow the other panes")
@@ -728,9 +730,11 @@ class PaneFrame(QFrame):
         self.link_button.toggled.connect(lambda on: self._page.set_linked(self.pane, on))
         row.addWidget(self.link_button)
         self.close_button = QToolButton()
+        self.close_button.setObjectName("RowButton")
+        self.close_button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
         self.close_button.setToolTip("Close this pane")
         self.close_button.setAccessibleName("Close pane")
-        set_icon(self.close_button, "x", 14)
+        set_icon(self.close_button, "x")
         self.close_button.setAutoRaise(True)
         self.close_button.clicked.connect(lambda: self._page.remove_pane(self.pane))
         row.addWidget(self.close_button)
@@ -804,7 +808,7 @@ class PaneFrame(QFrame):
         self.link_button.blockSignals(True)
         self.link_button.setChecked(on)
         self.link_button.blockSignals(False)
-        set_icon(self.link_button, "link-2" if on else "link-2-off", 14)
+        set_icon(self.link_button, "link-2" if on else "link-2-off")
         reason, badge = unfollowed(pane, page)
         opacity = 0.45 if reason else 1.0
         if getattr(self, "_link_opacity", None) != opacity:
