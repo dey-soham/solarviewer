@@ -277,8 +277,8 @@ def info_text(info):
             only = ", of the autocorrelations alone" if info["autocorr"] else ""
             return (f"Making {info['ntime']:,} times of {info['binwidth']:g} s × {info['nfreq']:,} channels ({how}), "
                     f"{info['fmin_mhz']:.3f} to {info['fmax_mhz']:.3f} MHz, in {what}{only}, from the "
-                    f"{' and '.join(info['datacol'])} column of {count_sets(info['ms'])}, on {info['ncpu']} "
-                    f"CPU{'s' if info['ncpu'] != 1 else ''}.")
+                    f"{' and '.join(info['datacol'])} column of {count_sets(info['ms'])}, on "
+                    f"{counted(info['ncpu'], 'CPU')}.")
         if stage == "writing":
             return "Writing the FITS file."
         if stage == "plotting":
