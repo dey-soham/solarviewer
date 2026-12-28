@@ -94,7 +94,7 @@ def _table(path, files, there, cancelled):
             rows[series.frequency_of(i)][column] = names[i]
     rows = {frequency: row for frequency, row in rows.items() if any(row)}
     if len(rows) < 2:
-        return None, "The file filter leaves the images of one frequency"
+        return None, "“Which files…” leaves the images of one frequency"
 
     def seconds(index):
         return None if frames[index].time is None else (frames[index].time - EPOCH).total_seconds()

@@ -244,7 +244,7 @@ class SourcePositionPage(CurvesPage):
         if not self.against_time:
             missing = self._one_frequency("spectrum of places", self._axes[False].channels)
             if missing is None and self.model.on_screen is None:
-                missing = Missing("The image on the picture is none of these", "Go to one of them with the timeline.")
+                missing = Missing("The image on the picture is none of these", "Go to one of them in the strip under the picture.")
             if missing is not None and (not missing.button or missing.button.startswith("Show")):
                 missing = missing._replace(button="Plot against time", does=lambda: self._choose_axis(True))
             return missing

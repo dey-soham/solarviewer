@@ -73,7 +73,7 @@ class Settings(NamedTuple):
 class RegionSpec(NamedTuple):
     """A region with the geometry of a tools.roi_stats.Region, to send to a
     process. It holds the pixels whose middles are inside the outline or on it
-    (processing/regions.py), as the viewer's Statistics tab has it."""
+    (processing/regions.py), as the page Measure has it."""
 
     shape: str  # "rect" or "ellipse"
     corners: tuple  # (x1, y1, x2, y2) of its box in pixels, before it is turned
@@ -109,8 +109,8 @@ def _in(unit):
 
 
 # In the order a menu lists them. Of the pixels a region holds that are not
-# blank; the statistics are those of processing/regions.py, as the viewer's
-# Statistics tab has them.
+# blank; the statistics are those of processing/regions.py, as the page
+# Measure has them.
 QUANTITIES = {
     "max": Quantity("Peak", attrgetter("maximum"), _same),
     "min": Quantity("Minimum", _statistic("Min"), _same),
@@ -121,7 +121,7 @@ QUANTITIES = {
     "rms": Quantity("RMS", _statistic("RMS"), _same),
     # From Jy/beam, K or Jy/pixel, with the beam and pixel size of each image
     "flux": Quantity("Flux density", attrgetter("flux"), _in("Jy")),
-    # The RMS in the RMS box, or in the band the viewer takes when it is blank
+    # The RMS in the noise box, or in the band the viewer takes when it is blank
     "noise": Quantity("Noise", attrgetter("noise"), _same),
     "snr": Quantity("Peak over noise", attrgetter("snr"), _in("")),
     # The pixel with the maximum
@@ -221,7 +221,7 @@ class Row(NamedTuple):
     kelvin: Optional[float] = None  # the brightness temperature (K) of 1 of its ``unit``, where that is known
     note: str = ""  # what to know about the values: "Not moved with the Sun: ..."
     error: str = ""  # why the image was not measured; no value is known then
-    noise: Optional[float] = None  # of a line: the RMS in the image's RMS box, where that is known
+    noise: Optional[float] = None  # of a line: the RMS in the image's noise box, where that is known
 
 
 # Where the Sun was is worked out for this many images at a time, by one

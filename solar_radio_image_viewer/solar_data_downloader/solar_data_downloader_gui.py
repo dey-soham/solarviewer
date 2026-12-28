@@ -1023,7 +1023,7 @@ class SolarSide(DownloadSide):
     def request_name(self):
         """What is downloaded, in a few words: "AIA 171 Å"."""
         channel = self.channel_combo.currentText().split(" · ")[0] if self.source.channels else ""
-        if channel[1:2].islower():  # (a word, "Magnetogram", not a name like C2)
+        if channel[1:2].islower() and not channel.startswith("Doppler"):  # (a word, "Magnetogram", not a name like C2)
             channel = channel[0].lower() + channel[1:]
         return f"{self.source.name} {channel}".strip()
 

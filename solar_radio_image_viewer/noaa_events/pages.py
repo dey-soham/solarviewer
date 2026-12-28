@@ -19,7 +19,7 @@ from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S
 from ..ui.widgets import segmented
 
 EVENTS, LISTS, SPECTRA, IMAGES, CMES, REGIONS, INDICES = (
-    "Events", "Flare lists", "Radio spectra", "Images", "CMEs", "Regions", "Indices"
+    "Events", "Flare lists", "Dynamic spectra", "Images", "CMEs", "Regions", "Indices"
 )  # fmt: skip
 
 

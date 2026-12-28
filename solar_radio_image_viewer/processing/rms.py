@@ -1,7 +1,7 @@
 """
 Noise (RMS) estimation and masking pixels far from the Sun.
 
-Planes are indexed [x, y]; an RMS box is (x1, x2, y1, y2) in those pixels.
+Planes are indexed [x, y]; a noise box is (x1, x2, y1, y2) in those pixels.
 """
 
 import numpy as np

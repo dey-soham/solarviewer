@@ -70,7 +70,7 @@ class Kept(NamedTuple):
     """What the image keeps of how it is shown, through a conversion."""
 
     display: Optional[tuple]  # its range (the pane's _shown_display), in the new unit
-    pixels: bool  # whether they are the same ones, and with them the RMS box
+    pixels: bool  # whether they are the same ones, and with them the noise box
 
 
 class Coming:
