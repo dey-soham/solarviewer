@@ -136,7 +136,7 @@ class SettingsPage(ScrollPage):
         head.addWidget(self.says)
         self.column.addLayout(head)
         self.column.addStretch(1)
-        super().__init__(body)
+        super().__init__(body, fades=True)
 
     def add(self, widget):
         """``widget`` under all that is on the page. Returns it."""

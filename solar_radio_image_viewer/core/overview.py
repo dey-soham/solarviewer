@@ -55,7 +55,7 @@ from .finding import OR, how_chosen
 from .folder_watch import POLL_MS
 from .image_range import SAME_RANGE_WORDS, VANISHES
 from .overview_deeds import DeedsMixin
-from .overview_pictures import RANGE_MS, PicturesMixin
+from .overview_pictures import COME_MS, RANGE_MS, PicturesMixin
 from .overview_table import by_headers, by_names
 from .playback import APART, pictures
 from .time_page import FittingLabel
@@ -178,6 +178,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._order = "time"
         self._in_place = None  # the steps, as they were put in that order
         self._standing = np.empty(0, int), None, False  # what PictureGrid.arrange was told, but for the size
+        self._in_time = []  # the numbers of the images in the order of time, of a table those of each row
         self._days = False  # they are of several days
         self._dated = set()  # the images whose captions have the date
         self._decimals = 0  # and the digits of a second in all of them
@@ -223,12 +224,14 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._settle = timer(SETTLE_MS, self.follow)
         self._range_soon = timer(RANGE_MS, self._find_ranges)
         self._colour_soon = timer(0, self._colour_on)
+        self._come_soon = timer(COME_MS, self._show_come)
         self._wait = timer(LOOK_MS, self._wait_on)
         self._foot_soon = timer(QApplication.doubleClickInterval(), self._show_foot)
         self._tell_soon = timer(HOVER_MS, self._show_bubble)
         self._on = timer(POLL_MS, self._look_on, once=False)
         self._timers = (
-            self._settle, self._range_soon, self._colour_soon, self._wait, self._foot_soon, self._tell_soon, self._on
+            self._settle, self._range_soon, self._colour_soon, self._come_soon, self._wait, self._foot_soon,
+            self._tell_soon, self._on,
         )
         self._found.connect(self._take_table, Qt.QueuedConnection)
         self._placed.connect(self._take_sky, Qt.QueuedConnection)
@@ -456,8 +459,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self.grid.set_current(-1)
         self.grid.set_marks(Marks())
         for of_images in (
-            self._numbers, self._paths, self._known, self._ends, self._to_know, self._ranges, self._broken,
-            self._painted, self._fresh, self._line, self._late,
+            self._numbers, self._paths, self._in_time, self._known, self._ends, self._to_know, self._ranges, self._broken,
+            self._painted, self._fresh, self._line, self._late, self._come,
         ):
             of_images.clear()
         self._table, self._why_no_table = None, LOOKING
@@ -651,7 +654,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
                 [f"{moment(when):%Y-%m-%d}" if new else "" for when, new in zip(table.seconds, days)],
             )
             numbers = np.array([[self._number(path) if path else -1 for path in row] for row in table.paths])
-            self._standing = numbers, headings, False
+            self._standing, self._in_time = (numbers, headings, False), [row[row >= 0] for row in numbers]
         else:
             steps = self._in_place = self._in_order(self._steps)
             numbers = np.array([self._number(step) for step in steps], int)
@@ -661,6 +664,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self._dated = set(numbers[days].tolist()) if self._days else set()
             self._decimals = self._pane.timeline.strip.track.decimals
             self._standing = numbers, None, steps is self._steps and None not in times
+            self._in_time = [np.array([self._number(step) for step in self._steps], int)]
         for of_these in (self._ranges, self._broken, self._fresh, self._outstanding):
             of_these.clear()
         (numbers, headings, named), was_empty = self._standing, self.empty
@@ -738,9 +742,9 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         line, word, highest, apart = self._pane.timeline, "Brightest", (), ()
         if self._as_table():
             word = word if self._pane.difference is None else "Highest"
-            for row, numbers in enumerate(self.grid.cells.table):
-                if row not in self._outstanding and all(number in self._ends for number in numbers.tolist() if number >= 0):
-                    self._outstanding[row] = self._stand_out(numbers[numbers >= 0].tolist())
+            for row, numbers in enumerate(self._in_time):
+                if row not in self._outstanding and self._ends.of(numbers)["kind"].all():
+                    self._outstanding[row] = self._stand_out(numbers.tolist())
             highest, apart = (frozenset().union(*those) for those in list(zip(*self._outstanding.values())) or ((), ()))
             if self._one_range.isChecked():  # (those left out of it are found before all of a row are read)
                 apart = apart.union(*self._broken.values())
@@ -754,8 +758,9 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
 
     def _stand_out(self, numbers):
         """({the brightest}, those that seem broken) of the images of a frequency."""
-        broken = self._seem_broken(numbers)
-        peaks = {number: self._ends[number].peak for number in numbers if self._ends[number] and number not in broken}
+        broken, its = self._seem_broken(numbers), self._ends.of(numbers)
+        there = zip(numbers, its["kind"].tolist(), its["peak"].tolist())
+        peaks = {number: peak for number, kind, peak in there if kind > 0 and number not in broken}
         return {max(peaks, key=peaks.get)} if len(peaks) > 2 else set(), broken
 
     # ------------------------------------------------------- how large they are
@@ -860,7 +865,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             return [f"Range: set by hand, {_span(span, unit)}", "Range: set by hand"], "It is that of the image on screen"
         if not self._one_range.isChecked():
             return ["Range: each image its own"], "“Same range for all images” has them all in one"
-        known, count = sum(number in self._ends for number in self._to_know), len(self._to_know)
+        known, count = np.count_nonzero(self._ends.of(self._to_know)["kind"]), len(self._to_know)
         whole = "Range: one for each frequency" if self._as_table() else "Range: one for all"
         if known < count:
             return [f"{whole}, from {known:,} of {count:,} images so far", whole], "It holds those that are read by now"

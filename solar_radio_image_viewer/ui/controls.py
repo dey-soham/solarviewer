@@ -183,6 +183,7 @@ class Segments(QFrame):
 
     chosen = pyqtSignal(int)
     KEYS = {Qt.Key_Left: -1, Qt.Key_Up: -1, Qt.Key_Right: 1, Qt.Key_Down: 1}
+    glides = True  # not where a choice draws the picture: its thumb would stand under the old word till that is drawn
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -266,7 +267,7 @@ class Segments(QFrame):
         self._stop_at_chosen()
         self._glide.stop()  # (it may be on its way to one that was chosen for a moment only)
         target = self._target()
-        if target is None or self._thumb is None or at_once:
+        if target is None or self._thumb is None or at_once or not self.glides:
             self._thumb = target
             self.update()
             return

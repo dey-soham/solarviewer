@@ -246,15 +246,7 @@ def _is_a_tab(tab):
 
 def write_session(path, session):
     """Write ``session`` to the file ``path``: whole, or not at all. Raises
-    SessionError."""
-    try:
-        _write(path, session)
-    except OSError as e:
-        raise SessionError(f"{os.path.basename(path)} could not be written: {e.strerror or e}.") from None
-
-
-def _write(path, session):
-    """``write_session``, which raises the OSError itself."""
+    OSError."""
     partial = f"{path}.{os.getpid()}.part"
     try:
         Path(partial).write_text(as_text(session) + "\n", encoding="utf-8")
@@ -372,7 +364,7 @@ class KeptSessions:
                     stem = f"{socket.gethostname()}-{os.getpid()}-{time.time_ns()}"
                     self._hold(stem)
                     self._own = stem
-                _write(self.folder / f"{self._own}{SUFFIX}", session)
+                write_session(self.folder / f"{self._own}{SUFFIX}", session)
             except OSError as e:
                 raise SessionError(f"{self.folder} cannot be written to: {e.strerror or e}.") from None
 

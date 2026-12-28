@@ -1404,7 +1404,7 @@ class PlaybackMixin:
     ``info_of_label``, ``_last_norm_params``, ``levels``, ``_load_target_size``, ``look_to_come``, ``name_layers``,
     ``name_own_image``, ``numbers_of_label``, ``observation_time``, ``own_label``, ``page``, ``plane``,
     ``plane_count``, ``plot_title``, ``_presets_automatic``, ``radial_filter``, ``range_chosen``, ``range_rule``,
-    ``_refresh_cursor``, ``saved_as``, ``show_channel``, ``show_range``, ``show_solar_disk_checkbox``,
+    ``_refresh_cursor``, ``saved_as``, ``show_channel``, ``show_range``, ``disk_is_drawn``,
     ``show_sun_grid_checkbox``, ``shown_composite``, ``solar_disk_auto_compute``, ``solar_disk_center``,
     ``source_path``, ``stokes_combo``, ``sun_grid_style``, ``sun_limit``, ``threshold``, ``timeline``,
     ``usual_range``
@@ -1435,7 +1435,7 @@ class PlaybackMixin:
         return Reading(
             self.stokes_combo.currentText(), self.threshold(), tuple(self.current_rms_box),
             self._load_target_size() or 0, self.sun_limit(), self.converted_to(),
-            self.show_solar_disk_checkbox.isChecked() and self.solar_disk_auto_compute,
+            self.disk_is_drawn() and self.solar_disk_auto_compute,
             self.sun_grid_style["frame"] if self.show_sun_grid_checkbox.isChecked() else "",
             self.plane, self.plane_count,
         )

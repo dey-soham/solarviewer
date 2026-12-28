@@ -37,7 +37,7 @@ class Shown(NamedTuple):
 
 
 AS_ON_SCREEN = Shown()
-BEAM = "show_beam_checkbox"
+BEAM, DISK = "show_beam_checkbox", "show_solar_disk_checkbox"
 
 
 def _switches(pane):
@@ -52,11 +52,12 @@ def there_is(pane):
     any overlay that is on, a region."""
     marks = pane.shape_annotations, pane.text_annotations, pane.arrow_annotations, pane._ruler_ends, pane._profile_cut
     marks += tuple(layer.shows() for layer in pane.series_layers)
+    marks += (pane.disk_is_drawn(),)  # (the edge that a composite has is part of it)
     return Shown(
         title=pane.plot_style()["title"] != " ",
         beam=bool(pane.psf) and pane.show_beam_checkbox.isChecked(),
         overlays=any(marks) or any(
-            box.isEnabled() and box.isChecked() for name, box in _switches(pane).items() if name != BEAM
+            box.isEnabled() and box.isChecked() for name, box in _switches(pane).items() if name not in (BEAM, DISK)
         ),
         regions=bool(pane.regions),
     )
@@ -140,6 +141,9 @@ class Stead:
         pass
 
     def show_observation_time(self, _time):
+        pass
+
+    def say_edge(self, _drawn):
         pass
 
 

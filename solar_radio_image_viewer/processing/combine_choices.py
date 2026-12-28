@@ -27,6 +27,7 @@ from .composite_choices import (
     of_open_images,
     order_of_three,
     three_times,
+    whereabouts,
     within,
 )
 from .differences import Difference, NotAlike, base_for, image_before
@@ -83,6 +84,9 @@ def offered(rows):
 # ------------------------------------------------------------------ side by side
 
 
+MEASURED = "Once all images are measured"
+
+
 class Page(NamedTuple):
     """What is on the page of the image on screen already."""
 
@@ -95,7 +99,8 @@ def beside(shown, around=None, page=None, peak="", count=0):
     """The :class:`Offer` of images side by side with the one ``shown``
     (composite_choices.Shown); ``around`` as there, None while it is looked for.
     ``page``: the Page it is on. ``peak``: which image of its series has the highest
-    value, if that is known. ``count``: so many images there are to pick from."""
+    value, "" where nobody can say, None while they are measured. ``count``: so many
+    images there are to pick from."""
     page = page or Page()
     rows = [_open(shown, page), _composite_apart(page), *_of_series(shown, around, peak, page), _places(page)]
     if count > 1:
@@ -157,7 +162,9 @@ def _of_series(shown, around, peak, page):
     if not around.why_no_times():
         rows.append(_three("three", around, page, order_of_three(around)))
         about = around.beside(peak) if peak and peak != around.path else None
-        if about is not None and not about.why_no_times():
+        if peak is None:
+            rows.append(Choice("peak", MEASURED, looking=True, possible=False))
+        elif about is not None and not about.why_no_times():
             rows.append(_three("peak", about, page))
     return rows
 
@@ -210,7 +217,7 @@ def less(shown, stepped):
         divide = [
             Option("The first", "How many times as bright it is", title=DIFFERENCES["ratio"]),
             Option("This image", _from_here(shown), path=shown.path, title="Divided by this image"),
-            *(option._replace(title=f"Divided by {option.name}") for option in others),
+            *(option._replace(title=f"Divided by {option.title or option.name}") for option in others),
             A_FILE._replace(said=QUIET, title="Divided by another image…"),
         ]
         rows += [
@@ -218,8 +225,9 @@ def less(shown, stepped):
             Choice("ratio", "", options=tuple(divide), chosen=(0,)),
             Choice("this", _from_here(shown)),
         ]
-    title = f"Minus {others[0].name}" if len(others) == 1 else ""
-    rows.append(Choice("other", QUIET, title, options=(*others, A_FILE._replace(said=QUIET)), chosen=(0,)))
+    take = [option._replace(title=f"Minus {option.title or option.name}") for option in others]
+    a_file = A_FILE._replace(said=QUIET, title=DIFFERENCES["other"])
+    rows.append(Choice("other", QUIET, options=(*take, a_file), chosen=(0,)))
     return Offer(tuple(row._replace(title=row.title or DIFFERENCES[row.kind]) for row in rows), why)
 
 
@@ -236,11 +244,13 @@ def _others(shown, stepped):
     options = {}
     if stepped.base and stepped.base != shown.path:
         name = stepped.base_name
-        options[stepped.base] = Option(name, f"{name}, the one chosen last", path=stepped.base, listed=f"{name}, chosen last")
+        listed = f"{name}, chosen last"
+        options[stepped.base] = Option(name, name, path=stepped.base, listed=listed, title="the image chosen last")
     for image in shown.open:
         if image.kind == shown.kind and image.path != shown.path and image.path not in options:
             when = clock_of(shown, image.time)
-            said = ", ".join(filter(None, (when, from_it(shown, image.time), "open in another tab")))
+            away, where = from_it(shown, image.time), whereabouts(shown, image)
+            said = f"{away}, {where}" if away else where[:1].upper() + where[1:]
             name = f"{image.name}, {when}" if when else image.name
             options[image.path] = Option(when or image.name, said, path=image.path, listed=f"{name}, open")
     return list(options.values())
