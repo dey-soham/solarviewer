@@ -2281,7 +2281,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.view.set_events([])
         if self._warned_of == "flares":
             self.banner.hide()
-        self.band.set_events_note("Finding flares…")
+        self.band.set_events_note("Finding the flares…")
         thread = EventsFetch(start, end)  # no parent: it may outlive the window, parked until it ends
         thread.done.connect(lambda rows, error, t=thread: self._events_came(t, rows, error))
         self.events_thread = thread

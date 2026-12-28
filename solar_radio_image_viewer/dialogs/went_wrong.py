@@ -88,9 +88,9 @@ class WentWrong(SnugDialog):
         box, buttons = button_bar(
             primary=("Restore what was open", self._open_again) if restore else None,
             secondary=("Close", self.reject),
-            extras=[("Report the problem…", self._report)],
+            extras=[("Report a problem…", self._report)],
         )
-        self.close_button, self.report_button = buttons["Close"], buttons["Report the problem…"]
+        self.close_button, self.report_button = buttons["Close"], buttons["Report a problem…"]
         self.layout().addWidget(box)
         main = buttons.get("Restore what was open", self.close_button)
         main.setDefault(True)
