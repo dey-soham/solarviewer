@@ -258,7 +258,8 @@ SECTIONS = (
         Heading("Several frequencies"),
         Bullets((
             "The strip has the images of one frequency. {Time > Next higher frequency|Alt+Up} and {Time > Next lower "
-            "frequency|Alt+Down} go to the same time at the next one, and the page **Time** lists them all.",
+            "frequency|Alt+Down} go to the same time at the next one, and so do the arrow keys up and down while the "
+            "whole image is shown. The page **Time** lists them all.",
             "They can be in one folder, or each in a folder that is named for it, as FREQ_110.74MHz. For a file with "
             "several channels in it, see [[planes]].",
         )),
@@ -300,7 +301,8 @@ SECTIONS = (
             "Or drag an end of the bar under the histogram, or type the two values. A double-click on the histogram "
             "takes the full range.",
             Item("Each image has a range of its own by the rule that is chosen. **Same range for all images** gives them "
-                 "one, so that their brightness can be compared as you go through them.",
+                 "one, so that their brightness can be compared as you go through them. To have the numbers of this image "
+                 "for all of them, press `Enter` in one of the two fields first.",
                  "Image > Range > Same range for all images"),
         )),
         Heading("Colours"),

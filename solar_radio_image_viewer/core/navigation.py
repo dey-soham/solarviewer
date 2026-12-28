@@ -11,6 +11,7 @@ from .playback import APART
 from .spectrum import Channels, Frequencies
 
 STEP_KEYS = {Qt.Key_Left: "prev", Qt.Key_Right: "next"}
+FREQUENCY_KEYS = {Qt.Key_Up: 1, Qt.Key_Down: -1}
 ALMOST = 0.005  # so much of the image may be out of sight, and all of it is still shown
 
 
@@ -83,13 +84,18 @@ class NavigationMixin:
             step(kind, "plane" if line.along_planes else "file")
 
     def step_by_arrow(self, event):
-        """Left and Right go to the image before and after on the strip, while
-        all of the one on screen is in sight. Whether ``event`` is such a key: it
-        moves the view when that is a part of the image, with Shift, or alone."""
-        kind = STEP_KEYS.get(event.key())
-        if kind is None or event.modifiers() & Qt.ShiftModifier or not self.timeline.wanted or not self._all_in_sight():
+        """While all of the image on screen is in sight, Left and Right go to the one
+        before and after on the strip, and Up and Down to that of the same time at the
+        next higher and lower frequency. Whether ``event`` is such a key: it moves the
+        view when that is a part of the image, with Shift, or where there is no other."""
+        kind, way = STEP_KEYS.get(event.key()), FREQUENCY_KEYS.get(event.key())
+        there = self.timeline.wanted if kind is not None else self.timeline.several_frequencies
+        if not there or event.modifiers() & Qt.ShiftModifier or not self._all_in_sight():
             return False
-        self._step_on_strip(kind, key=True)
+        if kind is not None:
+            self._step_on_strip(kind, key=True)
+        else:
+            self.step_when_ready(lambda: self.timeline.step_frequency(way))
         return True
 
     def _all_in_sight(self):
