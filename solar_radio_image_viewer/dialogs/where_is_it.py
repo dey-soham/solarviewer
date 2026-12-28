@@ -121,6 +121,7 @@ class _Heads(QWidget):
         for text, room in zip(self._texts, columns(rows.adjusted(SPACE_M, 0, -SPACE_M, 0))):
             room.setHeight(self.height())
             painter.drawText(room, Qt.AlignLeft | Qt.AlignVCenter, text)
+        painter.end()
 
 
 class _Field(QLineEdit):

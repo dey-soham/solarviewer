@@ -109,6 +109,7 @@ class ProductCombo(QComboBox):
         option.currentText = product_name(option.currentText)
         painter.drawComplexControl(QStyle.CC_ComboBox, option)
         painter.drawControl(QStyle.CE_ComboBoxLabel, option)
+        painter.end()
 
 
 class _More(ProductCombo):

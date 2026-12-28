@@ -445,6 +445,7 @@ class _Box(QComboBox):
         words = room.adjusted(STRIP.width() + SPACE_S, 0, 0, 0)
         name = self.fontMetrics().elidedText(colormap_name(key), Qt.ElideRight, words.width())
         self.style().drawItemText(painter, words, Qt.AlignVCenter | Qt.AlignLeft, option.palette, self.isEnabled(), name, self.foregroundRole())
+        painter.end()
 
 
 class ColormapSelector(QWidget):

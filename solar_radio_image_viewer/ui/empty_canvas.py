@@ -191,6 +191,7 @@ class Picture(QWidget):
         else:
             painter.setClipPath(shape)
             painter.drawImage(self.rect(), self.image)
+        painter.end()
 
 
 class _Way(QPushButton):
