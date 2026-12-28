@@ -6,8 +6,12 @@ A note is of something that is easily forgotten while one looks at the picture: 
 it was read at a quarter of its resolution, that another image is taken away from it.
 It has the way out of that beside its words. Like the legend of the contours it is
 white on a dark ground in either theme: it belongs to the picture, not to the window.
+
+While the image has the whole screen, without the header, it is also said what it is:
+large, in the blank beside the picture, or as a note if there is too little of that.
 """
 
+import re
 from typing import Callable, NamedTuple, Optional
 
 from PyQt5.QtCore import QPoint, QRect, QRectF, QSize, Qt
@@ -15,14 +19,27 @@ from PyQt5.QtGui import QColor, QFontMetrics, QPainter
 from PyQt5.QtWidgets import QAbstractButton, QWidget
 
 from ..ui.icons import draw_icon
-from ..ui.styles import FONT_CAPTION, RADIUS, RADIUS_S, text_font
-from .screen_plot import LEGEND_GROUND
+from ..ui.styles import (
+    FONT_BODY,
+    FONT_CAPTION,
+    FONT_SECTION,
+    FONT_TITLE,
+    RADIUS,
+    RADIUS_S,
+    SPACE_S,
+    SPACE_XL,
+    palette_for,
+    text_font,
+)
+from ..ui.widgets import with_widest_digits
+from .header import what_is_shown
+from .screen_plot import LEGEND_GROUND, PIXEL
 
 INSET = 8  # pixels from the frame of the picture, and between a note and what it keeps clear of
 APART = 4  # between two of them
 HEIGHT, PAD = 24, 8  # of one, and beside its words
 CROSS = 12  # how large the x is
-FIRST = ("difference", "resolution")  # these come before the others, in this order
+FIRST = ("image", "difference", "resolution")  # these come before the others, in this order
 WHITE = "#ffffff"
 
 PARTS = {2: "half", 3: "a third of", 4: "a quarter of", 5: "a fifth of", 6: "a sixth of", 8: "an eighth of", 10: "a tenth of"}
@@ -151,6 +168,51 @@ class _OnPicture(QWidget):
         painter.drawRoundedRect(QRectF(self.rect()), RADIUS, RADIUS)
 
 
+class _BesidePicture(QWidget):
+    """What the image is, in the blank at the left of the picture: its time and
+    frequency large, and the day and which of the images it is under them."""
+
+    def __init__(self, canvas):
+        super().__init__(canvas)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._said, self._lines = None, []
+
+    def say(self, shown, dark, room):
+        """Say what is ``shown`` (header.Shown), on a ``dark`` ground or a light one,
+        as large as ``room`` pixels allow; whether they do at all."""
+        if (shown, dark, room) != self._said:
+            self._said = shown, dark, room
+            for points in (FONT_TITLE, FONT_SECTION):
+                self._lay_out(shown, palette_for("dark" if dark else "light"), points)
+                if self.width() <= room:
+                    break
+            self.update()
+        return self.width() <= room
+
+    def _lay_out(self, shown, palette, points):
+        # (two times that are compared stand under each other)
+        first, second = re.split(r" · | (?=[−/] \d\d:)", shown.first), shown.second.split(" · ")
+        self._lines, width, y = [], 0, 0
+        for lines, font, ink, over in (
+            (first, text_font(points, "semibold"), palette["text"], 0),
+            (second, text_font(FONT_BODY), palette["text_2"], SPACE_S),
+        ):
+            metrics, y = QFontMetrics(font), y + over
+            for line in filter(None, lines):
+                self._lines.append((line, font, QColor(ink), y + metrics.ascent()))
+                width = max(width, metrics.horizontalAdvance(with_widest_digits(metrics, line)))
+                y += metrics.lineSpacing()
+        self.setAccessibleName(", ".join(line for line, *_ in self._lines))
+        self.resize(width + 1, y)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        for line, font, ink, y in self._lines:
+            painter.setFont(font)
+            painter.setPen(ink)
+            painter.drawText(0, y, line)
+
+
 class PictureNotesMixin:
     """The notes on the picture of a pane.
 
@@ -159,13 +221,15 @@ class PictureNotesMixin:
     Host attributes/methods used:
 
     ``canvas``, ``difference_on_picture``, ``_downsample``, ``downsample_toggle``,
-    ``_nav_axes``, ``page``, ``_region_layer``
+    ``drawn_style``, ``forget_name``, ``_nav_axes``, ``page``, ``plot_is_dark``, ``_region_layer``,
+    ``_rooms``
     """
 
     def init_notes(self):
         self._notes = {}  # what is said, by a name of each: a Note
         self._notes_shown = {}  # the widgets of those, made when there is something to say
         self._legend_at = None  # where the legend of the contours is on the canvas
+        self._what_it_is = None  # what says what the image is, beside it on the whole screen
 
     def say_on_picture(self, name, note):
         """Say ``note`` (a Note) on the picture, in the place of what was said
@@ -183,8 +247,28 @@ class PictureNotesMixin:
 
     def say_what_is_shown(self):
         """Say what is easily forgotten of the image on screen."""
+        self.forget_name()
+        self._say_what_it_is()
         self.say_on_picture("difference", self.difference_on_picture())
         self.say_on_picture("resolution", self._resolution_note())
+
+    def _say_what_it_is(self):
+        """What the image is, while it has the whole screen and no header says so
+        (each of several has a head)."""
+        page = getattr(self, "page", None)
+        alone = page is not None and page.layout_size == 1 and page.stands_alone() and self._nav_axes() is not None
+        shown = what_is_shown(self) if alone else None
+        beside = False
+        if alone:
+            if self._what_it_is is None:
+                self._what_it_is = _BesidePicture(self.canvas)
+                self._what_it_is.move(SPACE_XL, SPACE_XL)
+            (_name, numbers), *_others = self._rooms(self.drawn_style())
+            blank = self._picture_area().left() - round(numbers / PIXEL)
+            beside = self._what_it_is.say(shown, self.plot_is_dark, blank - 2 * SPACE_XL)
+        if self._what_it_is is not None:
+            self._what_it_is.setVisible(beside)
+        self.say_on_picture("image", Note(shown.first) if alone and not beside else None)
 
     def _resolution_note(self):
         """That the image was not read whole, and the way to have that."""

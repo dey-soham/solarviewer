@@ -168,15 +168,24 @@ class Spectrum(QObject):
     def scaling(self):
         return self._pane.timeline.scaling
 
-    def words(self, when, unit, in_powers, short=False):
+    def words(self, when, unit, in_powers):
         """What the ``values`` are: "Peak, whole image, at 13:19:57 in Jy/beam"."""
-        line = self._pane.timeline
-        name, of = line.curve_words
+        name, of = self._pane.timeline.curve_words
+        if unit:
+            return f"{name}, {of},{f' at {when}' if when else ''} in {unit}{' · log' * in_powers}"
+        if self._pane.page.player.playing:
+            return f"{name}, {of}: measured once the images stop"
+        return f"{name}, {of}: being measured" if self._to_come() else ""
+
+    def in_short(self, when, unit, in_powers):
+        """That beside a heading, and shorter: "Peak at 13:19:57, Jy/beam", "Peak at 13:19:57"."""
         if not unit:
-            coming = self._rests.isActive() or self._curve.measuring
-            return "" if not coming else "Being measured" if short else f"{name}, {of}: being measured"
-        at = f" at {when}" if when else ""
-        return (f"{name}{at}, {unit}" if short else f"{name}, {of},{at} in {unit}") + " · log" * in_powers
+            return ["Being measured" if self._to_come() and not self._pane.page.player.playing else ""]
+        name = self._pane.timeline.curve_words[0] + (f" at {when}" if when else "")
+        return [f"{name}, {unit}{' · log' * in_powers}", name]
+
+    def _to_come(self):
+        return self._rests.isActive() or self._curve.measuring
 
     def missing(self):
         """Which of the ``names`` have no image of the moment the ``values`` are of."""

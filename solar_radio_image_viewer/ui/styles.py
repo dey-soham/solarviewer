@@ -348,23 +348,8 @@ LIGHT_TOKENS = {
 }
 
 
-# (the splash screen's own golden sun look, until it has the window's)
-_BRAND = {
-    "brand_gold": "#d4a535",
-    "brand_orange": "#f5a623",
-    "brand_star": "#ffffff",
-    "brand_shadow": "#000000",
-}
 DARK_PALETTE = {
     **DARK_TOKENS,
-    **_BRAND,
-    "brand_glow": "#ffd700",
-    "brand_glow_mid": "#e8b84a",
-    "brand_glow_edge": "#d4a535",
-    "brand_ground": "#080810",
-    "brand_ground_edge": "#0c0c18",
-    "brand_text": "#f8f8fc",
-    "brand_text_dim": "#7a7a8c",
     "shadow": "rgba(0, 0, 0, 0.55)",
     "pane_colors": PANE_COLORS_DARK,
     "curve_colors": CURVE_COLORS_DARK,
@@ -372,14 +357,6 @@ DARK_PALETTE = {
 }
 LIGHT_PALETTE = {
     **LIGHT_TOKENS,
-    **_BRAND,
-    "brand_glow": "#c47f17",
-    "brand_glow_mid": "#b8860b",
-    "brand_glow_edge": "#a67c00",
-    "brand_ground": "#ffffff",
-    "brand_ground_edge": "#faf8f5",
-    "brand_text": "#1a1a1a",
-    "brand_text_dim": "#6b6b7a",
     "shadow": "rgba(27, 29, 34, 0.18)",
     "pane_colors": PANE_COLORS_LIGHT,
     "curve_colors": CURVE_COLORS_LIGHT,
@@ -532,6 +509,10 @@ def _grounds(p):
     }}
     QFrame#ImageWell QPushButton#LinkButton {{
         color: {DARK_TOKENS['accent_text']};
+    }}
+    /* (one that fills its place in a window from edge to edge) */
+    QFrame#ImageWell[flat="true"] {{
+        border-radius: 0px;
     }}
 
     QFrame#MessageBanner {{
@@ -688,7 +669,10 @@ _QUIET = (
     "QPushButton#SplitQuiet, QToolButton#SplitQuietArrow, QPushButton#PathSegment"
 )
 # The main action: by its role, and in Qt's own boxes the button that Enter presses
-_MAIN = "QPushButton#PrimaryButton, QDialogButtonBox QPushButton:default"
+_MAIN = (
+    'QPushButton#PrimaryButton, QDialogButtonBox QPushButton:default, QPushButton#SplitMain[main="true"], '
+    'QToolButton#SplitArrow[main="true"]'
+)
 _DANGER = 'QPushButton#DangerButton, QPushButton[tone="error"]'
 _LINKS = "QPushButton#LinkButton, QPushButton#SmallLink"
 
