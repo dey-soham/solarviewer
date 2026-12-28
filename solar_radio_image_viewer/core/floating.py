@@ -7,7 +7,7 @@ the panes and where the picture under it is to be seen.
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QPoint, QRect, QRectF, Qt
 from PyQt5.QtGui import QColor, QPainter, QPen
-from PyQt5.QtWidgets import QFrame
+from PyQt5.QtWidgets import QFrame, QWidget
 
 from ..ui.geometry import uncovered
 from ..ui.styles import RADIUS_LG, SPACE_S, theme_manager
@@ -28,6 +28,22 @@ def middle_of(picture):
     middle = QRect(0, 0, picture.width() // MIDDLE * 2, picture.height() // MIDDLE * 2)
     middle.moveCenter(picture.center())
     return middle
+
+
+class Ground(QWidget):
+    """The ground of something that floats, inside its border, with all that is on it. The
+    picture is painted anew with each step of what is dragged over it, and what lies on it
+    too, but for this: nothing under it can be seen."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_OpaquePaintEvent)
+        self.setMouseTracking(True)  # (what it is on follows the pointer)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(event.rect(), QColor(theme_manager.palette["overlay"]))
+        painter.end()
 
 
 class Floating(QFrame):
