@@ -1464,10 +1464,13 @@ class OpenWindow(QDialog):
     def _enter_path(self, text):
         """The path typed, or pasted, is that of a folder: go there. Of a file: open it."""
         path = self.disk.typed(text, self.folder)
+        self._forget("complete")  # (what it could go on with, coming later, would hide what is said of it)
         self._ask("path", (text, path), partial(self.disk.what_is, path), self._enter)
 
     def _enter(self, asked, found):
         text, path = asked
+        if self.path_bar.editing and self.path_bar.edit.text().strip() != text:
+            return  # (it was typed on since)
         if not found or isinstance(found, Exception):
             self.path_bar.start_editing(text)
             self.path_bar.show_note(
