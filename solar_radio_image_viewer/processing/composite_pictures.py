@@ -36,6 +36,7 @@ from .pictures import (
 )
 from .planes import plane_to_show
 from .plot_style import clear_figure, font_params
+from .sun_artists import boxes_in_the_way
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +110,7 @@ def _picture(path, shown, factor, reading, look, place, composite, dress, own):
     marks, figure = draw_marks(ax, drawing, beams=dress.beams, names=not dress.moves), ax.figure
     base, beside = [figure.patch, ax.patch, image], None
     (base if key.columns else marks).extend(key.artists)
+    taken = tuple(boxes_in_the_way(ax, figure.canvas.get_renderer()))
     drawn = drawn_apart(figure, base)
     if key.columns:
         rows, columns = pixels_in(key.beside.get_tightbbox(figure.canvas.get_renderer()), drawn.shape)
@@ -119,7 +121,7 @@ def _picture(path, shown, factor, reading, look, place, composite, dress, own):
     )
     made = facts._replace(
         pixels=drawn[box_of(place)].copy(), range=shown_range, norm=norm, beam=None, facts=drawing.facts,
-        lines=lines, marks=marks, key=beside,
+        lines=lines, marks=marks, taken=taken, key=beside,
         coming=any(one.path and still_being_written(one.path) for one in composite.layers + composite.pictures),
     )
     clear_figure(figure)

@@ -101,6 +101,12 @@ def minutes_off(image, near):
     return round((moment - near).total_seconds() / 60)
 
 
+def are_dated(images):
+    """Whether any of a list of ``images``, or None, is known to be of a day:
+    one that Helioviewer did not answer for is in the list all the same."""
+    return any(ci.image_day(image) is not None for image in images or ())
+
+
 def image_details(image, near=None):
     """What a tile leaves out, a line each."""
     moment = ci.image_moment(image)
@@ -804,7 +810,7 @@ class ContextImagesTabMixin:
         # A layer that could not be looked up has no date, and is asked for again
         unknown = [image.title for image in images if ci.image_day(image) is None]
         images = [image for image in images if ci.image_day(image) is not None]
-        if unknown and any(ci.image_day(image) for image in images + (self.day_images or [])):
+        if unknown and are_dated(images + (self.day_images or [])):
             self.say(f"Could not reach Helioviewer for {', '.join(unknown)}")
         self.layers_asked |= {(day, when, image.title) for image in images}
         if when:
@@ -836,7 +842,7 @@ class ContextImagesTabMixin:
             empty = f"Could not fetch the radio images of {day}"
         elif self.image_groups == {"radio"}:
             empty = f"No radio images from {day}"
-        elif any(ci.image_day(image) for image in left_out):
+        elif are_dated(left_out):
             empty = f"No images from {day}"
         elif left_out:
             empty = f"The dates of the images of {day} could not be confirmed"
