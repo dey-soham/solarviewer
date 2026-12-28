@@ -793,7 +793,9 @@ class ImagePage(QWidget):
         self.header = PageHeader(self)
         layout.addWidget(self.header)
 
-        splitter = self._splitter = QSplitter(Qt.Horizontal)
+        # Each part has its place before what is in it is made: what comes into
+        # another widget Qt goes through again, with all that is in it
+        splitter = self._splitter = QSplitter(Qt.Horizontal, self)
         splitter.setHandleWidth(1)
         splitter.setChildrenCollapsible(False)
 
@@ -801,10 +803,10 @@ class ImagePage(QWidget):
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
-        self._rails = QStackedWidget()
+        self._rails = QStackedWidget(self)
         self._rails.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
         body.addWidget(self._rails)
-        column = QWidget()
+        column = QWidget(splitter)
         column_layout = self._column = QVBoxLayout(column)
         column_layout.setContentsMargins(0, 0, 0, 0)
         column_layout.setSpacing(0)
@@ -947,7 +949,7 @@ class ImagePage(QWidget):
         several, and its pages (each the active pane's)."""
         from .images_page import ImagesPage
 
-        inspector = QFrame()
+        inspector = QFrame(self._splitter)
         inspector.setObjectName("Inspector")
         layout = QVBoxLayout(inspector)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -956,23 +958,23 @@ class ImagePage(QWidget):
         self._editing_row = self._build_editing_row()
         layout.addWidget(self._editing_row)
 
-        self.inspector_tabs = QTabWidget()
-        self.inspector_tabs.setObjectName("InspectorTabs")
-        self.inspector_tabs.tabBar().setFocusPolicy(Qt.TabFocus)
+        tabs = self.inspector_tabs = QTabWidget()
+        tabs.setObjectName("InspectorTabs")
+        tabs.tabBar().setFocusPolicy(Qt.TabFocus)
+        layout.addWidget(tabs, 1)
         self.images_page = ImagesPage(self)
         self._compare_panel = self.images_page.panes
         self._page_stacks = {name: QStackedWidget() for name, _attribute in PAGES if name != IMAGES}
         for name, stack in self._page_stacks.items():
-            self.inspector_tabs.addTab(stack, name)
+            tabs.addTab(stack, name)
         self._page_stacks[IMAGES] = self.images_page.composites
-        self.inspector_tabs.addTab(ScrollPage(self.images_page, fades=True), IMAGES)
+        tabs.addTab(ScrollPage(self.images_page, fades=True, parent=stack.parentWidget()), IMAGES)
         self._page_wanted = saved(INSPECTOR_PAGE, "Display")
         for name in ("Time", IMAGES):
             self.offer_page(name, False)  # (until there are several to go through, or in sight)
         self.show_page(self._page_wanted)
-        self.inspector_tabs.tabBarClicked.connect(self._keep_page)
-        self.inspector_tabs.currentChanged.connect(self._page_shown)
-        layout.addWidget(self.inspector_tabs, 1)
+        tabs.tabBarClicked.connect(self._keep_page)
+        tabs.currentChanged.connect(self._page_shown)
         self.cursor_values = PaneValues(self)
         return inspector
 
@@ -1089,17 +1091,15 @@ class ImagePage(QWidget):
 
     # ----------------------------------------------------------- panes
     def stack_of(self, name):
-        """What holds the pages ``name`` (of PAGES), one of each pane."""
-        return self._page_stacks[name]
+        """What holds the pages ``name`` (of PAGES), one of each pane; or what each
+        has of its own in the "header", its "rail" and its "strip"."""
+        return {"header": self.header.panes, "rail": self._rails, "strip": self._timelines, **self._page_stacks}[name]
 
     def _chrome(self, pane):
         """(stack, the pane's widget for it) for each piece of chrome."""
-        return (
-            (self.header.panes, pane.top_bar),
-            (self._rails, pane.rail),
-            (self._timelines, pane.timeline.strip),
-            *((self._page_stacks[name], getattr(pane, attribute)) for name, attribute in PAGES),
-        )
+        own = {"header": pane.top_bar, "rail": pane.rail, "strip": pane.timeline.strip}
+        own.update((name, getattr(pane, attribute)) for name, attribute in PAGES)
+        return [(self.stack_of(name), widget) for name, widget in own.items()]
 
     def add_pane(self, pane, slot=None):
         """Take ``pane`` (a SolarRadioImageTab built for this page) into

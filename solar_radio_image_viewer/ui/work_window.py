@@ -127,7 +127,7 @@ class Rows(QGridLayout):
             label.setMinimumHeight(CONTROL_HEIGHT)  # (it stands beside the field, not between that and the note)
             label.setBuddy(field)
             self.addWidget(label, row, 0, Qt.AlignTop)
-            self.addWidget(_with_note(field, note), row, 1)
+            self.addWidget(_with_note(field, note, self.parentWidget()), row, 1)
             return label
         if wide:
             both = QVBoxLayout()
@@ -152,8 +152,8 @@ class Rows(QGridLayout):
         self.setRowMinimumHeight(row, CONTROL_HEIGHT if shown else 0)
 
 
-def _with_note(field, note):
-    both = QWidget()
+def _with_note(field, note, parent):
+    both = QWidget(parent)
     column = QVBoxLayout(both)
     column.setContentsMargins(0, 0, 0, 0)
     column.setSpacing(SPACE_XS)
