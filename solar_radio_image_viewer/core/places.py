@@ -121,7 +121,7 @@ COMMANDS = {
     "all images": Command("View > All images", ("O",),
                           "overview thumbnails gallery grid mosaic contact sheet small pictures sort order by peak time "
                           "brightest first find the burst", ("sort", "order", "burst", "find burst", "find the burst")),
-    "timeline": Command("View > Timeline", (), "strip light curve under the picture"),
+    "timeline": Command("View > Strip under the picture", (), "timeline light curve time axis bar"),
     "ra dec": Command("View > RA/Dec", (), "frame equatorial sky j2000", full="Coordinates in RA/Dec"),
     "solar xy": Command("View > Solar XY", (), "frame helioprojective hpc x/y arcsec rotate north up convert",
                         full="Coordinates in Solar XY"),
