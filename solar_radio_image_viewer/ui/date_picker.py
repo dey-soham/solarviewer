@@ -451,11 +451,11 @@ class DateTimePopup(Popover):
 
         foot = QHBoxLayout()
         foot.setContentsMargins(0, SPACE_XS, 0, 0)
-        foot.setSpacing(SPACE_XS)
+        foot.setSpacing(0)
         self.time_edit = TimeEdit()
         utc = QLabel("UTC")
         utc.setObjectName("Label")
-        utc.setContentsMargins(SPACE_XS, 0, 0, 0)
+        utc.setContentsMargins(SPACE_S, 0, 0, 0)
         for widget in (self.time_edit, utc):
             foot.addWidget(widget)
             widget.setVisible(with_time)
@@ -465,6 +465,7 @@ class DateTimePopup(Popover):
         self.done_button = QPushButton("Done")
         self.done_button.setDefault(True)
         foot.addWidget(self.now_button)
+        foot.addSpacing(SPACE_XS)
         foot.addWidget(self.done_button)
         layout.addLayout(foot)
 
