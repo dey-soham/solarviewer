@@ -347,7 +347,7 @@ class MenusMixin:
             menu, "Switch to light mode", self.toggle_theme,
             "Change the theme of SolarViewer and of the windows opened from it", "Ctrl+D")
         self.fullscreen_action = self._action(
-            menu, "Toggle fullscreen", self._toggle_fullscreen,
+            menu, "Toggle fullscreen", self.full_screen.toggle,
             "Give this window the whole screen, or take it back", "F11")
         self._switch(
             menu, "Timeline", TIMELINE,

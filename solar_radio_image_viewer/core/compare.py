@@ -667,6 +667,7 @@ class PaneFrame(QFrame):
 
         self.header = QFrame()
         self.header.setObjectName("PaneHeader")
+        self.header.setToolTip("Double-click: this image in the room of all, and all of them again")
         row = QHBoxLayout(self.header)
         row.setContentsMargins(8, 0, 4, 0)
         row.setSpacing(8)
@@ -714,6 +715,8 @@ class PaneFrame(QFrame):
     def eventFilter(self, watched, event):
         if event.type() == QEvent.MouseButtonPress:
             self._page.set_active_pane(self.pane)
+        elif event.type() == QEvent.MouseButtonDblClick and watched is self.header:
+            self._page.enlarge(self.pane)
         return False
 
     def set_letter(self, letter):
@@ -880,6 +883,7 @@ class ImagePage(QWidget):
         self._active = None
         self._pane_names = {}
         self.layout_size = 1
+        self._enlarged = None  # the pane that has the room of all
         self._sync_said = ""  # which panes are in sync, as the status bar said it last
         self.full_axes = False  # compare panes drawn with ticks and labels
         self.colorbar = False  # and a colorbar under each image
@@ -897,7 +901,7 @@ class ImagePage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        self._framed = None  # whether what stands round the images is in sight
+        self._framed = None  # (whether there is something to stand round, whether that is hidden: a full screen)
         self._layout_actions = self._layout_choices()
         self.header = PageHeader(self)
         layout.addWidget(self.header)
@@ -914,7 +918,7 @@ class ImagePage(QWidget):
         self._rails.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
         body.addWidget(self._rails)
         column = QWidget()
-        column_layout = QVBoxLayout(column)
+        column_layout = self._column = QVBoxLayout(column)
         column_layout.setContentsMargins(0, 0, 0, 0)
         column_layout.setSpacing(0)
         self._grid_host = QWidget()
@@ -962,21 +966,55 @@ class ImagePage(QWidget):
         """The header, the tools, the strip and the inspector are there while
         there is something for them to be about; without an image there is only
         the start page. An image is drawn next, in the room there is then."""
-        framed = self.framed()
-        if framed == self._framed:
+        framed, alone = self.framed(), self.stands_alone()
+        if (framed, alone) == self._framed:
             return
-        self._framed = framed
+        self._framed = framed, alone
         self.layout().setEnabled(False)  # (all of it at once: the image comes into the room that it keeps)
         try:
-            self.header.setVisible(framed)
-            self._rails.setVisible(framed)
-            self.inspector.setVisible(framed and self.inspector_unfolded())
+            self.header.setVisible(framed and not alone)
+            self._rails.setVisible(framed and not alone)
+            self.inspector.setVisible(framed and not alone and self.inspector_unfolded())
             self._take_width()
+            self._place_strip(alone)
         finally:
             self.layout().setEnabled(True)
         if framed:
             self.header.refresh()
             self.lay_out()
+
+    def frame_shown(self):
+        """Whether the header, the tools and the rest are in sight."""
+        return self._framed == (True, False)
+
+    def stands_alone(self):
+        """Whether the images have the whole screen (core/full_screen.py)."""
+        full_screen = getattr(self.window(), "full_screen", None)
+        return full_screen is not None and full_screen.on
+
+    def _place_strip(self, alone):
+        """The strip stands under the images, or, while they are ``alone``, over
+        their foot when it is wanted."""
+        if alone:
+            self._column.removeWidget(self._timelines)
+            self._timelines.hide()
+        else:
+            self._column.addWidget(self._timelines)  # (which moves one that it has)
+            self._timelines.setVisible(self._strip_wanted())
+
+    def _strip_wanted(self):
+        """Whether there are images to go through in any pane (so that the strip
+        does not come and go with the active one), and View > Timeline is on."""
+        return timeline_shown() and any(pane.timeline.wanted for pane in self.panes)
+
+    def float_strip(self, shown):
+        """The strip over the foot of images that are alone, or not."""
+        strip, shown = self._timelines, shown and self._strip_wanted()
+        if shown:
+            room, high = strip.parentWidget().rect(), strip.sizeHint().height()
+            strip.setGeometry(0, room.height() - high, room.width(), high)
+            strip.raise_()
+        strip.setVisible(shown)
 
     def inspector_unfolded(self):
         """Whether the inspector is to be seen: for all tabs of the window."""
@@ -989,7 +1027,7 @@ class ImagePage(QWidget):
         window.inspector_shown = bool(shown)
         QSettings("SolarViewer", "SolarViewer").setValue(INSPECTOR_SHOWN, window.inspector_shown)
         for page in getattr(window, "tabs", [self]):
-            page.inspector.setVisible(page._framed and window.inspector_shown)
+            page.inspector.setVisible(page.frame_shown() and window.inspector_shown)
             page.header.refresh()
 
     def _take_width(self):
@@ -1003,7 +1041,8 @@ class ImagePage(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if self._framed:  # (another tab may have changed them)
+        self.show_frame()
+        if self.frame_shown():  # (another tab may have changed them)
             self.inspector.setVisible(self.inspector_unfolded())
             self._take_width()
 
@@ -1021,7 +1060,7 @@ class ImagePage(QWidget):
 
         self.inspector_tabs = QTabWidget()
         self.inspector_tabs.setObjectName("InspectorTabs")
-        self.inspector_tabs.tabBar().setFocusPolicy(Qt.NoFocus)
+        self.inspector_tabs.tabBar().setFocusPolicy(Qt.TabFocus)
         self._page_stacks = {name: QStackedWidget() for name, _attribute in PAGES}
         for name, stack in self._page_stacks.items():
             self.inspector_tabs.addTab(stack, name)
@@ -1058,7 +1097,7 @@ class ImagePage(QWidget):
         index = self._page_index(name)
         if index is not None and self.inspector_tabs.isTabVisible(index):
             self.inspector_tabs.setCurrentIndex(index)
-            if self._framed and not self.inspector_unfolded():
+            if self.frame_shown() and not self.inspector_unfolded():
                 self.unfold_inspector(True)
 
     def refresh_pages(self):
@@ -1155,7 +1194,7 @@ class ImagePage(QWidget):
             self.slots[slot] = pane
             self.set_layout(len(self.slots))
         else:
-            self.slots[slot] = pane
+            self.slots[slot], self._enlarged = pane, None
             self._place_panes()
         # The overlays every pane draws, the new one draws too, and alike
         for name in self._compare_panel.overlay_switches:
@@ -1191,6 +1230,8 @@ class ImagePage(QWidget):
             return
         index = self.slots.index(pane)
         self.slots[index] = None
+        if self._enlarged is pane:
+            self._enlarged = None
         frame = self.frames.pop(pane)
         self._pane_names.pop(pane, None)
         self.player.forget(pane)
@@ -1220,12 +1261,11 @@ class ImagePage(QWidget):
             window.refresh_commands()
 
     def refresh_timelines(self):
-        """The timeline under the images is in sight while there are images to
-        go through in any pane (so that it does not come and go with the
-        active one), and View > Timeline is on."""
+        """The strip under the images comes and goes with what there is to go
+        through."""
         self.refresh_pages()
-        wanted = timeline_shown() and any(pane.timeline.wanted for pane in self.panes)
-        if wanted != self._timelines.isVisibleTo(self):
+        wanted = self._strip_wanted()
+        if wanted != self._timelines.isVisibleTo(self) and not self.stands_alone():
             self._timelines.setVisible(wanted)
             self.lay_out()  # (an image is drawn next in the room there is then)
 
@@ -1333,6 +1373,8 @@ class ImagePage(QWidget):
         self.header.refresh()
         self.update_title()
         self.player.pane_chosen(pane)
+        if self._enlarged not in (None, pane):
+            self.enlarge(pane)
 
     def pane_changed(self, pane):
         """``pane``'s image changed: its header and the title follow."""
@@ -1581,6 +1623,13 @@ class ImagePage(QWidget):
         elif pane.compared is not None:
             pane.show_difference("")
 
+    def enlarge(self, pane):
+        """``pane`` has the room of all, the others wait unseen; or all are in
+        sight again."""
+        self._enlarged = None if self._enlarged is pane else pane
+        self.set_active_pane(pane)
+        self._place_panes()
+
     @staticmethod
     def _fitting_layout(count):
         """The smallest layout with room for ``count`` panes."""
@@ -1594,7 +1643,7 @@ class ImagePage(QWidget):
         if size not in self._layout_actions or size < len(self.panes):
             self._layout_actions[self.layout_size].setChecked(True)
             return
-        self.layout_size = size
+        self.layout_size, self._enlarged = size, None
         self._layout_actions[size].setChecked(True)
         self._resize_slots(size)
         self.header.refresh()  # (at once: the panes themselves are placed once the page has dimmed)
@@ -1674,8 +1723,13 @@ class ImagePage(QWidget):
         gap = 0 if single else GRID_GAP
         self._grid.setSpacing(gap)
         self._grid.setContentsMargins(gap, gap, gap, gap)
-        positions = _positions(self.layout_size)
-        for index, (row, column) in enumerate(positions):
+        places = dict(enumerate(_positions(self.layout_size)))
+        if self._enlarged is not None:
+            places = {self.slots.index(self._enlarged): (0, 0)}
+        for pane, frame in self.frames.items():
+            frame.setVisible(self._enlarged in (None, pane))
+        positions = places.values()
+        for index, (row, column) in places.items():
             pane = self.slots[index]
             if pane is not None:
                 frame = self.frames[pane]
@@ -1718,7 +1772,7 @@ class ImagePage(QWidget):
             self._grid.activate()  # (the canvases have their new sizes)
             veil.wait_for(  # (a pane that keeps its size has nothing to draw)
                 pane for pane in self.panes
-                if pane.imagename and (_plot_due(pane) or pane.canvas.size() != sizes.get(pane))
+                if pane.imagename and pane.canvas.isVisible() and (_plot_due(pane) or pane.canvas.size() != sizes.get(pane))
             )
 
     # ----------------------------------------------------------- drops

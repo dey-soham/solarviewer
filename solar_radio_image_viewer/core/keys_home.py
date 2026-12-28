@@ -1,0 +1,94 @@
+"""
+The keys of the main window belong to its picture.
+
+Space plays, and R, B, H, ] and the others act on the image, whatever was used
+last: a button, a switch, a slider, a tab of the inspector or an entry of a list
+does what it does, and the picture has the keys again once the mouse has let go.
+It has them after Enter in a field, too. What is typed into keeps them while one
+types, and so do lists and tables, which have a use for them. Who came to a field
+with Tab stays there: the next Tab goes on from it.
+"""
+
+from PyQt5 import sip
+from PyQt5.QtCore import QEvent, QObject, Qt, QTimer
+from PyQt5.QtWidgets import (
+    QAbstractItemView,
+    QAbstractSpinBox,
+    QApplication,
+    QLineEdit,
+    QPlainTextEdit,
+    QTextEdit,
+    QWidget,
+)
+
+from ..ui.widgets import PathEdit
+
+# What has a use for the keys after a click on it
+KEEPS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView)
+
+
+class KeysHome(QObject):
+    """Gives the keys of ``window`` back to its picture. It looks at what happens
+    only while something else in the window has them."""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self._window = window
+        self._looks = False
+        self._popup = None  # what a click has opened: the keys are its own until it goes
+        QApplication.instance().focusChanged.connect(self._follow)
+
+    def _picture(self):
+        """What has the keys of the image shown, None without one."""
+        pane = self._window.tab_widget.currentWidget()
+        if pane is None or not pane.canvas_shown():
+            return None
+        return pane.canvas.focusProxy() or pane.canvas  # (all images at a glance stand in for it)
+
+    def _follow(self, _before, _now):
+        picture, has = self._picture(), self._window.focusWidget()
+        away = picture is not None and has is not None and has is not picture
+        if away != self._looks:
+            self._looks = away
+            app = QApplication.instance()
+            (app.installEventFilter if away else app.removeEventFilter)(self)
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if kind == QEvent.MouseButtonRelease:
+            if isinstance(watched, QWidget) and self._is_ours(watched):
+                QTimer.singleShot(0, self.give_back)  # (once the click has done what it does)
+        elif kind == QEvent.Hide and watched is self._popup:
+            QTimer.singleShot(0, self.give_back)
+        return False
+
+    def _is_ours(self, widget):
+        """Whether the keys go home after a click on ``widget``: a control of the
+        window that has no use for them, or what has popped up over it."""
+        window = widget.window()
+        if window is not self._window:
+            return window.windowType() == Qt.Popup
+        while widget is not window:
+            if isinstance(widget, KEEPS):
+                return False
+            widget = widget.parentWidget()
+        return True
+
+    def give_back(self):
+        """The picture has the keys, now or once what is open over it has gone."""
+        self._popup = QApplication.activePopupWidget()
+        if self._popup is not None or QApplication.mouseButtons() != Qt.NoButton:
+            return
+        picture = self._picture()
+        if picture is not None and not sip.isdeleted(picture):
+            picture.setFocus(Qt.OtherFocusReason)
+
+    def entered(self):
+        """Enter was pressed in a field, which has taken it. (Where a path is
+        entered the keys go with the image that it opens.)"""
+        field = self._window.focusWidget()
+        if field is self._window.came_by_tab or isinstance(field, PathEdit):
+            return
+        quiet = field.blockSignals(True)  # (left, it would say once more that it was edited, and all be drawn again)
+        self.give_back()
+        field.blockSignals(quiet)
