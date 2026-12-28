@@ -118,6 +118,12 @@ OPTION_TEXTS = {
 }
 
 
+def without_server(why):
+    """``why`` an archive gave nothing, without the address of its server, which
+    the log has."""
+    return re.sub(r"^(?!\S+\.fits: )[\w.-]+\.\w+: ", "", str(why))
+
+
 # ---------------------------------------------------------------- workers
 class DownloadWorker(QThread):
     """Downloads and converts in a thread; ``done`` gives the FITS files
@@ -147,10 +153,10 @@ class DownloadWorker(QThread):
             self.done.emit(sources.SOURCES[p["source"]].download(p, **hooks))
         except rdd.Cancelled:
             self.error.emit(CANCELLED)
-        except rdd.ArchiveUnreachable as e:
-            self.error.emit(f"The archive could not be reached ({e})")
-        except rdd.NotSent as e:
-            self.error.emit(f"The archive did not send a file it lists ({e})")
+        except (rdd.ArchiveUnreachable, rdd.NotSent) as e:
+            what = "could not be reached" if isinstance(e, rdd.ArchiveUnreachable) else "did not send a file it lists"
+            self.progress.emit(str(e))
+            self.error.emit(f"{first_up(sources.SOURCES[p['source']].archive)} {what}: {without_server(e)}")
         except Exception as e:
             logger.exception("Download from %s", p["source"])
             self.error.emit(plain_reason(e))
@@ -681,7 +687,7 @@ class RadioSide(DownloadSide):
         if isinstance(answer, Exception):
             said = f"{first_up(source.archive)} could not be reached"
             logger.warning("%s: %s", said, answer)
-            why = re.sub(r"^(?!\S+\.fits: )[\w.-]+\.\w+: ", "", str(answer))  # (without the server's address)
+            why = without_server(answer)
             self._not_answered(key, said + (f": {why}" if why else ""))
             combo = self.choice_combos[key[0]]
             if source.listed and not combo.currentData():
@@ -1024,7 +1030,7 @@ class RadioSide(DownloadSide):
                 message, status = message[len(prefix):], mark
         m = re.match(r"Could not (download|read) \S+: (.+)", whole)
         if m:
-            self._missed[m.group(1)].append(m.group(2))
+            self._missed[m.group(1)].append(without_server(m.group(2)))
             status = "failed"
         self._last_said = whole
         self._log(message, status, whole=whole)

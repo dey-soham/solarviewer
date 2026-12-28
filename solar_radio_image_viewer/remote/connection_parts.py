@@ -111,9 +111,9 @@ class ServerCard(QFrame):
         self.more.clicked.connect(lambda: self.open_menu())
         self.more.hide()
         layout.addWidget(self.name, 0, 0)
-        layout.addWidget(self.when, 0, 1, Qt.AlignRight | Qt.AlignVCenter)
-        layout.addWidget(self.more, 0, 2, Qt.AlignRight | Qt.AlignVCenter)
-        layout.addWidget(self.where, 1, 0, 1, 3)
+        for one_or_the_other in (self.when, self.more):  # (see _pointed_at)
+            layout.addWidget(one_or_the_other, 0, 1, Qt.AlignRight | Qt.AlignVCenter)
+        layout.addWidget(self.where, 1, 0, 1, 2)
         self.setToolTip("\n".join(filter(None, [
             f"{profile.name}: {self.where.fullText()}",
             {"connected": "Connected now", "failed": "The last attempt to connect failed"}.get(state, ""),

@@ -48,7 +48,7 @@ from PyQt5.QtWidgets import (
 
 from ..core.places import menu_path
 from ..dialogs.form import readable_number
-from ..processing.example_data import make_example
+from ..processing.example_data import example_folder, make_example
 from ..remote.remote_fits import Cancelled
 from ..ui.app import apply_theme
 from ..ui.background import run_in_thread
@@ -63,12 +63,12 @@ from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.status_line import StatusLine
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager, themed
 from ..ui.styles import palette_for as get_palette
-from ..ui.widgets import DecimalSpinBox, segmented
+from ..ui.widgets import segmented
 from ..ui.work_window import ViewWindow
 from ..utils.saved_settings import saved
 from .image_position import ImagePositionMixin
 from .spectra_colours import SpectraColoursMixin
-from .spectra_common import _channel_medians, clock, listed, rebin, set_usable, utc
+from .spectra_common import ShortSpinBox, _channel_medians, clock, listed, rebin, set_usable, utc
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
 from .spectra_measured import SpectraMeasuredMixin
@@ -340,10 +340,11 @@ class MainWindow(
         self._rfi_page_flags = None  # the shown page's flags (after Keep regions)
         self._rfi_share = None  # how much of the page they cover (0..1)
         self._rfi_refused = False  # the page has values below zero: it cannot be flagged
+        self._rfi_front = False  # a burst's front may be among them
         self._fill_cache = None  # (key, the page as read, it with its flags filled)
         self._fill_job = None
         self._keeps = []  # regions the automatic flags leave alone (as masks)
-        self._rfi_cache = {}  # (id of a page as read, factors) -> (page, flags)
+        self._rfi_cache = {}  # (id of a page as read, factors) -> (page, flags, a burst's front may be among them)
         self._rfi_job = None
         self._bin = (1, 1)  # samples averaged (time, frequency) for display
         self._shown_raw = None  # (data, time axis, freq axis) before averaging
@@ -507,7 +508,8 @@ class MainWindow(
         except Cancelled:
             return
         except OSError as e:
-            show_error(self, "No example", "It is made the first time, and could not be written.", e)
+            where, why = e.filename or example_folder(), e.strerror or e
+            show_error(self, "No example", f"It is made the first time, and {where} could not be written: {why}.")
             return
         self.openFile(str(example.spectrum))
 
@@ -573,12 +575,12 @@ class MainWindow(
         pagesLayout = QHBoxLayout(self.pagesWidget)
         pagesLayout.setContentsMargins(0, 0, 0, 0)
         pagesLayout.setSpacing(SPACE_S)
-        self.navDurationSpin = DecimalSpinBox()
+        self.navDurationSpin = ShortSpinBox()
         self.navDurationSpin.setRange(1.0, 1440.0)
         self.navDurationSpin.setDecimals(1)
         self.navDurationSpin.setValue(15.0)
         self.navDurationSpin.setSuffix(" min")
-        self.navDurationSpin.setButtonSymbols(DecimalSpinBox.NoButtons)
+        self.navDurationSpin.setButtonSymbols(ShortSpinBox.NoButtons)
         self.navDurationSpin.setFixedWidth(80)
         self.navDurationSpin.setToolTip("How much time a page holds")
         self.navDurationSpin.valueChanged.connect(self.onNavDurationChanged)
@@ -770,6 +772,8 @@ class MainWindow(
         self.cleanStatus.setText(self._cleaning_words() if there else "")
         self.cleanStatus.setVisible(bool(self.cleanStatus.text()))
         self.rangeSection.set_aside(self._unit_shown() if there else "")
+        for label in (self.cursorReadout.what, self.profilePanel.names["Value"]):
+            label.setText(self._value_word() if there else "Value")
         self._describe_background()
         self._note_rfi()
         self._sum_up_steps()

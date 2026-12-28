@@ -213,7 +213,8 @@ class NOAAEventsViewer(
     """The window. ``initial_date`` is the day it opens on, yesterday if none; a
     datetime (of an image) is also the time marked in it."""
 
-    least = QSize(800, 632)  # (with every lane of the spectra, and the controls of a page on a line of their own)
+    # With every lane of the spectra, the controls of a page on a line of their own, and the table of regions whole
+    least = QSize(820, 632)
 
     def __init__(self, parent=None, initial_date: Optional[date] = None):
         super().__init__(TITLE, remembers="solar_activity", parent=parent)

@@ -17,7 +17,7 @@ import math
 from datetime import datetime, timedelta
 
 import numpy as np
-from PyQt5.QtCore import QPoint, QPointF, QRectF, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
     QActionGroup,
@@ -374,9 +374,9 @@ class Track(QWidget):
             painter.drawLine(QPointF(left, base), QPointF(right, base))
         painter.setPen(QPen(QColor(palette["edge"]), 1))
         for (_left, end), (start, _right) in zip(pieces, pieces[1:]):
-            if start - end >= 12:  # two strokes: time is left out here
+            if start - end >= 12:  # two strokes: time is left out here (more over than under, where the labels are)
                 for middle in ((end + start) / 2 - 2, (end + start) / 2 + 2):
-                    painter.drawLine(QPointF(middle - 2, base + 4), QPointF(middle + 2, base - 4))
+                    painter.drawLine(QPointF(middle - 2, base + 2), QPointF(middle + 2, base - 6))
         if self.measured < 1:
             painter.setPen(QPen(QColor(palette["accent_text"]), 1.5))
             left, right = self.INSET, self.width() - self.INSET
@@ -849,6 +849,28 @@ class Bubble(QWidget):
         painter.end()
 
 
+class _StillLabel(QLabel):
+    """As large as its words need, and no narrower than ``room``. It has a fixed size, as
+    any other has all of the window laid out anew with each word it is given: 25 times a
+    second while images play."""
+
+    room = 0
+
+    def setText(self, text):
+        super().setText(text)
+        self.fix()
+
+    def fix(self):
+        letters = self.fontMetrics()  # (its own hint is never smaller than the size it has)
+        words = letters.boundingRect(QRect(0, 0, 2000, 2000), int(self.alignment()), self.text())
+        self.setFixedSize(max(words.width(), self.room), letters.height())
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.FontChange:
+            self.fix()
+
+
 class Words(QPushButton):
     """Two lines to press: what is shown, and under it in small which of how
     many that is."""
@@ -861,12 +883,12 @@ class Words(QPushButton):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_XS)
         layout.setSpacing(0)
-        self.first, self.second = QLabel(), QLabel()
+        self.first, self.second = _StillLabel(), _StillLabel()
         for label, role in ((self.first, "Strong"), (self.second, "Caption")):
             label.setObjectName(role)
             label.setTextInteractionFlags(Qt.NoTextInteraction)
             label.setAttribute(Qt.WA_TransparentForMouseEvents)
-            layout.addWidget(label)
+            layout.addWidget(label, 0, Qt.AlignLeft)
 
     def text(self):
         return self.first.text()
@@ -882,7 +904,8 @@ class Words(QPushButton):
         for label, texts in ((self.first, first), (self.second, second)):
             metrics = QFontMetricsF(label.font())
             widths = (metrics.horizontalAdvance(with_widest_digits(metrics, text)) for text in texts)
-            label.setMinimumWidth(math.ceil(max(widths, default=0)))
+            label.room = math.ceil(max(widths, default=0))
+            label.fix()
         self.updateGeometry()
 
     def sizeHint(self):
