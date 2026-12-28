@@ -105,7 +105,6 @@ FAR_S = 3600  # an image this far from the time asked for is said to be far
 SAME_TIME_S = 1  # an image this near is at the time
 SAME_SPAN_S = 60  # an image this near the middle of a range leaves it where it is
 SAME_SUN = timedelta(hours=12)  # the radio image is not drawn on a picture further from it: the Sun has turned
-CORONA_FROM = 4000  # arcsec across: an instrument with a wider field sees the corona, round an occulted disk
 DEFAULT_INSTRUMENT = "AIA 171"
 NARROW = 1080  # px wide: a window under that has a short line under the picture
 MAKE_A_MOVIE = "Make a movie"
@@ -1485,7 +1484,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _fov_for_source(self, source):
         """The preset nearest the instrument's own field; a box stays, and what
         the open image has while the instrument sees the Sun as the Earth does."""
-        if self.field_key == DRAWN or (self.field_key in (AS_IMAGE, ROUND_REGION) and source.near_earth and source.fov < CORONA_FROM):
+        if self.field_key == DRAWN or (self.field_key in (AS_IMAGE, ROUND_REGION) and source.near_earth and not source.sees_corona):
             self._offer_fields()
             return
         wanted = source.fov
@@ -2830,7 +2829,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def use_main(self):
         """What the accented button says."""
         if self._use_way == "under":
-            self._use(use.put_under, kind="corona" if self.plan.source.fov >= CORONA_FROM else "euv")
+            self._use(use.put_under, kind="corona" if self.plan.source.sees_corona else "euv")
         else:
             self._use(use.open_beside if self._use_way == "beside" else use.open_as_new_tab)
 

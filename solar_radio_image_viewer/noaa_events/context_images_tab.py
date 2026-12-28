@@ -7,6 +7,7 @@ downloaded a few at a time.
 import logging
 import re
 from datetime import date, datetime, time, timedelta
+from functools import partial
 
 import numpy as np
 from PyQt5.QtWidgets import (
@@ -22,10 +23,13 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import QEvent, QSettings, Qt, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QImage, QPainter, QPixmap
+from .. import helioviewer_api as hv
+from ..helioviewer_catalog import KNOWN_BY_ID
+from ..helioviewer_use import into_viewer, main_window, put_under, why_not_under
 from ..solar_context import context_images as ci
 from ..solar_context import radio_images as ri
 from ..solar_context.archives import still_growing, utc_today
-from ..ui.activity import ActivityLabel
+from ..ui.activity import ActivityLabel, begin_activity
 from ..ui.busy import busy
 from ..ui.download_parts import abandon, abandoned
 from ..ui.errors import OPEN_FAILED, show_error
@@ -47,7 +51,7 @@ from .widgets import (
     source_note,
 )
 from .workers import (
-    ImageSaver, MovieStillLoader, StoppableThread, Stopped, ThumbnailLoader, saved_early, thumbnail_image,
+    ArchiveFile, ImageSaver, MovieStillLoader, StoppableThread, Stopped, ThumbnailLoader, saved_early, thumbnail_image,
 )
 logger = logging.getLogger(__name__)
 
@@ -57,6 +61,7 @@ WAIT_FOR_THREADS_MS = 1000
 LEAST_TILE = 140  # of an image to make out what it shows
 ROOM_TO_SAY = 340  # for how many images there are, of when, and the link to others, in pixels
 CLICK_TILE = "Click to see all of the image, large"
+UNDER_TIP = "This picture under the radio image of the main window, in one figure with it"
 RECENT_DAYS = 30  # archives can still add to a date this recent, so it is asked again each day
 GROUP_HINTS = {"viewpoints": "Not the Sun as seen from Earth: each caption says where it was seen from"}
 FAR_MINUTES = 60  # an image further than this from the time asked for is flagged
@@ -612,7 +617,7 @@ class ContextImagesTabMixin:
     Host attributes/methods used:
 
     ``begin_job``, ``day_axis``, ``day_band``, ``download_queue``, ``end_job``,
-    ``fetch_data``, ``go_to``, ``image_downloads``, ``image_savers``,
+    ``fetch_data``, ``files_coming``, ``go_to``, ``image_downloads``, ``image_savers``,
     ``image_viewers``, ``pages``, ``say``, ``shown_date``, ``update_job``
     """
 
@@ -1080,12 +1085,69 @@ class ContextImagesTabMixin:
             menu.addAction("Open the movie", lambda: self._open_image(img))
         else:
             menu.addAction("Open large", lambda: self.show_high_res_image(img))
+            if self._goes_under(img):
+                why_not = why_not_under(self)
+                under = menu.addAction("Put under my image", lambda: self.put_under(img))
+                under.setEnabled(not why_not)
+                under.setToolTip(why_not or UNDER_TIP)
+                menu.setToolTipsVisible(True)
             if img.source_id is not None and ci.image_moment(img) is not None:
                 menu.addAction("Open in Images of the Sun", lambda: self._open_in_browser(img))
             menu.addAction("Save image…", lambda: self.save_high_res_image(img))
         if img.source_page:
             menu.addAction("Open source page", lambda: QDesktopServices.openUrl(QUrl(img.source_page)))
         menu.exec_(tile.mapToGlobal(pos))
+
+    # --- into the main window
+
+    def _goes_under(self, img):
+        """Whether ``img`` can lie under a radio image: Helioviewer has the file
+        of it, it was taken from where the Earth is, and there is a main window."""
+        known = img.source_id in KNOWN_BY_ID and ci.image_moment(img) is not None
+        return known and not img.view and main_window(self) is not None
+
+    def put_under(self, img, large=None):
+        """``img``, as its archive has it, under the radio image of the main
+        window, in one picture with it, once its file has come. ``large`` is the
+        view it was asked for in, if that is not this window."""
+        moment, source = ci.image_moment(img), KNOWN_BY_ID[img.source_id]
+        key = f"under {source.name} {moment}"
+        if key in self.files_coming:
+            return
+        words = f"Fetching the file of {source.name}…"
+        if large is None:
+            self.begin_job(key, words, lambda: self._leave_file(key))
+            over = partial(self.end_job, key)
+        else:
+            over = begin_activity(words, large, blocking=False, stop=lambda: self._leave_file(key)).finish
+            large.closed.connect(lambda: self._leave_file(key))
+        file = ArchiveFile(source, moment)
+        self.files_coming[key] = file, over
+        file.came.connect(lambda path, error: self._file_came(key, img, large, path, error))
+        file.start()
+
+    def _leave_file(self, key):
+        """A file is not on its way any more; None if it was not."""
+        file, over = self.files_coming.pop(key, (None, None))
+        if file is not None:
+            abandon(file)
+            over()
+        return file
+
+    def _file_came(self, key, img, large, path, error):
+        file = self._leave_file(key)
+        if file is None:
+            return
+        name = file.source.name
+        if error is not None:
+            toast(
+                large or self, f"{name} did not come: {hv.plain_error(error)}",
+                link=("Try again", lambda: self.put_under(img, large)), tone="error",
+            )
+            return
+        kind = "corona" if file.source.sees_corona else "euv"
+        for words in into_viewer(put_under, self, path, file.frame, name, kind=kind):
+            toast(large or self, *words, tone="info")
 
     def _cursor_time(self):
         """The cursor as a time of day, to the minute, or None."""
@@ -1195,9 +1257,19 @@ class ContextImagesTabMixin:
             when=f"{moment:%Y-%m-%d %H:%M:%S} UTC" if moment else str(ci.image_day(img_obj) or ""),
             note=" · ".join(filter(None, about(img_obj))), file_name=self._file_name(img_obj),
         )
+        if self._goes_under(img_obj):
+            under = viewer.add_step(quiet_button("Put under my image", lambda: self.put_under(img_obj, viewer)))
+
+            def offer():
+                why_not = why_not_under(self)
+                under.setEnabled(not why_not)
+                under.setToolTip(why_not or UNDER_TIP)
+
+            viewer.came_forward.connect(offer)  # (a radio image may have been opened or closed)
+            offer()
         if img_obj.source_id is not None and moment is not None:
-            way = viewer.add_step(link_button("Images of the Sun", lambda: self._open_in_browser(img_obj), flush=True))
-            way.setToolTip(f"{img_obj.title} at this time in Helioviewer, for a movie, or to lie under your image")
+            way = viewer.add_step(quiet_button("Images of the Sun", lambda: self._open_in_browser(img_obj)))
+            way.setToolTip(f"{img_obj.title} at this time in Helioviewer, for a movie or the images before and after it")
         self._show_window(viewer)
 
     def _show_window(self, viewer):
