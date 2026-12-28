@@ -23,6 +23,7 @@ import numpy as np
 from matplotlib import colormaps, rcParams
 from matplotlib.colors import to_rgb
 from matplotlib.dates import date2num
+from matplotlib.font_manager import FontProperties
 from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
@@ -43,6 +44,7 @@ COLOURS = ("#1f77b4", "#ff7f0e")  # of the first and the second polarization
 FONT_SIZE = 9  # (of all text but titles, as in ui.plot_theme)
 MARK = "mark"  # (the gid of what shows where an antenna is)
 DENSE = 800  # points in a plot, from which on they are small dots
+CROSS = 0.045  # inches: half of the cross that a point is drawn as
 AND = " · "  # between what a title says
 COLORBAR = "<colorbar>"  # what Matplotlib labels the axes of one
 SMALLEST = 0.6  # of the usual size: how small a title may be written to fit
@@ -203,7 +205,9 @@ class PlotLayout(ConstrainedLayoutEngine):
     at its right; those of plots side by side, and what is written in one, are so
     much smaller that they stand apart, and none is cut at the edge of the figure.
     So are the names of axes that are longer than the plots are tall, and those of
-    colorbars over each other are in one column.
+    colorbars over each other are in one column. Antennas along the x axis have
+    their names side by side if there is room, and upright if not. And in low plots
+    a cross at the edge is whole too.
 
     ``to_the_edge``: at its sides there is no blank, for a window that has its own.
     (Without it the figure is for a file, and may be as narrow as a column of text:
@@ -229,6 +233,9 @@ class PlotLayout(ConstrainedLayoutEngine):
             text.usual_size = getattr(text, "usual_size", text.get_fontsize())
             text.set_fontsize(text.usual_size)
 
+        for ax in plots:
+            if getattr(ax, "antennas_along", None) == "x":
+                self._turn_names(ax, renderer)
         names = [names.get_window_extent(renderer).width for names in figure.legends]
         for each in figure.legends:
             beyond = each.borderaxespad * FONT_SIZE * figure.dpi / 72 - right
@@ -239,12 +246,26 @@ class PlotLayout(ConstrainedLayoutEngine):
         self._place(figure, left - gap, right - gap)
         if self.collapsed:
             return
+        for ax in plots:
+            if ax.lines and ax.get_autoscaley_on() and not getattr(ax, "is_roomy", False):
+                ax.margins(y=max(rcParams["axes.ymargin"], CROSS / max(CROSS, ax.bbox.height / figure.dpi - 2 * CROSS)))
+                ax.is_roomy = self._to_the_edge  # (once in a window, where it is the view one zooms from)
         if titles:
             self._part_titles(figure, titles, renderer, gap, left, right)
         if sides:
             self._place_sides(figure, sides, renderer, gap)
         for text in inside:
             _write_to_fit([text], renderer, text.axes.bbox.width - 2 * gap)
+
+    @staticmethod
+    def _turn_names(ax, renderer):
+        """Whether there is room for the names of all, also while a part of them is in
+        view: the plot keeps its height as one zooms."""
+        name = FontProperties(size=FONT_SIZE)
+        longest = renderer.get_text_width_height_descent(max(ax.antenna_names, key=len), name, False)[0]
+        blank = FONT_SIZE * ax.figure.dpi / 72
+        fit = (longest + blank) * len(ax.antenna_names) <= 0.9 * ax.figure.bbox.width  # (the values have the rest)
+        ax.xaxis.set_tick_params(rotation=0 if fit else 90)
 
     def _place(self, figure, left, right):
         """Matplotlib's layout, so many pixels from the sides of ``figure``."""
@@ -408,16 +429,13 @@ class _TimeLocator(Locator):
 
 def _name_antennas(axis, table):
     """The antennas of ``table``, one at 0, 1, 2…, named along ``axis``."""
-    count = len(table.antennas)
-    axis.set_major_locator(_AntennaLocator(count))
-    axis.set_major_formatter(
-        FuncFormatter(lambda x, _: table.antenna_name(int(x)) if 0 <= x < count else "")
-    )
+    names = [table.antenna_name(antenna) for antenna in range(len(table.antennas))]
+    axis.set_major_locator(_AntennaLocator(len(names)))
+    axis.set_major_formatter(FuncFormatter(lambda x, _: names[int(x)] if 0 <= x < len(names) else ""))
     axis.set_label_text("Antenna")
-    axis.axes.antennas_along = axis.axis_name
+    axis.axes.antenna_names, axis.axes.antennas_along = names, axis.axis_name
     if axis.axis_name == "x":
-        axis.set_tick_params(rotation=90)
-        axis.axes.set_xlim(-0.6, count - 0.4)
+        axis.axes.set_xlim(-0.6, len(names) - 0.4)
 
 
 def _lines(table, quantity):
@@ -571,7 +589,6 @@ def _antenna_grid(figure, table, choice, palette, xlabel, plot):
             if several > 1 and column == 0:
                 ax.set_ylabel(quantity.axis)
             ax.grid(linewidth=0.5)
-            ax.margins(y=0.05 * several)  # (lower plots, in which a cross takes more of the height)
             ax.yaxis.set_major_locator(_ValueLocator(max(3, 7 - rows * several)))
             if plot(ax, quantity, antenna, place):
                 _not_too_close(ax, choice, quantity)

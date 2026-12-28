@@ -48,6 +48,7 @@ from .open_image import path_from_text
 from .recent_files import told_apart
 from .status_line import StatusLine
 from .styles import SPACE_XS
+from .tab_order import ReadingOrder
 from .widgets import PathEdit, as_typed
 from .work_window import ViewWindow
 
@@ -167,7 +168,7 @@ class EmptyPage(QWidget):
             self.form.fit(event.size())
 
 
-class FileViewer(ViewWindow):
+class FileViewer(ReadingOrder, ViewWindow):
     """See the module. ``title`` is that of the window while nothing is open,
     ``remembers`` the name its size is kept by, ``what`` one of the files it shows,
     in words, and ``recent`` the RecentList of them."""
@@ -273,6 +274,7 @@ class FileViewer(ViewWindow):
             self.offer(self._small)
         if self.open_field.hasFocus():
             self.open_field.refuse()
+        self.say("")
         self.banner.say(why, "error", ("Open another…", self.choose))
         self.nothing_opened()
 
