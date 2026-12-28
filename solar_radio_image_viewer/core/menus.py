@@ -219,10 +219,9 @@ class MenusMixin:
     ``offer_sessions``, ``open_helioviewer_browser``, ``open_session``, ``open_spectrum``, ``paste_path``,
     ``reconnect_remote``, ``refresh_welcome``, ``reopen_last_session``, ``save_session``, ``save_sub_image``,
     ``save_tb_map_as_fits``, ``show_about_dialog``, ``show_cache_manager``, ``show_command_palette``,
-    ``show_coordinate_transformation_dialog``, ``show_create_video_dialog``, ``show_format_conversion_dialog``,
-    ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``, ``show_noaa_events_viewer``,
-    ``show_phase_shift_dialog``, ``show_radio_calculator``, ``show_remote_connection_dialog``,
-    ``show_remote_file_browser``, ``show_first_steps``, ``show_time_series``, ``show_unit_conversion_dialog``,
+    ``show_convert_files``, ``show_create_video_dialog``, ``show_keyboard_shortcuts``, ``show_log_console``,
+    ``show_metadata``, ``show_noaa_events_viewer``, ``show_phase_shift_dialog``, ``show_radio_calculator``,
+    ``show_remote_connection_dialog``, ``show_remote_file_browser``, ``show_first_steps``, ``show_time_series``,
     ``show_update_dialog``, ``show_whats_new``, ``tab_widget``, ``tabs``, ``toggle_theme``
     """
 
@@ -445,7 +444,8 @@ class MenusMixin:
         self._add(data, "helioviewer", self.open_helioviewer_browser,
                   "Images of SDO, SOHO, STEREO and more over a time range, from Helioviewer")
         self.connect_remote_act = add(
-            "connect", self.connect_to_server, "Open the images on another computer, over SSH")
+            "connect", partial(self.show_remote_connection_dialog, then_open=True),
+            "Open the images on another computer, over SSH")
         self.server_menu = self._submenu(menu, "server")
         self.reconnect_remote_act = self._add(
             self.server_menu, "reconnect", self.reconnect_remote, "Make the lost connection to the server again")
@@ -456,7 +456,7 @@ class MenusMixin:
             self.server_menu, "create there", partial(self._launch_pipeline_tool, "create_dynamic_spectra"),
             "Make a dynamic spectrum from Measurement Sets that are on the server, without copying them")
         self.other_server_act = self._add(
-            self.server_menu, "other server", self.show_remote_connection_dialog,
+            self.server_menu, "other server", partial(self.show_remote_connection_dialog, then_open=True),
             "Sign in to another server, in the place of this one")
         self.disconnect_remote_act = self._add(
             self.server_menu, "disconnect", self.disconnect_remote, "End the connection to the server")
@@ -475,16 +475,17 @@ class MenusMixin:
             ("save channel", self.export_plane,
              "Save the channel shown, alone, as FITS or a CASA image, with all its Stokes planes", CUBE_NEEDED),
             ("save solar xy", self.export_as_hpc_fits,
-             "Save the Stokes product shown in helioprojective coordinates (Solar XY)", IN_SOLAR_XY),
+             "Save the Stokes product shown in helioprojective coordinates (Solar XY)", (IN_SOLAR_XY, PLACE_NEEDED)),
             ("save kelvin", self.save_tb_map_as_fits,
-             "Save the image in brightness temperature (K), with all its Stokes planes", IN_KELVIN),
+             "Save the image in brightness temperature (K), with all its Stokes planes", (IN_KELVIN, UNIT_NEEDED)),
             ("save part", self.save_sub_image,
              "Save the part of the image in the selected region, as FITS or a CASA image", REGION_NEEDED),
         ):
             self._add(data, name, slot, tip, needs)
         self.region_data_menu = files = self._submenu(menu, "save region files", REGIONS_NEEDED)
         self._add(files, "save regions", self.export_all_regions,
-                  "All the regions on this image in one file, for CASA or DS9", REGIONS_NEEDED)
+                  "All the regions on this image in one file: for CASA, for DS9, or a table of their numbers (CSV)",
+                  REGIONS_NEEDED)
         self._add(files, "save region casa", self.export_casa_region,
                   "The outline of the selected region, for the tasks of CASA", REGION_NEEDED)
         self._add(files, "save region ds9", self.export_ds9_region,
@@ -501,11 +502,6 @@ class MenusMixin:
         add("new tab", self.handle_add_tab, "An empty tab, for another image")
         add("close tab", self.close_current_tab, "Close this tab and what it shows")
         add("exit", self.leave, "Quit SolarViewer, and close its windows")
-
-    def connect_to_server(self):
-        """File > Connect to a server…, and its key, also while there is one: its
-        card there says so, and the others are a click away."""
-        self.show_remote_connection_dialog()
 
     # ---------------------------------------------------------------- Edit
     def _fill_edit_menu(self, menu):
@@ -889,11 +885,8 @@ class MenusMixin:
         ):
             add(name, partial(self._launch_pipeline_tool, tool), tip)
         menu.addSeparator()
-        convert = self._submenu(menu, "convert files")
-        self._add(convert, "convert format", self.show_format_conversion_dialog, "Between FITS and CASA images, one or a folder of them")
-        self._add(convert, "convert units", self.show_unit_conversion_dialog,
-                  "Between flux density (Jy/beam) and brightness temperature (K)")
-        self._add(convert, "convert coordinates", self.show_coordinate_transformation_dialog, "Between RA/Dec and Solar XY")
+        add("convert files", self.show_convert_files,
+            "New files of one image or of many: in K or Jy/beam, in Solar XY or RA/Dec, of one Stokes plane, as FITS files or CASA images")
         add("move the sun", self.show_phase_shift_dialog,
             "Give an image, or a folder of images, the right place of the Sun (solar phase centre)")
         menu.addSeparator()

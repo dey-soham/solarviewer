@@ -11,7 +11,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QPoint, Qt, QTimer
 from PyQt5.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QStackedWidget
 
-from ..core.finding import find, is_pattern, let_through
+from ..core.finding import OR, find, how_chosen, is_pattern, let_through
 from ..core.playback import pictures
 from ..core.timeline import in_small
 from ..ui.card import Card
@@ -151,7 +151,7 @@ class FindImageCard(StripCard):
         self._typing.stop()
         pattern = self._pane.file_filter if files else ""
         self.search.textChanged.disconnect(self._typed)  # (not blocked: the "×" at its end goes by that signal, too)
-        self.search.setText("" if pattern == "*" else pattern)
+        self.search.setText("" if pattern == "*" or OR in pattern else pattern)
         self.search.textChanged.connect(self._typed)
         self.search.setPlaceholderText("All files" if files else self._ways())
         self.search.setToolTip(HOW if files else "Up and Down go along the list, Enter takes the one they are at")
@@ -347,7 +347,7 @@ class FindImageCard(StripCard):
         if found.kind == "name":
             return f"{len(found.places):,} of {total:,}" if found.places else ""
         chosen = self._pane.files_chosen() if self._chosen_files() else ""
-        said = several(total, line.kind) + (f" named {chosen}" if chosen else "")
+        said = several(total, line.kind) + (f" {how_chosen(chosen)}" if chosen else "")
         return said if self._live else f"{said} · Enter fetches one"
 
     # -------------------------------------------------------------- the small pictures

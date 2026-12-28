@@ -9,7 +9,7 @@ import os
 
 import numpy as np
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QWidget
+from PyQt5.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from ..dialogs.form import readable_number
 from ..processing.plasma import drift_rate, emission_height, speed_text
@@ -17,9 +17,8 @@ from ..ui.controls import Section
 from ..ui.errors import show_error
 from ..ui.messages import toast
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
-from ..ui.widgets import quiet_button
 from ..utils.whole_files import whole_file
-from .spectra_common import clock, digits_apart, file_stem, utc
+from .spectra_common import NAMES, clock, digits_apart, file_stem, utc
 from .spectrum_canvas import frequency_text
 
 MODEL = "Newkirk"
@@ -59,17 +58,19 @@ class _Values(QWidget):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(SPACE_M)
         grid.setVerticalSpacing(SPACE_XS)
+        grid.setColumnMinimumWidth(0, NAMES)  # (in line with the fields over them and the pointer's values)
         grid.setColumnStretch(1, 1)
-        self.values = {}
+        self.names, self.values = {}, {}
         for row, (key, name, tip) in enumerate(rows):
             label, value = QLabel(name), QLabel()
             label.setObjectName("Label")
             value.setTextInteractionFlags(Qt.TextSelectableByMouse)
             value.setTextFormat(Qt.PlainText)
+            value.setWordWrap(True)  # (or a long one would be wider than the panel)
             for column, part in enumerate((label, value)):
                 part.setToolTip(tip)
                 grid.addWidget(part, row, column)
-            self.values[key] = value
+            self.names[key], self.values[key] = label, value
 
 
 class SpectraMeasuredMixin:
@@ -78,8 +79,8 @@ class SpectraMeasuredMixin:
     Host attributes/methods used:
 
     ``_ask_save_path``, ``_freq_axis``, ``_image_time``, ``_refresh_card``,
-    ``_time_axis``, ``_unpin_image_time``, ``_update_usable``, ``canvas``,
-    ``current_filename``, ``sideScroll``
+    ``_time_axis``, ``_unit_shown``, ``_unpin_image_time``, ``_update_usable``,
+    ``canvas``, ``current_filename``, ``sideScroll``
     """
 
     def _measured_section(self):
@@ -101,13 +102,17 @@ class SpectraMeasuredMixin:
         deeds = QHBoxLayout(self._measured_deeds)
         deeds.setContentsMargins(0, 0, 0, 0)
         deeds.setSpacing(SPACE_S)
-        self.showCurvesBtn = quiet_button("Show the curves", self._show_curves)
-        self.showCurvesBtn.setToolTip("The window with the light curve and the spectrum")
-        copy, save = quiet_button("Copy", self._copy_measured), quiet_button("Save…", self._save_measured)
-        copy.setToolTip("Copy the measurement as text, with its dates")
-        save.setToolTip("Save the measurement as a table (CSV), with its dates")
-        for button in (self.showCurvesBtn, copy, save):
+        for text, does, tip in (
+            ("Show curves", self._show_curves, "The window with the light curve and the spectrum"),
+            ("Copy", self._copy_measured, "Copy the measurement as text, with its dates"),
+            ("Save…", self._save_measured, "Save the measurement as a table (CSV), with its dates"),
+        ):
+            button = QPushButton(text)
+            button.setAutoDefault(False)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda _=False, does=does: does())
             deeds.addWidget(button)
+        self.showCurvesBtn = deeds.itemAt(0).widget()
         deeds.addStretch()
         section.body.addWidget(self._measured_deeds)
 
@@ -193,7 +198,9 @@ class SpectraMeasuredMixin:
         value = self.canvas._data[ti, fi]
         self.profileValues["At"].setText(when if self._time_axis is None else f"{when} UTC")
         self.profileValues["Frequency"].setText(frequency)
-        self.profileValues["Value"].setText(readable_number(value) if np.isfinite(value) else "none")
+        self.profileValues["Value"].setText(
+            f"{readable_number(value)} {self._unit_shown()}".rstrip() if np.isfinite(value) else "none"
+        )
 
     def _show_curves(self):
         self.canvas.raise_profiles()

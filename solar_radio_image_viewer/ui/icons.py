@@ -89,7 +89,7 @@ DRAWINGS = {
     "circle-help": "a question: messages",
     # the tools
     "hand": "Move",
-    "region": "Region, a rectangle",
+    "region": "Region, a rectangle, a file of regions",
     "region-ellipse": "Region, an ellipse",
     "ruler": "Ruler",
     "profile": "Profile",

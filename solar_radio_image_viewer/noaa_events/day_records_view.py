@@ -7,7 +7,6 @@ band, the indices on the page Indices and the flare lists on theirs.
 import re
 from datetime import datetime, timezone
 
-from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QButtonGroup, QLabel, QPushButton, QVBoxLayout
 
 from ..solar_context.realtime_data import SolarWindData, storm_words
@@ -41,7 +40,7 @@ STIX_NOTE = (
     "Earth's by the light travel time. ~\u00a0marks STIX's own estimate of a class. GOES at peak is GOES's level "
     "at that minute, whatever made it."
 )
-SPECTRUM_TIP = "Open this flare's dynamic spectrum, from the EOVSA archive (Enter)"
+SPECTRUM_TIP = "Open this flare's dynamic spectrum, from the EOVSA archive"
 FLARE_NOTE = "The dynamic spectrum of the flare: Expanded Owens Valley Solar Array (EOVSA), NJIT"
 FETCHING = "Fetching…"
 FLARE_TONES = {"M": "warning", "X": "error"}
@@ -109,7 +108,7 @@ class DayRecordsMixin:
         self.lists_table = EventTable(LIST_COLUMNS, page, open_column=SPECTRUM_COLUMN)
         self.lists_table.give_way = (LIST_COLUMNS.index("Detail"),)
         self.lists_table.event_chosen.connect(self.choose)
-        self.lists_table.opened.connect(self._open_flare_spectrum)
+        self.lists_table.opened.connect(self._open_flare)
         self._offer_menu(self.lists_table)
         layout.addWidget(self.lists_table, 1)
 
@@ -128,16 +127,19 @@ class DayRecordsMixin:
             table.set_empty_text(f"Nothing from {chosen} on this day")
         table._show_empty_note()
 
-    def _open_flare_spectrum(self, row):
+    def _open_flare(self, row):
         """Its spectrum, or, of a flare without one, its time."""
-        url = self.lists_table.item(row, SPECTRUM_COLUMN).data(Qt.UserRole)
-        if not url:
-            self._go_to_event(self.lists_table.event_of(row))
-            return
-        peak = self.lists_table.item(row, 0).text()
+        flare = self.lists_table.event_of(row)
+        if flare["spectrum"]:
+            self.show_flare_spectrum(flare)
+        else:
+            self._go_to_event(flare)
+
+    def show_flare_spectrum(self, flare):
+        peak = hhmm(flare["peak"])
         self._show_window(FullImageViewer(
-            None, "Flare in microwaves", url, when=f"{self.shown_date} {peak} UTC", note=FLARE_NOTE,
-            file_name=f"EOVSA_flare_{self.shown_date:%Y%m%d}_{re.sub('[^0-9]', '', peak)}.png",
+            None, "Flare in microwaves", flare["spectrum"], when=f"{flare['day']} {peak} UTC", note=FLARE_NOTE,
+            file_name=f"EOVSA_flare_{flare['day']:%Y%m%d}_{re.sub('[^0-9]', '', peak)}.png",
         ))
 
     def _show_lists(self):
@@ -174,11 +176,10 @@ class DayRecordsMixin:
                         row["frequency"] or "—", "Open" if image else "—", row["detail"] or "—",
                     ],
                     {3: tone, SPECTRUM_COLUMN: "accent_text" if image else None},
-                    {SPECTRUM_COLUMN: SPECTRUM_TIP, 7: row["detail"]} if image else {7: row["detail"]},
+                    {SPECTRUM_COLUMN: f"{SPECTRUM_TIP} (Enter)", 7: row["detail"]} if image else {7: row["detail"]},
                     {0: row["peak"], 3: flare_size(row["class"].lstrip("~")) or None},
                     list_row(row, self.shown_date),
                 )
-                table.item(table.rowCount() - 1, SPECTRUM_COLUMN).setData(Qt.UserRole, image)
         table.hide_empty_columns()
         self._say_lists_empty()
         self._filter_lists()

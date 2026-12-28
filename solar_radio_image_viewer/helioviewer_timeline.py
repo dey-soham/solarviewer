@@ -23,7 +23,7 @@ from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
 
 from . import helioviewer_api as hv
 from .helioviewer_data import FAILED, LOADING, READY
-from .noaa_events.day_axis import EDGE_ARROW, EDGE_INSET, EDGE_TIP, GUTTER, LINK_INSET, TICK_ROOM, DayAxis, flare_size
+from .noaa_events.day_axis import EDGE_ARROW, EDGE_INSET, EDGE_TIP, GUTTER, LINK_INSET, DayAxis, flare_size
 from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
 from .ui.time_ruler import clock, tick_step
 from .ui.widgets import link_button
@@ -34,8 +34,10 @@ PAD = 0.02  # of the range, added at each end so the first and last marks clear 
 MARK = 5  # px, a frame's dot
 CURRENT = 7  # px, the dot of the frame shown
 DENSE_PX = 6  # px per frame; with less room the marks become one bar
+END_ROOM = SPACE_L  # px after the column, for the last time written over it
 HINT = "Click to show the nearest image. Drag to zoom in, double-click for the whole range."
 NO_FLARES = "No flares listed for this range"
+YOUR_IMAGE = "Radio image"  # the label of a mark that is the open image's time
 
 
 def offset_text(seconds):
@@ -216,7 +218,7 @@ class FrameBand(QWidget):
         self._hours = []  # each frame's observed time, in the axis's hours
         self._mark_hours = []  # where each frame's mark goes
         self.current = None  # the index of the frame shown
-        self.mark = None  # (label, datetime, tooltip): the radio image's time
+        self.mark = None  # (label, datetime, tooltip): the radio image's time, or one marked in Solar activity
         self.flares = []  # (start, peak, end, label, tip) datetimes
         self._events = None  # the event rows once fetched; None before, or after a failure
         self._events_note = ""  # what the flare lane says of them, or in their place
@@ -248,10 +250,15 @@ class FrameBand(QWidget):
     def lanes(self):
         names = ["Images"]
         if self.mark is not None:
-            names.append("Your image")
+            names.append(self._mark_name())
         if (self._events is not None or self._events_note) and not self._compact:
             names.append("X-ray")
         return names
+
+    def _mark_name(self):
+        """The mark's lane has its name: the open image's, or what Solar
+        activity calls the time that was marked there."""
+        return "Your image" if self.mark[0] == YOUR_IMAGE else self.mark[0]
 
     def _set_height(self):
         self.setFixedHeight(self.RULER + len(self.lanes()) * (self.LANE + 2) + 2)
@@ -448,7 +455,7 @@ class FrameBand(QWidget):
 
     def _publish_column(self):
         offset = self.mapTo(self.window(), QPoint(0, 0)).x()
-        self.axis.set_column(offset + self.inset + GUTTER, offset + self.width() - self.inset)
+        self.axis.set_column(offset + self.inset + GUTTER, offset + self.width() - max(self.inset, END_ROOM))
         self.update()
 
     def _place_button(self):
@@ -456,7 +463,7 @@ class FrameBand(QWidget):
         # The stylesheet's button height would reach over the lane Images and take its clicks
         self.whole_range_button.setMinimumSize(0, 0)
         self.whole_range_button.setGeometry(
-            self.inset + 36 - LINK_INSET, 0, self.whole_range_button.sizeHint().width(), self.RULER - 2
+            self.inset + 36 - LINK_INSET, 1, self.whole_range_button.sizeHint().width(), self.RULER - 2
         )
 
     def resizeEvent(self, event):
@@ -495,17 +502,18 @@ class FrameBand(QWidget):
         for name in self.lanes():
             painter.setFont(text_font(FONT_CAPTION))
             painter.setPen(QColor(palette["text_3"]))
-            painter.drawText(QRectF(self.inset, y, GUTTER - SPACE_S, self.LANE), Qt.AlignVCenter, name)
+            room = GUTTER - SPACE_S
+            painter.drawText(QRectF(self.inset, y, room, self.LANE), Qt.AlignVCenter, painter.fontMetrics().elidedText(name, Qt.ElideRight, room))
             painter.setPen(QColor(palette["line"]))
             painter.drawLine(QPointF(left, y + self.LANE + 0.5), QPointF(right, y + self.LANE + 0.5))
             painter.save()
             painter.setClipRect(QRectF(left - 1, y, right - left + 2, self.LANE + 1))
             if name == "Images":
                 self._paint_frames(painter, palette, y, left, right)
-            elif name == "Your image":
-                self._paint_mark(painter, palette, y, left, right)
-            else:
+            elif name == "X-ray":
                 self._paint_flares(painter, palette, y, left, right)
+            else:
+                self._paint_mark(painter, palette, y, left, right)
             painter.restore()
             y += self.LANE + 2
         self._paint_cursor(painter, palette, left, right, bottom)
@@ -523,19 +531,20 @@ class FrameBand(QWidget):
         span = self.axis.end - self.axis.start
         painter.setFont(text_font(FONT_CAPTION))
         step = tick_step(span, right - left)
-        cursor = self.axis.cursor
-        cursor_x = self.axis.x_of(cursor, self) if cursor is not None and self.axis.start <= cursor <= self.axis.end else None
-        edge = self._edge_marker()
-        if edge is not None:
-            cursor_x = edge.center().x()
+        taken = [self._cursor_box(left, right)]  # by the time of the image shown
+        if self.axis.zoomed:
+            taken.append(QRectF(self.whole_range_button.geometry()))
         hour = math.ceil(self.axis.start / step - 1e-9) * step
         while hour <= self.axis.end + 1e-6:
             x = self.axis.x_of(hour, self)
             painter.setPen(QColor(palette["line"]))
             painter.drawLine(QPointF(x, self.RULER - 2), QPointF(x, bottom))
-            if cursor_x is None or abs(x - cursor_x) > TICK_ROOM:  # its own label goes there
+            label = self._tick_label(hour)
+            half = painter.fontMetrics().horizontalAdvance(label) / 2
+            box = QRectF(x - half, 2, 2 * half, 15)
+            if not any(other is not None and box.adjusted(-SPACE_S, 0, SPACE_S, 0).intersects(other) for other in taken):
                 painter.setPen(QColor(palette["text_2"]))
-                painter.drawText(QRectF(x - 28, 2, 56, 15), Qt.AlignCenter, self._tick_label(hour))
+                painter.drawText(box.adjusted(-2, 0, 2, 0), Qt.AlignCenter, label)
             hour += step
         painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text_3"]))
@@ -625,7 +634,7 @@ class FrameBand(QWidget):
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(palette["text"]))
         size = self.LANE - 6
-        if self.axis.first <= hours <= self.axis.last:
+        if self.axis.start <= hours <= self.axis.end:
             x = self.axis.x_of(hours, self)
             painter.drawPolygon(
                 QPolygonF([QPointF(x, y + 3), QPointF(x - size / 2, y + 3 + size), QPointF(x + size / 2, y + 3 + size)])
@@ -635,15 +644,15 @@ class FrameBand(QWidget):
             box = QRectF(x + size / 2 + 3, y, width, self.LANE)
             if box.right() > right:
                 box.moveRight(x - size / 2 - 3)
-        else:  # outside the range: at the edge it lies beyond
-            before = hours < self.axis.first
+        else:  # outside the range, or what is seen of it: at the edge it lies beyond
+            before = hours < self.axis.start
             x = left if before else right
             tip_x = x - 2 if before else x + 2
             back = tip_x + size if before else tip_x - size
             painter.drawPolygon(
                 QPolygonF([QPointF(tip_x, y + 3 + size / 2), QPointF(back, y + 3), QPointF(back, y + 3 + size)])
             )
-            gap = abs((when - self.axis.datetime_of(self.axis.first if before else self.axis.last)).total_seconds())
+            gap = abs((when - self.axis.datetime_of(self.axis.start if before else self.axis.end)).total_seconds())
             text = f"{when:%H:%M:%S} · {offset_text(gap)[1:]} {'earlier' if before else 'later'}"
             width = metrics.horizontalAdvance(text)
             box = QRectF(x + size + 4, y, width, self.LANE) if before else QRectF(x - size - 4 - width, y, width, self.LANE)
@@ -662,8 +671,8 @@ class FrameBand(QWidget):
             painter.setFont(text_font(FONT_CAPTION))
             metrics = painter.fontMetrics()
             text = metrics.elidedText(self._events_note or NO_FLARES, Qt.ElideRight, int(right - left))
-            width = metrics.horizontalAdvance(text)
-            self._say(painter, palette, QRectF((left + right - width) / 2, y, width, height), text, "text_3")
+            # (not in the middle: there the line of the image shown goes through it)
+            self._say(painter, palette, QRectF(left, y, metrics.horizontalAdvance(text), height), text, "text_3")
             return
         spots = []  # (x0, x1, label)
         for start, peak, end, label, _tip in self.flares:
@@ -715,14 +724,21 @@ class FrameBand(QWidget):
         x = self.axis.x_of(hours, self)
         painter.setPen(QPen(QColor(palette["text"]), 1))
         painter.drawLine(QPointF(x, self.RULER - 2), QPointF(x, self.height()))
-        # Over the tick labels, on a ground of its own
+        box = self._cursor_box(left, right)
         painter.setFont(text_font(FONT_CAPTION))
-        text = self._cursor_label()
-        width = painter.fontMetrics().horizontalAdvance(text) + SPACE_S
-        box = QRectF(min(max(x - width / 2, left - 20), right + 12 - width), 2, width, 15)
         painter.fillRect(box, QColor(palette["accent_soft"]))
         painter.setPen(QColor(palette["text"]))
-        painter.drawText(box, Qt.AlignCenter, text)
+        painter.drawText(box, Qt.AlignCenter, self._cursor_label())
+
+    def _cursor_box(self, left, right):
+        """Where the ruler has the time of the image shown, or the marker of
+        one outside the zoom; None without either."""
+        hours = self.axis.cursor
+        if hours is None or not self.axis.start <= hours <= self.axis.end:
+            return self._edge_marker()
+        x = self.axis.x_of(hours, self)
+        width = QFontMetricsF(text_font(FONT_CAPTION)).horizontalAdvance(self._cursor_label()) + SPACE_S
+        return QRectF(min(max(x - width / 2, left - 20), right + 12 - width), 2, width, 15)
 
     def _edge_marker(self):
         """Where the ruler says the cursor is, if it is outside the zoom: at
@@ -869,23 +885,23 @@ class FrameBand(QWidget):
         for name in self.lanes():
             if y <= pos.y() < y + self.LANE + 2:
                 if pos.x() < left:
-                    return self._events_note if name == "X-ray" else ""
+                    return {"Images": "", "X-ray": self._events_note}.get(name, self.mark[2] if self.mark is not None else "")
                 if name == "Images":
                     index = self._frame_at(pos.x())
                     if index is not None:
                         frame = self.frames[index]
                         return frame_tip(frame, self.original(index) if frame.duplicate_of is not None else None)
-                elif name == "Your image":
-                    x = self.axis.x_of(self.axis.hours_of(self.mark[1]), self)
-                    if abs(pos.x() - max(left, min(self.axis.x_of(self.axis.end, self), x))) <= self.LANE:
-                        return self.mark[2]
-                else:
+                elif name == "X-ray":
                     for start, _peak, end, _label, tip in self.flares:
                         x0 = self.axis.x_of(self.axis.hours_of(start), self) - 3
                         if x0 <= pos.x() <= max(self.axis.x_of(self.axis.hours_of(end), self), x0 + 6) + 3:
                             return tip
                     if self._events_note:
                         return self._events_note
+                else:
+                    x = self.axis.x_of(self.axis.hours_of(self.mark[1]), self)
+                    if abs(pos.x() - max(left, min(self.axis.x_of(self.axis.end, self), x))) <= self.LANE:
+                        return self.mark[2]
             y += self.LANE + 2
         return HINT if self._in_column(pos.x()) else ""
 

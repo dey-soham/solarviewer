@@ -24,7 +24,7 @@ from .compare_sync import format_value
 # The two parts of a position, by the frame it is in
 PARTS = {"RA/Dec": ("RA", "Dec"), "Solar XY": ("X", "Y")}
 NOTHING = "—"
-ALL_IMAGES = "Double-click to show an image, drag to select several, Esc to go back"
+ALL_IMAGES = "Double-click to show an image, drag to select several, type a time to find one, Esc to go back"
 
 
 def tool_line(pane):
@@ -226,7 +226,7 @@ class StatusLine(status_line.StatusLine):
             readout = self._readout = None  # (it is in a tab behind, or closed)
         looked_at = "" if pane is None else next(filter(None, (other.looked_at() for other in pane.page.panes)), "")
         if looked_at:
-            self.pointed.show_words([Word("", looked_at)])
+            self.pointed.show_line(looked_at, of_it=True)
         elif readout is None or self._left.isActive() and readout.pane.page.player.playing:
             self.pointed.show_line(tool_line(pane))
         else:

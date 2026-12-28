@@ -51,7 +51,7 @@ from .finding import find
 from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of, standing_out
 from .marks import before_it_left
-from .places import menu_path
+from .places import COMMANDS, menu_path
 from .playback import APART, SPEEDS, hands_off, pictures
 
 logger = logging.getLogger(__name__)
@@ -77,7 +77,7 @@ BESIDE_S = 0.05
 
 # How the curve stands over its base line: (as the setting has it, in the menu, its tip)
 SCALINGS = (
-    ("auto", "By itself", "Logarithmic where the highest point is more than 20 times the middle one, else linear"),
+    ("auto", "Automatic", "Logarithmic where the highest point is more than 20 times the middle one, else linear"),
     ("linear", "Linear", "Twice the value is twice as high"),
     ("log", "Logarithmic", "Ten times the value is one step higher: faint and bright times can be read together"),
 )
@@ -1170,9 +1170,10 @@ class PaneTimeline(QObject):
             of += f", not the {pane.difference_name()}"
             tip += f"\nThe images are measured, not the {pane.difference_name()} on screen"
         elif pane.shown_composite() is not None:
-            # (of one frequency at several times it is of all of them)
-            own = pane.own_name() if pane.composite.kind == "times" else pane.own_label(product=False)
-            own = " · ".join(filter(None, (own, pane.own_product())))
+            # (of one frequency at several times it is of all of them; and one of several is called as the strip has it)
+            kind = pane.composite.kind
+            own = pane.own_name() if kind == "times" else self.frequency_name() if kind == "frequencies" else ""
+            own = " · ".join(filter(None, (own or pane.own_label(product=False), pane.own_product())))
             name += f" of {own}"
             tip += f"\nIt is of {own} alone, not of the composite"
         strip.set_caption(f"{name}, {of}", tip)
@@ -1547,15 +1548,23 @@ class PaneTimeline(QObject):
             (True, "Of the selected region", "Region", OF_REGION_TIP),
         ], self._choose_region)
         self.scalings = _choice(
-            menu, "Scale", [(name, text, "Log" if name == "log" else None, tip) for name, text, tip in SCALINGS],
+            menu, "Scale", [(name, text, {"auto": "Auto", "log": "Log"}.get(name), tip) for name, text, tip in SCALINGS],
             self._choose_scaling
         )
         menu.addSeparator()
+        large = menu.addAction(COMMANDS["light curves"].name)
+        large.setToolTip("This curve in a window of its own, with its numbers")
+        large.triggered.connect(lambda _on: self.show_in_window())
         hide = menu.addAction("Hide the strip")
         hide.setToolTip(f"{menu_path('timeline')} shows it again")
         hide.triggered.connect(lambda _on: self._pane.window().switches[TIMELINE].setChecked(False))
         menu.aboutToShow.connect(self.refresh_choices)
         return menu
+
+    def show_in_window(self):
+        """The window Light curves and spectra, with the curve that the strip has."""
+        region = self._pane.selected_region if self._by_region else None
+        self._pane.window().show_time_series(region=region.key if region else "whole", quantity=self.quantity)
 
     def refresh_choices(self):
         """The menu, and the page Time, say how things are."""

@@ -425,8 +425,8 @@ class RegionPanelMixin:
             "Histogram", self.show_histogram, "How often each value is found among the pixels of this region"
         )
         self.light_curve_btn = _button(
-            "Light curve", lambda: self.window().show_time_series(),
-            "How this region changes from image to image of the folder (Ctrl+Shift+T)",
+            "Light curve", self.show_light_curve,
+            "How this region changes from image to image of the folder",
         )
         self.copy_region_btn = _button("Copy", lambda: self.window().copy_region_numbers(), COPY_TIP)
         # What needs values in the region, with their tooltips
@@ -491,6 +491,10 @@ class RegionPanelMixin:
     def _go_to_block(self, block):
         self.call_later(0, lambda: self.measure_page.ensureWidgetVisible(block))
 
+    def show_light_curve(self):
+        """The window Light curves and spectra, on the curve of the selected region."""
+        self.window().show_time_series(region=self.selected_region.key)
+
     def show_histogram(self, on=True):
         """The histogram of the selected region stands under its numbers, or no
         longer does."""
@@ -504,6 +508,8 @@ class RegionPanelMixin:
             self.histogram_block.layout().setContentsMargins(0, SPACE_L, 0, 0)
             self._histogram_place.addWidget(self.histogram_block)
         self.histogram_block.wanted = on
+        if on:
+            self.page.show_page("Measure")  # (from the finder it can be another)
         self._refresh_histogram()
         if on:
             self._go_to_block(self.histogram_block)

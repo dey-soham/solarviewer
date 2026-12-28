@@ -56,7 +56,7 @@ SUN_DISTANCE = 215.03  # solar radii, 1 AU: how far the grid's lines are seen fr
 OVERLAYS = ("limb", "axes", "events", "radio", "contours", "grid", "label")
 OFF_AT_FIRST = ("grid",)
 NO_COORDINATES = "These pictures come without coordinates"
-NO_POINTER = "Point at the picture to read Solar X and Y"
+NO_POINTER = "Point to read Solar X and Y"
 DRAW_A_BOX = "Draw a box round the part to show  ·  Esc leaves"
 SETTINGS = ("SolarViewer", "SolarViewer")
 SETTINGS_KEY = "helioviewer/overlays/{}"
@@ -807,7 +807,7 @@ class FrameView(ImageZoomView):
         self._frame = None
         self._geometry: Optional[Geometry] = None
         self._placed = (None, None)  # geometry and size of the picture last placed in the view
-        self._scene = None
+        self._drawn = None  # the overlays as they were drawn last, and where: (canvas, size, ratio), pixmap
         self._markers: List[Marker] = []
         self._radio_field = None
         self._radio_label = "Radio map"
@@ -828,7 +828,7 @@ class FrameView(ImageZoomView):
         self._box.hide()
         self.scene().addItem(self._box)
         self._style_box(palette_for("dark"))  # (on the image's black in either theme, as the overlays)
-        themed(self, lambda _palette: self.viewport().update())
+        themed(self, lambda _palette: self._redraw())
 
     # -- settings
 
@@ -841,7 +841,7 @@ class FrameView(ImageZoomView):
         self.overlays[name] = bool(on)
         settings = self._settings or QSettings(*SETTINGS)
         settings.setValue(SETTINGS_KEY.format(name), bool(on))
-        self.viewport().update()
+        self._redraw()
 
     # -- what is shown
 
@@ -863,7 +863,7 @@ class FrameView(ImageZoomView):
         if pixmap is None or pixmap.isNull():
             self._picture.setPixmap(QPixmap())
             self._geometry = None
-            self.viewport().update()
+            self._redraw()
             self.frame_changed.emit()
             return
         middle = self.mapToScene(self.viewport().rect().center())
@@ -872,7 +872,7 @@ class FrameView(ImageZoomView):
         self._geometry = Geometry.of_frame(frame, pixmap) if self.coordinates_known else None
         if resized:
             self._place(middle)
-        self.viewport().update()
+        self._redraw()
         self.frame_changed.emit()
         if not self._limb_checked and self._geometry is not None and not difference:
             self._limb_checked = True
@@ -899,32 +899,32 @@ class FrameView(ImageZoomView):
         """The HEK rows (``helioviewer_api.events``) to mark: active regions
         by number, flares ringed while they last."""
         self._markers = markers_of(rows)
-        self.viewport().update()
+        self._redraw()
 
     def set_radio_field(self, corners_true, label: str = "Radio map"):
         """Draw the radio image's field: ``(x1, y1, x2, y2)`` in true arcsec, or
         the points round it (n, 2), or None."""
         self._radio_field = tuple(corners_true) if isinstance(corners_true, (tuple, list)) else corners_true
         self._radio_label = label
-        self.viewport().update()
+        self._redraw()
 
     def set_contours(self, contours):
         """The radio image's contours (``helioviewer_radio.Outline``)."""
         self._contours = tuple(contours)
-        self.viewport().update()
+        self._redraw()
 
     def set_name(self, *lines):
         """What the picture says of itself: its instrument and its time."""
         if lines != self._name:
             self._name = lines
-            self.viewport().update()
+            self._redraw()
 
     def set_observer(self, observatory: str):
         """Who saw the image, for the readout ("SDO", "Solar Orbiter"); from
         far off the Earth's line of sight the Earth-view overlays stay off."""
         self.observer = observer_name(observatory)
         self.earth_view = (observatory or "") not in FAR_OBSERVATORIES
-        self.viewport().update()
+        self._redraw()
 
     def set_coordinates_known(self, known: bool):
         """Whether the frames shown have a geometry (Helioviewer's do; a
@@ -959,13 +959,29 @@ class FrameView(ImageZoomView):
         origin = self.mapFromScene(QPointF(0, 0))
         return Canvas(self.transform().m11(), origin.x(), origin.y())
 
+    def _redraw(self):
+        """What lies on the picture has changed."""
+        self._drawn = None
+        self.viewport().update()
+
     def drawForeground(self, painter, rect):
-        scene = self.overlay_scene()
-        if scene is None:
+        """The overlays, from the pixmap they were drawn on: the turning ring
+        of a job on the picture asks for its spot some fifteen times a second."""
+        if self._geometry is None:
             return
+        size, ratio = self.viewport().size(), self.devicePixelRatioF()
+        where = (self.canvas(), size, ratio)
+        if self._drawn is None or self._drawn[0] != where:
+            drawn = QPixmap(size * ratio)
+            drawn.setDevicePixelRatio(ratio)
+            drawn.fill(Qt.transparent)
+            on_it = QPainter(drawn)
+            draw_overlays(on_it, self.overlay_scene(), self.canvas(), QRectF(self.viewport().rect()))
+            on_it.end()
+            self._drawn = (where, drawn)
         painter.save()
         painter.setWorldMatrixEnabled(False)
-        draw_overlays(painter, scene, self.canvas(), QRectF(self.viewport().rect()))
+        painter.drawPixmap(0, 0, self._drawn[1])
         painter.restore()
 
     # -- the limb check
@@ -1124,7 +1140,7 @@ class Readout(QWidget):
         super().__init__(parent)
         self.view = view
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(SPACE_S, 0, 0, 0)
         layout.setSpacing(SPACE_S)
         self.coords = ElidedLabel(NO_POINTER, role="SecondaryText", mode=Qt.ElideRight)
         layout.addWidget(self.coords, 1)
@@ -1175,6 +1191,9 @@ class Readout(QWidget):
             if not self.view.reframing:
                 self.coords.setFullText(self._pointer_text)
             return
+        if self._pointer_text == NO_COORDINATES:  # (that was said of the picture before)
+            self._pointer_text = self._blank()
+            self.coords.setFullText(self._pointer_text)
         self.aside.setText(f"{scale_text(g.true_scale)}″/px")
         self.aside.setToolTip(
             f"The picture's scale. It is {arcsec_text(g.fov_true)} wide{', as seen from ' + self.view.observer if self.view.observer else ''}.\n"

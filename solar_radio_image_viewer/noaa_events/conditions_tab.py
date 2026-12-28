@@ -6,8 +6,8 @@ the geomagnetic, solar wind and solar indices, and the X-ray curve.
 import logging
 from datetime import datetime, time, timedelta
 
-from PyQt5.QtCore import QEvent, QObject
-from PyQt5.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt5.QtCore import QEvent, QObject, Qt
+from PyQt5.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QStackedLayout, QVBoxLayout, QWidget
 from ..solar_context.active_regions import RISK_LEVELS, region_number
 from ..solar_context.archives import NotCovered
 from ..ui.busy import busy
@@ -17,7 +17,7 @@ from ..ui.messages import toast
 from ..ui.plot_theme import figure_toolbar, follow_theme
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
 from ..ui.value_rows import ValueRows
-from ..ui.widgets import ScrollPage, kicker, quiet_button
+from ..ui.widgets import ScrollPage, empty_note, kicker, quiet_button
 
 from .day_events import flare_class, region_row
 from .indices_view import IndicesPanel, kp_text, storm_tone
@@ -27,7 +27,8 @@ from .workers import GOESPlotWorker
 
 logger = logging.getLogger(__name__)
 
-NOT_IN_LIST = "not in the day's region list"
+NOT_IN_LIST = "Not listed"
+NOT_IN_LIST_TIP = "Not in the day's list of regions, only in its list of events"
 LEAST_ROWS = 6  # of the regions table, header included
 CARD_WIDTH = 240  # the least for a card of the page Indices, in pixels
 RISK_TONES = {"Very high": "error", "High": "warning"}
@@ -66,7 +67,7 @@ WIND = {
 SOLAR = {
     "10.7 cm flux": "The Sun's radio flux at 2.8 GHz, F10.7: 70 sfu on a quiet Sun, over 200 on an active one",
     "Sunspot number": "Ten for each group of spots and one for each spot",
-    "Sunspot area": "Of all spots together, in millionths of the Sun's visible half",
+    "Sunspot area": "Of all spots together, in millionths of the Sun's visible half (MSH)",
     "Activity level": "By the 10.7 cm flux: Very low below 70 sfu, Low, Moderate from 90, Elevated from 120, "
                       "High from 150, Very high from 200",
 }
@@ -172,9 +173,15 @@ class _StripsOverCards(QObject):
         over.setContentsMargins(0, 0, SPACE_L, 0)
         over.addWidget(strips)
         layout.addLayout(over)
-        layout.addWidget(ScrollPage(below), 1)  # (the strips keep the time column whole)
+        self._cards = ScrollPage(below)
+        self._cards.verticalScrollBar().rangeChanged.connect(self._take_keys)
+        layout.addWidget(self._cards, 1)  # (the strips keep the time column whole)
         page.installEventFilter(self)
         below.installEventFilter(self)
+
+    def _take_keys(self, *_range):
+        """Nothing on the cards takes the keys: Tab comes to them to scroll them."""
+        self._cards.setFocusPolicy(Qt.TabFocus if self._cards.scrolls() else Qt.NoFocus)
 
     def _fit(self):
         inside = self._below.layout()
@@ -196,8 +203,8 @@ class ConditionsTabMixin:
 
     Host attributes/methods used:
 
-    ``_cleanup_viewer``, ``_mark_regions``, ``_offer_menu``, ``begin_job``,
-    ``choose``, ``chosen``, ``day_axis``, ``end_job``, ``events``,
+    ``_cleanup_viewer``, ``_day_text``, ``_mark_regions``, ``_offer_menu``,
+    ``begin_job``, ``choose``, ``chosen``, ``day_axis``, ``end_job``, ``events``,
     ``events_rows``, ``goes_worker``, ``image_viewers``, ``pages``,
     ``plot_goes_btn``, ``regions``, ``selected_date``, ``shown_date``,
     ``update_job``
@@ -227,16 +234,27 @@ class ConditionsTabMixin:
         ))
 
     def _create_indices_view(self, page):
-        """The day's indices on the time column, over the cards that sum them up."""
+        """The day's indices on the time column, over the cards that sum them up;
+        of a day with nothing here, what they are."""
+        values, nothing = QWidget(), QWidget()
+        self.indices_pages = QStackedLayout(page)
+        self.indices_pages.addWidget(values)
+        self.indices_pages.addWidget(nothing)
+        nothing_layout = QVBoxLayout(nothing)
+        nothing_layout.setContentsMargins(0, 0, SPACE_L, 0)
+        self.indices_empty = empty_note("")
+        nothing_layout.addWidget(self.indices_empty, 1)
+        nothing_layout.addWidget(source_note(INDEX_CREDITS))
+
         self.indices = IndicesPanel(self.day_axis)
         below = QWidget()
         below_layout = QVBoxLayout(below)
         below_layout.setContentsMargins(0, 0, SPACE_L, 0)
         below_layout.setSpacing(SPACE_S)
-        _StripsOverCards(page, self.indices, below)
+        _StripsOverCards(values, self.indices, below)
         cards = _Cards()
         below_layout.addWidget(cards)
-        below_layout.addStretch()
+        below_layout.addStretch(1)
 
         _card, self.geomagnetic = _values_card("Geomagnetic activity (daily)", GEOMAGNETIC, cards)
         self.wind_card, self.wind = _values_card("Solar wind (daily)", WIND, cards)
@@ -324,12 +342,12 @@ class ConditionsTabMixin:
         for key, flare in sorted(flares.items()):
             count, tip = self._flares_cell(flare)
             name, place = f"AR{region_number(key, self.shown_date)}", flare[2][0] or "—"
-            self.regions.append(region_row(name, place, f"It is {NOT_IN_LIST}", self.shown_date, self.events_rows))
+            self.regions.append(region_row(name, place, NOT_IN_LIST_TIP, self.shown_date, self.events_rows))
             rows.append((
                 (-int(count), 0),
                 [name, place, "—", "—", "—", count, "—", "—", "—", NOT_IN_LIST],
                 {9: "text_3"},
-                {5: tip},
+                {5: tip, 9: NOT_IN_LIST_TIP},
                 {9: -1},
                 self.regions[-1],
             ))
@@ -364,6 +382,7 @@ class ConditionsTabMixin:
         """Display solar conditions for the selected date. ``fetched`` False:
         conditions of ``None`` were not asked for."""
         self.shown_conditions = conditions
+        self.indices_pages.setCurrentIndex(1 if self._day_text else 0)
         kp = conditions.kp_index if conditions else None
         f107 = conditions.f107_flux if conditions else None
 
@@ -388,14 +407,13 @@ class ConditionsTabMixin:
         rows = self.solar  # (of the day, as archived)
         rows.say("10.7 cm flux", f"{f107.flux_value:.1f}" if f107 else "", "sfu")
         rows.say("Sunspot number", f"{f107.sunspot_number}" if f107 else "")
-        rows.say("Sunspot area", f"{f107.sunspot_area}" if f107 else "", "× 10⁻⁶ hemisphere")
+        rows.say("Sunspot area", f"{f107.sunspot_area}" if f107 else "", "MSH")
         rows.say("Activity level", f107.activity_level if f107 else missing("f107_flux"))
 
-    def clear_regions_and_indices(self, text):
-        """Nothing to show yet for this date: ``text`` says how to change that."""
+    def clear_regions_and_indices(self):
+        """Nothing to show yet for this date."""
         self.regions = []
         self.ar_table.clear_rows()
-        self.ar_table.set_empty_text(text)
         self.ar_info_label.hide()
         self.display_solar_conditions(None, fetched=False)
 

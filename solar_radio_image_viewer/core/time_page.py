@@ -23,6 +23,7 @@ from ..ui.icons import set_icon
 from ..ui.styles import SPACE_S, SPACE_XS
 from ..ui.timeline import Arrows
 from ..ui.widgets import FIELDS_AT, ElidedLabel, as_typed, field_row, link_button, segmented
+from .finding import how_chosen
 from .playback import APART
 
 LINE = 26  # px, the height of a line of text, with or without a link in it
@@ -271,7 +272,7 @@ class TimePageMixin:
         for text, icon, tip, does in (
             ("Light curves and spectra…", "chart-line",
              "Light curves of several regions, spectra, time–distance maps and source positions from these images "
-             "(Ctrl+Shift+T)", lambda: self.window().show_time_series()),
+             "(Ctrl+Shift+T)", lambda: self.timeline.show_in_window()),
             ("Save video…", "film", "", lambda: self.window().show_create_video_dialog()),
             ("All images", "layout-grid", ALL_IMAGES_TIP, self.toggle_overview),
         ):
@@ -307,12 +308,12 @@ class TimePageMixin:
         folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir
         where = self.shown_name() if line.along_planes else self._folder_name()
         chosen = "" if line.along_planes else self.files_chosen()
-        what = f"{count:,} {kind}{'s' * (count != 1)}" + (f" named {chosen}" if chosen else "")
+        what = f"{count:,} {kind}{'s' * (count != 1)}" + (f" {how_chosen(chosen)}" if chosen else "")
         self.series_label.setMode(Qt.ElideRight if chosen else Qt.ElideMiddle)  # (which files comes first)
         self.series_label.setFullText(" · ".join(filter(None, (what, where))))
         self.series_label.setToolTip(as_typed("\n".join(filter(None, (
             self.source_path() if line.along_planes else folder,
-            "" if line.along_planes else f"Those named {self._file_filter_pattern}",
+            "" if line.along_planes else f"Those {how_chosen(self._file_filter_pattern)}",
         )))))
 
         for button, place, word in ((self._first_file_btn, 0, "First"), (self._last_file_btn, count - 1, "Last")):

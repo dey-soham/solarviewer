@@ -74,7 +74,7 @@ from .helioviewer_list import FOOT, InstrumentList, cadence_text
 from .helioviewer_loader import FrameLoader, memory_note
 from .helioviewer_start import StartPage
 from .helioviewer_strip import MovieStrip
-from .helioviewer_timeline import EventsFetch, HelioAxis, offset_text
+from .helioviewer_timeline import YOUR_IMAGE, EventsFetch, HelioAxis, offset_text
 from .noaa_events import cache as noaa_cache
 from .ui.activity import begin_activity
 from .ui.app import SETTINGS
@@ -114,7 +114,7 @@ MESSAGE_WIDTH = 420  # px, the widest line of a message in the picture's place
 LINK_TIPS = {"Try again": "Ask again for what did not come", "Load the rest": "Download the images that are not in yet"}
 KEY = "helioviewer/browser/{}"
 LWA_ORIGIN = "ovro-lwa"  # Frame.origin of the movie's frames: no Helioviewer geometry, link or archive image
-YOUR_IMAGE = "Radio image"  # the label of a mark that is the open image's time
+
 # Why a control is off for them
 NO_PICTURE = "There is no picture yet"
 NO_DIFFERENCE = (
@@ -511,7 +511,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         set_hand_cursor(self)
         self._restore_settings()
         self._take_sources(catalog.fallback_catalogue())
-        self._look_at_image()
+        self._look_at_image(at_once=True)
         viewer_changes = getattr(self.parent(), "pane_changed", None)
         if viewer_changes is not None:
             viewer_changes.connect(self._look_soon.start)
@@ -535,47 +535,50 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     # ------------------------------------------------------------ building
 
     def _build_ui(self):
+        """Every part has its place in the window before it is filled: Qt works
+        out the look of all that is in a widget again when that gets another
+        parent, and the window took twice as long to open."""
         self.banner.setProperty("over", "edges")
         self._build_head()
-        self.list = InstrumentList()
+        self.pages = QStackedWidget()
+        self.set_view(self.pages)
+        page = QWidget()
+        self.pages.addWidget(page)
+        whole = QHBoxLayout(page)
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.setSpacing(0)
+        left = QVBoxLayout()
+        left.setSpacing(0)
+        whole.addLayout(left, 1)
+        inside = QHBoxLayout()
+        inside.setSpacing(0)
+        left.addLayout(inside, 1)
+
+        self.list = InstrumentList(page)
+        inside.addWidget(self.list)
         self.tree, self.filter_edit, self.filter_note = self.list.tree, self.list.filter_edit, self.list.filter_note
         self.list.selected.connect(self._instrument_chosen)
         self.list.laid_over.connect(self._lay_over)
         self.list.entered.connect(self.load)
+        middle = QWidget(page)
+        inside.addWidget(middle, 1)
         view = hvw.FrameView(settings=self.settings)
-        middle = self._build_middle(view)
-        self.strip = MovieStrip()
+        self._build_middle(middle, view)
+        self.strip = MovieStrip(page)
         self.strip.hide()
+        left.addWidget(self.strip)
         self.band, self.playback = self.strip.band, self.strip.playback
         self.band.current_changed.connect(self.show_frame)
         self.band.cursor_set.connect(self.time_chosen)
-
         self.playback.fps_changed.connect(self._fps_changed)
         self.strip.saved.connect(lambda: self.export_animation())
         self.strip.closed.connect(self.one_image)
-        self._build_column(view)
-
-        inside = QHBoxLayout()
-        inside.setSpacing(0)
-        inside.addWidget(self.list)
-        inside.addWidget(middle, 1)
-        left = QVBoxLayout()
-        left.setSpacing(0)
-        left.addLayout(inside, 1)
-        left.addWidget(self.strip)
-        page = QWidget()
-        whole = QHBoxLayout(page)
-        whole.setContentsMargins(0, 0, 0, 0)
-        whole.setSpacing(0)
-        whole.addLayout(left, 1)
+        self._build_column(page, view)
         whole.addWidget(self.column)
 
-        self.start_page = StartPage()
+        self.start_page = StartPage(self.pages)
         self.start_page.wanted.connect(self._start)
-        self.pages = QStackedWidget()
-        self.pages.addWidget(page)
         self.pages.addWidget(self.start_page)
-        self.set_view(self.pages)
         self.view = view  # (the picture: what is saved and put into the viewer)
         self.view.setFocus()
 
@@ -623,23 +626,29 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         button.clicked.connect(lambda: slot())
         return button
 
-    def _build_middle(self, view):
-        """The picture, and the line under it."""
-        self.message = self._build_message()
-        self.well = QStackedWidget()
+    def _build_middle(self, middle, view):
+        """The picture, and the line under it, in the widget ``middle``."""
+        column = QVBoxLayout(middle)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        self.well = QStackedWidget(middle)
         self.well.setMinimumSize(*PICTURE_LEAST)
+        column.addWidget(self.well, 1)
         view.setProperty("flat", "true")
         self.well.addWidget(view)
+        self.message = QFrame(self.well)
         self.well.addWidget(self.message)
+        self._build_message(self.message)
         view.zoom_changed.connect(lambda _scale: self._zoom_changed(view))
         view.reframe_requested.connect(self._reframe_requested)
         view.frame_step.connect(lambda step: self.step_frame(step))
 
-        self.bar = QFrame()
+        self.bar = QFrame(middle)
         self.bar.setObjectName("CanvasBar")
         self.bar.setFixedHeight(FOOT)
+        column.addWidget(self.bar)
         row = QHBoxLayout(self.bar)
-        row.setContentsMargins(SPACE_S, 0, SPACE_S, 0)
+        row.setContentsMargins(SPACE_XS, 0, SPACE_M, 0)
         row.setSpacing(SPACE_S)
         self.movie_btn = QPushButton(MAKE_A_MOVIE)
         self.movie_btn.setObjectName("GhostButton")
@@ -674,14 +683,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         for widget, stretch in ((self.movie_btn, 0), (self._bar_rule, 0), (self.readout, 1), (self.zoom_row, 0)):
             row.addWidget(widget, stretch)
 
-        middle = QWidget()
-        column = QVBoxLayout(middle)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(0)
-        column.addWidget(self.well, 1)
-        column.addWidget(self.bar)
-        return middle
-
     def resizeEvent(self, event):
         super().resizeEvent(event)
         # In a narrow window the button's words and the scale give way to what the pointer reads
@@ -689,9 +690,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.movie_btn.setText("" if narrow else MAKE_A_MOVIE)
         self.readout.show_scale(not narrow)
 
-    def _build_message(self):
-        """What stands in the picture's place when there is none."""
-        page, words = QFrame(), QWidget()
+    def _build_message(self, page):
+        """On ``page``, what stands in the picture's place when there is none."""
+        words = QWidget(page)
         page.setObjectName("ImageWell")
         page.setProperty("flat", "true")
         words.setMaximumWidth(MESSAGE_WIDTH)
@@ -725,9 +726,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.details_text.setMaximumHeight(120)
         column.addWidget(self.details_text)
         column.addStretch(11)
-        return page
 
-    def _build_column(self, view):
+    def _build_column(self, page, view):
         self.start_edit, self.end_edit = QLineEdit(), QLineEdit()
         for field, name, other in ((self.start_edit, "Start", self.end_edit), (self.end_edit, "End", self.start_edit)):
             field.setAccessibleName(f"{name}, UTC")
@@ -737,7 +737,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
                 field, lambda _text: self._fields_committed(), band=partial(self._other_end, field),
                 now=("Until now", "Moves the whole range, so that it ends now", self._until_now) if field is self.start_edit else None,
             )
-        self.column = PictureColumn(view, self.start_edit, self.end_edit, (
+        self.column = PictureColumn(page, view, self.start_edit, self.end_edit, (
             ("Solar activity", "Flares, radio bursts and active regions at this time", self.show_solar_activity),
             ("Radio spectra", "Dynamic spectra of e-Callisto and others at this time, to download", self.show_radio_spectra),
             ("Science data", "The instruments' own data at this time, to download", self.show_science_data),
@@ -862,6 +862,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             # The whole day, until the movie gives its first and last frames
             self._check_span(None)
             self.set_time(datetime.combine(target.movie_day, time(12)))
+            self._focus = None  # (no time of it was asked for)
         else:
             known = False
         self._show_mark()
@@ -934,12 +935,16 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         elif self.isVisible():
             self._look_at_image()
 
-    def _look_at_image(self):
+    def _look_at_image(self, at_once=False):
         """Read the open image's time, field, region and contours, if it is
-        another one than before, or shown otherwise."""
+        another one than before, or shown otherwise. ``at_once``, before the
+        window is there, its time and name alone: the rest follows."""
         pane = use.pane_of(self.opener()) if self.opener() is not None else None
         if pane is None or not getattr(pane, "imagename", ""):
             state = found = None
+        elif at_once:
+            state, found = None, radio.name_of(pane)
+            self._look_soon.start()
         else:
             try:
                 state = radio.state_of(pane)
@@ -952,8 +957,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self._open_state, self.open_image = state, found
         if found is not None and found.when is not None and (self.mark is None or self.mark[0] == YOUR_IMAGE):
             self.mark = (YOUR_IMAGE, found.when)
-        if self.target.fov is None:
-            self.radio_fov = found.view if found is not None else None
+        view = found.view if found is not None else None
+        if self.target.fov is None and (view is not None or self.field_key != AS_IMAGE):  # (one that is shown stays, when its image has gone)
+            self.radio_fov = view
         self._show_mark()
         if self.plan is not None or self.frames:
             self._offer_overlays()
@@ -983,7 +989,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         field = self.radio_fov if self.target.fov is not None else self.open_image.field if near else None
         self.view.set_contours(contours)
         self.view.set_radio_field(field, self._radio_label())
-        self.column.shown.offer(bool(contours), field is not None, self.view.earth_view, not self.lwa_mode)
+        coming = near and not self.open_image.placed  # (their switches are there already, and do not jump in)
+        self.column.shown.offer(bool(contours) or coming, field is not None or coming, self.view.earth_view, not self.lwa_mode)
 
     def _radio_label(self) -> str:
         name = self.open_image.name if self.open_image is not None else ""
@@ -993,8 +1000,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _offer_fields(self):
         source = self.selected_source()
         near = not isinstance(source, catalog.Source) or source.near_earth
-        region = self.open_image.region if self.open_image is not None else None
-        self.column.field.fill(self.radio_fov is not None and near, region is not None and near, self.field_key == DRAWN)
+        image = near and self.radio_fov is not None
+        region = near and self.open_image is not None and self.open_image.region is not None or self.field_key == ROUND_REGION
+        self.column.field.fill(image, region, self.field_key == DRAWN)
         self.column.field.show_field(self.field_key)
 
     def changeEvent(self, event):
@@ -1310,7 +1318,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.load()
 
     def _mark_words(self) -> str:
-        return "your image" if self.mark[0] == YOUR_IMAGE else f"the {self.mark[0]}"
+        name = self.mark[0]
+        if name == YOUR_IMAGE:
+            return "your image"
+        return f"the {name[0].lower() + name[1:] if name[1:2].islower() else name}"  # (not of "CME")
 
     def _tell(self):
         """In the header the time of the image looked at, and how far that is
@@ -1336,6 +1347,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             back = None if self._time_sought() == mark or known and nearest.observed == when else self.from_image
         elif frame is not None and abs((when - self._time_sought()).total_seconds()) > FAR_S:
             words, far = apart((when - self._time_sought()).total_seconds(), "the time asked for"), True
+        if frame is not None and not self.lwa_mode and not self.view.earth_view:  # (else it goes without saying)
+            seen = f"seen from {self.view.observer}"
+            words = f"{words} · {seen}" if words else seen[:1].upper() + seen[1:]
         self.head.set_subject(words, back, "Back to it")
         self.head.subject.setToolTip(words)
         set_tone(self.head.subject, "warning" if far else None)
@@ -1460,6 +1474,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         if key == DRAW:
             self.toggle_box()
             return
+        if key == ROUND_REGION and (self.open_image is None or self.open_image.region is None):
+            return  # (it has gone since: where it was is shown)
         self._set_field(key, self._region_of_image() if key == ROUND_REGION else None)
         self._show_look()
 
@@ -1704,6 +1720,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         Images kept on this computer are shown under it."""
         plain, advice, raw = hv.plain_error(error), hv.advice(error), str(error)
         more = raw if raw != plain else None  # (some errors are said in full already)
+        # (what helps is said rather than what is shown, where nobody would think of it)
+        said = f"{plain}. {advice}" if hv.may_want_login(error) else f"{plain}: {{}}"
         beyond = self._beyond
         name, begins = request.source.name, self._before is not None
         kept = self._kept_plan(request) if begins or not self._shows(request) else None
@@ -1716,12 +1734,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             retry = self.load if self.movie else lambda: self.look_for(wanted)  # (not about the image kept)
             count = len(kept.frames)
             what = f"these are the {count:,} {name} images" if self.movie and count > 1 else f"this is the nearest {name} image"
-            self._warn(f"{plain}: {what} kept on this computer", advice, more, retry)
+            self._warn(said.format(f"{what} kept on this computer"), advice, more, retry)
         elif self.frames:
             self._load_given_up()
             what = "the movie cannot be made now" if begins else self._still()
             again = self.make_movie if begins else partial(self._ask_again, request) if beyond is None else partial(self.step_frame, beyond[0])
-            self._warn(f"{plain}: {what}", advice, more, again)
+            self._warn(said.format(what), advice, more, again)
         else:
             self._show_message(f"{plain}\n{advice}", "Try again", self.load, details=more)
         self._unreached = True

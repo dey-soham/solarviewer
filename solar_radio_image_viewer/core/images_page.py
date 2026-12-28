@@ -25,10 +25,10 @@ from ..tools.image_stats import FLUX, IMAGE_STATISTICS, IN_A_REGION, IN_AN_IMAGE
 from ..ui.controls import Section, Switch
 from ..ui.image_rows import ImageRows, PaneLine, PaneRow
 from ..ui.styles import FONT_BODY, SPACE_L, SPACE_S, SPACE_XL, text_font
-from ..ui.value_rows import ValueRows, names_width, true_minus
+from ..ui.value_rows import HEAD, ValueRows, names_width, true_minus
 from ..ui.widgets import discard, field_row, keeps_its_room, link_button, quiet_button, segmented, toggle_row
 from ..utils.saved_settings import saved
-from .compare import MAX_PANES, OWN_WAY, overlay_box, pane_name, unfollowed
+from .compare import MAX_PANES, goes_alone, overlay_box, pane_name
 from .compare_sync import SYNC_WAYS
 
 # How the images are looked at
@@ -103,19 +103,21 @@ class _Table(ValueRows):
     """The numbers ``keys`` of a few pictures, under their letters. One without the room
     for all its digits has fewer here; a click takes them all."""
 
-    IN = "unit"  # the row of the units, there while the pictures have different ones
+    UNITS = "unit"  # the row of them, there while the pictures have different ones
 
     def __init__(self, keys, letters):
         self._values = {}  # by (key, column)
-        super().__init__({self.IN: "In", **names_of(keys)}, tips_of(keys), heads=letters)
+        super().__init__({self.UNITS: "Unit", **names_of(keys)}, tips_of(keys), heads=letters)
+        for column in range(1, self.columnCount()):
+            self.item(self._rows[self.UNITS], column).setData(HEAD, True)  # (it belongs to the letter over it)
 
     def fill(self, pictures, shown, of_flux):
         """``pictures`` as Numbers.show_of has them; the rows of ``shown`` are there.
         ``of_flux``: (the unit of the flux densities, how many Jy it is)."""
         for column, (numbers, unit) in enumerate(pictures, start=1):
-            self.say(self.IN, unit, column=column)
+            self.say(self.UNITS, unit, column=column)
             for key in shown:
-                if key != self.IN:
+                if key != self.UNITS:
                     value = numbers.get(key, math.nan) / (of_flux[1] if key == FLUX else 1)
                     self._values[key, column] = value
                     self.say(key, self._written(key, column), taken=f"{value:.9g}", column=column)
@@ -183,7 +185,7 @@ class Numbers(QWidget):
             if any(math.isfinite(numbers.get(key, math.nan)) for numbers in known)
         ]
         if shown and len({unit for numbers, unit in self._pictures if numbers}) > 1:
-            shown.insert(0, _Table.IN)
+            shown.insert(0, _Table.UNITS)
         for number, table in enumerate(self.tables):
             table.fill(self._pictures[number * each : (number + 1) * each], shown, of_flux)
 
@@ -318,12 +320,8 @@ class PanesBlock(QWidget):
             return
         for number, pane in enumerate(page.slots):
             if pane is not None:
-                why, note = unfollowed(pane, page)
-                warns = bool(note)
-                if not pane.linked:
-                    why, note = "It does not follow the others: the link at the right of its head has it do so again", OWN_WAY
                 words = " · ".join(filter(None, page.told(pane)))
-                lines.append(PaneLine(number, page.letter(pane), words, note or "", why or "", warns, pane_name(pane)))
+                lines.append(PaneLine(number, page.letter(pane), words, *goes_alone(pane, page), pane_name(pane)))
         self.rows.show_lines(lines, page.slots.index(page.active_pane) if page.active_pane is not None else None)
         self.add_button.setVisible(len(page.panes) < MAX_PANES)
         there = [button for button in self.places if button.defaultAction().isEnabled()]

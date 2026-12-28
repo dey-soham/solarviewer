@@ -1,603 +1,39 @@
 """
-The file browser of SolarViewer's remote mode: a folder of the SSH server,
-or of this computer, to open an image from.
+The window of Open… (ui/open_window.py) for the images of a server: the same columns,
+keys and words, over the files that are there (server_files.ServerDisk). A switch at its
+top goes over to the files of this computer, and back.
 
-One path bar to click or type in; the connection, places and recent
-folders on the left; the folder's files in the middle; the selected file's
-details on the right, its FITS header read only when asked; and an Open
-button that names what it opens. A server's files are fetched into the
-RemoteFileCache before they are opened. The pieces are in browser_parts.
+What is opened is copied to this computer first, into the RemoteFileCache; the foot of
+the window says how much of it has come. The column at the left says what the copies
+take. A connection that is lost is said where the files are, with the button that makes
+it again.
+
+To ``pick`` a folder or a file of the server, for another window, copies nothing.
 """
 
-import logging
-import os
 import posixpath
-import socket
-import sys
 import threading
 import time
-from typing import List, Optional
+from functools import partial
 
-from PyQt5.QtCore import QSettings, Qt, QThread, QTimer, pyqtSignal
-from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import (
-    QApplication,
-    QButtonGroup,
-    QDialog,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QMenu,
-    QPushButton,
-    QShortcut,
-    QStackedLayout,
-    QToolButton,
-    QVBoxLayout,
-    QWidget,
-)
+from PyQt5.QtCore import QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from .browser_parts import (
-    CASA,
-    ENTRY_ROLE,
-    FITS,
-    FOLDERS,
-    IMAGES,
-    KIND_ROLE,
-    MODIFIED,
-    SPECTRUM,
-    ColumnSplitter,
-    CountLabel,
-    DetailsPanel,
-    FileListModel,
-    FileListView,
-    HeaderDialog,
-    PathBar,
-    PlacesPanel,
-    count_text,
-    elide_name,
-    header_kind,
-    header_rows,
-    left_out_text,
-    no_key,
-    size_text,
-    waited,
-)
-from .download_thread import DownloadThread
-from .file_cache import RemoteFileCache, server_name
-from .ssh_manager import RemoteFileInfo, SSHConnection, SSHConnectionError, close_later
-from .transfer import TransferLine
 from ..processing.fits_io import named_as_casa_image, named_as_fits
-from ..ui.controls import Switch
-from ..ui.errors import ask, show_warning
-from ..ui.geometry import fit_to_screen, move_alone
-from ..ui.icons import as_search_field, set_icon
-from ..ui.styles import SPACE_L, SPACE_S, set_hand_cursor, theme_manager
-from ..ui.widgets import as_typed, foot_buttons, segmented
-
-logger = logging.getLogger(__name__)
-
-# Seconds a listing or a header read waits for the server to say anything.
-# (The fast listing says nothing until it has walked the folder.)
-SERVER_TIMEOUT = 60
-
-
-def base_finished(thread):
-    """QThread's own finished signal of ``thread``, whose class may have
-    a ``finished`` of its own (with its result)."""
-    return QThread.finished.__get__(thread, QThread)
-
-
-def _silence(thread):
-    """Disconnect ``thread``'s own result signals (not QThread's finished)."""
-    for name in ("finished", "error", "done", "failed", "result", "progress", "phase"):
-        if name in type(thread).__dict__:
-            try:
-                getattr(thread, name).disconnect()
-            except (TypeError, RuntimeError):
-                pass
-
-
-def _deleted(obj):
-    from PyQt5 import sip
-
-    return sip.isdeleted(obj)
-
-
-def list_folder(connection, folder):
-    """What is in the server's ``folder``, listed on this thread as by a
-    ListDirectoryThread. Raises RuntimeError, saying why it could not be."""
-    listing = ListDirectoryThread(connection, folder, sizes=False)
-    listed, wrong = [], []
-    listing.finished.connect(listed.extend, Qt.DirectConnection)
-    listing.error.connect(wrong.append, Qt.DirectConnection)
-    listing.run()
-    if wrong:
-        raise RuntimeError(wrong[0])
-    return listed
-
-
-class ListDirectoryThread(QThread):
-    """Lists a folder of the server without blocking UI: everything in it
-    (hidden files too), folders first. ``sizes``: a CASA image has the size
-    of all its files, which on a slow disk takes the longest."""
-
-    finished = pyqtSignal(list)  # list of RemoteFileInfo
-    error = pyqtSignal(str)  # error message
-
-    def __init__(self, connection: SSHConnection, path: str, sizes: bool = True):
-        super().__init__()
-        self.connection = connection
-        self.path = path
-        self.sizes = sizes
-        self._cancelled = False
-        self._sftp = None  # Thread's own SFTP channel
-        self._channel = None  # The channel of the fast path's command
-        self.partial = False  # Listed by SFTP after the fast path went silent
-
-    def cancel(self):
-        """Request cancellation of the listing operation."""
-        self._cancelled = True
-        # Try to close our channels to interrupt blocking operation
-        for channel in (self._sftp, self._channel):
-            if channel:
-                close_later(channel)
-
-    def run(self):
-        try:
-            # FAST PATH: Try executing a python script on the remote server
-            try:
-                import json
-                import shlex
-
-                # Uses os.scandir (Python 3.5+, faster) with os.listdir fallback (Python 3.4)
-                # Uses "OK:" prefix to distinguish success from script failure.
-                # A folder holding a CASA table gets its type ('t', from its
-                # table.info), a CASA image the date of its newest file (as
-                # ssh_manager.image_date) and the size of its whole folder.
-                # Newlines (stripped below) go out while it works, so that
-                # SERVER_TIMEOUT measures a stall, not the size of the folder.
-                py_script = """
-import os, json, sys, stat, time
-path = sys.argv[1]
-entries = []
-sizes = %s
-BEAT = 15
-last_beat = 0
-
-def beat():
-    global last_beat
-    now = time.time()
-    if now - last_beat >= BEAT:
-        last_beat = now
-        try:
-            sys.stdout.write("\\n")
-            sys.stdout.flush()
-        except (IOError, OSError):
-            os._exit(1)  # (nobody is listening any more)
-
-def table_type(folder):
-    try:
-        with open(os.path.join(folder, 'table.info')) as f:
-            line = f.readline()
-    except (IOError, OSError, UnicodeError):
-        return ''
-    key, _, value = line.partition('=')
-    return value.strip() if key.strip() == 'Type' else ''
-
-def image_date(folder, date):
-    try:
-        names = os.listdir(folder)
-    except OSError:
-        return date
-    for name in names:
-        beat()
-        if name != 'table.lock':
-            try:
-                date = max(date, os.lstat(os.path.join(folder, name)).st_mtime)
-            except OSError:
-                pass
-    return date
-
-def tree_size(folder):
-    total = 0
-    for root, dirs, files in os.walk(folder):
-        beat()
-        for name in files:
-            beat()
-            try:
-                total += os.lstat(os.path.join(root, name)).st_size
-            except OSError:
-                pass
-    return total
-
-def add_entry(name, is_dir, size, mtime):
-    beat()
-    entry = {'n': name, 'd': is_dir, 's': size, 'm': mtime}
-    if is_dir:
-        full = os.path.join(path, name)
-        entry['t'] = table_type(full)
-        if entry['t'] == 'Image':
-            entry['m'] = image_date(full, mtime)
-            if sizes:
-                entry['s'] = tree_size(full)
-    entries.append(entry)
-
-try:
-    # Fast path: os.scandir (Python 3.5+) - single syscall per entry
-    try:
-        scanner = os.scandir(path)
-    except AttributeError:
-        scanner = None
-
-    if scanner is not None:
-        for e in scanner:
-            try:
-                s = e.stat()
-                add_entry(e.name, e.is_dir(), s.st_size, s.st_mtime)
-            except OSError:
-                continue  # (a broken link)
-    else:
-        # Fallback: os.listdir + os.stat (Python 3.4)
-        for name in os.listdir(path):
-            full = os.path.join(path, name)
-            try:
-                s = os.stat(full)
-            except OSError:
-                continue
-            add_entry(name, stat.S_ISDIR(s.st_mode), s.st_size, s.st_mtime)
-
-    sys.stdout.write("OK:" + json.dumps(entries))
-except Exception as exc:
-    sys.stderr.write(str(exc))
-    sys.exit(1)
-""" % self.sizes
-
-                # Try python3 first
-                cmd = f"python3 -c {shlex.quote(py_script)} {shlex.quote(self.path)}"
-                stdin, stdout, stderr = self.connection.exec_command(cmd, timeout=SERVER_TIMEOUT)
-                self._channel = stdout.channel
-
-                # Check for cancellation before reading
-                if self._cancelled:
-                    close_later(self._channel)
-                    return
-
-                out_data = stdout.read().decode("utf-8").strip()
-                stderr.read()
-                # (recv_exit_status never gives up on a server that closes
-                # its output and sends no status: closing the channel ends it)
-                timed_out = threading.Event()
-
-                def give_up(channel=self._channel):
-                    timed_out.set()
-                    close_later(channel)
-
-                watchdog = threading.Timer(SERVER_TIMEOUT, give_up)
-                watchdog.daemon = True
-                watchdog.start()
-                exit_status = stdout.channel.recv_exit_status()
-                watchdog.cancel()
-                if timed_out.is_set():
-                    raise socket.timeout()
-
-                if self._cancelled:
-                    return
-
-                if exit_status == 0 and out_data.startswith("OK:"):
-                    try:
-                        json_str = out_data[3:]  # Strip "OK:" prefix
-                        raw_entries = json.loads(json_str)
-                        entries = []
-                        for item in raw_entries:
-                            if self._cancelled:
-                                return
-
-                            full_path = posixpath.join(self.path, item["n"])
-                            info = RemoteFileInfo(
-                                name=item["n"],
-                                path=full_path,
-                                is_dir=item["d"],
-                                size=item["s"],
-                                mtime=item["m"],
-                                table_type=item.get("t") if item["d"] else None,
-                            )
-                            entries.append(info)
-
-                        # Sort and emit
-                        entries.sort(key=lambda x: (not x.is_dir, x.name.lower()))
-                        self.finished.emit(entries)
-                        return  # Success!
-                    except Exception as e:
-                        logger.debug(f"[SSH-List] Fast path JSON parse failed: {e}")
-                else:
-                    logger.debug("[SSH-List] Fast path failed, falling back to SFTP")
-            except Exception as e:
-                logger.debug(f"[SSH-List] Fast path exception: {e}, falling back to SFTP")
-                self.partial = isinstance(e, socket.timeout)
-
-            if self._cancelled:
-                return
-            if self._channel:
-                close_later(self._channel)  # (timed out: its command may run on)
-
-            # FALLBACK: Use SFTP loop (slow for large dirs)
-            logger.debug(f"[SSH-List] SFTP fallback: listing {self.path}")
-            # Create our own SFTP channel for this thread
-            if self.connection.is_connected():
-                self._sftp = self.connection.open_sftp()
-            else:
-                raise SSHConnectionError("Not connected to the server")
-            if self._cancelled:
-                return
-            self._sftp.get_channel().settimeout(SERVER_TIMEOUT)
-
-            # List directory using our own SFTP channel
-            import stat
-
-            entries = []
-            attrs = self._sftp.listdir_attr(self.path)
-
-            for attr in attrs:
-                if self._cancelled:
-                    break
-
-                entries.append(RemoteFileInfo(
-                    name=attr.filename,
-                    path=posixpath.join(self.path, attr.filename),
-                    is_dir=stat.S_ISDIR(attr.st_mode),
-                    size=attr.st_size,
-                    mtime=attr.st_mtime,
-                ))
-
-            if not self._cancelled:
-                # Sort: directories first, then alphabetically
-                entries.sort(key=lambda x: (not x.is_dir, x.name.lower()))
-                self.finished.emit(entries)
-
-        except Exception as e:
-            logger.warning(f"[SSH-List] {e}")
-            if not self._cancelled:
-                if isinstance(e, socket.timeout):
-                    self.error.emit(f"the server did not answer for {SERVER_TIMEOUT} s")
-                else:
-                    self.error.emit(getattr(e, "strerror", None) or str(e) or type(e).__name__)
-        finally:
-            if self._sftp:
-                try:
-                    self._sftp.close()
-                except Exception:
-                    pass
-                self._sftp = None
-
-
-class AutocompleteThread(QThread):
-    """Thread for fetching autocomplete suggestions without blocking UI."""
-
-    finished = pyqtSignal(list)  # list of path suggestions
-
-    def __init__(
-        self,
-        connection: SSHConnection,
-        parent_path: str,
-        partial_name: str = "",
-    ):
-        super().__init__()
-        self.connection = connection
-        self.parent_path = parent_path
-        self.partial_name = partial_name.lower()
-        self._cancelled = False
-        self._sftp = None
-
-    def cancel(self):
-        """Request cancellation."""
-        self._cancelled = True
-        if self._sftp:
-            close_later(self._sftp)
-
-    def run(self):
-        try:
-            if not self.connection.is_connected():
-                return
-
-            self._sftp = self.connection.open_sftp()
-            self._sftp.get_channel().settimeout(SERVER_TIMEOUT)
-
-            import stat
-
-            suggestions = []
-            for attr in self._sftp.listdir_attr(self.parent_path):
-                if self._cancelled:
-                    break
-
-                name = attr.filename
-
-                # Skip hidden files unless partial starts with .
-                if name.startswith(".") and not self.partial_name.startswith("."):
-                    continue
-
-                # Only include directories for path completion
-                if not stat.S_ISDIR(attr.st_mode):
-                    continue
-
-                # Filter by partial name
-                if self.partial_name and not name.lower().startswith(self.partial_name):
-                    continue
-
-                # Build full path suggestion
-                if self.parent_path == "/":
-                    full_path = f"/{name}"
-                else:
-                    full_path = f"{self.parent_path}/{name}"
-
-                suggestions.append(full_path)
-
-            if not self._cancelled:
-                suggestions.sort(key=str.lower)
-                self.finished.emit(suggestions)
-
-        except Exception:
-            # Silently fail - autocomplete is a convenience feature
-            pass
-        finally:
-            if self._sftp:
-                try:
-                    self._sftp.close()
-                except Exception:
-                    pass
-                self._sftp = None
-
-
-def _table_type(folder):
-    """The type of CASA table the local ``folder`` holds ("Image"...), or ""."""
-    try:
-        with open(os.path.join(folder, "table.info"), errors="replace") as f:
-            line = f.readline()
-    except OSError:
-        return ""
-    key, _, value = line.partition("=")
-    return value.strip() if key.strip() == "Type" else ""
-
-
-def _tree_size(folder, cancelled=lambda: False):
-    total = 0
-    for root, _dirs, files in os.walk(folder):
-        if cancelled():
-            break
-        for name in files:
-            try:
-                total += os.lstat(os.path.join(root, name)).st_size
-            except OSError:
-                pass
-    return total
-
-
-def _image_date(folder, date):
-    """As ssh_manager.image_date, of the CASA image in the local ``folder``."""
-    try:
-        with os.scandir(folder) as scanner:
-            dates = [e.stat(follow_symlinks=False).st_mtime for e in scanner if e.name != "table.lock"]
-    except OSError:
-        return date
-    return max([date, *dates])
-
-
-def list_local(path, cancelled=lambda: False):
-    """The entries of the local folder ``path``, as a server's are listed:
-    a folder holding a CASA table has its type, a CASA image the date of
-    its newest file and the size of its whole folder."""
-    entries = []
-    with os.scandir(path) as scanner:
-        for item in scanner:
-            if cancelled():
-                break
-            try:
-                is_dir = item.is_dir()
-                info = item.stat()
-            except OSError:
-                continue  # (a broken link)
-            table, size, date = None, info.st_size, info.st_mtime
-            if is_dir:
-                table = _table_type(item.path)
-                if table == "Image":
-                    size, date = _tree_size(item.path, cancelled), _image_date(item.path, date)
-            entries.append(RemoteFileInfo(item.name, item.path, is_dir, size, date, table))
-    return entries
-
-
-def _local_completions(parent, partial):
-    """The local folders in ``parent`` whose names start with ``partial``."""
-    names = sorted(
-        (e.path for e in os.scandir(parent)
-         if e.is_dir() and e.name.lower().startswith(partial.lower())
-         and (partial.startswith(".") or not e.name.startswith("."))),
-        key=str.lower,
-    )
-    return names[:200]
-
-
-class CallThread(QThread):
-    """``fn(*args)`` in a thread: work on a disk, which can be slow."""
-
-    done = pyqtSignal(object)  # what it returned
-    failed = pyqtSignal(str)
-
-    def __init__(self, fn, *args):
-        super().__init__()
-        self.fn = fn
-        self.args = args
-
-    def run(self):
-        try:
-            result = self.fn(*self.args)
-        except Exception as e:
-            self.failed.emit(str(e) or type(e).__name__)
-            return
-        self.done.emit(result)
-
-
-class LocalListThread(QThread):
-    """Lists a folder of this computer (a network mount can be slow)."""
-
-    finished = pyqtSignal(list)  # list of RemoteFileInfo
-    error = pyqtSignal(str)
-
-    def __init__(self, path):
-        super().__init__()
-        self.path = path
-        self._cancelled = False
-
-    def cancel(self):
-        self._cancelled = True
-
-    def run(self):
-        try:
-            entries = list_local(self.path, lambda: self._cancelled)
-        except OSError as e:
-            if not self._cancelled:
-                self.error.emit(e.strerror or str(e))
-            return
-        if not self._cancelled:
-            self.finished.emit(entries)
-
-
-def header_text(path, connection=None):
-    """The FITS header at the start of the file ``path`` (of the server with
-    ``connection``, else of this computer), read 2880-byte block by block
-    to its END card: never the image."""
-    from .remote_files import read_header
-
-    gzipped = path.lower().endswith(".gz")
-    if connection is None:
-        with open(path, "rb") as raw:
-            return read_header(raw, gzipped=gzipped)
-    sftp = connection.open_sftp()
-    try:
-        sftp.get_channel().settimeout(SERVER_TIMEOUT)
-        with sftp.open(path, "rb") as raw:
-            return read_header(raw, gzipped=gzipped)
-    finally:
-        sftp.close()
-
-
-class HeaderThread(QThread):
-    """Reads a file's header (``header_text``)."""
-
-    done = pyqtSignal(str)  # the header's text
-    failed = pyqtSignal(str)
-
-    def __init__(self, path, connection=None):
-        super().__init__()
-        self.path = path
-        self.connection = connection
-
-    def run(self):
-        try:
-            text = header_text(self.path, self.connection)
-        except Exception as e:
-            self.failed.emit(str(e) or type(e).__name__)
-            return
-        self.done.emit(text)
+from ..ui.errors import ask
+from ..ui.messages import Banner, job_bar
+from ..ui.open_image import EVERYTHING, IMAGES
+from ..ui.open_window import CASA, FOLDER, OPENS, OTHER, REST_MS, Disk, OpenWindow, Place, count_text
+from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
+from ..ui.widgets import kicker, link_button, rule, segmented
+from .browser_parts import WrappedLabel, size_text, waited
+from .download_thread import DownloadThread
+from .file_cache import RemoteFileCache
+from .server_files import Question, ServerDisk, base_finished
+from .transfer import FetchLine
+
+LOOKED_AFTER_MS = 1000  # so often it is looked whether the server is still there
+SERVER_REST_MS = 200  # a file chosen for so long is asked for: each takes a few trips to the server
 
 
 class ReconnectThread(QThread):
@@ -617,7 +53,7 @@ class ReconnectThread(QThread):
             self.connection.last_error = str(e)
             ok = False
         if self._aborted:
-            self.connection.last_error = "Cancelled"
+            self.connection.last_error = "Connecting to it was stopped"
         self.done.emit(bool(ok))
 
     def abort(self):
@@ -633,1143 +69,484 @@ class ReconnectThread(QThread):
             time.sleep(0.05)
 
 
-class HomeThread(QThread):
-    """Finds the server's home folder."""
+class _Away(QWidget):
+    """In the place of the files, while the server cannot be asked for them: what is
+    the matter, and the button that mends it."""
 
-    result = pyqtSignal(str)
+    def __init__(self, parent):
+        super().__init__(parent)
+        column = QVBoxLayout(self)
+        column.setSpacing(SPACE_S)
+        self.what, self.why = QLabel(), QLabel()
+        for label, role in ((self.what, "Strong"), (self.why, "Label")):
+            label.setObjectName(role)
+            label.setAlignment(Qt.AlignCenter)
+            label.setWordWrap(True)
+            label.setTextFormat(Qt.PlainText)
+            column.addWidget(label)
+        column.addSpacing(SPACE_S)
+        self.button = QPushButton()
+        self.button.setObjectName("PrimaryButton")  # (the window's own can do nothing meanwhile)
+        self.button.setAutoDefault(False)
+        column.addWidget(self.button, 0, Qt.AlignHCenter)
 
-    def __init__(self, connection):
+
+class _Copies(QFrame):
+    """Under the folders of a server, always in sight: the way to another server, and the
+    room that copies take on this computer."""
+
+    def __init__(self):
         super().__init__()
-        self.connection = connection
+        self.setToolTip(
+            "What you open from a server is copied to this computer first, and opens at once "
+            "the next time. The copies stay until you clear them.")
+        around = QVBoxLayout(self)
+        around.setContentsMargins(0, 0, SPACE_S, 0)
+        around.setSpacing(SPACE_XS)
+        line = QVBoxLayout()
+        line.setContentsMargins(SPACE_S, 0, 0, 0)
+        line.addWidget(rule())
+        around.addLayout(line)
+        self.other_row = Place("server", "Another server…", "")
+        self.other_row.setToolTip("Connect to another server, and open from that")
+        around.addWidget(self.other_row)
+        column = QVBoxLayout()
+        column.setContentsMargins(SPACE_S, SPACE_XS, 0, 0)
+        column.setSpacing(SPACE_XS)
+        around.addLayout(column)
+        heading = kicker("Kept on this computer")
+        heading.setWordWrap(True)  # (the column can be made narrower)
+        column.addWidget(heading)
+        row = QHBoxLayout()
+        row.setSpacing(SPACE_S)
+        self.text = WrappedLabel(role="Label")
+        self.clear_link = link_button("Clear…", flush=True)
+        self.clear_link.setAutoDefault(False)
+        row.addWidget(self.text, 1)
+        row.addWidget(self.clear_link, 0, Qt.AlignTop)
+        column.addLayout(row)
 
-    def run(self):
-        try:
-            home = self.connection.get_home_directory()
-        except Exception:
-            home = ""
-        self.result.emit(home or "/")
+    def say(self, size, count):
+        self.text.setText(f"{count_text(count, 'file')}, {size_text(size)}" if count else "Nothing yet")
+        self.clear_link.setVisible(bool(count))
 
 
-class RemoteFileBrowser(QDialog):
-    """
-    File browser dialog for navigating remote directories via SFTP.
+class RemoteFileBrowser(OpenWindow):
+    """See the module. It shows the files of the server of ``connection``, or those of this
+    computer to ``begin`` with if that is "computer", in the folder ``start``.
 
-    Signals:
-        fileSelected(str, bool): the local path of the image chosen (a
-            server's fetched into the cache first) and whether it came
-            from the server
-        pathPicked(str): with pick="folder" / "file", the server path
-            chosen; nothing is fetched
-        serverChanged(object): the SSHConnection made with "Switch server…"
-            (only offered with ``can_switch_server``)
-    """
+    ``folders``: a folder of images may be opened as one thing, and whatever else the main
+    window opens. ``pick``: a "folder" or a "file" is chosen on the server, and nothing copied."""
 
-    fileSelected = pyqtSignal(str, bool)  # (local_path, is_remote)
-    # With pick="folder" / "file": the server path chosen, nothing downloaded
-    pathPicked = pyqtSignal(str)
-    serverChanged = pyqtSignal(object)
+    fileSelected = pyqtSignal(str, bool)  # the image to open: its path here, and whether it is a server's
+    pathPicked = pyqtSignal(str)  # the path on the server, with ``pick``
+    serverChanged = pyqtSignal(object)  # the SSHConnection to another server, made here
 
-    # Class-level variable to remember last browsed directory per host
-    _last_paths: dict = {}  # {host: last_path}
+    _last_paths = {}  # a server (file_cache.server_name) -> the folder shown there last
+    _running = set()  # the threads that are not over, kept from the garbage collector
 
-    # Class-level cache for directory listings: {(user@host:port, path): (entries, timestamp)}
-    _listing_cache: dict = {}
-    _cache_ttl: int = 60  # Cache TTL in seconds
-
-    # Class-level list to keep track of active download threads to prevent garbage collection
-    _active_downloads: List[QThread] = []
-    # The other threads still running, kept from the garbage collector
-    _running: set = set()
-
-    # For the session: headers read and what they showed a file to be,
-    # {(source, path, mtime, size): header text / kind}
-    _headers: dict = {}
-    _kinds: dict = {}
-    _order = (MODIFIED, Qt.DescendingOrder)  # the list's sort
-    _last_local = ""  # the local folder last shown
-
-    RECENT = 6  # recent folders kept, per server and for this computer
-    SERVER_ROOM = 160  # pixels for the server's name on its button
-    LIST_ROOM = 360  # the least the file list is left when the places column is dragged wider
-
-    @classmethod
-    def _remove_active_thread(cls, thread):
-        """Remove a thread from the active downloads list."""
-        if thread in cls._active_downloads:
-            cls._active_downloads.remove(thread)
+    LEAST = QSize(760, 440)
+    HOST_ROOM = 160  # pixels, for the server's name on the switch
 
     def __init__(
-        self,
-        connection: SSHConnection,
-        cache: Optional[RemoteFileCache] = None,
-        parent=None,
-        casa_mode: Optional[bool] = None,
-        pick: Optional[str] = None,
-        can_switch_server: bool = False,
+        self, connection, cache=None, parent=None, pick=None, can_switch_server=False, begin="server", start="",
+        folders=False,
     ):
-        super().__init__(parent)
-        # "folder": choose a folder; "file": choose an image (a FITS file or
-        # a CASA image folder); both emit pathPicked with the server path
-        # instead of downloading anything
-        self.pick = pick
-        # What opens: True CASA images, False FITS files, None any image
-        self.casa_mode = casa_mode
-        self.can_switch_server = can_switch_server
         self.connection = connection
         self.cache = cache or RemoteFileCache()
-        self.source = "remote"  # or "local"
-        self.current_path = "/"  # the server folder shown
-        self._local_path = ""  # this computer's
-        self._back = {"remote": [], "local": []}
-        self._select_after = None  # a path to select once its folder is listed
-        self._list_token = 0
-        self._list_partial = False  # the listing shown lacks CASA types and sizes
-        self._list_thread = None
-        self._list_failed = False
-        self._list_away = False  # it failed for want of a connection
-        self._fallback_home = False
-        self._download_thread: Optional[DownloadThread] = None
-        self._download_entry = None
-        self._reading = None  # the key of the header being read
-        self._header_errors = {}
-        self._reconnect_thread = None
-        self._reconnect_since = 0.0
-        self._home_thread = None
-        self._home_wanted = None  # (remember, what to add to it) until the home folder is found
-        self._typed_entry = None  # (the path typed, the folder shown before): while that path is listed
-        self._autocomplete_thread: Optional[QThread] = None
-        self._clear_thread = None
-        self._cache_size = (0, 0)  # (bytes, files), as last measured
-        self._waiting = None  # (text, since) of what the list waits for
-        self._mine = []  # the threads started here
-        self._connected_seen = connection.is_connected()
+        self.pick = pick
+        self.can_switch_server = can_switch_server
+        self.server, self.computer = ServerDisk(connection, self.cache), Disk()
+        self._left_at = {}  # a disk -> (its folder, those gone back to), while the other is shown
+        self._no_list = False  # the folder could not be listed, for want of a connection
+        self._said_away = None  # what was said of the connection that is lost
+        self._since = 0.0  # when the folder was asked for
+        self._download = self._reconnect = None  # the threads at it
+        self._size = 0, 0  # of the copies: (bytes, files)
+        disk = self.computer if begin == "computer" and pick is None else self.server
+        super().__init__(parent, "", start, EVERYTHING if folders else IMAGES, folders, disk)
+        self.setMinimumSize(self.LEAST)
+        self._watch = QTimer(self, interval=LOOKED_AFTER_MS, timeout=self._look_around)
+        self._watch.start()
 
-        self.setModal(True)
-        self.setMinimumSize(880, 480)
-        fit_to_screen(self, 1040, 660)
-        self._build()
-        self._name_server()
-        theme_manager.register_callback(lambda *_: self.view.viewport().update(), self)
-        set_hand_cursor(self)
+    # ------------------------------------------------------------ what it is made of
+    def _build(self, several):
+        self._several = several
+        super()._build(several)
+        self.banner = Banner()
+        self.banner.setProperty("under", "line")
+        self.banner.setProperty("over", "edges")
+        around = QVBoxLayout()
+        around.setContentsMargins(SPACE_M, 0, SPACE_M, 0)
+        around.addWidget(self.banner)
+        self.list_column.insertLayout(0, around)
+        self.away = _Away(self.view)
+        self.away.button.clicked.connect(lambda: self._connect_again())
+        self.away.hide()
+        self.in_list.append(self.away)
+        self.copies = _Copies()
+        self.copies.other_row.setVisible(self.can_switch_server)
+        self.copies.other_row.clicked.connect(lambda: self._to_another_server())
+        self.copies.clear_link.clicked.connect(lambda: self._clear_copies())
+        self.places.layout().addWidget(self.copies)
+        self.job = FetchLine(bar=job_bar(self.foot))  # (along the upper edge of the foot, as in any window)
+        self.job.stop_button.setProperty("foot", "true")
+        self.job.hide()
+        self.foot.layout().insertWidget(1, self.job, 1)
+        self._as_the_disk_is()
+        self._measure_copies()
 
-        self._auto_timer = QTimer(self)  # reads a header once the selection rests
-        self._auto_timer.setSingleShot(True)
-        self._auto_timer.timeout.connect(self._read_header)
-        self._autocomplete_timer = QTimer(self)
-        self._autocomplete_timer.setSingleShot(True)
-        self._autocomplete_timer.timeout.connect(self._complete)
-        self._status_timer = QTimer(self)  # notices a connection lost or back
-        self._status_timer.timeout.connect(self._poll_connection)
-        self._status_timer.start(3000)
-        self._wait_timer = QTimer(self)  # while something waits: how long
-        self._wait_timer.setInterval(1000)
-        self._wait_timer.timeout.connect(self._tick)
+    def _build_head(self):
+        head = super()._build_head()
+        self.switch = segmented(("This computer", ""))
+        self.switch.setVisible(self.pick is None)
+        self.computer_button, self.server_button = (self.switch.layout().itemAt(n).widget() for n in range(2))
+        self.server_button.setChecked(self.on_server)
+        self.switch.chosen.connect(self._go_over)
+        row = head.layout()
+        row.insertWidget(0, self.switch)
+        if self.pick is None:
+            row.insertSpacing(1, SPACE_S)
+        return head
 
-        self._update_connection()
-        self._update_cache()
-        QTimer.singleShot(0, self._load_initial_directory)
+    def _in_order(self):
+        order = super()._in_order()
+        at = order.index(self.view)
+        under = self.copies.other_row, self.copies.clear_link
+        return [self.computer_button, self.server_button, *order[:at], *under, *order[at:]]
 
-    # ------------------------------------------------------------ layout ----
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.job.bar.setGeometry(0, 0, self.width(), self.job.bar.sizeHint().height())
 
-    def _build(self):
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.addWidget(self._build_toolbar())
-        # The places column, its width dragged at the handle on its right
-        # (remembered), and beside it the files and the selected one's details
-        self.columns = ColumnSplitter()
-        rest = QWidget()
-        body = QHBoxLayout(rest)
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(0)
-        self.places = PlacesPanel()
-        self.places.placeChosen.connect(self._on_place)
-        self.places.unpinRequested.connect(self._toggle_pin)
-        self.places.forgetRequested.connect(self._forget_recent)
-        self.places.clearRecentRequested.connect(self._forget_recent)
-        self.places.reconnectRequested.connect(self._reconnect)
-        self.places.switchRequested.connect(self._switch_server)
-        self.places.clearCacheRequested.connect(self._clear_cache)
-        self.columns.addWidget(self.places)
-        body.addWidget(self._build_list(), 1)
-        self.list_column.setMinimumWidth(self.LIST_ROOM)
-        self.details = DetailsPanel()
-        self.details.readRequested.connect(self._read_header)
-        self.details.fullHeaderRequested.connect(self._show_full_header)
-        self.details.auto_switch.setChecked(
-            QSettings("SolarViewer", "SolarViewer").value("remote_browser/auto_header", False, type=bool)
-        )
-        self.details.auto_switch.toggled.connect(self._on_auto_toggled)
-        body.addWidget(self.details)
-        self.columns.addWidget(rest)
-        self.columns.setStretchFactor(0, 0)
-        self.columns.setStretchFactor(1, 1)
-        self._set_places_width(self._stored_places_width())
-        self.columns.splitterMoved.connect(lambda *_: self._keep_places_width())
-        self.columns.resetRequested.connect(self._reset_places_width)
-        layout.addWidget(self.columns, 1)
-        layout.addWidget(self._build_footer())
+    # -------------------------------------------------- the server, or this computer
+    @property
+    def on_server(self):
+        """Whether it is the server's files that are shown."""
+        return self.disk is self.server
 
-    def _tool(self, icon, tip, slot):
-        button = QToolButton()
-        button.setAutoRaise(True)
-        button.setFixedSize(28, 28)
-        set_icon(button, icon)
-        button.setToolTip(tip)
-        button.setAccessibleName(tip.split(" (")[0])
-        button.setFocusPolicy(Qt.NoFocus)
-        button.clicked.connect(slot)
-        return button
+    @property
+    def current_path(self):
+        """The folder of the server that is shown, or was last."""
+        folder = self.folder if self.on_server else self._left_at.get(self.server, ("", []))[0]
+        return folder or self._last_paths.get(self.server.host, "/")
 
-    def _build_toolbar(self):
-        bar = QFrame()
-        bar.setObjectName("TopBar")
-        bar.setFixedHeight(48)
-        row = QHBoxLayout(bar)
-        row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
-        row.setSpacing(SPACE_S)
+    def _as_the_disk_is(self):
+        """What the window has of the server is there while its files are shown."""
+        host = self.server.host
+        self.server_button.ensurePolished()
+        self.server_button.setText(self.server_button.fontMetrics().elidedText(host, Qt.ElideMiddle, self.HOST_ROOM))
+        self.server_button.setToolTip(f"The files on {self.connection.connection_info}")
+        what = {"folder": "Choose a folder on", "file": "Choose an image on"}.get(self.pick, "Open from")
+        self.setWindowTitle(f"{what} {host}" if self.on_server else "Open")
+        self.copies.setVisible(self.on_server and self.pick is None)
+        self.places.menu_of = self._offer_forget if self.on_server else None
+        one = self.on_server or not self._several
+        self.view.setSelectionMode(self.view.SingleSelection if one else self.view.ExtendedSelection)
+        self._resting.setInterval(SERVER_REST_MS if self.on_server else REST_MS)
+        self.banner.hide()
 
-        # The same dialog on the server's files or this computer's
-        self.remote_button = QPushButton()  # (its name: _name_server)
-        self.local_button = QPushButton("This computer")
-        group = QButtonGroup(self)
-        for button, source in ((self.remote_button, "remote"), (self.local_button, "local")):
-            button.setCheckable(True)
-            button.setAutoDefault(False)
-            button.setFocusPolicy(Qt.NoFocus)
-            group.addButton(button)
-            button.clicked.connect(lambda _checked, s=source: self._set_source(s))
-        self.remote_button.setChecked(True)
-        self.local_button.setToolTip("Open an image on this computer instead")
-        self.source_switch = segmented([self.remote_button, self.local_button])
-        # (picking a server path, there is nothing to take from here)
-        self.source_switch.setVisible(self.pick is None)
-        row.addWidget(self.source_switch)
+    def _go_over(self, number):
+        """To the files of this computer (0), or to the server's."""
+        disk = self.server if number else self.computer
+        if disk is self.disk:
+            return
+        self._left_at[self.disk] = self.folder, self._back
+        self._show_disk(disk, *self._left_at.pop(disk, ("", [])))
 
-        nav = QHBoxLayout()
-        nav.setSpacing(2)
-        self.back_button = self._tool("arrow-left", "Back (Alt+Left)", self._go_back)
-        self.up_button = self._tool("arrow-up", "Up one level (Alt+Up)", self._go_up)
-        self.home_button = self._tool("house", "Home folder (Alt+Home)", self._go_home)
-        for button in (self.back_button, self.up_button, self.home_button):
-            nav.addWidget(button)
-        row.addLayout(nav)
+    def step_tab(self, _step):
+        """Ctrl+Tab and Ctrl+Shift+Tab (ui.app_keys): the files of the other computer."""
+        if self.pick is None and self.head.isEnabled():
+            self.switch.choose(1 - self.switch.index())
 
-        self.path_bar = PathBar()
-        self.path_bar.pathChosen.connect(self._on_path_chosen)
-        self.path_bar.pathEntered.connect(self._on_path_entered)
-        self.path_bar.textTyped.connect(lambda _text: self._autocomplete_timer.start(150))
-        self.path_bar.editingLeft.connect(lambda: self.view.setFocus(Qt.OtherFocusReason))
-        row.addWidget(self.path_bar, 1)
+    def _show_disk(self, disk, folder="", back=()):
+        self.disk, self.folder, self._back = disk, folder, list(back)
+        self._no_list, self._said_away = False, None
+        self._inside.clear()
+        self._as_the_disk_is()
+        self.begin_at(folder)
 
-        self.filter_edit = QLineEdit()
-        self.filter_edit.setPlaceholderText("Filter this folder")
-        self.filter_edit.setToolTip("Show only names that hold this text; * stands for anything (Ctrl+F)")
-        self.filter_edit.setFixedWidth(170)
-        as_search_field(self.filter_edit)
-        self.filter_edit.textChanged.connect(self._on_filter)
-        self.filter_edit.installEventFilter(self)
-        row.addWidget(self.filter_edit)
-        self.refresh_button = self._tool("refresh-cw", "List the folder again (F5)", lambda: self._refresh(force=True))
-        row.addWidget(self.refresh_button)
-        self.toolbar = bar
+    def begin_at(self, start):
+        if self.on_server:
+            start = start or self._last_paths.get(self.server.host) or self.disk.home()
+        super().begin_at(start)
 
-        for keys, slot in (
-            ("Ctrl+L", self.path_bar.start_editing),
-            ("Alt+Left", self._go_back),
-            ("Alt+Up", self._go_up),
-            ("Alt+Home", self._go_home),
-            ("F5", lambda: self._refresh(force=True)),
-            ("Ctrl+F", self._focus_filter),
-        ):
-            QShortcut(QKeySequence(keys), self, slot)
-        return bar
+    def _be_in(self, folder):
+        super()._be_in(folder)
+        if self.on_server and not folder.startswith("~"):
+            self._last_paths[self.server.host] = folder
 
-    def _build_list(self):
-        column = QWidget()
-        layout = QVBoxLayout(column)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        self.model = FileListModel(self)
-        self.view = FileListView()
-        self.view.setModel(self.model)
-        sort_column, order = RemoteFileBrowser._order
-        self.model.order = (sort_column, order)
-        self.view.header().setSortIndicator(sort_column, order)
-        self.view.setSortingEnabled(True)
-        self.view.header().sortIndicatorChanged.connect(self._on_sorted)
-        self.view.selectionModel().selectionChanged.connect(lambda *_: self._on_selection_changed())
-        self.view.openRequested.connect(self._open_index)
-        self.view.upRequested.connect(self._go_up)
-        self.view.customContextMenuRequested.connect(self._list_menu)
-        layout.addWidget(self.view, 1)
+    def dropEvent(self, event):
+        """What is dropped is this computer's."""
+        if self.pick is None:
+            self.switch.choose(0)
+            super().dropEvent(event)
 
-        strip = QFrame()
-        strip.setObjectName("CanvasBar")
-        row = QHBoxLayout(strip)
-        row.setContentsMargins(16, 8, 16, 8)
-        row.setSpacing(16)
-        self.images_only = Switch("Images only")
-        self.images_only.setToolTip("Show only folders and the images SolarViewer opens: FITS files, CASA images and spectra")
-        self.images_only.setChecked(True)
-        self.images_only.toggled.connect(self._on_filter_switches)
-        row.addWidget(self.images_only)
-        self.show_hidden = Switch("Hidden files")
-        self.show_hidden.setToolTip("Show files and folders whose names start with a dot")
-        self.show_hidden.toggled.connect(self._on_filter_switches)
-        row.addWidget(self.show_hidden)
-        row.addStretch()
-        self.count_label = CountLabel()
-        row.addWidget(self.count_label)
-        layout.addWidget(strip)
-        self.list_column = column
-        return column
+    def _offer_forget(self, menu, path):
+        """(A right click on a recent folder of the server.)"""
+        menu.addAction("Remove from Recent", partial(self._forget_recent, path))
+        menu.addAction("Clear Recent", lambda: self._forget_recent())
 
-    def _build_footer(self):
-        footer = QFrame()
-        footer.setObjectName("CanvasBar")
-        footer.setFixedHeight(52)
-        self.footer_pages = QStackedLayout(footer)
-        self.footer_pages.setContentsMargins(0, 0, 0, 0)
+    def _forget_recent(self, folder=""):
+        self.server.forget_recent(folder)
+        self._show_places()
 
-        page = QWidget()
-        row = QHBoxLayout(page)
-        row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
-        row.setSpacing(SPACE_S)
-        key = "⌘L" if sys.platform == "darwin" else "Ctrl+L"
-        what = "Go into the folder to use, or select it" if self.pick == "folder" else (
-            "Select an image, or double-click a folder to open it"
-        )
-        self._hint = f"{what} · {key} to type a path"
-        self.hint_label = QLabel(self._hint)
-        self.hint_label.setObjectName("Meta")
-        row.addWidget(self.hint_label, 1)
-        self.cancel_button = QPushButton("Cancel")
-        self.cancel_button.setObjectName("GhostButton")
-        self.cancel_button.setAutoDefault(False)
-        self.cancel_button.clicked.connect(self.reject)
-        row.addWidget(self.cancel_button)
-        self.open_button = QPushButton("Open")
-        self.open_button.setObjectName("PrimaryButton")
-        self.open_button.setDefault(True)
-        self.open_button.clicked.connect(self._open_selected)
-        row.addWidget(self.open_button)
-        foot_buttons(self.cancel_button, self.open_button)
-        self.footer_pages.addWidget(page)
+    # -------------------------------------------------------------- what is chosen
+    def what_it_does(self, files, folder, holds):
+        if not self.on_server:
+            return super().what_it_does(files, folder, holds)
+        if self.pick == "folder":
+            able = not self._listing and not self._in_the_dark and all(file.kind == FOLDER for file in files)
+            path = files[0].path if files else self.folder
+            return "Use this folder", able, f"Uses {path}" if able else ""
+        verb, able, says = super().what_it_does(files, folder, holds)
+        chosen = files[0] if files else None
+        if self._in_the_dark:
+            return verb, False, ""
+        if chosen is not None and chosen.kind == OTHER:
+            says = "SolarViewer opens FITS files, CASA images and dynamic spectra"
+        elif chosen is not None and chosen.kind in OPENS:
+            if self.pick == "file":
+                return "Choose", able, ""
+            if not (chosen.here or self.connection.is_connected()):
+                return verb, False, f"It cannot be fetched: {self.server.host} is not connected"
+            says = ". ".join(filter(None, (self._to_fetch(chosen), says)))
+        elif able and holds is not None and holds.images:
+            here, several = self._copy_of(holds.first), holds.images > 1
+            if not (here or self.connection.is_connected()):
+                them = "They" if several else "It"
+                return verb, False, f"{them} cannot be fetched: {self.server.host} is not connected"
+            says = f"The first is {'' if here else 'fetched and '}shown" + ", the others as you go to them" * several
+        return verb, able, says
 
-        # While a file is fetched
-        page = QWidget()
-        row = QHBoxLayout(page)
-        row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
-        row.setSpacing(SPACE_S)
-        self.transfer = TransferLine()
-        row.addWidget(self.transfer, 1, Qt.AlignVCenter)
-        self.stop_button = QPushButton("Stop")
-        self.stop_button.setToolTip("Give up fetching this file")
-        self.stop_button.setAutoDefault(False)
-        self.stop_button.clicked.connect(self._stop_download)
-        row.addWidget(self.stop_button)
-        foot_buttons(self.stop_button)
-        self.footer_pages.addWidget(page)
-        return footer
+    @property
+    def _in_the_dark(self):
+        """Whether nothing is known of the folder, for want of a connection."""
+        return self._no_list and not self.model.files
 
-    def setVisible(self, visible):
-        if visible:
-            # GNOME on X11 would fasten the browser to the viewer: dragging
-            # it dragged the viewer
-            move_alone(self)
-        super().setVisible(visible)
-
-    def _name_server(self):
-        """The server's name on its button and on the title bar."""
-        button = self.remote_button
-        button.ensurePolished()
-        button.setText(button.fontMetrics().elidedText(self.connection.host, Qt.ElideMiddle, self.SERVER_ROOM))
-        button.setToolTip(f"The files on {self.connection.connection_info}")
-        self._update_title()
-
-    def _update_title(self):
-        what = {"folder": "Choose a folder", "file": "Choose an image"}.get(self.pick, "Open an image")
-        where = self.connection.host if self.source == "remote" else "this computer"
-        self.setWindowTitle(f"{what} on {where}")
-
-    # ------------------------------------------------------- where we are ----
-
-    def _folder(self):
-        return self.current_path if self.source == "remote" else self._local_path
-
-    def _set_folder(self, path):
-        if self.source == "remote":
-            self.current_path = path
-        else:
-            self._local_path = path
-
-    def _paths(self):
-        """posixpath on the server, os.path here."""
-        return posixpath if self.source == "remote" else os.path
-
-    def _source_key(self):
-        """Whose files are shown, for the places, recent folders and headers
-        kept: "local", or the server's host (and port, if not 22: a tunnel's)."""
-        if self.source == "local":
-            return "local"
-        port = self.connection.port
-        return f"remote-{self.connection.host}" + ("" if port in (22, None) else f"-{port}")
+    def _copy_of(self, path):
+        """The copy on this computer of the server's image ``path``, or ""."""
+        row = self.model.row_of(path)
+        return self.model.rows[row].here if row is not None else self.server.files.cached(path, ask=False) or ""
 
     @staticmethod
-    def _listing_key(connection, folder):
-        """Of the listing cache: the server (a host may serve as several),
-        and the folder there."""
-        return f"{connection.username}@{connection.host}:{connection.port}", folder
+    def _to_fetch(file):
+        if file.here:
+            return "Its copy is on this computer"
+        size = file.holds if file.kind == CASA else size_text(file.size)
+        return f"{size} to fetch, and to keep here until you clear the copies" if size else ""
 
-    @classmethod
-    def listed_lately(cls, connection, folder):
-        """The entries of the server's ``folder`` if it was listed less than
-        a minute ago, else None."""
-        entries, listed = cls._listing_cache.get(cls._listing_key(connection, folder), (None, 0.0))
-        return entries if time.time() - listed < cls._cache_ttl else None
+    def open_file(self, file):
+        if file.kind == FOLDER or self.pick != "folder":
+            super().open_file(file)
 
-    def _normalise(self, path):
-        if self.source == "local":
-            return os.path.normpath(os.path.abspath(os.path.expanduser(path)))
-        return posixpath.normpath("/" + path.lstrip("/"))
+    def go(self):
+        if self.pick != "folder":
+            super().go()
+        elif self.open_button.isEnabled():
+            self._take([file.path for file in self.files_chosen()] or [self.folder])
 
-    def _load_initial_directory(self):
-        """The folder last shown on this server (its home folder if that
-        is gone), else its home folder."""
-        if self.source != "remote":
-            return  # (this computer chosen before this ran)
-        last = RemoteFileBrowser._last_paths.get(server_name(self.connection))
-        if last:
-            self._navigate(last, remember=False, fallback=True)
-        elif self.connection.last_home:
-            self._navigate(self.connection.last_home, remember=False)
-        elif self.connection.is_connected():
-            self._fetch_home(remember=False)
+    def _enter(self, asked, found):
+        """The path typed is that of a file: one that does not open is only gone to."""
+        path = asked[1]
+        opens = self.pick != "folder" and (named_as_fits(path) or named_as_casa_image(path))
+        if self.on_server and found and not isinstance(found, Exception) and found != FOLDER and not opens:
+            self.go_to(posixpath.dirname(path), stand_on=path)
         else:
-            self._navigate("/", remember=False)
+            super()._enter(asked, found)
 
-    def _navigate(self, path, remember=True, select=None, fallback=False, typed=None):
-        """Show the folder ``path`` (of the server or of this computer, as
-        shown), with ``select`` selected once it is listed; ``fallback``:
-        the home folder instead if it cannot be listed. ``typed``: the path
-        was typed as that text, and if it cannot be listed the folder shown
-        now comes back, with the text to put right."""
-        self._home_wanted = None
-        path = self._normalise(path)
-        self._fallback_home = fallback
-        self._typed_entry = (typed, self._folder()) if typed and self._folder() else None
-        previous = self._folder()
-        if remember and previous and previous != path:
-            stack = self._back[self.source]
-            stack.append(previous)
-            del stack[:-50]
-        self._set_folder(path)
-        if self.source == "remote":
-            RemoteFileBrowser._last_paths[server_name(self.connection)] = path
+    def _take(self, paths):
+        path = paths[0]
+        if not self.on_server:
+            self.chosen = paths
+            self._leave(path, False)
+        elif self.pick:
+            self.server.remember(path if self.pick == "folder" else posixpath.dirname(path))
+            self.chosen = [path]
+            self.accept()
+            self.pathPicked.emit(path)
         else:
-            RemoteFileBrowser._last_local = path
-        self._select_after = select
-        self.path_bar.set_path(path, self._paths().split, self._paths().sep)
-        self.filter_edit.blockSignals(True)
-        self.filter_edit.clear()
-        self.filter_edit.blockSignals(False)
-        self.model.text = ""
-        self.model.set_entries([])  # (the last folder's files go at once)
-        self._on_selection_changed()
-        self._update_nav()
-        self._update_places()
-        self._refresh()
+            holds = self._inside.get(path)
+            first = holds.first if holds is not None and holds.images else path
+            self._fetch(first, self._copy_of(first))
 
-    def _on_path_entered(self, text):
-        """A path typed in the path bar (relative to the folder shown, or
-        from ~, or whole), or a folder offered there and clicked."""
-        text = text.strip()
-        if len(text) > 1 and text[0] == text[-1] and text[0] in "\"'":
-            text = text[1:-1].strip()  # (pasted with its quotes)
-        if not text:
-            self.path_bar.stop_editing()
+    def _leave(self, path, from_server):
+        """Close, then say what was chosen: opening it can take a while, and is seen
+        in the window behind this one."""
+        self.accept()
+        self.fileSelected.emit(path, from_server)
+
+    # ------------------------------------------------------------------- fetching
+    def _fetch(self, path, here=""):
+        """Open the server's image ``path``: its copy, if it is ``here``, or once it is."""
+        self._image = path
+        if here:
+            self._fetched(here)
             return
-        if self.source == "remote" and text.startswith("~") and not self.connection.last_home:
-            # (its home folder is not known yet: found first)
-            if self.connection.is_connected():
-                self._fetch_home(suffix=text[1:])
+        if not self.connection.is_connected():
+            self._look_at_connection()
             return
-        self._on_path_chosen(text, typed=text)
-
-    def _on_path_chosen(self, text, typed=None):
-        """A folder clicked in the path bar, or a path typed there (as
-        ``typed``): a FITS file's opens its folder with it selected."""
-        paths = self._paths()
-        text = text.strip()
-        if self.source == "remote" and text.startswith("~") and self.connection.last_home:
-            text = self.connection.last_home + text[1:]
-        if not paths.isabs(os.path.expanduser(text) if self.source == "local" else text):
-            text = paths.join(self._folder(), text)
-        path = self._normalise(text)
-        folder, name = paths.split(path)
-        if name and named_as_fits(name):
-            self._navigate(folder, select=path, typed=typed)
-            return
-        # Up to a folder above: the one come from, in it, selected
-        current, separator = self._folder(), paths.sep
-        child = None
-        prefix = path.rstrip(separator) + separator
-        if current != path and current.startswith(prefix):
-            child = prefix + current[len(prefix):].split(separator)[0]
-        self._navigate(path, select=child, typed=typed)
-
-    def _back_from_typed(self, typed, message):
-        """The path typed (``typed``: its text, the folder shown before)
-        could not be listed: that folder again, and the text back in the
-        path bar with why, to put right."""
-        text, previous = typed
-        failed = self._folder()
-        stack = self._back[self.source]
-        if stack and stack[-1] == previous:
-            stack.pop()
-        self._navigate(previous, remember=False)
-        self.path_bar.start_editing(text)
-        self.path_bar.show_note(f"Could not open {failed}: {message}")
-
-    def _update_nav(self):
-        folder = self._folder()
-        for button, able, tip, why_not in (
-            (self.back_button, bool(self._back[self.source]), "Back (Alt+Left)", "No folder to go back to yet"),
-            (
-                self.up_button, bool(folder) and self._paths().split(folder)[0] != folder,
-                "Up one level (Alt+Up)", "This is the topmost folder",
-            ),
-        ):
-            button.setEnabled(able)
-            button.setToolTip(tip if able else why_not)
-
-    def _go_back(self):
-        stack = self._back[self.source]
-        if stack:
-            self._navigate(stack.pop(), remember=False)
-
-    def _go_up(self):
-        folder = self._folder()
-        parent = self._paths().split(folder)[0]
-        if parent and parent != folder:
-            self._navigate(parent, select=folder)
-
-    def _go_home(self):
-        if self.source == "local":
-            self._navigate(os.path.expanduser("~"))
-        elif self.connection.last_home:
-            self._navigate(self.connection.last_home)
-        elif self.connection.is_connected():
-            self._fetch_home()
-
-    def _fetch_home(self, remember=True, suffix=""):
-        """Find the server's home folder and go there, or to ``suffix``
-        ("/data") in it (``remember``: with the folder shown kept for Back)."""
-        self._cancel_listing()
-        self._home_wanted = (remember, suffix)
-        self._show_waiting("Finding your home folder…")
-        if self._home_thread is not None:
-            return
-        thread = HomeThread(self.connection)
-        thread.result.connect(self._on_home)
-        self._home_thread = thread
+        # (it looks the file up first: the list may be old)
+        thread = DownloadThread(self.connection, self.cache, path)
+        thread.progress.connect(self.job.on_progress)
+        thread.phase.connect(self.job.on_phase)
+        thread.finished.connect(self._fetched)
+        thread.error.connect(self._not_fetched)
+        self._download = thread
+        self.banner.hide()
+        self._work_on(partial(self.job.fetch, posixpath.basename(path), self._stop_fetching))
         self._start(thread)
 
-    def _on_home(self, home):
-        if _deleted(self):
-            return
-        self._home_thread = None
-        wanted = self._home_wanted  # (None if another folder was asked for meanwhile)
-        if wanted is not None and self.source == "remote":
-            self._navigate(home + wanted[1], remember=wanted[0])
+    def _fetched(self, copy):
+        self._download = None
+        self.server.remember(posixpath.dirname(self._image))
+        self._leave(copy, True)
 
-    def _set_source(self, source, load_initial=False):
-        """Browse the server's files ("remote") or this computer's ("local");
-        ``load_initial``: a server just connected to, not the folder shown
-        before on another."""
-        self.remote_button.setChecked(source == "remote")
-        self.local_button.setChecked(source == "local")
-        if source == self.source:
-            return
-        self._cancel_listing()
-        self._auto_timer.stop()
-        self.source = source
-        self._update_title()
-        if source == "local":
-            start = self._local_path or RemoteFileBrowser._last_local
-            if not start or not os.path.isdir(start):
-                last = QSettings("SolarViewer", "SolarViewer").value("last_image_folder", "")
-                start = last if last and os.path.isdir(str(last)) else os.path.expanduser("~")
-            self._navigate(str(start), remember=False)
-        elif not load_initial:
-            self._navigate(self.current_path, remember=False)
+    def _not_fetched(self, reason):
+        self._download = None
+        self._rest()
+        if self.connection.is_connected():
+            name, why = posixpath.basename(self._image), reason.rstrip(".")
+            if why.startswith(self._image + " "):  # (its name stands before it)
+                why = "it" + why[len(self._image):]
+            again = "Try again", partial(self._fetch, self._image)
+            self.banner.say(f"{name} could not be fetched: {why}.", "error", again)
         else:
-            self.current_path = "/"
-            self._load_initial_directory()
+            self._look_at_connection()
 
-    def _focus_filter(self):
-        self.filter_edit.setFocus(Qt.ShortcutFocusReason)
-        self.filter_edit.selectAll()
-
-    def eventFilter(self, watched, event):
-        from PyQt5.QtCore import QEvent
-
-        if watched is self.filter_edit and event.type() == QEvent.KeyPress:
-            if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Down):
-                # Into the list, at its first match
-                if self.model.rowCount():
-                    self.view.setFocus()
-                    if not self.view.selectionModel().selectedRows():
-                        self.view.setCurrentIndex(self.model.index(0, 0))
-                return True
-            if event.key() == Qt.Key_Escape and self.filter_edit.text():
-                self.filter_edit.clear()
-                return True  # (not closing the dialog)
-        return super().eventFilter(watched, event)
-
-    # ----------------------------------------------------------- listing ----
-
-    def _start(self, thread):
-        """Start ``thread``, kept alive until it ends (closing the dialog
-        does not wait for it)."""
-        RemoteFileBrowser._running.add(thread)
-        base_finished(thread).connect(lambda t=thread: RemoteFileBrowser._running.discard(t))
-        self._mine = [t for t in self._mine if t.isRunning()] + [thread]
-        thread.start()
-
-    def _cancel_listing(self):
-        thread = self._list_thread
-        self._list_thread = None
-        self._list_token += 1
-        self._end_waiting()
-        if thread is not None and thread.isRunning():
+    def _stop_fetching(self):
+        """What came of it is deleted."""
+        thread, self._download = self._download, None
+        if thread is not None:
             _silence(thread)
             thread.cancel()
+            self._rest()
 
-    def _show_waiting(self, text):
-        """``text`` with a spinner until the list has its answer: over the
-        empty list, or beside the count if the last listing stays shown."""
-        self._waiting = (text, time.monotonic())
-        self._update_waiting()
-        self._wait_timer.start()
+    def _work_on(self, begin):
+        """The foot says how far some work is, which ``begin`` has it say; the rest of the
+        window is held still."""
+        self._hold(True)
+        self.will.hide()
+        self.job.show()
+        begin()
+        self.job.stop_button.setFocus()
 
-    def _update_waiting(self):
-        text = waited(*self._waiting)
-        if self.model.rowCount():
-            self.view.hide_busy()
-            self.count_label.start(text)
+    def _rest(self):
+        """The work is over."""
+        self.job.end()
+        self.job.hide()
+        self.will.show()
+        self._hold(False)
+        self.view.setFocus(Qt.OtherFocusReason)
+        self._settle()
+
+    def _hold(self, held):
+        for part in (self.head, self.columns, *self.shortcuts):
+            part.setEnabled(not held)
+        for button in (self.cancel_button, self.open_button):
+            button.setVisible(not held)
+
+    def _start(self, thread):
+        """Start ``thread``, kept until it is over: closing the window does not wait for it."""
+        self._running.add(thread)
+        base_finished(thread).connect(partial(self._running.discard, thread))
+        thread.start()
+
+    # ------------------------------------------------------------- the connection
+    def _list(self, *which, **chosen):
+        self._since = time.monotonic()
+        self.waiting.setText("Listing the files…")
+        super()._list(*which, **chosen)
+
+    def _look_around(self):
+        """Each second: for how long the folder is waited for, and whether the server is there."""
+        if self._listing and not self._slow.isActive():
+            self.waiting.setText(waited("Listing the files…", self._since))
+            self._say_it_goes_on()
+        self._look_at_connection()
+
+    def _could_not_list(self, error):
+        """(What was listed before stays, for want of a connection: it is still there.)"""
+        self._no_list = self.on_server and not self.connection.is_connected()
+        if self._no_list:
+            self._said_away = None  # (said once more, to somebody who has asked once more)
+            self._look_at_connection()
         else:
-            self.count_label.stop()
-            self.view.show_busy(text)
+            super()._could_not_list(error)
 
-    def _end_waiting(self):
-        self._waiting = None
-        self.view.hide_busy()
-        self.count_label.stop()
-
-    def _tick(self):
-        """Each second while something waits: for how long it has."""
-        if self._waiting is not None:
-            self._update_waiting()
-        if self._reconnect_thread is not None:
-            self._update_connection()
-        if self._waiting is None and self._reconnect_thread is None:
-            self._wait_timer.stop()
-
-    def _refresh(self, force: bool = False):
-        """List the folder shown (a server's from the listing cache, unless
-        ``force``d or older than a minute)."""
-        if self._home_wanted is not None:
-            return  # (the home folder is about to replace this one)
-        self._cancel_listing()
-        token = self._list_token
-        folder = self._folder()
-        if self.source == "remote":
-            if not self.connection.is_connected():
-                self._listing_failed(token, "", disconnected=True)
-                return
-            listed = None if force else self.listed_lately(self.connection, folder)
-            if listed is not None:
-                self._listed(token, listed, fresh=False)
-                return
-            thread = ListDirectoryThread(self.connection, folder)
+    def _look_at_connection(self):
+        """The server may have gone, or have come back (the main window connects again, too)."""
+        if not self.on_server or self._listing or self._reconnect is not None or self._download is not None:
+            return
+        if self.connection.is_connected():
+            if self._no_list:
+                self._no_list = False
+                self.list_again()
+            if self._said_away is not None:
+                self._said_away = None
+                self.banner.hide()
+                self._inside.clear()  # (what could not be looked into meanwhile)
+                self._settle()
+            return
+        host, refused = self.server.host, self.connection.login_refused is not None
+        what = f"{host} did not accept the sign-in" if refused else f"The connection to {host} is lost"
+        if refused and not self.can_switch_server:
+            why, verb = "Close this window and connect again.", ""
         else:
-            thread = LocalListThread(folder)
-        thread.finished.connect(
-            lambda entries: self._listed(token, entries, partial=getattr(thread, "partial", False))
-        )
-        thread.error.connect(lambda message: self._listing_failed(token, message))
-        self._list_thread = thread
+            why, verb = self._why_away(), "Sign in again…" if refused else "Connect again"
+        said = what, why, verb, self._in_the_dark
+        if said == self._said_away:  # (once: the banner can be closed)
+            return
+        self._said_away = said
+        self.banner.hide()
+        if self._in_the_dark:
+            self.away.what.setText(what)
+            self.away.why.setText(why)
+            self.away.button.setText(verb)
+            self.away.button.setVisible(bool(verb))
+            self._say_in_list(self.away)
+        else:
+            text = f"{what}." if refused and verb else f"{what}. {why}"  # (the window to sign in with says why)
+            self.banner.say(text, "warning", (verb, self._connect_again) if verb else None)
+        self._settle()
+
+    def _why_away(self):
+        error = self.connection.login_refused or self.connection.last_error
+        if not error:
+            return "The server stopped answering."
+        from .connection_parts import in_short
+
+        return in_short(error, self.connection.connect_params, self.connection.timeout).rstrip(".") + "."
+
+    def _connect_again(self):
+        """(A sign-in that the server refused is not repeated as it was: it is asked for.)"""
+        if self.connection.login_refused is not None:
+            self._to_another_server(sign_in_again=True)
+            return
+        self._reconnect = thread = ReconnectThread(self.connection)
+        thread.done.connect(self._connected_again)
+        self._work_on(lambda: self.job.start(f"Connecting to {self.server.host} again…", self._stop_connecting))
         self._start(thread)
-        self._show_waiting("Listing this folder…")
 
-    def _listed(self, token, entries, fresh=True, partial=False):
-        if _deleted(self) or token != self._list_token:
-            return
-        self._list_thread = None
-        self._end_waiting()
-        self._typed_entry = None
-        self._list_failed = self._list_away = False
-        self._list_partial = partial
-        self._fallback_home = False
-        folder = self._folder()
-        paths = self._paths()
-        if fresh and not partial and self.source == "remote":
-            key = self._listing_key(self.connection, folder)
-            RemoteFileBrowser._listing_cache[key] = (entries, time.time())
-        # Inside a CASA image (its path typed): show it in its folder instead
-        parent, name = paths.split(folder)
-        if named_as_casa_image(name) and parent != folder and any(
-            e.name == "table.info" and not e.is_dir for e in entries
-        ):
-            stack = self._back[self.source]
-            if stack and stack[-1] == parent:
-                stack.pop()
-            self._navigate(parent, remember=False, select=folder)
-            return
-        selected = self._select_after or self._selected_path()
-        self._select_after = None
-        known = {}
-        for entry in entries:
-            kind = RemoteFileBrowser._kinds.get(self._header_key(entry))
-            if kind is not None:
-                known[entry.path] = kind
-        self.model.set_entries(entries, self._cached_paths(entries), known)
-        self._reselect(selected)
-        self._update_counts()
-        if self._connected_seen != self._is_connected():
-            self._update_connection()
+    def _connected_again(self, ok):
+        self._reconnect = None
+        self._rest()
+        self._said_away = None if not ok else self._said_away  # (it is said why not, though that was said before)
+        self._look_at_connection()
 
-    def _listing_failed(self, token, message, disconnected=False):
-        if _deleted(self) or token != self._list_token:
-            return
-        self._list_thread = None
-        self._end_waiting()
-        typed, self._typed_entry = self._typed_entry, None
-        if typed is not None and not disconnected and (self.source == "local" or self.connection.is_connected()):
-            self._back_from_typed(typed, message)
-            return
-        if self._fallback_home and not disconnected and self.connection.is_connected():
-            # (the folder remembered is gone, or not this server's)
-            self._fallback_home = False
-            home = self.connection.last_home
-            if home and home != self._folder():
-                self._navigate(home, remember=False)
-            else:
-                self._fetch_home(remember=False)
-            return
-        self._list_failed = True
-        self._list_away = self.source == "remote" and (disconnected or not self.connection.is_connected())
-        self.model.set_entries([])
-        self._reselect(None)
-        self.count_label.setText("")
-        self.count_label.setToolTip("")
-        self.view.set_empty_text(f"Could not open this folder: {message}")
-        self._update_connection()  # (says it otherwise if there is none)
-
-    def _cached_paths(self, entries):
-        """The server files (and CASA images) with a copy in the cache."""
-        if self.source != "remote":
-            return set()
-        host = server_name(self.connection)
-        return {
-            e.path for e in entries
-            if (not e.is_dir or named_as_casa_image(e.name) or e.table_type == "Image")
-            and self.cache.get_cached_path(host, e.path, e.mtime, e.size)
-        }
-
-    def _on_filter(self, text):
-        selected = self._selected_path()
-        self.model.text = text.strip()
-        self.model.refilter()
-        self._reselect(selected)
-        self._update_counts()
-
-    def _on_filter_switches(self):
-        selected = self._selected_path()
-        self.model.images_only = self.images_only.isChecked()
-        self.model.show_hidden = self.show_hidden.isChecked()
-        self.model.refilter()
-        self._reselect(selected)
-        self._update_counts()
-
-    def _on_sorted(self, column, order):
-        RemoteFileBrowser._order = (column, order)
-
-    def _update_counts(self):
-        if self._waiting is not None:
-            self._update_waiting()  # (the filter may have emptied or filled the list)
-            return
-        if self._list_failed:
-            return
-        counts = self.model.counts()
-        text = count_text(counts, bool(self.model.text))
-        if self._list_partial:
-            text += " · server too slow for sizes and CASA types"
-        self.count_label.setText(text)
-        left_out = left_out_text(counts)
-        self.count_label.setToolTip(f"{text}\n{left_out}" if left_out else text)
-        if self.model.rowCount():
-            self.view.set_empty_text("")
-        elif self.model.text:
-            self.view.set_empty_text(f"Nothing in this folder matches “{self.model.text}”.")
-        elif left_out:
-            self.view.set_empty_text(f"No images here. {left_out}")
-        else:
-            self.view.set_empty_text("This folder is empty.")
-
-    # --------------------------------------------------------- selection ----
-
-    def _selected(self):
-        """(entry, kind) of the selected row, or (None, None)."""
-        rows = self.view.selectionModel().selectedRows()
-        if not rows:
-            return None, None
-        return rows[0].data(ENTRY_ROLE), rows[0].data(KIND_ROLE)
-
-    def _selected_path(self):
-        entry, _kind = self._selected()
-        return entry.path if entry is not None else None
-
-    def _reselect(self, path):
-        row = self.model.row_of(path) if path else None
-        if row is not None:
-            index = self.model.index(row, 0)
-            self.view.setCurrentIndex(index)
-            self.view.scrollTo(index)
-        else:
-            self.view.clearSelection()
-        # (a model reset clears the selection without saying so)
-        self._on_selection_changed()
-
-    def _on_selection_changed(self):
-        entry, kind = self._selected()
-        self._auto_timer.stop()
-        self._refresh_details()
-        self._update_open_button()
-        if (
-            entry is not None
-            and kind in (FITS, SPECTRUM)
-            and self.details.auto_switch.isChecked()
-            and self._header_key(entry) not in RemoteFileBrowser._headers
-            and self._reading != self._header_key(entry)
-        ):
-            self._auto_timer.start(300)
-
-    def _openable(self, kind):
-        if self.casa_mode is True:
-            return kind == CASA
-        if self.casa_mode is False:
-            return kind in (FITS, SPECTRUM)
-        return kind in IMAGES
-
-    def _update_open_button(self):
-        entry, kind = self._selected()
-        hint = self._hint
-        metrics = self.open_button.fontMetrics()
-
-        def named(text, name):
-            # (the button stays a button's width; the whole name is in Selected)
-            return text.format(no_key(elide_name(name, metrics, 220)))
-
-        if self.pick == "folder":
-            if entry is not None and kind in FOLDERS:
-                text, enabled = named("Use folder “{}”", entry.name), True
-            else:
-                text, enabled = "Use this folder", not self._list_failed
-        elif entry is None:
-            text, enabled = "Choose" if self.pick == "file" else "Open", False
-        elif kind in FOLDERS:
-            text, enabled = named("Open folder “{}”", entry.name), True
-        elif self._openable(kind):
-            text, enabled = named("Choose {}" if self.pick == "file" else "Open {}", entry.name), True
-        else:
-            text, enabled = "Open", False
-            hint = (
-                "Only FITS files, CASA images and spectra open here"
-                if self.casa_mode is None
-                else ("Only CASA images open here" if self.casa_mode else "Only FITS files open here")
-            )
-        self.open_button.setText(text)
-        self.open_button.setEnabled(enabled and self._clear_thread is None)
-        if enabled:
-            tip = entry.path if entry is not None else self._folder()
-        elif self.pick == "folder":
-            tip = "This folder could not be opened"
-        else:
-            tip = "Select an image first" if entry is None else hint
-        self.open_button.setToolTip(as_typed(tip))
-        self.hint_label.setText(hint)
-
-    # ----------------------------------------------------------- details ----
-
-    def _header_key(self, entry):
-        return (self._source_key(), entry.path, entry.mtime, entry.size)
-
-    def _refresh_details(self):
-        entry, kind = self._selected()
-        if entry is None:
-            self.details.show_nothing()
-            return
-        cached = None
-        if self.source == "remote" and (not entry.is_dir or kind == CASA):
-            cached = self.model.is_cached(entry.path)
-        self.details.show_entry(entry, kind, cached, self._paths().dirname(entry.path))
-        if kind not in (FITS, SPECTRUM):
-            self.details.show_header("hidden")
-            return
-        key = self._header_key(entry)
-        text = RemoteFileBrowser._headers.get(key)
-        if text is not None:
-            try:
-                self.details.show_header("read", header_rows(text))
-            except Exception as e:
-                self.details.show_header("failed", error=str(e))
-        elif self._reading == key:
-            self.details.show_header("reading")
-        elif key in self._header_errors:
-            self.details.show_header("failed", error=self._header_errors[key])
-        else:
-            self.details.show_header("unread")
-
-    def _read_header(self):
-        """Read the selected FITS file's header (only its first blocks)."""
-        entry, kind = self._selected()
-        if entry is None or kind not in (FITS, SPECTRUM):
-            return
-        key = self._header_key(entry)
-        if key in RemoteFileBrowser._headers or self._reading == key:
-            self._refresh_details()
-            return
-        if self.source == "remote" and not self.connection.is_connected():
-            self._header_errors[key] = "not connected"
-            self._refresh_details()
-            return
-        self._header_errors.pop(key, None)
-        self._reading = key
-        thread = HeaderThread(entry.path, self.connection if self.source == "remote" else None)
-        thread.done.connect(lambda text: self._header_read(key, text))
-        thread.failed.connect(lambda error: self._header_failed(key, error))
-        self._start(thread)
-        self._refresh_details()
-
-    def _header_read(self, key, text):
-        if _deleted(self):
-            return
-        RemoteFileBrowser._headers[key] = text
-        if self._reading == key:
-            self._reading = None
-        try:
-            kind = header_kind(text)
-        except Exception:
-            kind = None
-        path = key[1]
-        row = self.model.row_of(path) if key[0] == self._source_key() else None
-        if kind is not None:
-            RemoteFileBrowser._kinds[key] = kind
-            if row is not None and self.model.index(row, 0).data(KIND_ROLE) != kind:
-                selected = self._selected_path()
-                self.model.set_kind(path, kind)
-                self._reselect(selected)
-                self._update_counts()
-                return
-        self._refresh_details()
-
-    def _header_failed(self, key, error):
-        if _deleted(self):
-            return
-        self._header_errors[key] = error
-        if self._reading == key:
-            self._reading = None
-        self._refresh_details()
-
-    def _show_full_header(self):
-        entry, _kind = self._selected()
-        text = RemoteFileBrowser._headers.get(self._header_key(entry)) if entry is not None else None
-        if text is not None:
-            HeaderDialog(entry.name, text, self).exec_()
-
-    def _on_auto_toggled(self, on):
-        QSettings("SolarViewer", "SolarViewer").setValue("remote_browser/auto_header", bool(on))
-        self._on_selection_changed()
-
-    # -------------------------------------------------- places and recent ----
-
-    def _stored_places_width(self):
-        """The places column's width as last dragged (its usual one if never)."""
-        try:
-            width = int(QSettings("SolarViewer", "SolarViewer").value("remote_browser/places_width", 0))
-        except (TypeError, ValueError):
-            width = 0
-        return width if width > 0 else PlacesPanel.WIDTH
-
-    def _set_places_width(self, width):
-        low, high = PlacesPanel.LIMITS
-        width = min(max(int(width), low), high)
-        total = max(self.columns.width(), self.width())
-        self.columns.setSizes([width, max(1, total - width - self.columns.handleWidth())])
-
-    def _keep_places_width(self):
-        QSettings("SolarViewer", "SolarViewer").setValue("remote_browser/places_width", self.columns.sizes()[0])
-
-    def _reset_places_width(self):
-        self._set_places_width(PlacesPanel.WIDTH)
-        self._keep_places_width()
-
-    def _stored(self, kind):
-        value = QSettings("SolarViewer", "SolarViewer").value(f"remote_browser/{kind}/{self._source_key()}", [])
-        if isinstance(value, str):  # (a list of one comes back as a string)
-            value = [value]
-        return [str(path) for path in value or []]
-
-    def _store(self, kind, paths):
-        QSettings("SolarViewer", "SolarViewer").setValue(f"remote_browser/{kind}/{self._source_key()}", paths)
-
-    def _update_places(self):
-        if self.source == "local":
-            home = os.path.expanduser("~")
-        else:
-            home = self.connection.last_home or "~"  # (found when clicked)
-        folder = self._folder()
-        self.places.set_places(home, self._stored("places"), folder)
-        self.places.set_recent(self._stored("recent"), folder)
-
-    def _on_place(self, path):
-        if path == "~":
-            self._go_home()
-        else:
-            self._navigate(path)
-
-    def _toggle_pin(self, path):
-        pinned = self._stored("places")
-        self._store("places", [p for p in pinned if p != path] if path in pinned else pinned + [path])
-        self._update_places()
-
-    def _forget_recent(self, folder=None):
-        """Take ``folder`` out of the recent folders (all of them if None).
-        Only the list changes: nothing is done to the folder."""
-        self._store("recent", [p for p in self._stored("recent") if p != folder] if folder else [])
-        self._update_places()
-
-    def _remember_recent(self, folder):
-        recent = [folder] + [p for p in self._stored("recent") if p != folder]
-        self._store("recent", recent[: self.RECENT])
-
-    def _list_menu(self, position):
-        index = self.view.indexAt(position)
-        menu = QMenu(self)
-        clipboard = QApplication.clipboard()
-        if index.isValid():
-            entry, kind = index.data(ENTRY_ROLE), index.data(KIND_ROLE)
-            if kind in FOLDERS:
-                menu.addAction("Open", lambda: self._navigate(entry.path))
-                pinned = entry.path in self._stored("places")
-                menu.addAction(
-                    "Unpin from Places" if pinned else "Pin to Places",
-                    lambda: self._toggle_pin(entry.path),
-                )
-            elif self._openable(kind) and self.pick != "folder":
-                menu.addAction(
-                    "Choose" if self.pick == "file" else "Open", lambda: self._open_entry(entry, kind)
-                )
-            if kind in (FITS, SPECTRUM):
-                menu.addAction("Read header", self._read_header)
-            menu.addAction("Copy path", lambda: clipboard.setText(entry.path))
-        else:
-            folder = self._folder()
-            pinned = folder in self._stored("places")
-            menu.addAction(
-                "Unpin this folder" if pinned else "Pin this folder to Places",
-                lambda: self._toggle_pin(folder),
-            )
-            menu.addAction("Copy path", lambda: clipboard.setText(folder))
-        menu.exec_(self.view.viewport().mapToGlobal(position))
-
-    # ------------------------------------------------- connection, cache ----
-
-    def _is_connected(self):
-        return self.connection.is_connected()
-
-    def _update_connection(self):
-        """The places column, and a list empty for want of a connection,
-        follow the connection."""
-        connection = self.connection
-        server, host = connection.connection_info, connection.host
-        self._connected_seen = connection.is_connected()
-        if self._reconnect_thread is not None:
-            self.places.show_reconnecting(waited("Reconnecting…", self._reconnect_since), server)
-            away = f"Connecting to {host} again…"
-        elif self._connected_seen:
-            detail = connection.username or ""
-            if connection.port not in (22, None):
-                detail += f"{' · ' * bool(detail)}port {connection.port}"
-            self.places.show_connected(host, detail, self.can_switch_server)
-            return
-        else:
-            refused = connection.login_refused is not None
-            error = connection.login_refused or connection.last_error
-            if error:
-                from .connection_dialog import _short_reason
-
-                reason = _short_reason(error, connection.connect_params, connection.timeout)
-            else:
-                reason = "The server stopped answering."
-            self.places.show_disconnected(
-                reason, server, self.can_switch_server, sign_in=refused and self.can_switch_server
-            )
-            if not refused:
-                away = "Not connected. Reconnect (on the left) to see the server's files."
-            elif self.can_switch_server:
-                away = f"Not signed in to {host}. Sign in again (on the left) to see its files."
-            else:
-                away = f"Not signed in to {host}. Close this window and connect again."
-        if self._list_away and self.source == "remote":
-            self.view.set_empty_text(away)
-
-    def _poll_connection(self):
-        connected = self.connection.is_connected()
-        if connected == self._connected_seen:
-            return
-        self._update_connection()
-        if connected and self.source == "remote" and self._list_failed:
-            self._refresh(force=True)
-
-    def _reconnect(self):
-        """Connect again; while that goes on, stop it. (A login the server
-        refused is not repeated as it was: the user is asked to sign in.)"""
-        thread = self._reconnect_thread
+    def _stop_connecting(self):
+        thread, self._reconnect = self._reconnect, None
         if thread is not None:
             _silence(thread)
             thread.abort()
-            self._reconnect_thread = None
-            self.connection.last_error = "Cancelled"
-            self._update_connection()
-            return
-        if self.connection.login_refused is not None and self.can_switch_server:
-            self._switch_server(sign_in_again=True)
-            return
-        thread = ReconnectThread(self.connection)
-        thread.done.connect(self._reconnected)
-        self._reconnect_thread = thread
-        self._reconnect_since = time.monotonic()
-        self._start(thread)
-        self._update_connection()
-        self._wait_timer.start()
+            self.connection.last_error = "Connecting to it was stopped"
+            self._rest()
+            self._said_away = None
+            self._look_at_connection()
 
-    def _reconnected(self, ok):
-        if _deleted(self):
-            return
-        self._reconnect_thread = None
-        self._update_connection()
-        if ok and self.source == "remote":
-            self._refresh(force=True)
-
-    def _switch_server(self, sign_in_again=False):
-        """Connect to another server, or to this one that refused the login,
-        and browse it (the main window takes the new connection:
-        serverChanged)."""
+    def _to_another_server(self, sign_in_again=False):
+        """Connect to another server, or to this one that refused the sign-in, and show
+        the files there. The main window takes the connection too (serverChanged)."""
         from .connection_dialog import ConnectionDialog
 
         made = []
@@ -1780,303 +557,97 @@ class RemoteFileBrowser(QDialog):
         dialog.exec_()
         if not made or made[0] is self.connection:
             return
-        self._cancel_listing()
-        self._auto_timer.stop()
-        if self._home_thread is not None:  # (it answers for the last server)
-            _silence(self._home_thread)
-            self._home_thread = None
-        self._home_wanted = None
+        for purpose in list(self._asked):
+            self._forget(purpose)
+        self.server.close()
+        self._left_at.pop(self.server, None)
         self.connection = made[0]
-        self._back["remote"] = []
+        self.server = ServerDisk(self.connection, self.cache)
         self.serverChanged.emit(self.connection)
-        self._name_server()
-        self._update_connection()
-        if self.source != "remote":
-            self._set_source("remote", load_initial=True)
-            return
-        self.current_path = "/"
-        self._load_initial_directory()
+        self._show_disk(self.server)
+        self._measure_copies()
 
-    def _update_cache(self):
-        """Measure the cache, in a thread: each copy is looked at, which a
-        large cache or a slow disk makes slow."""
-        self.places.show_cache_work("Cache · measuring…")
-        thread = CallThread(self.cache.get_cache_size)
-        thread.done.connect(self._on_cache_measured)
-        thread.failed.connect(lambda _error: self._on_cache_measured((0, 0)))
-        self._start(thread)
+    # ----------------------------------------------------------------- the copies
+    def _measure_copies(self):
+        """(On a thread: each copy is looked at.)"""
+        if self.pick is None:
+            self.copies.text.setText("…")
+            self.copies.clear_link.hide()
+            self._ask("copies", None, self.cache.get_cache_size, self._measured)
 
-    def _on_cache_measured(self, measured):
-        if _deleted(self):
-            return
-        self._cache_size = measured
-        self.places.set_cache(*measured)
+    def _measured(self, _key, size):
+        self._size = (0, 0) if isinstance(size, Exception) else size
+        self.copies.say(*self._size)
 
-    def _clear_cache(self):
-        size, count = self._cache_size
-        if not count or self._clear_thread is not None:
-            return
-        # (the images on screen are read again from their copies)
-        keep = self.cache.in_use()
-        copies = "The copy of 1 file" if count == 1 else f"The copies of {count:,} files"
+    def _clear_copies(self):
+        size, count = self._size
+        keep = self.cache.in_use()  # (the images on screen are read again from their copies)
+        those = "The copy of 1 file" if count == 1 else f"The copies of {count:,} files"
         text = (
-            f"{copies} fetched from servers ({size_text(size)}) {'is' if count == 1 else 'are'} deleted, "
-            "and fetched again when next opened."
-        )
+            f"{those} from servers ({size_text(size)}) {'is' if count == 1 else 'are'} deleted from this computer. "
+            "The files on the servers stay as they are, and are fetched again when they are next opened.")
         if keep:
-            text += " That of the image on screen stays." if len(keep) == 1 else (
-                f" Those of the {len(keep)} images on screen stay."
-            )
-        if not ask(self, "Clear the cache?", text, "Clear"):
+            text += (
+                " That of the image on screen stays." if len(keep) == 1
+                else f" Those of the {len(keep)} images on screen stay.")
+        if not ask(self, "Clear the copies?", text, "Clear"):
             return
-        # Nothing is opened meanwhile: the copies are going
-        self.places.show_cache_work("Clearing the cache…")
-        thread = CallThread(self.cache.clear_cache, keep)
-        thread.done.connect(lambda _result: self._on_cache_cleared())
-        thread.failed.connect(self._on_cache_cleared)
-        self._clear_thread = thread
-        self._hold(True)
-        self.open_button.setEnabled(False)
-        self._start(thread)
+        self._work_on(lambda: self.job.start("Clearing the copies…"))  # (nothing is opened meanwhile: they are going)
+        self._ask("copies", None, partial(self.cache.clear_cache, keep), self._cleared)
 
-    def _on_cache_cleared(self, error=None):
-        if _deleted(self):
-            return
-        self._clear_thread = None
-        self._hold(False)
-        self.model.set_cached(self._cached_paths(self.model.entries()))
-        self._update_cache()
-        self._refresh_details()
-        self._update_open_button()
-        if error:
-            show_warning(self, "Could not clear the cache", error)
+    def _cleared(self, _key, answer):
+        self._rest()
+        for file in self.model.files:
+            file.here = file.here and self.server.copy_of(file)
+        self.view.viewport().update()
+        if isinstance(answer, Exception):
+            self.banner.say(f"The copies could not be cleared: {answer}", "error")
+        self._measure_copies()
 
-    # ----------------------------------------------------------- opening ----
+    # ------------------------------------------------------------------- threads
+    def _ask(self, purpose, key, question, slot):
+        """As the window's own, but what is asked of the server is ended when it is no
+        longer wanted, not only forgotten."""
+        asked = Question()
+        super()._ask(purpose, key, partial(asked.answer, question), slot)
+        if purpose in self._asked:
+            self._asked[purpose].question = asked
 
-    def _open_index(self, index):
-        if index.isValid():
-            self._open_entry(index.data(ENTRY_ROLE), index.data(KIND_ROLE))
+    def _forget(self, purpose):
+        before = self._asked.get(purpose)
+        super()._forget(purpose)
+        if before is not None and hasattr(before, "question"):
+            before.question.stop()
 
-    def _open_selected(self):
-        entry, kind = self._selected()
-        if self.pick == "folder":
-            folder = entry.path if entry is not None and kind in FOLDERS else self._folder()
-            if not self._list_failed or folder != self._folder():
-                self._pick(folder, folder)
-            return
-        if entry is not None:
-            self._open_entry(entry, kind)
-
-    def _open_entry(self, entry, kind):
-        """Open a folder (go into it) or an image (fetched first if it is
-        the server's), or pick it."""
-        if kind in FOLDERS:
-            self._navigate(entry.path)
-            return
-        if self.pick == "folder" or not self._openable(kind):
-            return
-        folder = self._paths().dirname(entry.path)
-        if self.pick == "file":
-            self._pick(entry.path, folder)
-            return
-        self._remember_recent(folder)
-        if self.source == "local":
-            self._deliver(entry.path, False)
-            return
-        self._download_and_open(entry)
-
-    def _deliver(self, local_path, is_remote):
-        """Close, then say what was chosen: opening it can take a while,
-        and its feedback is in the window behind this dialog."""
-        self.accept()
-        self.fileSelected.emit(local_path, is_remote)
-
-    def _pick(self, path, folder):
-        self._remember_recent(folder)
-        self.pathPicked.emit(path)
-        self.accept()
-
-    def _download_and_open(self, entry: RemoteFileInfo):
-        """Fetch ``entry`` into the cache (unless a current copy is there),
-        then say so and close."""
-        host = server_name(self.connection)
-        self.current_path = posixpath.dirname(entry.path) or "/"
-        copy = self.cache.get_cached_path(host, entry.path, entry.mtime, entry.size)
-        if copy is not None:
-            self._deliver(str(copy), True)
-            return
-        if not self.connection.is_connected():
-            self._update_connection()
-            show_warning(
-                self, "Not connected",
-                f"The connection to {self.connection.host} was lost. Connect again (on the left), then open the image.",
-            )
-            return
-        # (It looks the file up first: the listing may be old, or have come
-        # over SFTP, without the date of a CASA image)
-        thread = DownloadThread(self.connection, self.cache, entry.path)
-        thread.progress.connect(self.transfer.on_progress)
-        thread.phase.connect(self.transfer.on_phase)
-        thread.finished.connect(self._on_download_finished)
-        thread.error.connect(self._on_download_error)
-        # Kept from the garbage collector until it ends, whatever becomes of this
-        RemoteFileBrowser._active_downloads.append(thread)
-        base_finished(thread).connect(lambda t=thread: RemoteFileBrowser._remove_active_thread(t))
-        self._download_thread = thread
-        self._download_entry = entry
-        self._set_downloading(True)
-        thread.start()
-
-    def _hold(self, held):
-        """Hold the dialog still (not its footer)."""
-        for widget in (self.toolbar, self.places, self.list_column, self.details):
-            widget.setEnabled(not held)
-
-    def _set_downloading(self, downloading):
-        """The footer's progress and Stop while a file is fetched, with the
-        rest of the dialog held still."""
-        self.footer_pages.setCurrentIndex(1 if downloading else 0)
-        self._hold(downloading)
-        if downloading:
-            self.transfer.start(self._download_entry.name)
-            self.stop_button.setFocus()
-        else:
-            self.transfer.stop()
-            self.view.setFocus()
-
-    def _on_download_finished(self, local_path: str):
-        """The copy is there: say so and close."""
-        if _deleted(self):
-            return
-        self._download_thread = None
-        self._deliver(local_path, True)
-
-    def _on_download_error(self, error_msg: str):
-        if _deleted(self):
-            return
-        self._download_thread = None
-        self._set_downloading(False)
-        self._update_connection()
-        show_warning(self, f"Could not fetch {self._download_entry.name}", error_msg)
-
-    def _stop_download(self):
-        """Stop fetching (what was fetched so far is deleted)."""
-        thread = self._download_thread
-        if thread is None:
-            return
-        self._download_thread = None
-        _silence(thread)
-        thread.cancel()
-        self._set_downloading(False)
-
-    # ---------------------------------------------------------- the path ----
-
-    def _typed_parts(self, text):
-        """Of the path typed so far: the text before the folder being typed,
-        the folder that one is in, and what is typed of its name. The path
-        may be whole, from ~, or relative to the folder shown. None if that
-        folder cannot be told (a server's ~ before its home folder is known)."""
-        paths = self._paths()
-        separators = "/" if self.source == "remote" else os.sep + (os.altsep or "")
-        cut = max(text.rfind(separator) for separator in separators) + 1
-        head, partial = text[:cut], text[cut:]
-        folder = head
-        if self.source == "local":
-            folder = os.path.expanduser(folder)
-        elif folder.startswith("~"):
-            if not self.connection.last_home:
-                return None
-            folder = self.connection.last_home + folder[1:]
-        if not paths.isabs(folder):
-            folder = paths.join(self._folder(), folder)
-        return head, self._normalise(folder), partial
-
-    def _complete(self):
-        """Offer the folders that complete the path typed."""
-        bar = self.path_bar
-        if not bar.editing:
-            return
-        text = bar.typed()
-        parts = self._typed_parts(text)
-        if parts is None:
-            bar.set_suggestions(text, "", [])
-            return
-        head, folder, partial = parts
-
-        def show(found):
-            self._show_completions(text, head, found)
-
-        if self.source == "local":
-            self._run_completion(CallThread(_local_completions, folder, partial), show)
-            return
-        listed = self.listed_lately(self.connection, folder)
-        if listed is not None:
-            show([
-                e.path for e in listed
-                if e.is_dir and e.name.lower().startswith(partial.lower())
-                and (partial.startswith(".") or not e.name.startswith("."))
-            ])
-            return
-        if not self.connection.is_connected():
-            return
-        self._run_completion(AutocompleteThread(self.connection, folder, partial), show)
-
-    def _run_completion(self, thread, show):
-        """Start ``thread``, instead of the one that may still be at it;
-        ``show`` gets the folders it finds (none if it fails)."""
-        previous = self._autocomplete_thread
-        if previous is not None and previous.isRunning():
-            _silence(previous)
-            if hasattr(previous, "cancel"):
-                previous.cancel()
-        if isinstance(thread, CallThread):
-            thread.done.connect(show)
-            thread.failed.connect(lambda _message: show([]))
-        else:
-            thread.finished.connect(show)
-        self._autocomplete_thread = thread
-        self._start(thread)
-
-    def _show_completions(self, text, head, found):
-        """The folders ``found`` complete the path typed as ``text``: their
-        names are offered under the path bar, each to follow ``head``."""
-        if _deleted(self):
-            return
-        paths = self._paths()
-        names = [paths.basename(path.rstrip("/" + os.sep)) for path in found]
-        self.path_bar.set_suggestions(text, head, [name for name in names if name])
-
-    # ----------------------------------------------------------- closing ----
-
-    def _cleanup_threads(self):
-        """Stop what is running for this dialog: its results are not wanted
-        (a file being fetched is stopped and its part deleted)."""
-        for timer in (self._auto_timer, self._autocomplete_timer, self._status_timer, self._wait_timer):
-            timer.stop()
-        if self._download_thread is not None:
-            self._stop_download()
-        self._cancel_listing()
-        for thread in self._mine:
-            if thread.isRunning():
-                _silence(thread)
-                if hasattr(thread, "cancel"):
-                    thread.cancel()
-        self._mine = []
-        self._reconnect_thread = None
-        self._home_thread = None
-        self._home_wanted = None
-
-    def accept(self):
-        """Override accept to perform cleanup first."""
-        self._cleanup_threads()
-        super().accept()
-
+    # -------------------------------------------------------------------- leaving
     def reject(self):
-        """Override reject to perform cleanup first (stopping a download)."""
-        self._cleanup_threads()
-        super().reject()
+        """Esc and Cancel: what is under way is stopped first."""
+        if self._download is not None:
+            self._stop_fetching()
+        elif self._reconnect is not None:
+            self._stop_connecting()
+        else:
+            super().reject()
 
     def closeEvent(self, event):
-        """Handle dialog close events."""
-        self._cleanup_threads()
+        """(The main window has the same connection: one that is being made again goes on.)"""
+        self._stop_fetching()
+        if self._reconnect is not None:
+            _silence(self._reconnect)
+            self._reconnect = None
         super().closeEvent(event)
+
+    def done(self, result):
+        self._watch.stop()
+        super().done(result)
+        self.server.close()
+
+
+def _silence(thread):
+    """Disconnect ``thread``'s own signals (not QThread's finished)."""
+    for name in ("finished", "error", "done", "progress", "phase"):
+        if name in type(thread).__dict__:
+            try:
+                getattr(thread, name).disconnect()
+            except (TypeError, RuntimeError):
+                pass

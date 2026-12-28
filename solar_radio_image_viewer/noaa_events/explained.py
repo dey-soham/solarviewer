@@ -14,7 +14,7 @@ CARD_WIDTH = 480
 EXPLAINED = {
     "Events": ("What NOAA's observers, the GOES satellites and the e-CALLISTO stations saw on the Sun that day.", (
         ("X-ray flare", "Its class is the peak of its X-rays: A, B, C, M, X, each ten times the one before. C is common, "
-                        "X is rare: M1.2 is 1.2 × 10⁻⁵ W/m²."),
+                        "X is rare: M1.2 is 1.2\u00a0×\u00a010⁻⁵\u00a0W/m²."),
         ("H-alpha flare", "A flare as seen from the ground. 2B: the 2 is its area, S or 1 to 4, the B how bright it was: "
                           "F faint, N normal, B brilliant."),
         ("Radio burst", "Type III: electrons on their way out, a fast drift to lower frequencies. II: a shock, a slow drift. "
@@ -23,6 +23,7 @@ EXPLAINED = {
         ("CME", "A coronal mass ejection: a cloud of the corona thrown out into space."),
         ("sfu", "Solar flux unit, 10⁻²² W/m²/Hz: how bright a burst is at one radio frequency."),
         ("<  >  ~", "Before, after, about: nobody saw the moment itself."),
+        ("Bar at the left", "It was on at the time marked, or when your image was taken."),
     )),
     "Flare lists": ("Flares that other instruments found, with many that are too faint for NOAA's list.", (
         ("EOVSA", "Flares in microwaves, 1 to 18 GHz, from the Owens Valley. Each opens its spectrum."),

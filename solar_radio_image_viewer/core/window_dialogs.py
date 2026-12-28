@@ -1,6 +1,6 @@
 """
 Opening the main window's tool windows: batch conversions, phase shift,
-Create Video, the solar events viewer, metadata and the log.
+Create Video, the solar events viewer, image information and the log.
 """
 
 import logging
@@ -15,12 +15,13 @@ from ..ui.busy import busy
 from ..ui.errors import OPEN_FAILED, say_image_needed, show_error
 from ..ui.recent_files import in_own_cache
 from .info_page import VIEWS
+from .places import menu_path
 
 logger = logging.getLogger(__name__)
 
 NOT_IN_A_FOLDER = (
-    "The image on screen is from a server, not in a folder of this computer. "
-    "Export it as FITS to work on it, or choose other images."
+    "The image on screen is on a server. To work on it, save it on this computer first:\n"
+    f"{menu_path('save fits')}"
 )
 
 
@@ -52,18 +53,24 @@ class WindowDialogsMixin:
         current_tab = self.tab_widget.currentWidget()
         return current_tab.source_path() if current_tab else None
 
-    def _show_batch(self, tool, **how):
-        """Open the batch ``tool`` (a BatchWindow), which starts with the image
-        on screen and its folder. Not with the copy the application keeps of
-        one from a server: beside that are only those looked at so far, and
-        what the tool wrote there would go with the cache."""
+    def file_on_screen(self):
+        """The image open in the current tab, for a window that works on it and on those
+        of its folder, or None. Not the copy that the application keeps of one from a
+        server: beside that are only those looked at so far, and what such a window wrote
+        there would go with the cache."""
         image = self._current_file()
         away = bool(image) and (self.tab_widget.currentWidget()._is_remote_mode or in_own_cache(image))
-        dialog = tool(self, None if away else image, **how)
-        if away:
-            dialog.start_note = NOT_IN_A_FOLDER
-            dialog.update_summary()
-        self._show_and_keep(dialog)
+        return None if away else image
+
+    def _show_batch(self, tool, **how):
+        """Show the window ``tool`` (a BatchWindow) with the image on screen and those of
+        its folder: the one that is open, or a new one."""
+        image = self.file_on_screen()
+        note = NOT_IN_A_FOLDER if self._current_file() and not image else ""
+        there = next((one for one in self._open_dialogs if isinstance(one, tool)), None)
+        if there is not None:
+            there.begin_with(image, **how)
+        self._show_one(tool, lambda: tool(self, image, note=note, **how))
 
     def show_log_console(self):
         """What SolarViewer prints and logs, in one window for the whole run."""
@@ -85,7 +92,7 @@ class WindowDialogsMixin:
         try:
             metadata = run_in_background(
                 self,
-                f"Reading the metadata of {current_tab.shown_name()}…",
+                f"Reading the header of {current_tab.shown_name()}…",
                 get_image_metadata,
                 current_tab.source_path(),
             )
@@ -109,8 +116,8 @@ class WindowDialogsMixin:
         except Exception as e:
             show_error(
                 self,
-                "Metadata unavailable",
-                f"Could not read the image's metadata.\n\n{reason(e)}",
+                "No image information",
+                f"The header of {current_tab.shown_name()} could not be read.\n\n{reason(e)}",
                 traceback.format_exc(),
             )
 
@@ -118,8 +125,12 @@ class WindowDialogsMixin:
         """Show the dialog for moving the Sun of images to its true position"""
         from ..dialogs import PhaseShiftDialog
 
-        pane = self.tab_widget.currentWidget()
-        self._show_batch(PhaseShiftDialog, batch_mode=batch_mode, plane=pane.plane_shown() if pane else None)
+        pane, image = self.tab_widget.currentWidget(), self.file_on_screen()
+        dialog = PhaseShiftDialog(self, image, batch_mode=batch_mode, plane=pane.plane_shown() if pane else None)
+        if self._current_file() and not image:
+            dialog.start_note = NOT_IN_A_FOLDER
+            dialog.update_summary()
+        self._show_and_keep(dialog)
 
     def show_create_video_dialog(self, only=None, limits=None):
         """Show the dialog for creating videos from FITS files: the one that is
@@ -165,15 +176,16 @@ class WindowDialogsMixin:
             logger.exception("Could not open Solar activity")
             show_error(self, "Could not open Solar activity", OPEN_FAILED, traceback.format_exc())
 
-    def show_unit_conversion_dialog(self):
-        """Show the dialog for batch unit conversion"""
+    def show_convert_files(self, what=""):
+        """The window that makes new files of the image on screen, or of those of its
+        folder. ``what``: what is to be changed ("unit", "frame" or "format")."""
         try:
-            from ..dialogs import UnitConversionDialog
+            from ..dialogs import ConvertFiles
 
-            self._show_batch(UnitConversionDialog)
+            self._show_batch(ConvertFiles, what=what)
         except Exception:
-            logger.exception("Could not open Convert units")
-            show_error(self, "Could not open Convert units", OPEN_FAILED, traceback.format_exc())
+            logger.exception("Could not open Convert files")
+            show_error(self, "Could not open Convert files", OPEN_FAILED, traceback.format_exc())
 
     def show_radio_calculator(self):
         """The Solar radio calculator, beside the image: the one window of it."""
@@ -181,36 +193,20 @@ class WindowDialogsMixin:
 
         self._show_one(RadioCalculatorDialog)
 
-    def show_time_series(self, page=None):
-        """Light curves and more of the images of the folder, beside them:
-        the one window of it, on the ``page`` of that name if there is one."""
+    def show_time_series(self, page=None, region=None, quantity=None):
+        """Light curves and more of the images of the folder, beside them: the one
+        window of it. It shows the ``page`` of that name if there is one, or the light
+        curve of that ``region`` alone (its key; "whole": of the whole image), in that
+        ``quantity`` ("flux")."""
         try:
             with busy("Opening Light curves and spectra…", self):
                 from ..analysis.window import PAGES, TimeSeriesWindow
             self._show_one(TimeSeriesWindow)
-            names = [one.name for one in PAGES]
-            if page in names:
-                next(one for one in self._open_dialogs if isinstance(one, TimeSeriesWindow)).show_page(names.index(page))
+            found = next(one for one in self._open_dialogs if isinstance(one, TimeSeriesWindow))
+            if page in [one.name for one in PAGES]:
+                found.show_page_called(page)
+            elif region is not None or quantity is not None:
+                found.show_curve_of(region, quantity)
         except Exception:
             logger.exception("Could not open Light curves and spectra")
             show_error(self, "Could not open Light curves and spectra", OPEN_FAILED, traceback.format_exc())
-
-    def show_format_conversion_dialog(self):
-        """Show the dialog for batch format conversion (CASA \u2194 FITS)"""
-        try:
-            from ..dialogs import FormatConversionDialog
-
-            self._show_batch(FormatConversionDialog)
-        except Exception:
-            logger.exception("Could not open Convert image format")
-            show_error(self, "Could not open Convert image format", OPEN_FAILED, traceback.format_exc())
-
-    def show_coordinate_transformation_dialog(self):
-        """Show the dialog for batch coordinate transformation"""
-        try:
-            from ..dialogs import CoordinateTransformationDialog
-
-            self._show_batch(CoordinateTransformationDialog)
-        except Exception:
-            logger.exception("Could not open Transform coordinates")
-            show_error(self, "Could not open Transform coordinates", OPEN_FAILED, traceback.format_exc())

@@ -171,8 +171,9 @@ of fonts) goes between two `LoaderThread.ends_when` (`main.py`), the second with
 `""`. The processes that a window starts never look for newer CASA data
 (`start_worker()`, `own_environment()`), for they can be ended at any moment.
 Batch work over many files runs in worker processes with
-`ui/batch.BatchRunner`, in a window that derives from `BatchWindow` there, so
-the window stays responsive and Stop works at once.
+`ui/batch.BatchRunner`, in a window that derives from
+`ui/batch_window.BatchWindow`, so the window stays responsive and Stop works at
+once.
 
 **Messages.** Log with `logging.getLogger(__name__)` rather than `print`;
 records reach the log window and `~/.solarviewer/logs/solarviewer.log`.

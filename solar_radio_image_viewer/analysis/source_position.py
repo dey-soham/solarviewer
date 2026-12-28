@@ -7,14 +7,11 @@ import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import QSettings
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import QLabel, QVBoxLayout
 
 from ..core.exports import FileKind
 from ..processing.plasma import R_SUN_KM
 from ..processing.series import BEYOND, SOURCE_QUANTITIES, UNPLACED
 from ..ui.controls import Switch
-from ..ui.styles import SPACE_L, SPACE_M
-from ..ui.widgets import kicker
 from ..utils.saved_settings import saved
 from .along import FrequencyAxis, TimeAxis
 from .curves import CurvesPage, whole_image_grey
@@ -28,6 +25,7 @@ from .page import (
     column_name,
     frame_time,
     frequency_colours,
+    hint,
     iso_time,
     key_of,
     length_choice,
@@ -60,6 +58,7 @@ WAYS = {
 STRAIGHT_LINE = "timeSeries/straightLine", True
 ON_IMAGE = "timeSeries/placesOnImage", False
 TIMES = "plasma"  # the colormap of the times
+CLEAR = 2  # times its error: a slope that is less says nothing
 SPEEDS_CSV = FileKind("CSV files, the speeds", (".csv",))
 # Of a source that is now here, now there
 JUMPS = (
@@ -83,6 +82,7 @@ class SourcePositionPage(CurvesPage):
     """Without a region it is the brightest source of the whole image."""
 
     name = "Source position"
+    word = "Position of the source"
     tip = "Where the source in a region is on the Sun, how large and how bright, and how fast it moves"
     quantities = {
         "distance": ("Distance from the Sun's centre", "How far the source is from the Sun's centre, as seen on the sky"),
@@ -95,12 +95,13 @@ class SourcePositionPage(CurvesPage):
         "x": ("X on the image", "Its pixel in each image, from 0"),
         "y": ("Y on the image", "Its pixel in each image, from 0"),
     }
-    follow_tip = (
-        "The Sun moves through images in RA and Dec: the source is looked for where its region\n"
-        "was drawn on the Sun. Off, at the same pixels. The Sun's own rotation is not followed"
+    offered = tuple(quantities)
+    called = {"distance": "Distance from Sun centre"}
+    followed = (
+        "The Sun moves through images in RA and Dec: the source is looked for where its region was drawn on the Sun. Off, at "
+        "the same pixels."
     )
-    region_tip = "Drag a box over a source on the image, wide enough for all the places it goes to"
-    without_region = "None yet: the brightest source of all"
+    region_tip = "Drag a box over a source on the picture, wide enough for all the places it goes to"
     finds = SOURCE
     layer_class = PlacesLayer
 
@@ -109,6 +110,7 @@ class SourcePositionPage(CurvesPage):
         self.unit = self.length_unit = "arcsec"  # of the values shown, and of those that are lengths
         self._lines = {}  # key of a curve -> the StraightLine through it
         self._not_there = ""  # why the places are not on the image (_why_not)
+        self._cut_at = 0  # frequencies at which the source is larger than the region
         super().__init__(model, SeriesPlot())
         self._axes = {
             True: TimeAxis(self, self.plot), False: FrequencyAxis(self, SeriesPlot(along_time=False)),
@@ -120,22 +122,18 @@ class SourcePositionPage(CurvesPage):
             axis.plot.pointed.connect(self._point_on_image)
 
     # --------------------------------------------------------- how it is made
-    def build_top(self, column):
+    def build_rows(self):
         against, self.against_buttons = choice(
             (
                 (True, "Time", "Against the time the images were taken"),
-                (False, "Frequency", "Against the frequency of the images of the time on screen"),
+                (False, "Frequency", "Against the frequency of the images of the time on the picture"),
             ),
             self._choose_axis,
         )
-        top = QVBoxLayout()
-        top.setContentsMargins(SPACE_L, SPACE_L, 0, 0)
-        top.setSpacing(SPACE_M)
-        for widget in (kicker("Plot against"), against):
-            top.addWidget(widget)
-        column.addLayout(top)
-
-    def build_controls(self, column):
+        self.against_row = self.rows.add("Against", against)
+        self.build_region_row()
+        units, self.unit_buttons = length_choice(self.show_anew)
+        self.unit_row = self.rows.add("Unit", units)
         methods, self.method_buttons = choice(
             (
                 (CENTROID, "Centroid", "The centroid of what is brighter than half the peak, round it"),
@@ -143,37 +141,59 @@ class SourcePositionPage(CurvesPage):
             ),
             lambda method: self._choose("method", method),
         )
-        units, self.unit_buttons = length_choice(self.show_anew)
-        for widget in (methods, units):
-            column.addWidget(widget)
-        self.build_region_box(column)
-        self.line_switch, self.places_switch = Switch("Straight line"), Switch("Show on the image")
-        for switch, setting in ((self.line_switch, STRAIGHT_LINE), (self.places_switch, ON_IMAGE)):
+        self.method_row = self.rows.add("Found by", methods)
+        self.line_switch, self.places_switch = Switch("Straight line"), Switch("Show on the picture")
+        for name, switch, setting in (("Fit", self.line_switch, STRAIGHT_LINE), ("", self.places_switch, ON_IMAGE)):
             switch.setChecked(saved(*setting))
             switch.toggled.connect(lambda on, name=setting[0]: self._switched(name, on))
-            column.addWidget(switch)
+            row = self.rows.add(name, switch)
+            if switch is self.line_switch:
+                self.line_row = row
+        self.line_switch.setToolTip(
+            "Through the points in the time shown, by least squares, each as good as another: its slope is the speed.\n"
+            "The errors are from how the points scatter round the line"
+        )
 
-    def build_list(self, column):
-        super().build_list(column)
-        self.sky_note, self.telescope_note = QLabel(IN_THE_SKY), QLabel(FROM_THE_EARTH)
+    def build_blocks(self, column):
+        self.build_list(column)
+        self.sky_note, self.telescope_note = hint(f"{IN_THE_SKY}."), hint(f"{FROM_THE_EARTH}.")
         for note in (self.sky_note, self.telescope_note):
-            note.setObjectName("Meta")
-            note.setWordWrap(True)
-            column.addWidget(note)
+            self.list.body.addWidget(note)
+        self.build_follow(column, "Regions", "region")
+
+    def possible(self):
+        return self._can_be_against(True) or self._can_be_against(False)
+
+    def _can_be_against(self, time):
+        model = self.model
+        if time:
+            return any(len(track.x) > 1 for track in model.tracks)
+        return model.several_frequencies or bool(self._axes[False].channels)
+
+    def of_what(self):
+        if self._by_frequency and self.against_time:
+            region = self._region
+        elif len(self.regions) > 1:
+            return f"The sources in {len(self.regions)} regions"
+        else:
+            region = self.regions[0]
+        return f"The source in {region.name}" if region is not None else "The brightest source"
+
+    def how_to(self):
+        return super().how_to() if self.against_time else "Click to go to the image of a frequency"
+
+    def remarks(self):
+        remarks, broken = super().remarks(), self._of_broken(self.regions, "the fit") if self._with_line else None
+        if self._cut_at > 1:
+            some = f"{self._cut_at} of" if self._cut_at < len(self._entries) else "all"
+            remarks.append((f"The source is larger than the region at {some} {len(self._entries)} frequencies", CUT, None))
+        return [*remarks, *([broken] if broken else [])]
 
     # ------------------------------------------------------- what is chosen
-    def _choose(self, name, value):
-        setattr(self, name, value)
-        self.show_anew()
-
     def _choose_axis(self, against_time):
         self.against_time, self.axis = against_time, self._axes[against_time]
         self.plot = self.axis.plot
         self.show_anew()
-
-    def _go_against(self, time):
-        self.against_buttons[time].setChecked(True)
-        self._choose_axis(time)
 
     def _switched(self, setting, on):
         QSettings("SolarViewer", "SolarViewer").setValue(setting, on)
@@ -205,15 +225,15 @@ class SourcePositionPage(CurvesPage):
         if not self.against_time:
             missing = self._one_frequency("spectrum of places", self._axes[False].channels)
             if missing is None and self.model.on_screen is None:
-                missing = Missing("The image on screen is none of those measured here.")
-            if missing is not None and not missing.button:
-                missing = missing._replace(button="Plot against time", does=lambda: self._go_against(True))
+                missing = Missing("The image on the picture is none of these", "Go to one of them with the timeline.")
+            if missing is not None and (not missing.button or missing.button.startswith("Show")):
+                missing = missing._replace(button="Plot against time", does=lambda: self._choose_axis(True))
             return missing
         missing = self._one_image("curve against time")
         if missing is not None and len(self.model.tracks) > 1:
             return Missing(
-                "There is one image at each frequency: they show how the place changes with frequency, not with time.",
-                "Plot against frequency", lambda: self._go_against(False),
+                "One time only", "There is one image at each frequency: they show how the place changes with frequency.",
+                "Plot against frequency", lambda: self._choose_axis(False),
             )
         return missing
 
@@ -253,18 +273,18 @@ class SourcePositionPage(CurvesPage):
         if off is not None or model.series is None or not model.lacks(self.found_as()):
             return off
         if model.all_apart:
-            return self.another_size("region", self._draw_region)
+            return self.another_size("region", self.draw_region)
         if self.quantity in ON_THE_SUN and not model.lacks(f"{self.method}_x"):
             return Missing(
-                "Where a source is on the Sun is not known: these images have no coordinates or no time, or show another sky.",
+                "Not known where on the Sun", "These images have no coordinates or no time, or show another sky.",
                 "Show X on the image", lambda: self.choose_quantity("x"),
             )
         if self._method == CENTROID:
-            return Missing("There is no source here: nothing is 5 times as bright as the noise in the RMS box.")
-        note = "No Gaussian could be fitted to a source in these images."
+            return Missing("No source here", "Nothing is 5 times as bright as the noise in the noise box.")
+        title, note = "No size known", "No Gaussian could be fitted to a source in these images."
         if self.quantity in SIZES:
-            return Missing(note)
-        return Missing(note, "Use the centroid", lambda: self._choose("method", CENTROID))
+            return Missing(title, note)
+        return Missing("No source fitted", note, "Use the centroid", lambda: self._choose("method", CENTROID))
 
     def _find(self, region, quantity, plane=None):
         """(``quantity`` of ``region`` in each image, how well that is known,
@@ -305,12 +325,12 @@ class SourcePositionPage(CurvesPage):
         known), in the images of the time on screen."""
         return tuple(self.axis.values(lambda plane: self._find(region, quantity, plane)[which]) for which in (0, 1))
 
-    def _find_entries(self, on_white=None):
+    def _find_entries(self, dark=None):
         if self.against_time:
-            return super()._find_entries(on_white)
+            return super()._find_entries(dark)
         entries, x = [], self.axis.places(self.axis.frequencies)
         for region in self.regions:
-            colour, dashed = self.model.look_of(region, on_white) if region else (whole_image_grey(on_white), False)
+            colour, dashed = self.model.look_of(region, dark) if region else (whole_image_grey(dark), False)
             name, found = region.name if region else "Whole image", self._at_frequencies(region, self.quantity)
             entries.append((key_of(region), region, None, self._curve(name, (colour,), x, found, dashed=dashed)))
         return entries
@@ -318,12 +338,13 @@ class SourcePositionPage(CurvesPage):
     # ------------------------------------------------------- the straight line
     def _find_lines(self, entries):
         """{the key of a curve: the StraightLine through it in the time shown}."""
-        if not self._with_line:
+        if not self._with_line or not self.model.all_there:  # (through the first few points it is another line)
             return {}
         lines = {}
-        for key, _region, track, curve in entries:
+        for key, region, track, curve in entries:
             shown = self._part(track)
-            lines[key] = fit_line(curve.positions[shown], curve.values[shown])
+            values = np.where(self.model.counted(region, track), curve.values, np.nan)
+            lines[key] = fit_line(curve.positions[shown], values[shown])
         return {key: line for key, line in lines.items() if line is not None}
 
     def _line_curve(self, line, curve):
@@ -359,6 +380,10 @@ class SourcePositionPage(CurvesPage):
             return self.axis.values(lambda plane: self.model.values(region, name, plane)[0])
         return self.model.values(region, name)[0][track.places[self._part(track)]]
 
+    def _pick_counted(self, track, region, name):
+        """The same of the images that count for the fits, NaN of the others."""
+        return np.where(self.model.counted(region, track)[self._part(track)], self._pick(track, region, name), np.nan)
+
     def _part(self, track):
         """The images on ``track`` in the time shown, a slice."""
         shown = self.model.places_in(track)
@@ -367,7 +392,8 @@ class SourcePositionPage(CurvesPage):
     def _motion(self, track, region):
         """The speeds.Motion of the source in the time shown, or None."""
         x = track.x[self._part(track)]
-        return motion(*(fit_line(x, self._pick(track, region, f"{self.method}_{name}")) for name in ("solar_x", "solar_y")))
+        places = (self._pick_counted(track, region, f"{self.method}_{name}") for name in ("solar_x", "solar_y"))
+        return motion(*(fit_line(x, place) for place in places))
 
     def _motion_text(self, found, region):
         """"905 ± 15 km/s towards 240.1 ± 0.8°"."""
@@ -379,7 +405,7 @@ class SourcePositionPage(CurvesPage):
         was found last than it is wide, less how it moves most of the time. (The
         smaller of the two widths: the quiet Sun is as wide as a burst is away.)"""
         names = ("solar_x", "solar_y", "major") if self._on_sun else ("x", "y", "major_px")
-        x, y = (self._pick(track, region, f"{self.method}_{name}") for name in names[:2])
+        x, y = (self._pick_counted(track, region, f"{self.method}_{name}") for name in names[:2])
         wide = self._pick(track, region, names[2])
         known = np.isfinite(x) & np.isfinite(y)
         if np.count_nonzero(known) < 2 or not np.isfinite(wide).any():
@@ -407,20 +433,23 @@ class SourcePositionPage(CurvesPage):
     def notes(self):
         """What the straight lines say, and what to know of the values."""
         notes = []
-        for key, region, track, curve in self._entries:
+        cuts = [self._cut_in(track, region) if region is not None else 0 for _key, region, track, _curve in self._entries]
+        # (of several frequencies it is said once, for all of them: remarks)
+        self._cut_at = np.count_nonzero(cuts) if self.against_time and self._by_frequency else 0
+        for (key, region, track, curve), cut in zip(self._entries, cuts):
             line, texts, tips, radius = self._lines.get(key), [], [], self._radius(region)
             jumps = self._jumps(track, region) if track is not None else 0
             if jumps:  # (first: what follows is not to be believed)
                 texts.append(f"jumps {'once' if jumps == 1 else f'{jumps} times'}: more than one source?")
                 tips.append(JUMPS)
-            cut = self._cut_in(track, region) if region is not None else 0
-            if cut:
-                texts.append(f"cut by the region in {images(cut)}")
+            if cut and self._cut_at < 2:
+                texts.append(f"source larger than the region in {images(cut)}")
                 tips.append(CUT)
             if line is not None and not (self.quantity in SIZES and line.slope == 0):
-                texts.append(self._slope_text(line, region))
+                still = abs(line.slope) < CLEAR * line.error
+                texts.append(f"{'no clear change: ' if still else ''}{self._slope_text(line, region)}")
                 tips.append(f"The slope of the straight line through {line.count:,} images")
-                moves = self._motion(track, region) if self.quantity not in SIZES else None
+                moves = self._motion(track, region) if self.quantity not in SIZES and not still else None
                 if moves is not None:
                     texts.append(self._motion_text(moves, region))
                     tips.append("In the plane of the sky: how fast, and in which direction from solar north through east")
@@ -431,10 +460,11 @@ class SourcePositionPage(CurvesPage):
             notes.append(("\n".join(texts), "\n".join(tips)))
         return notes
 
-    def text_at(self, curve, at):
-        if at is None or not np.isfinite(curve.values[at]):
-            return "—"
-        return measured(curve.values[at], curve.errors[at])
+    def texts_of(self, points):
+        return [
+            "—" if at is None or not np.isfinite(curve.values[at]) else measured(curve.values[at], curve.errors[at])
+            for curve, at in points
+        ]
 
     # ------------------------------------------------------------ what it shows
     def draw(self):
@@ -478,23 +508,15 @@ class SourcePositionPage(CurvesPage):
 
     def _show_choices(self):
         """What there is to choose, for the quantity shown."""
-        model, sizes = self.model, self.quantity in SIZES
-        for method, button in self.method_buttons.items():
-            button.setChecked(method == self._method)
-            button.setEnabled(not sizes)
-            button.parentWidget().setToolTip("A size is that of the Gaussian" if sizes else "")
+        model, rows = self.model, self.rows
+        rows.show_row(self.against_row, self._can_be_against(True) and self._can_be_against(False))
+        self.against_buttons[self.against_time].setChecked(True)
+        rows.show_row(self.method_row, self.quantity not in SIZES)  # (a size is that of the Gaussian)
+        self.method_buttons[self.method].setChecked(True)
         known = model.series is not None and self._radius(self.regions[0]) is not None
         self.length_unit = show_length_unit(self.unit_buttons, known)
-        if SOURCE_QUANTITIES[self.found_as()].unit("") != "arcsec":  # (it is no length on the sky)
-            for button in self.unit_buttons.values():
-                button.setEnabled(False)
-        self.line_switch.setEnabled(self._can_have_line)
-        self.line_switch.setToolTip(
-            "Through the points in the time shown, by least squares, each as good as another: its slope is the speed.\n"
-            "The errors are from how the points scatter round the line" if self._can_have_line else
-            "A peak does not move" if self.quantity == "peak" else
-            "Only against time: there a slope is a speed" if model.timed else "The images have no times: there is no speed"
-        )
+        rows.show_row(self.unit_row, known and SOURCE_QUANTITIES[self.found_as()].unit("") == "arcsec")
+        rows.show_row(self.line_row, self._can_have_line)
 
     # ------------------------------------------------------- the image on screen
     def move(self):
@@ -529,7 +551,7 @@ class SourcePositionPage(CurvesPage):
         self.places_switch.setEnabled(not why_not)
         self.places_switch.setToolTip(
             f"Not on this image: {why_not}" if why_not else
-            f"The places of the source on the image, coloured by {by} as the edge of\n"
+            f"The places of the source on the picture, coloured by {by} as the edge of\n"
             "the plot is, with their errors: those of the noise, which is alike over the beam. The ring is\n"
             "round the place in the image on screen"
         )
@@ -552,7 +574,7 @@ class SourcePositionPage(CurvesPage):
         if self.against_time:
             low, high = self.model.part or self.model.whole
             return colours_of(TIMES)[np.uint8(255 * np.clip((x - low) / (high - low or 1), 0, 1))][:, :3]
-        colours = frequency_colours(len(x), on_white=False)
+        colours = frequency_colours(len(x), dark=True)
         return np.array([QColor(colour).getRgb()[:3] for colour in colours], np.uint8)
 
     def _trail(self, region, track, curve, on_sun, alone):
@@ -573,7 +595,7 @@ class SourcePositionPage(CurvesPage):
             self.layer.ring(pointed=x)
 
     # ------------------------------------------------- what of it is written down
-    exports = "Save the plot, with its straight lines, as a figure for a paper: PNG, PDF or SVG"
+    exports = "Save the plot, with its straight lines, as a figure for a paper or a talk (Ctrl+S)"
 
     @property
     def data_kinds(self):
@@ -588,7 +610,7 @@ class SourcePositionPage(CurvesPage):
 
     @property
     def saves(self):
-        return f"Save the numbers shown, those of every quantity{' or the speeds' if self._has_speeds else ''} as a table (CSV)"
+        return f"Save the numbers shown, those of every value{' or the speeds' if self._has_speeds else ''} as a table (CSV)"
 
     def sheet_of(self, kind):
         return self._speeds_sheet() if kind is SPEEDS_CSV else super().sheet_of(kind)
@@ -596,8 +618,8 @@ class SourcePositionPage(CurvesPage):
     def stem(self):
         return "_".join([super().stem().replace("'", ""), *([] if self.against_time else ["against", "frequency"])])
 
-    def drawing(self):
-        entries, plot = self._find_entries(on_white=True), self.plot
+    def drawing(self, dark=False):
+        entries, plot = self._find_entries(dark), self.plot
         lines = self._find_lines(entries) if self.against_time else {}
         for key, region, _track, curve in entries:
             if key in lines:
@@ -680,6 +702,8 @@ class SourcePositionPage(CurvesPage):
 
     def _said_of_speeds(self):
         """What the straight lines say."""
+        if self._lines:
+            yield from self._said_of_broken(self.regions, "the straight lines")
         for key, region, track, curve in self._entries:
             line = self._lines.get(key)
             if line is None or key in self.hidden:
@@ -711,7 +735,7 @@ class SourcePositionPage(CurvesPage):
         fast and where to in the plane of the sky."""
         rows = []
         for key, region, track, _curve in self._entries:
-            outwards = fit_line(self._x_of(track), self._pick(track, region, f"{self.method}_distance"))
+            outwards = fit_line(self._x_of(track), self._pick_counted(track, region, f"{self.method}_distance"))
             moves = self._motion(track, region)
             if key not in self.hidden and outwards is not None and moves is not None:
                 rows.append((region, track, self._radius(region), outwards, moves))

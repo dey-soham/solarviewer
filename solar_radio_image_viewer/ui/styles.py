@@ -124,7 +124,6 @@ ROLES = {
     "Meta": "Caption, as 1.4 named it",
     "Mono": "a QLabel in the monospace font: a path, a command (numbers need none)",
     "DetailName": "a QLabel naming the file a panel tells of",
-    "DetailMono": "a QLabel with a path in small type, monospace (muted=\"true\")",
     "Badge": "a QLabel with a short fact on a ground of its own (\"12 files\")",
     "Key": "a QLabel drawn as a key of the keyboard",
     "Tip": "a QLabel of advice, on a ground of its own",
@@ -595,14 +594,11 @@ def _words(p):
         font-size: {FONT_CAPTION}pt;
     }}
     /* Paths, commands and logs: the only places for the monospace font */
-    *[mono="true"], *[mono="small"], QLabel#Mono, QLabel#DetailMono {{
+    *[mono="true"], *[mono="small"], QLabel#Mono {{
         font-family: {MONO_FAMILY};
     }}
-    *[mono="small"], QLabel#DetailMono {{
+    *[mono="small"] {{
         font-size: {FONT_CAPTION}pt;
-    }}
-    QLabel#DetailMono[muted="true"] {{
-        color: {p['text_2']};
     }}
     QLabel#Badge {{
         color: {p['text_2']};
@@ -661,10 +657,14 @@ def _words(p):
     {_of("QLabel, QLabel#Hint, QLabel#Caption, QLabel#Meta, QLabel#SecondaryText", '[tone="error"]')} {{
         color: {p['error']};
     }}
+    QLabel#Badge[tone="warning"] {{
+        color: {p['warning']};
+        background-color: {p['warning_soft']};
+    }}
     /* (a role's own colour would outrank that of a label that is greyed: a form
        that is locked dims all its text, not all but these) */
     {_of("QLabel, QLabel#Label, QLabel#SecondaryText, QLabel#Hint, QLabel#Caption, QLabel#Meta", ":disabled")},
-    {_of('QLabel#DetailMono[muted="true"], QLabel#Badge, QLabel#Key, QLabel#PathSeparator', ":disabled")} {{
+    {_of("QLabel#Badge, QLabel#Key, QLabel#PathSeparator", ":disabled")} {{
         color: {p['text_off']};
     }}
 """
@@ -864,7 +864,7 @@ def _buttons(p):
     }}
     QPushButton#StatusButton {{
         padding: 0px {SPACE_S}px;
-        min-height: 20px;
+        min-height: 21px;  /* (in a line of 25: its words stand on that of the others) */
         border-radius: {RADIUS_S}px;
         font-size: {FONT_CAPTION}pt;
     }}
@@ -873,15 +873,12 @@ def _buttons(p):
     }}
     QPushButton#StatusButton[tone="success"] {{
         color: {p['success']};
-        background-color: transparent;
     }}
     QPushButton#StatusButton[tone="warning"] {{
         color: {p['warning']};
-        background-color: transparent;
     }}
     QPushButton#StatusButton[tone="error"] {{
         color: {p['error']};
-        background-color: transparent;
     }}
     /* (Qt makes a tool button 3 px larger than what is in it: 28 by 28 round an icon of 16) */
     QToolButton {{
@@ -2079,6 +2076,10 @@ def _qt_dialogs(p):
         background-color: {p['line']};
         border: none;
         max-height: 1px;
+    }}
+    /* (a name that is asked for, "Rename tab", is most often that of a file) */
+    QInputDialog > QLineEdit {{
+        min-width: 380px;
     }}
     QMessageBox {{
         messagebox-critical-icon: {icon('circle-alert', 'error', 32)};

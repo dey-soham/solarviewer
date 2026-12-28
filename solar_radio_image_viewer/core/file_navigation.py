@@ -2,6 +2,7 @@
 Opening files and stepping through a folder (of this computer or a server).
 """
 
+import fnmatch
 import logging
 from contextlib import nullcontext
 from functools import partial
@@ -36,6 +37,7 @@ from ..ui.open_image import choose_to_open
 from ..ui.previews import drawer
 from ..ui.recent_files import forget_image, keep_picture, remember_image
 from ..ui.widgets import as_typed
+from .finding import OR, how_chosen, lets_through
 from .places import menu_path
 from .region_commands import REGIONS, is_region_file
 from .session import SESSION, SUFFIX, Files
@@ -58,6 +60,22 @@ def _own_pattern(path):
     return f"*{extension}"
 
 
+def images_listed(entries):
+    """The images among the ``entries`` of a server's folder, in the order in which
+    they are stepped through."""
+    from ..remote.browser_parts import IMAGES, kind_of
+
+    images = [entry for entry in entries if not entry.name.startswith(".") and kind_of(entry) in IMAGES]
+    return sorted(images, key=lambda entry: entry.name.lower())
+
+
+def images_as_named(path, entries):
+    """The paths of those of them that are named like ``path``: what the steps go
+    through once that is open."""
+    pattern = _own_pattern(path)
+    return [entry.path for entry in images_listed(entries) if fnmatch.fnmatch(entry.name, pattern)]
+
+
 def images_beside(path, pattern=""):
     """The images in the folder of ``path`` that the glob ``pattern`` lets
     through; without one, those that are named like it."""
@@ -78,11 +96,10 @@ def more_beside(path):
 
 
 def _find_images(folder, pattern, known=()):
-    import fnmatch
-
     with os.scandir(folder) as entries:
+        passes = lets_through(pattern)
         for entry in entries:
-            if not fnmatch.fnmatch(entry.name, pattern):
+            if not passes(entry.name):
                 continue
             # (which are folders comes with the listing: nothing more is
             # asked of the disk for a file, nor for an image known)
@@ -243,7 +260,7 @@ class FileNavigationMixin:
     # runs on to its end), kept from the garbage collector until they end:
     # a QThread dropped while it runs aborts the app
     _remote_listings: set = set()
-    # The download cancelled last, which stops only at its next data, so
+    # The download stopped last, which ends only at its next data, so
     # kept likewise (see _await_ending_download)
     _ending_download = None
     _arriving = None  # the ServerImage whose copy is being opened (_open_from)
@@ -267,20 +284,24 @@ class FileNavigationMixin:
             page.sync.frame_stepped(self, kind)
 
     def select_file_or_directory(self):
-        # Check if we're in remote mode - if so, use remote file browser
-        main_window = self.window()
-        if hasattr(main_window, "remote_connection") and main_window.remote_connection:
-            if main_window.remote_connection.is_connected():
-                # Use remote file browser instead of local dialog
-                self._select_remote_file(main_window)
-                return
-
+        """Ask for what to open among the files of this computer; while a server is
+        connected, its files are at a switch in the same window."""
         folder, image = self.source_folder(), self.source_path()
-        paths = choose_to_open(self, image if image and os.path.dirname(os.path.abspath(image)) == folder else folder)
+        start = image if image and os.path.dirname(os.path.abspath(image)) == folder else folder
+        if self._is_remote_mode:
+            start = ""  # (its image is a copy, which nobody looks for: where one was opened last)
+        connection = getattr(self.window(), "remote_connection", None)
+        if connection is not None and connection.is_connected():
+            self._select_remote_file(self.window(), "computer", start)
+        else:
+            self._open_chosen(choose_to_open(self, start))
+
+    def _open_chosen(self, paths):
+        """Open these files of this computer, or this folder of images."""
         if len(paths) == 1:
             self.open_path(paths[0], chosen=True)
         elif paths:
-            main_window.open_paths(paths)
+            self.window().open_paths(paths)
 
     def open_path(self, path, chosen=False):
         """Open ``path`` where it belongs: an image in this tab, a dynamic
@@ -368,38 +389,42 @@ class FileNavigationMixin:
         else:
             self.dir_entry.restore()
 
-    def _select_remote_file(self, main_window):
-        """
-        Open the remote file browser when in remote mode.
-        This is called by select_file_or_directory when connected to a remote server.
-        """
+    def _select_remote_file(self, main_window, begin="server", start=""):
+        """Ask for what to open among the files of the server, or of this ``computer``
+        in the folder ``start``."""
         self.browse_remote(
             main_window,
             lambda local_path, is_remote, folder: self.show_remote_image(
                 main_window, local_path, is_remote, folder
             ),
-            parent=self,
+            self, begin, start, self._open_chosen,
         )
 
     @staticmethod
-    def browse_remote(main_window, on_image, parent=None):
-        """The remote file browser: ``on_image(local_path, is_remote,
-        folder)`` with the image chosen (downloaded); a dynamic spectrum goes
-        to the Dynamic Spectrum Viewer."""
+    def browse_remote(main_window, on_image, parent=None, begin="server", start="", on_paths=None):
+        """The window of Open… with the files of the server and those of this computer,
+        which it ``begin``s with if that is "computer": ``on_image(local_path, is_remote,
+        folder)`` with the image chosen, fetched if it is the server's; a dynamic spectrum
+        goes to the Dynamic Spectrum Viewer. ``on_paths(paths)`` gets what is chosen of
+        this computer, as from choose_to_open; without that it is one image."""
         try:
             from ..remote import RemoteFileBrowser
 
-            # Either kind of image: a FITS file or a CASA image folder
             browser = RemoteFileBrowser(
                 main_window.remote_connection,
                 cache=main_window.remote_cache,
                 parent=parent or main_window,
-                casa_mode=None,
                 can_switch_server=True,
+                begin=begin,
+                start=start,
+                folders=on_paths is not None,
             )
             browser.serverChanged.connect(main_window._on_remote_connected)
 
             def on_file_selected(local_path, is_remote):
+                if on_paths is not None and not is_remote:
+                    on_paths(browser.chosen)
+                    return
                 if not local_path or not os.path.exists(local_path):
                     return
                 if fits_kind(local_path) == SPECTRUM:
@@ -416,7 +441,7 @@ class FileNavigationMixin:
 
             show_error(
                 parent or main_window,
-                "Could not open the remote browser",
+                "Could not open the files of the server",
                 "The window could not be opened. Check the connection and try again.",
                 traceback.format_exc(),
             )
@@ -668,7 +693,7 @@ class FileNavigationMixin:
 
     def _look_again_on_server(self):
         """The same of the server's folder."""
-        from ..remote.remote_file_browser import list_folder
+        from ..remote.server_files import list_folder
 
         folder, known = self._remote_base_dir, set(self._file_list)
         try:
@@ -748,7 +773,8 @@ class FileNavigationMixin:
         if not hasattr(self, "_prev_file_btn"):
             return
         total, place, opened = len(self._file_list), self.place_on_screen(), bool(self._shown_path())
-        which = f"step through a part of the folder only, by their names (now {self._file_filter_pattern})"
+        now = f"those {how_chosen(self._file_filter_pattern)}".removeprefix("those named ")
+        which = f"step through a part of the folder only, by their names (now {now})"
         for button, name, use in (
             (self._filter_btn, "Which files…", which),
             (self._playlist_btn, "Find an image… (Ctrl+F)", "by its time, its number, its frequency or a part of its name"),
@@ -848,10 +874,10 @@ class FileNavigationMixin:
             if on_done is not None:
                 QTimer.singleShot(0, on_done)
             return
-        from ..remote.remote_file_browser import ListDirectoryThread, RemoteFileBrowser, base_finished
+        from ..remote.server_files import ListDirectoryThread, base_finished, listed_lately
 
         # (the listing the image was just chosen from will do)
-        listed = RemoteFileBrowser.listed_lately(connection, folder)
+        listed = listed_lately(connection, folder)
         if listed is not None:
             self._populate_thread = None
             self._take_server_listing(listed)
@@ -859,7 +885,7 @@ class FileNavigationMixin:
                 QTimer.singleShot(0, on_done)
             return
 
-        thread = ListDirectoryThread(connection, folder, sizes=False)
+        thread = ListDirectoryThread(connection, folder)
         self._populate_thread = thread
 
         def current():
@@ -890,11 +916,8 @@ class FileNavigationMixin:
 
     def _take_server_listing(self, entries):
         """Step through the images among the ``entries`` of the server's
-        folder: what the remote browser calls one, FITS or CASA."""
-        from ..remote.browser_parts import IMAGES, kind_of
-
-        images = [e for e in entries if not e.name.startswith(".") and kind_of(e) in IMAGES]
-        self._remote_file_list = sorted(images, key=lambda e: e.name.lower())
+        folder, FITS or CASA."""
+        self._remote_file_list = images_listed(entries)
         self._filter_server_images()
         try:
             self._update_nav_buttons()
@@ -904,12 +927,9 @@ class FileNavigationMixin:
     def _filter_server_images(self):
         """The file list: the images of the server's folder that match the
         filter, and which of them is shown."""
-        import fnmatch
-
         shown = self._server_image.path if self._server_image is not None else None
-        self._file_list = [
-            e.path for e in self._remote_file_list if fnmatch.fnmatch(e.name, self._file_filter_pattern)
-        ]
+        passes = lets_through(self._file_filter_pattern)
+        self._file_list = [e.path for e in self._remote_file_list if passes(e.name)]
         self._file_list_index = self._file_list.index(shown) if shown in self._file_list else -1
 
     def _load_remote_file(self, remote_path, connection=None):
@@ -964,7 +984,7 @@ class FileNavigationMixin:
             raise
 
     def _await_ending_download(self):
-        """Wait for the download cancelled last, if it runs yet: it replaces
+        """Wait for the download stopped last, if it runs yet: it replaces
         the shared SFTP channel when it stops, under any transfer started
         before that, and it writes to the same cached file. Cancelling this
         wait raises Cancelled."""
@@ -975,8 +995,8 @@ class FileNavigationMixin:
             return
         # (A stalled link ends it at its timeout, then a reconnect)
         limit_ms = (TRANSFER_STALL_TIMEOUT + 60) * 1000
-        if not run_in_thread(self, "Stopping the last download…", thread.wait, limit_ms):
-            raise RuntimeError("the last download has not stopped yet, try again in a moment")
+        if not run_in_thread(self, "Stopping what was fetched before…", thread.wait, limit_ms):
+            raise RuntimeError("what was fetched before has not stopped yet: try again in a moment")
 
     def _load_file_index(self, new_index, done="Loaded", kind=None, stepping=False, display=None, view=None):
         """Load file ``new_index`` of the file list (as next/previous do);
@@ -1109,10 +1129,8 @@ class FileNavigationMixin:
         """The file filter in the folder of the image ``path``: the one there
         is, or where it does not let that image through (by a frequency in the
         names, say), that of the files named like it."""
-        import fnmatch
-
         kept = self._file_filter_pattern
-        return kept if fnmatch.fnmatch(os.path.basename(path), kept) else _own_pattern(path)
+        return kept if lets_through(kept)(os.path.basename(path)) else _own_pattern(path)
 
     def _open_from(self, path, server_image=None, keep_plane=False):
         """Show the image at ``path``, the copy of ``server_image`` if it is
@@ -1299,7 +1317,7 @@ class FileNavigationMixin:
         header (it can be large, and is only stepped over). None if the user
         cancelled reading that."""
         from ..remote.browser_parts import header_kind, kind_of
-        from ..remote.remote_file_browser import header_text
+        from ..remote.server_files import header_text
 
         connection = self._server_connection()
         if connection is None:
@@ -1429,6 +1447,9 @@ class FileNavigationMixin:
             self._scan_directory_files(rescan_only=True)
 
         found = len(self._file_list)
+        if OR in self._file_filter_pattern:
+            self.show_status_message(f"The strip, its keys and Play go through these {found:,} images alone")
+            return
         self.show_status_message(
             f"{f'{found:,}' if found else 'No'} file{'' if found == 1 else 's'} in {self._folder_name()} "
             f"match{'es' if found == 1 else ''} {self._file_filter_pattern}"

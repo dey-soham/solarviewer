@@ -16,8 +16,11 @@ from PyQt5.QtCore import pyqtSignal, QThread
 from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
+from ..ui.widgets import DecimalSpinBox
 
 logger = logging.getLogger(__name__)
+
+NAMES = 104  # pixels for the names in the viewer's panel, of which "Frequency axis" is the longest: all fields are in line
 
 
 def utc(seconds, digits=6):
@@ -58,6 +61,13 @@ def digits_apart(values, least=2, most=6):
         if len(np.unique(written)) == len(sample):
             return digits
     return most
+
+
+class ShortSpinBox(DecimalSpinBox):
+    """A number without the zeros at its end: 15, not 15.0."""
+
+    def textFromValue(self, value):
+        return f"{value:g}"
 
 
 def set_usable(control, reason=""):
@@ -142,9 +152,9 @@ def value_texts(values, apart=math.inf, largest=0.0):
 def limit_texts(low, high):
     """Two limits as their fields have them, to be typed over: four digits,
     or as many more as it takes to say where they are (1234567 to 1234577,
-    not twice 1.235e+06)."""
+    not twice 1.235e+06); below a million without a power of ten."""
     for digits in (4, 7, 10, 13):
-        texts = [f"{v:.{digits}g}" for v in (low, high)]
+        texts = [f"{float(f'{v:.{digits}g}'):.{max(6, digits)}g}" for v in (low, high)]
         if not high > low or all(abs(float(text) - v) <= 0.01 * (high - low) for text, v in zip(texts, (low, high))):
             break
     return texts
@@ -306,13 +316,17 @@ def read_view(image, time_dim, total_samples, whole):
 
 
 def _channel_medians(data):
-    """Median over time (axis 0) of each channel; NaN for channels without
-    values (computed only where there are some: no warnings, which can't be
-    silenced safely from the background thread saving a file)."""
-    medians = np.full(data.shape[1], np.nan, dtype=np.float64)
-    has_values = np.isfinite(data).any(axis=0)
-    if has_values.any():
-        medians[has_values] = np.nanmedian(data[:, has_values], axis=0)
+    """Median over time (axis 0) of each channel, without its NaNs; NaN for
+    channels without values. (By sorting each channel in a row of its own, which
+    takes a third of the time that np.nanmedian does, for the same numbers.)"""
+    rows = np.array(data.T, dtype=data.dtype.newbyteorder("="), order="C")
+    with_values = np.flatnonzero(np.isfinite(rows).any(axis=1))
+    rows.sort(axis=1)  # (NaNs last)
+    count = rows.shape[1] - np.isnan(rows).sum(axis=1)[with_values]
+    low, high = rows[with_values, (count - 1) // 2], rows[with_values, count // 2]
+    medians = np.full(len(rows), np.nan, dtype=np.float64)
+    with np.errstate(over="ignore", invalid="ignore"):  # (of two values that are infinite, or nearly)
+        medians[with_values] = np.where(low == high, low, (low + high) / 2)
     return medians
 
 
