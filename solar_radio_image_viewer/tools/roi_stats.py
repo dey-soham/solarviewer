@@ -218,9 +218,13 @@ class Region:
         return a > 0 and b > 0 and ((x - cx) / a) ** 2 + ((y - cy) / b) ** 2 <= 1
 
     def on_image(self, size):
-        """Whether any of it can be on an image of ``size`` [x, y] pixels."""
+        """Whether any of it is on an image of ``size`` [x, y] pixels: it holds
+        one of them, or is so thin that it lies between them there."""
         xs, ys = zip(*self.outline())
-        return max(xs) > -0.5 and min(xs) < size[0] - 0.5 and max(ys) > -0.5 and min(ys) < size[1] - 0.5
+        x1, y1, x2, y2 = self.corners
+        there = max(xs) > -0.5 and min(xs) < size[0] - 0.5 and max(ys) > -0.5 and min(ys) < size[1] - 0.5
+        thin = min(x2 - x1, y2 - y1) < math.sqrt(2)  # (a circle as wide as that always holds one)
+        return there and (thin or region_pixels(self.shape, self.corners, self.angle, size) is not None)
 
     def area(self):
         x1, y1, x2, y2 = self.corners
