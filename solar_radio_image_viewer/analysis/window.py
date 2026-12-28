@@ -261,7 +261,7 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
             self.set_subject("")
             return
         self.set_subject(self.page.subject(), lambda: self.card.open_at(self.head.change_button, "below"))
-        self.head.subject.setToolTip(self.page.sentence())
+        self.head.subject.setToolTip(self.page.in_full())
 
     def _say_progress(self):
         """How far the measuring is, while it goes on; then what there is to know
