@@ -1183,9 +1183,10 @@ class OverviewMixin:
     ``about_the_middle``, ``_against``, ``canvas``, ``_canvas_stack``, ``compared``, ``composite_with``,
     ``converted_to``, ``current_image_data``, ``difference``, ``_file_filter_pattern``, ``_file_list``, ``go_to_file``,
     ``image_on_screen``, ``imagename``, ``_is_remote_mode``, ``keep_range_switch``, ``_known_beside``, ``look``,
-    ``look_to_come``, ``_nav_axes``, ``noise_box``, ``_overview_btn``, ``page``, ``place_in_list``, ``plane``, ``range_by_hand``,
-    ``range_locked``, ``range_rule``, ``range_unit``, ``reading``, ``refresh_file_list``, ``which_files``,
-    ``show_status_message``, ``_shown_display``, ``source_path``, ``timeline``, ``_tool_tips``, ``window``
+    ``look_to_come``, ``_nav_axes``, ``noise_box``, ``_overview_btn``, ``page``, ``place_in_list``, ``plane``,
+    ``range_by_hand``, ``range_locked``, ``range_rule``, ``range_unit``, ``reading``, ``refresh_file_list``,
+    ``show_status_message``, ``_shown_display``, ``source_path``, ``timeline``, ``_tool_tips``, ``which_files``,
+    ``window``
     """
 
     _overview = None
