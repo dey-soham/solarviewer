@@ -936,7 +936,6 @@ class TimelineStrip(QFrame):
     play_asked = pyqtSignal()
     fps_chosen = pyqtSignal(int)
     frequency_asked = pyqtSignal()  # another one is to be chosen
-    frequency_chosen = pyqtSignal(int)  # which of those it was given
     frequency_stepped = pyqtSignal(int)  # to the next one up (1), or down (-1)
     place_asked = pyqtSignal()  # another image is looked for
     appeared, vanished = pyqtSignal(), pyqtSignal()
@@ -995,7 +994,7 @@ class TimelineStrip(QFrame):
             "Go to a frequency…: the image of the same time is shown there (Alt+Up, Alt+Down: the next one)"
         )
         self.frequency_button.clicked.connect(self.frequency_asked)
-        self.frequency_menu = QMenu(self.frequency_button)  # (for who looks for a command: Ctrl+K lists them)
+        self._frequencies = []
         self.frequency_arrows = Arrows()
         self.frequency_arrows.stepped.connect(self.frequency_stepped)
         for widget in (self.frequency_button, self.frequency_arrows):
@@ -1151,23 +1150,14 @@ class TimelineStrip(QFrame):
         return " · ".join([*([f"{when.day} {when:%b}"] if when else []), self.number_text(index)])
 
     def set_frequencies(self, names, current):
-        """The frequencies there are to choose from, and which is on screen;
-        with one or none there is no choice, and no button."""
+        """What the frequencies are called that there are images at, and which is
+        on screen; with one or none there is no choice, and no button."""
         button, arrows, there = self.frequency_button, self.frequency_arrows, 0 <= current < len(names)
         arrows.wanted = len(names) > 1
         button.setVisible(arrows.wanted)
-        if [action.text() for action in self.frequency_menu.actions()] != list(names):
-            self.frequency_menu.clear()
-            group = QActionGroup(self.frequency_menu)
-            for index, name in enumerate(names):
-                action = group.addAction(name)
-                action.setCheckable(True)
-                action.triggered.connect(lambda _checked, index=index: self.frequency_chosen.emit(index))
-                self.frequency_menu.addAction(action)
-            longest, last = max(names, key=len, default=""), f"{len(names):,} of {len(names):,}"
-            button.keep_room(longest, last)
-        for index, action in enumerate(self.frequency_menu.actions()):
-            action.setChecked(index == current)
+        if names != self._frequencies:
+            self._frequencies = names
+            button.keep_room(max(names, key=len, default=""), f"{len(names):,} of {len(names):,}")
         button.set_words(names[current] if there else "Frequency", f"{current + 1:,} of {len(names):,}" if there else "")
         arrows.tell(current if there else -1, len(names), *FREQUENCY_STEPS)
         self.give_way()
