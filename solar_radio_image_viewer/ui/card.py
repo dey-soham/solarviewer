@@ -284,8 +284,12 @@ class Card(Popover):
         try:
             return question()
         finally:
-            if self.of is not None and not sip.isdeleted(self.of) and self.of.isVisible():
-                self.open_at(self.of, self._side)
+            self.open_again()
+
+    def open_again(self):
+        """Be there again, where it stood, after another window had it go."""
+        if self.of is not None and not sip.isdeleted(self.of) and self.of.isVisible():
+            self.open_at(self.of, self._side)
 
     # --- coming up
 
