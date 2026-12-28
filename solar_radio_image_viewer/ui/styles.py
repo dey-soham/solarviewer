@@ -17,6 +17,7 @@ One sign has one meaning, everywhere:
 - an outline: type here. Nothing else has one.
 """
 
+import logging
 from functools import lru_cache
 
 from PyQt5.QtGui import QFontDatabase, QFont
@@ -25,6 +26,8 @@ from PyQt5.QtWidgets import QAbstractButton, QApplication
 
 from ..utils.saved_settings import saved
 from .icons import get_resource_path, icon_url, svg_url
+
+logger = logging.getLogger(__name__)
 
 # Global flag to track if fonts are loaded
 _fonts_loaded = False
@@ -64,15 +67,15 @@ def load_bundled_fonts():
                     if not loaded_any:
                         _inter_font_family = families[0]
                     loaded_any = True
-        except Exception as e:
-            print(f"Could not load font {font_file}: {e}")
+        except Exception:
+            logger.exception("The font %s could not be loaded", font_file)
 
     # Load Noto Emoji as fallback for emoji characters
     try:
         emoji_path = get_resource_path("assets", "NotoEmoji-Regular.ttf")
         font_db.addApplicationFont(emoji_path)
-    except Exception as e:
-        print(f"Could not load emoji font: {e}")
+    except Exception:
+        logger.exception("The font of the symbols could not be loaded")
 
     _fonts_loaded = True
 
@@ -2197,8 +2200,8 @@ class ThemeManager:
         for callback, _owner in list(self._callbacks):
             try:
                 callback(self._current_theme)
-            except Exception as e:
-                print(f"Error in theme callback: {e}")
+            except Exception:
+                logger.exception("A part of a window did not follow the theme")
 
 
 def _qt_deleted(obj):

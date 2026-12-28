@@ -184,6 +184,7 @@ class _More(ProductCombo):
         painter.drawText(QRectF(SPACE_M, 0, self.width(), self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.said())
         arrow = QRectF(self.width() - SPACE_S - self.ARROW, (self.height() - self.ARROW) / 2, self.ARROW, self.ARROW)
         draw_icon(painter, "chevron-down", arrow, palette["text_3" if offered else "text_off"])
+        painter.end()
 
 
 class StokesPicker(QWidget):

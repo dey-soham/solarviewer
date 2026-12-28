@@ -222,7 +222,6 @@ class DocumentTabBar(QTabBar):
             if not self._dragged and apart.isdisjoint((index, index + 1)):
                 right = self.tabRect(index).right()
                 painter.fillRect(QRect(right, self.height() // 2 - 6, 1, 14), self._line)
-        painter.end()
         last = self.width() - 1
         clear = QColor(self._paper)
         clear.setAlpha(0)
@@ -235,7 +234,8 @@ class DocumentTabBar(QTabBar):
                 fade.setColorAt(0.4, self._paper)  # (a sliver of a letter looks like dirt)
                 fade.setColorAt(1, clear)
                 left = 0 if edge == 0 else self.width() - FADE
-                QPainter(self).fillRect(QRect(left, 0, FADE, self.height()), fade)
+                painter.fillRect(QRect(left, 0, FADE, self.height()), fade)
+        painter.end()
 
     # ------------------------------------------------------------ names
     def _known(self, index):

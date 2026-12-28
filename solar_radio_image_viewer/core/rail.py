@@ -19,7 +19,7 @@ from ..processing.dependencies import NO_COORDINATES
 from ..processing.plot_style import USUAL_DIAMETER
 from ..shape_annotations import pixel_scales_deg
 from ..tools import RegionMode
-from ..ui.controls import _colour
+from ..ui.controls import theme_colour
 from ..ui.errors import ITSELF_NEEDED
 from ..ui.rail import TOOL, ZOOM, Rail, SmallTool, rail_tool
 from ..ui.styles import FONT_CAPTION, RADIUS_S, SPACE_S, text_font
@@ -66,10 +66,10 @@ class ZoomButton(QToolButton):
         offered = self.isEnabled()
         if offered and (self.isDown() or self.underMouse()):
             painter.setPen(Qt.NoPen)
-            painter.setBrush(_colour("fill_hover" if self.isDown() else "fill"))
+            painter.setBrush(theme_colour("fill_hover" if self.isDown() else "fill"))
             painter.drawRoundedRect(QRectF(self.rect()), RADIUS_S, RADIUS_S)
         painter.setFont(text_font(FONT_CAPTION, "medium"))
-        painter.setPen(_colour("text_off" if not offered else "text" if self.underMouse() else "text_2"))
+        painter.setPen(theme_colour("text_off" if not offered else "text" if self.underMouse() else "text_2"))
         painter.drawText(self.rect(), Qt.AlignCenter, self.shown())
         painter.end()
 

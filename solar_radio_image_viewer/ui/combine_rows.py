@@ -247,6 +247,7 @@ class OptionBox(QComboBox):
         option.currentText = self.fontMetrics().elidedText(self.currentData() or "", Qt.ElideRight, room)
         painter.drawComplexControl(QStyle.CC_ComboBox, option)
         painter.drawControl(QStyle.CE_ComboBoxLabel, option)
+        painter.end()
 
 
 class AgoBox(QComboBox):
@@ -401,6 +402,7 @@ class TickBox(QComboBox):
         option.currentText = f"All {of}" if on == of else f"{on} of {of}"
         painter.drawComplexControl(QStyle.CC_ComboBox, option)
         painter.drawControl(QStyle.CE_ComboBoxLabel, option)
+        painter.end()
 
 
 # --------------------------------------------------------- the small pictures

@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import QButtonGroup, QComboBox, QLabel, QLineEdit, QPushBut
 
 from ..core.contours import image_words
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS
-from ..ui.controls import Switch
+from ..ui.controls import OnceLetGo, Switch
 from ..ui.icons import tile_icon
 from ..ui.live_window import LiveWindow
 from ..ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_L, set_hand_cursor, theme_manager, themed
@@ -102,6 +102,7 @@ class PlotCustomizationDialog(LiveWindow):
         self._size_hint = self.add_row("", _hint(
             f"Until you change it: {FONT_CAPTION} pt on the screen, {DEFAULT_PLOT_SETTINGS['axis_label_fontsize']} pt in a figure."
         ))
+        self._follow_sizes = OnceLetGo(self._show_size_hint, self)  # (what is under it moves up as it goes)
         self.ground_buttons = {}
         group = QButtonGroup(self)
         for name, color, tip in GROUNDS:
@@ -231,14 +232,22 @@ class PlotCustomizationDialog(LiveWindow):
             self.fields[key].setValue(100 * (1 - settings[key] if key in FROM_THE_FAR_SIDE else settings[key]))
         self.filling = False
 
+    def _sizes(self):
+        return [self.fields[key].value() for _name, key in FONTS]
+
+    def _has_usual_sizes(self):
+        return self._sizes() == [DEFAULT_PLOT_SETTINGS[key] for _name, key in FONTS]
+
+    def _show_size_hint(self):
+        self.show_row(self._size_hint, self.live and self._has_usual_sizes())
+
     def _say_what_is_set(self):
         """What the closed blocks hold, and the first rows, which are about the same."""
-        sizes = [self.fields[key].value() for _name, key in FONTS]
-        usual = sizes == [DEFAULT_PLOT_SETTINGS[key] for _name, key in FONTS]
+        sizes, usual = self._sizes(), self._has_usual_sizes()
         self.filling = True
         self.text_size.setValue(self.fields["axis_label_fontsize"].value())
         self.filling = False
-        self.show_row(self._size_hint, usual and self.live)
+        self._follow_sizes()
         least, most = min(sizes), max(sizes)
         self.blocks["sizes"].set_aside("The usual" if usual else f"{least} pt" if least == most else f"{least} to {most} pt")
 

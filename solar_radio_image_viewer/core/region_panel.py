@@ -87,7 +87,9 @@ class _Glyph(QWidget):
         region = self._pane.selected_region
         if region is not None:
             box = self.rect().translated(-BLANK, 0)
-            draw_icon(QPainter(self), SHAPES[region.shape], box, colour_of(self._pane, region))
+            painter = QPainter(self)
+            draw_icon(painter, SHAPES[region.shape], box, colour_of(self._pane, region))
+            painter.end()
 
 
 class _Name(QLineEdit):

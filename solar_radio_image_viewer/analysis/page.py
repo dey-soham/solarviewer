@@ -299,6 +299,7 @@ class _CurveBox(QCheckBox):
         room = self.style().subElementRect(QStyle.SE_CheckBoxContents, option, self).width() - self.iconSize().width() - 4
         option.text = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, room, Qt.TextShowMnemonic)
         painter.drawControl(QStyle.CE_CheckBox, option)
+        painter.end()
 
 
 class _Row(QWidget):
