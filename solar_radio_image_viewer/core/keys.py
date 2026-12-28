@@ -303,5 +303,5 @@ def row_of(row):
 
 
 def groups_for(window=""):
-    """The groups, those of ``window`` first."""
-    return sorted(GROUPS, key=lambda group: group.window != window)
+    """The groups, those of ``window`` first, or the one with that title."""
+    return sorted(GROUPS, key=lambda group: window not in (group.window, group.title))

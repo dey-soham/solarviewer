@@ -42,9 +42,9 @@ class DeedsMixin:
 
     Host attributes/methods used:
 
-    ``_as_table``, ``_compared_with``, ``_difference``, ``grid``, ``_known``, ``_norm_of_these``, ``_numbers``,
-    ``_one_range``, ``_open``, ``_pane``, ``_paths``, ``range_of``, ``selection``, ``_time_and_frequency``,
-    ``why_none``
+    ``_as_table``, ``_compared_with``, ``_difference``, ``grid``, ``_known``, ``_numbers``, ``_one_range``,
+    ``_open``, ``_pane``, ``_paths``, ``_range``, ``range_of``, ``_range_of_these``, ``selection``,
+    ``_time_and_frequency``, ``why_none``
     """
 
     def _make_deeds(self):
@@ -162,8 +162,8 @@ class DeedsMixin:
             if known is not None and known.sample is not None:
                 groups.setdefault(known.kind, {})[path] = known
         for alike in groups.values():
-            norm = self._norm_of_these({self._numbers[path]: known for path, known in alike.items()})
-            ranges.update(dict.fromkeys(alike, (float(norm.vmin), float(norm.vmax))))
+            its = self._range_of_these({self._numbers[path]: known for path, known in alike.items()})
+            ranges.update(dict.fromkeys(alike, (its.low, its.high)))
         return ranges
 
     # ------------------------------------------------------------ files of them
@@ -189,9 +189,9 @@ class DeedsMixin:
         images = {}
         for alike in groups.values():
             values = {self._numbers[one.path]: one.values for one in alike}
-            norm = self._norm_of_these(values) if one_range else self._norm(list(values.values()))
+            its = self._range_of_these(values) if one_range else self._range(list(values.values()))
             for one in alike:
-                images[one.path] = Unopened(pane, one, look, norm, others=one_range)
+                images[one.path] = Unopened(pane, one, look, its.norm, others=one_range)
         cells = [self.grid.cells.where(self._numbers[one.path]) for one in there] if self._as_table() else []
         return [images[one.path] for one in there], cells, [one for one in opened if one.left_out]
 
@@ -206,9 +206,7 @@ class DeedsMixin:
     def _why_no_video(paths):
         if len(paths) < 2:
             return "Select more images: a video of one stands still"
-        if len({os.path.dirname(path.rstrip("/")) for path in paths}) > 1:
-            return "The images of a video are in one folder: select those of one frequency"
-        return ""
+        return "" if _in_one_folder(paths) else "The images of a video are in one folder: select those of one frequency"
 
     def _create_video(self):
         """(The window has one range for its frames, and finds it as here: it is
@@ -221,9 +219,7 @@ class DeedsMixin:
 
     @staticmethod
     def _why_not_step_through(paths):
-        if len({os.path.dirname(path.rstrip("/")) for path in paths}) > 1:
-            return "One folder is stepped through: select images of one frequency"
-        return ""
+        return "" if _in_one_folder(paths) else "One folder is stepped through: select images of one frequency"
 
     def _step_through(self):
         """The images selected are those of the folder from now on; the pane goes to
@@ -252,3 +248,9 @@ class DeedsMixin:
         names = [os.path.join(os.path.basename(os.path.dirname(path)), os.path.basename(path)) for path in paths]
         QApplication.clipboard().setText("\n".join(names if apart else map(os.path.basename, paths)))
         toast(self._pane, f"Names of {len(paths):,} images copied" if len(paths) > 1 else "Name of the image copied")
+
+
+def _in_one_folder(paths):
+    """Whether these files are all in one folder. (Asked at each step of a drag over thousands.)"""
+    folder = os.path.dirname(paths[0].rstrip("/")) + "/"
+    return all(path.startswith(folder) and path.rfind("/", 0, -1) == len(folder) - 1 for path in paths)

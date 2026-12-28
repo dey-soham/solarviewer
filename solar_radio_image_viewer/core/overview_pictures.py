@@ -60,6 +60,15 @@ class _Painted(NamedTuple):
     image: QImage
 
 
+class _Range(NamedTuple):
+    """What images are drawn in: a norm of Matplotlib, and the ends of the range it is made
+    for, as the fields of the pane have them (the Log stretch begins over 0 whatever they say)."""
+
+    norm: object
+    low: float
+    high: float
+
+
 class PicturesMixin:
     """Makes the pictures of the page, those in sight first.
 
@@ -68,7 +77,8 @@ class PicturesMixin:
     Host attributes/methods used:
 
     ``_as_table``, ``_colour_soon``, ``grid``, ``_numbers``, ``_one_range``, ``_pane``, ``_paths``, ``_picture_size``,
-    ``_placed``, ``_range_soon``, ``_settle``, ``_show_larger``, ``_steps``, ``_table``, ``_tell_ranges``, ``_waits``
+    ``_placed``, ``_range_soon``, ``_settle``, ``_show_larger``, ``_steps``, ``_table``, ``_tell_again``, ``_tell_ranges``,
+    ``_told``, ``_waits``
     """
 
     def _setup_pictures(self):
@@ -87,7 +97,7 @@ class PicturesMixin:
         self._ends = {}  # number -> its image_range.Ends, which the range of all is found from
         self._to_know = []  # those to be read for that, in this order
         self._look = self._rule = self._held = self._in_one = None  # the colours (see _take_colours)
-        self._norms = {}  # what is drawn in one range -> its norm
+        self._ranges = {}  # what is drawn in one range -> its _Range
         self._broken = {}  # and the numbers of those that are left out of it
         self._outstanding = {}  # row of a table all of which are known -> ({its brightest}, those that seem broken)
         self._painted = OrderedDict()  # number -> its _Painted, the one used last at the end
@@ -115,7 +125,7 @@ class PicturesMixin:
         """The values are others now: the images are read another way, or are
         others under the same names."""
         self._forget_jobs()
-        for of_images in (self._known, self._ends, self._norms, self._broken, self._outstanding, self._painted):
+        for of_images in (self._known, self._ends, self._ranges, self._broken, self._outstanding, self._painted):
             of_images.clear()
         self._find_all_ranges()
         self._want()
@@ -318,7 +328,7 @@ class PicturesMixin:
         self._known[number] = picture._replace(pixels=None)
         learn(self._jobs[number], picture)
         self._ends[number] = ends_of(self._jobs[number])
-        if self.grid.sees(number) and picture.sample is not None and self._group(number, picture) not in self._norms:
+        if self.grid.sees(number) and picture.sample is not None and self._group(number, picture) not in self._ranges:
             self._find_ranges()  # (the first of its kind is there: it is not to wait)
         elif not self._range_soon.isActive():
             self._range_soon.start()
@@ -364,6 +374,8 @@ class PicturesMixin:
         self._ahead.pop(number, None)
         if in_line or self.grid.sees(number):
             self.grid.refresh(number)
+        if number == self._told:
+            self._tell_again()
         self._go_on()
         self._make_room()
 
@@ -406,9 +418,10 @@ class PicturesMixin:
             self._find_ranges()
             self._tell_ranges()
             self.grid.refresh()
+            self._tell_again()
 
     def _colour_anew(self):
-        self._norms.clear()
+        self._ranges.clear()
         self._fresh.clear()
 
     def _group(self, number, picture):
@@ -441,13 +454,14 @@ class PicturesMixin:
                 groups.setdefault(self._group(number, picture), []).append(picture)
         done, renewed = self._all_known(), False
         for group, found in groups.items():
-            norm, before = self._norm(found, self._range_of_all(group)), self._norms.get(group)
-            if before is None or _moved(before, norm) > (0 if done else TOLD):
-                self._norms[group] = norm
+            now, before = self._range(found, self._range_of_all(group)), self._ranges.get(group)
+            if before is None or _moved(before, now) > (0 if done else TOLD):
+                self._ranges[group] = now
                 renewed = True
         if renewed:
             self._fresh.clear()
             self.grid.refresh()
+            self._tell_again()
         self._tell_ranges()
 
     def _of_group(self, group):
@@ -475,9 +489,9 @@ class PicturesMixin:
             return False
         if not self._one_range.isChecked() or self._held is not None:
             return False
-        for group, norm in self._norms.items():
+        for group, its in self._ranges.items():
             peaks = [one.peak for one in self._of_group(group)[1] if one is not None]
-            if len(peaks) > 2 and norm.vmax > VANISHES * max(0.0, float(np.median(peaks))):
+            if len(peaks) > 2 and its.high > VANISHES * max(0.0, float(np.median(peaks))):
                 return True
         return False
 
@@ -493,22 +507,25 @@ class PicturesMixin:
             found |= {its[place] for place in standing_out(most, np.array([number in self._ends for number in its]))}
         return found.intersection(numbers)
 
-    def _norm(self, found, rule=None):
-        """The norm of the images ``found`` in one range, by the ``rule``, or that of each."""
-        first, rule = found[0], rule or self._rule
+    def _range(self, found, rule=None):
+        """The _Range of the images ``found`` together, by the ``rule``, or that of each."""
+        first, rule, look = found[0], rule or self._rule, self._look
         if self._held is not None and self._held[0] == (first.stokes, self._pane.range_unit(first.unit)):
             rule = self._held[1:]
-        return norm_of(found, self._look, rule)
+        norm = norm_of(found, look, rule)
+        plain = look.stretch == "log" and first.compared is None
+        ends = norm_of(found, look._replace(stretch="linear"), rule) if plain else norm
+        return _Range(norm, float(ends.vmin), float(ends.vmax))
 
-    def _norm_of_these(self, found):
-        """The norm for some of the images alone, wherever they come to: ``found`` has
+    def _range_of_these(self, found):
+        """The _Range for some of the images alone, wherever they come to: ``found`` has
         number -> its SmallPicture, all of one kind. What rule 10.2 says of all: one range that
         holds each, broken ones left out."""
         whole = {number: picture for number, picture in found.items() if number not in self._seem_broken(found)} or found
         rule, ends = self._rule, [self._ends.get(number) for number in whole]
         if rule in RULES and None not in ends:
             rule = self._pane.about_the_middle(*around(ends, rule))
-        return self._norm(list(whole.values()), rule)
+        return self._range(list(whole.values()), rule)
 
     def range_of(self, path):
         """The (vmin, vmax) an image is drawn in here, None if that is not
@@ -517,8 +534,8 @@ class PicturesMixin:
         known = self._known.get(number)
         if known is None or known.sample is None or self._look is None or not self.grid.cells.holds(number):
             return None
-        norm = self._norms.get(self._group(number, known)) if self._one_range.isChecked() else self._norm([known])
-        return norm and (float(norm.vmin), float(norm.vmax))
+        its = self._ranges.get(self._group(number, known)) if self._one_range.isChecked() else self._range([known])
+        return its and (its.low, its.high)
 
     # ------------------------------------------------------- what the grid paints
     def pictures(self, numbers):
@@ -567,16 +584,16 @@ class PicturesMixin:
             job = self._job(number) if number not in self._fresh else None
             made = self._picture(job) if job is not None else None
             if made is not None and not made.left_out:
-                norm = self._norms.get(self._group(number, made))
-                alike.setdefault((norm, made.pixels.shape), []).append((number, job, made))
-        for (norm, (height, _width)), those in alike.items():
-            for start in range(0, len(those) if norm is not None else 0, TOGETHER):
+                its = self._ranges.get(self._group(number, made))
+                alike.setdefault((its, made.pixels.shape), []).append((number, job, made))
+        for (its, (height, _width)), those in alike.items():
+            for start in range(0, len(those) if its is not None else 0, TOGETHER):
                 if time.perf_counter() > until:
                     return
                 some = those[start : start + TOGETHER]
-                pixels = self._pixels(_Together(np.concatenate([made.values for _number, _job, made in some])), norm)
+                pixels = self._pixels(_Together(np.concatenate([made.values for _number, _job, made in some])), its.norm)
                 for at, (number, job, _made) in enumerate(some):
-                    self._keep(number, _Painted(job, norm, _image(pixels[at * height : (at + 1) * height])))
+                    self._keep(number, _Painted(job, its, _image(pixels[at * height : (at + 1) * height])))
 
     def picture(self, number):
         """The picture in its colours, None while it is not there, or why there
@@ -591,11 +608,11 @@ class PicturesMixin:
             why = "Being written" if made.coming else "Cannot be shown" if made.error else ""
             return why or ("No difference" if made.refused else "Blank")
         one, painted = self._one_range.isChecked(), self._painted.get(number)
-        tint = self._norms.get(self._group(number, made)) if one else (self._look, self._rule, self._held)
+        tint = self._ranges.get(self._group(number, made)) if one else (self._look, self._rule, self._held)
         if tint is None:
             return None  # (its range is found in a moment)
         if painted is None or painted.tint is not tint and painted.tint != tint or painted.job != job:
-            painted = _Painted(job, tint, self._coloured(made, tint if one else self._norm([made])))
+            painted = _Painted(job, tint, self._coloured(made, (tint if one else self._range([made])).norm))
         self._keep(number, painted)
         return painted.image
 
@@ -656,10 +673,10 @@ def _alike(job, other):
     return job[2:5] == other[2:5] and job[5]._replace(size=None) == other[5]._replace(size=None)
 
 
-def _moved(before, norm):
-    """How far the range of a norm is from that of another, as a part of it."""
-    span = max(before.vmax - before.vmin, norm.vmax - norm.vmin) or 1.0
-    return max(abs(before.vmin - norm.vmin), abs(before.vmax - norm.vmax)) / span
+def _moved(before, now):
+    """How far a _Range is from another, as a part of it."""
+    span = max(before.high - before.low, now.high - now.low) or 1.0
+    return max(abs(before.low - now.low), abs(before.high - now.high)) / span
 
 
 def _the_same(old, new, turns):

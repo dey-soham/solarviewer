@@ -52,6 +52,7 @@ TICKED = 48  # px: smaller ones have no room for it, and are tinted
 FRAMED = 20  # px: the empty place of smaller ones has no line round it, of which there would be too many
 TAG = 16  # px, the height of the words on a picture
 TAGGED = 80  # px: with less a mark stands there without its word
+PLATED = 32  # px: and with less it has no ground of its own
 SCROLL_MS = 30  # how often it scrolls while the mouse is held beyond its edge
 NOTCH = 120  # of the wheel, in eighths of a degree
 ONE_BY_ONE = 200  # pictures: of so many each is painted again by itself, of more all
@@ -646,10 +647,16 @@ class PictureGrid(QAbstractScrollArea):
         if not broken and number not in marks.highest:
             return
         word, ink = (marks.apart_word, inks["warning"]) if broken else (marks.word, inks["text"])
-        if side < TAGGED:  # (the mark alone, with a line round it: it is on a picture of any colours)
-            across = 5 if side < 20 else 8
+        if side < PLATED:  # (the mark alone, with a line round it: it is on a picture of any colours)
+            across = 5 if side < FRAMED else 7
             left, bottom = well.left() + 1.5, well.bottom() - 0.5
             painter.setPen(QPen(inks["canvas"], 1))
+        elif side < TAGGED:
+            across, plate = 8 if broken else 6, QRectF(well.left() + 2, well.bottom() - 13, 12, 12)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(inks["overlay", 230])
+            painter.drawRoundedRect(plate, RADIUS_S, RADIUS_S)
+            left, bottom = plate.center().x() - across / 2, plate.center().y() + (3.5 if broken else 3)
         else:
             painter.setFont(text_font(FONT_CAPTION, "medium"))
             wide = painter.fontMetrics().horizontalAdvance(word)
@@ -690,11 +697,16 @@ class PictureGrid(QAbstractScrollArea):
         painter.setClipRect(QRect(0, top, left, view.height() - top))
         table, rows = self._headings is not None, cells.lines(1, sight.top(), sight.bottom())
         marked = {row: ground for (row, _column), ground in self._outstanding().items()} if table else {}
-        first = self._on_view(QRect(0, cells.corner[1] + cells.size[1] // 2 - self._plan.caption // 2, 1, 1)).y()
+        first, high = self._on_view(QRect(0, cells.corner[1], 1, 1)).y(), max(cells.size[1], LINE)
+        whole = range(top, max(top, view.height() - LINE) + 1)
         for row in _some(range(rows.start, min(rows.stop, len(cells.table))), LINE, cells.step[1], marked):
-            text = self._headings.rows[row] if table else self._source.row_name(int(cells.table[row, 0]))
-            box = QRect(0, first + row * cells.step[1] - LINE // 2, left - SPACE_S, LINE)
-            self._write(painter, inks, box, Qt.AlignRight, text, marked.get(row))
+            # In the middle of the row, or of one at the edge as near to that as it is seen whole
+            start = first + row * cells.step[1] + (cells.size[1] - high) // 2
+            places = range(max(top, start), min(view.height(), start + high) - LINE + 1) or (whole if row in marked else ())
+            if places:
+                text = self._headings.rows[row] if table else self._source.row_name(int(cells.table[row, 0]))
+                y = min(max(start + (high - LINE) // 2, places[0]), places[-1])
+                self._write(painter, inks, QRect(0, y, left - SPACE_S, LINE), Qt.AlignRight, text, marked.get(row))
         painter.setClipping(False)
 
     def _paint_columns(self, painter, inks):

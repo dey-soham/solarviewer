@@ -20,7 +20,7 @@ import time
 
 import numpy as np
 from PyQt5 import sip
-from PyQt5.QtCore import QPoint, QSettings, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QSettings, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QImage
 from PyQt5.QtWidgets import (
     QActionGroup,
@@ -135,12 +135,21 @@ class _Fitting(FittingLabel):
 class _Told(Bubble):
     """The bubble beside a picture of the page."""
 
-    def show_beside(self, cell, lines, image, pictured):
-        """Over the ``cell`` (a QRect of the page), or, where there is no room, under it."""
+    def show_beside(self, cell, area, lines, image, pictured):
+        """Over the ``cell`` in the ``area`` (QRects of the page) of the pictures, or
+        under it, or, where there is room for neither, beside it."""
         self.show_at(cell.center(), lines, image, pictured)
-        over, under = cell.top() - SPACE_XS + self.SHADOW - self.height(), cell.bottom() + SPACE_XS - self.SHADOW
-        lowest = self.parentWidget().height() - self.height() + self.SHADOW
-        self.move(self.x(), over if over >= -self.SHADOW else min(under, max(-self.SHADOW, lowest)))
+        room = area.adjusted(-self.SHADOW, -self.SHADOW, self.SHADOW, self.SHADOW)
+        x, over, under = self.x(), cell.top() - SPACE_XS + self.SHADOW - self.height(), cell.bottom() + SPACE_XS - self.SHADOW
+        if over >= room.top():
+            y = over
+        elif under + self.height() <= room.bottom():
+            y = under
+        else:
+            left, right = cell.left() - SPACE_XS + self.SHADOW - self.width(), cell.right() + SPACE_XS - self.SHADOW
+            x = right if right + self.width() <= room.right() or left < room.left() else left
+            y = max(room.top(), min(cell.center().y() - self.height() // 2, room.bottom() - self.height()))
+        self.move(x, y)
 
 
 class Overview(PicturesMixin, DeedsMixin, QWidget):
@@ -304,6 +313,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         large they are."""
         foot = self._foot = _CanvasBar()
         layout = self._bar_of(foot)
+        layout.setContentsMargins(SPACE_M, SPACE_XS, SPACE_M - SPACE_S, SPACE_XS)  # (a quiet button at the end: its words line up)
         self._range_said, self._more = _Fitting(), _Fitting()
         self._use_log = link_button("Use the Log stretch", lambda: self._pane.choose_stretch("log"))
         self._use_log.setFocusPolicy(Qt.TabFocus)
@@ -435,7 +445,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self.grid.set_current(-1)
         self.grid.set_marks(Marks())
         for of_images in (
-            self._numbers, self._paths, self._known, self._ends, self._to_know, self._norms, self._broken,
+            self._numbers, self._paths, self._known, self._ends, self._to_know, self._ranges, self._broken,
             self._painted, self._fresh, self._line, self._late,
         ):
             of_images.clear()
@@ -641,7 +651,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self._dated = set(numbers[days].tolist()) if self._days else set()
             self._decimals = timeline.strip.track.decimals
             self._standing = numbers, None, steps is self._steps and None not in times
-        for of_these in (self._norms, self._broken, self._fresh, self._outstanding):
+        for of_these in (self._ranges, self._broken, self._fresh, self._outstanding):
             of_these.clear()
         self._suit_size()
         numbers, headings, named = self._standing
@@ -824,12 +834,12 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         whole = "Range: one for each frequency" if self._as_table() else "Range: one for all"
         if known < count:
             return [f"{whole}, from {known:,} of {count:,} images so far", whole, ""], "It holds those that are read by now"
-        norms = sorted(self._norms.items(), key=lambda item: item[0][1])
+        ranges = sorted(self._ranges.items(), key=lambda item: item[0][1])
         if self._as_table():
             names = frequency_names(self._table.frequencies)
-            spans = [f"{names[row]}: {_span((norm.vmin, norm.vmax), kind[1])}" for (kind, row), norm in norms]
+            spans = [f"{names[row]}: {_span((its.low, its.high), kind[1])}" for (kind, row), its in ranges]
             return [whole, ""], _listed(spans)
-        spans = [_span((norm.vmin, norm.vmax), kind[1]) for (kind, _row), norm in norms]
+        spans = [_span((its.low, its.high), kind[1]) for (kind, _row), its in ranges]
         broken = sorted(set().union(*self._broken.values()), key=self._paths.__getitem__)
         apart, tip = "", "It holds the range that each of them has by itself"
         if broken:
@@ -874,6 +884,11 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         else:
             self._tell_soon.start()
 
+    def _tell_again(self):
+        """More is known of the picture that the bubble is of, or it has other colours."""
+        if self._bubble.isVisible():
+            self._show_bubble()
+
     def _small(self):
         """Whether they are so small that they say nothing themselves."""
         return max(self.grid.picture_size) < CAPTIONED
@@ -890,8 +905,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self._hide_bubble()
             return
         larger = self._seen_larger(number) if self._small() else None
-        cell = self.grid.place_of(number).translated(self.grid.mapTo(self, QPoint(0, 0)))
-        self._bubble.show_beside(cell, self._lines(number), larger, larger is not None)
+        cell = self.grid.place_of(number).translated(self._pages.pos())
+        self._bubble.show_beside(cell, self._pages.geometry(), self._lines(number), larger, larger is not None)
 
     def _lines(self, number):
         """What there is to say of an image, a fact in each line."""
@@ -928,8 +943,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             return empty if image is None else None if isinstance(image, str) else image
         if made.left_out:
             return None
-        norm = self._norms.get(self._group(number, made)) if self._one_range.isChecked() else self._norm([made])
-        return empty if norm is None else self._coloured(made, norm)
+        its = self._ranges.get(self._group(number, made)) if self._one_range.isChecked() else self._range([made])
+        return empty if its is None else self._coloured(made, its.norm)
 
     def _larger_wanted(self):
         """The larger picture is asked for before all others."""
