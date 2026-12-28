@@ -439,6 +439,7 @@ class ImageRows(QWidget):
             row = self._kind(self)
             self.rows.append(row)
             self._column.addWidget(row)
+            row.show()  # (left to Qt, it came after the next painting)
         for row, line in zip(self.rows, lines):
             row.show_line(line)
         if fewer:

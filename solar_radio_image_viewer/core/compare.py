@@ -1150,9 +1150,9 @@ class ImagePage(QWidget):
         pane.downsample_toggle.setChecked(self.window().fast_preview)
         return pane
 
-    def remove_pane(self, pane):
+    def remove_pane(self, pane, still=False):
         """Close ``pane``; its slot is left empty, the other panes where
-        they are. The only pane stays."""
+        they are. The only pane stays. ``still`` as in :meth:`_place_panes`."""
         if pane not in self.panes or len(self.panes) == 1:
             return
         index = self.slots.index(pane)
@@ -1183,13 +1183,13 @@ class ImagePage(QWidget):
         if len(self.panes) == 1 and not self._active.linked:
             self._active.linked = True  # (alone it has no way of its own: the next image beside it goes along)
             self._active.take_range_switch()
-        self._place_panes()
+        self._place_panes(still=still)
         self.refresh_timelines()
         share_anew(self)
 
     def close_pane(self, pane):
         """The user closes ``pane``: the last one that is left has the page alone."""
-        self.remove_pane(pane)
+        self.remove_pane(pane, still=len(self.panes) > 2 and pane is not self._enlarged)
         if len(self.panes) == 1:
             self.set_layout(1)
             status = self.window().statusBar()
@@ -1704,14 +1704,14 @@ class ImagePage(QWidget):
         else:
             self.slots = (self.slots + [None] * size)[:size]
 
-    def _veil(self):
+    def _veil(self, needed):
         """The picture of the image area that covers the change of layout
-        about to happen, if the page is on screen to see it; None
-        otherwise."""
+        about to happen, if the page is on screen to see it, and it is
+        ``needed`` or there already; None otherwise."""
         veil = self._veil_widget
         if veil is not None and (_qt_deleted(veil) or veil.fading()):
             veil = self._veil_widget = None
-        if veil is None and self.isVisible() and not self.rect().isEmpty():
+        if needed and veil is None and self.isVisible() and not self.rect().isEmpty():
             veil = self._veil_widget = _Veil(self, self._grid_host)
         return veil
 
@@ -1728,7 +1728,7 @@ class ImagePage(QWidget):
             if not waiting:
                 self._redraw_over()
 
-    def _place_panes(self, now=False, coming=None):
+    def _place_panes(self, now=False, coming=None, still=False):
         """Lay the panes out in the grid, a slot offering an image where
         there is none; alone, a pane fills the grid without a header. On
         screen, the change happens under a picture of the image area as
@@ -1736,8 +1736,9 @@ class ImagePage(QWidget):
         and the new layout fades in once they have drawn. A new pane whose
         image is ``coming`` has its place before that is read, or it would be
         drawn in another size first; one that takes longer than the page takes
-        to dim is waited for in its place."""
-        veil = self._veil()
+        to dim is waited for in its place. ``still``: no pane goes anywhere, or
+        gets another size, so there is nothing to cover."""
+        veil = self._veil(needed=not still)
         if veil is not None and not now and coming is None:
             veil.when_dimmed(lambda: self._place_panes(now=True))
             return

@@ -1513,10 +1513,9 @@ class PlaybackMixin:
 
     def end_passing(self):
         """The pane shows its own image from its next drawing on: the one it
-        goes over to, whose numbers come with it."""
+        goes over to, whose numbers and bars come with it."""
         self.passing = None
         self.curtain.open()
-        self.levels.hold_bars(False)
         self.cursor_readout.refresh()
         if self._said_whose:
             self._said_whose = False
@@ -1530,6 +1529,7 @@ class PlaybackMixin:
         self._name_on_screen()
         self.show_range(*self._last_norm_params[:2])
         self.levels.set_range(*self._last_norm_params[:2])
+        self.levels.hold_bars(False)
 
     def image_on_screen(self):
         """(path, title, observation time) of the image that is on screen:
