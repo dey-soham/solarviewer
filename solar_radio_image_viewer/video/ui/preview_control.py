@@ -349,9 +349,14 @@ class PreviewMixin:
             self._show_place(place)
         self._preview_timer.start(0)  # the same frames: no need to plan them
 
+    def _follow_speed(self, *_):
+        """The preview plays as fast as the video goes (up to 25 images a second)."""
+        self._play_timer.setInterval(max(40, int(1000 / self.fps_spinbox.value())))
+
     def _toggle_play(self, playing):
         if playing:
-            self._play_timer.start(max(40, int(1000 / self.fps_spinbox.value())))
+            self._follow_speed()
+            self._play_timer.start()
         else:
             self._play_timer.stop()
             self._update_estimate()
@@ -382,5 +387,6 @@ class PreviewMixin:
                 widget.textChanged.connect(self.schedule_preview)
             else:
                 widget.toggled.connect(self.schedule_preview)
+        self.fps_spinbox.valueChanged.connect(self._follow_speed)
         self.show_solar_disk_check.toggled.connect(self.on_disk_switched)
         self.text_size_combo.currentIndexChanged.connect(self.schedule_preview)
