@@ -15,7 +15,7 @@ from ..ui.busy import busy
 from ..ui.errors import show_error
 from ..ui.messages import toast
 from ..ui.plot_theme import figure_toolbar, follow_theme
-from ..ui.styles import SPACE_L
+from ..ui.styles import SPACE_L, themed
 from ..ui.work_window import ViewWindow
 from .spectra_common import write_replacing
 from .spectra_figures import write_pair
@@ -52,6 +52,12 @@ class ComparisonWindow(ViewWindow):
         QShortcut(QKeySequence("Esc"), self, self.close)
         self._axes = axes
         follow_theme(self, figure, canvas)
+        themed(self, self._ground)
+
+    def _ground(self, _palette):
+        """What is hidden is as dark, or as light, as the spectrum is in the viewer."""
+        for ax in self._axes:
+            ax.set_facecolor(self._viewer.canvas.ground())
 
     def save_figure(self):
         """The two on white, as they are in view."""

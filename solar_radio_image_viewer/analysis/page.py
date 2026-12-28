@@ -71,7 +71,7 @@ TIPS = {
     "tb": "The temperature the highest value stands for, by the beam and the frequency",
     "rms": "The root mean square of the values",
     "min": "The lowest value",
-    "noise": "The RMS of the RMS box: the whole image's, whatever the region",
+    "noise": "The RMS in the noise box: the whole image's, whatever the region",
     "snr": "The highest value over the noise: how far the brightest point stands out of it",
     "x_peak": "Where the highest value is: its column in the image",
     "y_peak": "Where the highest value is: its row in the image",
@@ -84,7 +84,7 @@ CALLED = {"min": "Lowest", "snr": "Dynamic range"}
 NEEDS = {
     "flux": "values in Jy/beam, Jy/pixel or K, and the size of the beam",
     "tb": "values in Jy/beam, the size of the beam and the frequency",
-    "snr": "noise in the RMS box",
+    "snr": "noise in the noise box",
 }
 
 

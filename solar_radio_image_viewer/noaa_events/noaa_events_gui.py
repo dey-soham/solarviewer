@@ -821,6 +821,11 @@ class NOAAEventsViewer(
         image = self.image.when()
         self.day_band.set_images(*self._images_of_day(image))
         self.pages.offer(REGIONS, any(self._way_to_place(region) for region in self.regions))
+        hours = self.day_axis.cursor
+        if hours is None and image is not None and image.date() == self.day_axis.day:
+            hours = clock_hours(image)
+        for table in (self.events_table, self.lists_table, self.cme_table):
+            table.mark_time(self.day_axis.day, hours)
         if self.chosen is not None:
             event = self.chosen
             day = "" if event["day"] == self.shown_date else f"{event['day']}: "
@@ -828,9 +833,6 @@ class NOAAEventsViewer(
             kind = "region" if event["kind"] == "Region" else "event"
             self.moment.say(f"{day}{day_events.said(event)}", facts, self._ways_from(event), event["meaning"], leaves=kind)
             return
-        hours = self.day_axis.cursor
-        if hours is None and image is not None and image.date() == self.day_axis.day:
-            hours = clock_hours(image)
         if hours is None or self.day_axis.day is None:
             self.moment.say(self._day_text or MARK_A_TIME, self._facts_of_day(), self._ways_to_image())
             return

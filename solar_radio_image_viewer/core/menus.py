@@ -476,9 +476,9 @@ class MenusMixin:
             ("save channel", self.export_plane,
              "Save the channel shown, alone, as FITS or a CASA image, with all its Stokes planes", CUBE_NEEDED),
             ("save solar xy", self.export_as_hpc_fits,
-             "Save the Stokes product shown in helioprojective coordinates (Solar XY)", IN_SOLAR_XY),
+             "Save the Stokes product shown in helioprojective coordinates (Solar XY)", (IN_SOLAR_XY, PLACE_NEEDED)),
             ("save kelvin", self.save_tb_map_as_fits,
-             "Save the image in brightness temperature (K), with all its Stokes planes", IN_KELVIN),
+             "Save the image in brightness temperature (K), with all its Stokes planes", (IN_KELVIN, UNIT_NEEDED)),
             ("save part", self.save_sub_image,
              "Save the part of the image in the selected region, as FITS or a CASA image", REGION_NEEDED),
         ):

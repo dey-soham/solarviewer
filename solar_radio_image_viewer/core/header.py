@@ -198,12 +198,15 @@ class ShownTitle(QAbstractButton):
             return
         widths = self._widths()
         self._shown = shown
-        self.setText(shown.first)
         self.setAccessibleName(". ".join(filter(None, shown[:2])))
         self.setToolTip(as_typed(shown.whole or shown.first) + "\nClick for all that is known of it")
         if self._widths() != widths:
             self.updateGeometry()
         self.update()
+
+    def text(self):
+        """(Qt would lay the window out anew each time it is given another one.)"""
+        return self._shown.first
 
     def show_line(self, shown):
         self._line = shown
@@ -369,8 +372,8 @@ class PageHeader(_CanvasBar):
         self.optional = [
             [_Step(self.combine_button.set_words_shown)],
             [_Step(self.title.show_line)],
+            [_Step(self._name_stokes)],  # (nothing is lost with it, as with the figures of a frequency)
             [_Step(self.title.show_whole)],
-            [_Step(self._name_stokes)],
             [_Step(self.save_button.set_words_shown)],
             [_Step(self.open_button.set_words_shown)],
             [_Step(self.title.show_uncut)],
@@ -387,7 +390,9 @@ class PageHeader(_CanvasBar):
         """What the active pane has in the row follows the room there is."""
         pane = self._page.active_pane
         if pane is not None:
-            pane.top_bar.layout().setSpacing(SPACE_S if self._step else SPACE_L)
+            row, spacing = pane.top_bar.layout(), SPACE_S if self._step else SPACE_L
+            if row.spacing() != spacing:  # (Qt lays the row out anew even if it has it already)
+                row.setSpacing(spacing)
             alone = pane.stokes_picker.isHidden()  # (then it is all there is to say)
             pane.stokes_label.setVisible(bool(pane.stokes_offered()) and (self._stokes_named or alone))
 

@@ -42,6 +42,11 @@ def even_texts(values, spacing):
     return [f"{value:,.{digits}f}" for value in values]
 
 
+def sharp(x):
+    """The middle of the pixel that ``x`` is in, where a thin line is not blurred."""
+    return math.floor(x) + 0.5
+
+
 @dataclass
 class Curve:
     """Values along the plot's axis."""
@@ -238,6 +243,7 @@ class Marks(QWidget):
     STRIP, KEY = 5, 24  # px, of the colours along the edge: how high, and how wide that of a frequency is at most
     AWAY = 4  # px, of the mark of a point beyond the scale: half its width, and how far it is from the edge
     CLIMB = 28  # px that a curve may rise or fall over the length of its name: beyond that it is not beside it
+    HALO = 2  # px round a name, in which nothing else is seen
 
     def __init__(self, plot):
         super().__init__(plot.viewport())
@@ -341,7 +347,8 @@ class Marks(QWidget):
         for curve, box in self.names(font):
             path = QPainterPath()
             path.addText(box.left(), box.top() + QFontMetricsF(font).ascent(), font, curve.name)
-            painter.strokePath(path, QPen(QColor(theme_manager.palette["surface"]), 4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            halo = QPen(QColor(theme_manager.palette["surface"]), 2 * self.HALO, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            painter.strokePath(path, halo)
             painter.fillPath(path, QColor(curve.colour))
 
     def names(self, font=None):
@@ -364,18 +371,19 @@ class Marks(QWidget):
         """Where the name of ``curve``, of that ``size``, has room: the QRectF
         nearest to the right end where the curve is level enough, or None."""
         (width, height), best = size, None
+        away = POINT / 2 + self.HALO  # (it covers none of the points)
         others = [track for key, track in tracks.items() if key != id(curve)]
         for right in np.arange(ground.right(), ground.left() + width, -width / 3):
             left = right - width
             reach = _reach(tracks[id(curve)], left, right)
             if reach is None or reach[1] - reach[0] > self.CLIMB:
                 continue
-            for top in (reach[0] - POINT / 2 - height, reach[1] + POINT / 2 + 1):
+            for top in (reach[0] - away - height, reach[1] + away):
                 box = QRectF(left, top, width, height)
                 if not ground.contains(box) or any(box.intersects(other) for other in taken):
                     continue
-                crossed = (_reach(track, left - 2, right + 2) for track in others)
-                if any(reach is not None and reach[0] < box.bottom() + 2 and reach[1] > box.top() - 2 for reach in crossed):
+                crossed = (_reach(track, left - away, right + away) for track in others)
+                if any(over is not None and over[0] < box.bottom() + away and over[1] > box.top() - away for over in crossed):
                     continue
                 cost = (ground.right() - right) / 8 + reach[1] - reach[0]
                 if best is None or cost < best[0]:
@@ -391,14 +399,14 @@ class Marks(QWidget):
         fill.setAlphaF(0.16 if part is self.chosen else 0.09)
         painter.fillRect(QRectF(left, ground.top(), right - left, ground.height()), fill)
         painter.setPen(QPen(QColor(palette["accent_text"]), 1))
-        for x in (left, right):
-            painter.drawLine(QPointF(round(x) + 0.5, ground.top()), QPointF(round(x) + 0.5, ground.bottom()))
+        for x in (sharp(left), sharp(right)):
+            painter.drawLine(QPointF(x, ground.top()), QPointF(x, ground.bottom()))
 
     def _paint_mark(self, painter, palette, ground):
         """As the timeline marks the image on screen."""
-        x = round(self._plot._screen(self.mark).x()) + 0.5
+        x = sharp(self._plot._screen(self.mark).x())
         painter.setPen(QPen(QColor(palette["text"]), 1))
-        painter.drawLine(QPointF(x, ground.top()), QPointF(x, ground.bottom()))
+        painter.drawLine(QPointF(x, ground.top() + 1), QPointF(x, ground.bottom()))
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(palette["text"]))
         painter.drawEllipse(QPointF(x, ground.bottom()), self.KNOB, self.KNOB)
@@ -424,7 +432,7 @@ class Marks(QWidget):
         line = QColor(palette["text"])
         line.setAlphaF(0.3)  # (the mark is the stronger one)
         painter.setPen(QPen(line, 1))
-        painter.drawLine(QPointF(round(x) + 0.5, ground.top()), QPointF(round(x) + 0.5, ground.bottom()))
+        painter.drawLine(QPointF(sharp(x), ground.top()), QPointF(sharp(x), ground.bottom()))
         for curve, value, _text in reversed(reading.lines):  # (the first on top, as the curves are)
             height = float(plot._heights(np.array([value]))[0])
             if math.isfinite(height):
@@ -489,13 +497,13 @@ class SeriesPlot(pg.PlotWidget):
     def __init__(self, along_time=True):
         axis = (_Times if along_time else _Frequencies)("bottom")
         axis.enableAutoSIPrefix(False)
-        view = _View()
+        # (their menus would take a tenth of the time the window opens in, and are not wanted)
+        view = _View(enableMenu=False)
         view.plot = self
-        super().__init__(viewBox=view, axisItems={"bottom": axis, "left": self.values_axis()})
+        super().__init__(viewBox=view, enableMenu=False, axisItems={"bottom": axis, "left": self.values_axis()})
         for side in ("bottom", "left"):
             self.getAxis(side).setZValue(-1)  # (their grid is under the curves)
         self.hideButtons()
-        self.setMenuEnabled(False)
         self.setMouseEnabled(False, False)
         self.along_time = along_time
         self.tell = lambda *place: None
@@ -663,12 +671,12 @@ class SeriesPlot(pg.PlotWidget):
 
     def _screen(self, x, y=0.0):
         """A place on the plot in this widget's pixels."""
-        return QPointF(self.mapFromScene(self.getViewBox().mapViewToScene(QPointF(x, y))))
+        return self.viewportTransform().map(self.getViewBox().mapViewToScene(QPointF(x, y)))
 
     def ground(self):
         """The rectangle the curves are on, in this widget's pixels."""
         box = self.getViewBox()
-        return QRectF(self.mapFromScene(box.sceneBoundingRect()).boundingRect())
+        return self.viewportTransform().mapRect(box.mapRectToScene(box.rect()))  # (its bounding one is a little larger)
 
     def track_of(self, curve):
         """(x, y) in this widget's pixels of the points of ``curve`` in view."""
