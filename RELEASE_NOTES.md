@@ -124,6 +124,7 @@
 
 ### Put Right
 *   **Contour Levels in K** were multiplied again at each step to the next image. They stay as you typed them.
+*   **An Image Without a Time** among others had the time of the one before it. It says **No time** now, and has the name of its file in **All images**.
 *   **Names of What Is Saved**: A curve or a comparison that was kept open got the name of the spectrum opened after it, and an image or movie from Helioviewer that of the instrument still loading. Each has its own name now.
 *   **A File Written Again** since it was opened was saved as it had become, unseen. Now you are asked whether to read it again first.
 *   **Fast Load** changed two things that it should leave alone: the noise box came back a pixel beside its place, and a fraction (Lfrac, Vfrac) was saved with some pixels more than without it.
