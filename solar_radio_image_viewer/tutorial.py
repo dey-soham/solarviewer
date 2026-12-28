@@ -350,10 +350,10 @@ SECTIONS = (
             "An image with correlations (RR, LL, XX, YY) has those there, and the Stokes parameters that they give.",
         )),
         Heading("Where a ratio is blank"),
-        Item("A ratio or an angle means nothing where there is hardly any light. So it is blank where the light is "
-             "weaker than 10 times the noise, and further than 55′ from the Sun's centre. While one is shown, "
-             "{Page Display > Polarization} has both numbers, to be changed. The noise is that of the noise box "
-             "([[regions]]).",
+        Item("A ratio or an angle means nothing where the polarized light is lost in the noise. So it is blank where "
+             "that light is weaker than 10 times the noise, and everywhere further than 55′ from the Sun's centre. "
+             "While one is shown, {Page Display > Polarization} has both numbers, to be changed. The noise is that of "
+             "the noise box ([[regions]]).",
              "Page Display > Polarization"),
     ), also="stokes parameters linear circular degree fraction threshold within lfrac vfrac pang u/v q/i u/i polarisation",
         places=("Over the picture",)),
@@ -397,7 +397,8 @@ SECTIONS = (
             "**Whole image** and **The Sun**, at the left of the picture, do it with one click. The number under them "
             "is how close the picture is: a click on it has more ways, such as **Pixels one to one** and **Back to "
             "the view before**. A right click has **Centre here**.",
-            "{View > Full screen|F11} has the picture alone, on the whole screen.",
+            "{View > Full screen|F11} has the picture alone, on the whole screen. Point at its foot, and the strip comes "
+            "up. `Esc` brings the window back.",
         )),
     ), also="navigation zoom pan move the view reset view mouse wheel interactive scroll zoom magnify",
         places=("Mouse on the picture", "The picture", "Right click on the picture", "View > Zoom to a box")),
@@ -448,7 +449,8 @@ SECTIONS = (
                  "and if you like **Time**, to step and play together, and **Range**. The link in the line over a "
                  "picture lets it go its own way.", "Page Images > Follow each other on"),
             "{Page Images > On every picture} switches the axes, the colorbar, the grids and the like on or off in all "
-            "of them. **Apply to all panes** gives them the colours of the one that is chosen, too.",
+            "of them. **Apply to all panes**, at the head of the panel, gives them the colours of the one that is "
+            "chosen, too.",
             "A region drawn in one is drawn at the same place in the others, and the page **Images** has the numbers of "
             "all of them beside each other.",
         )),
@@ -484,8 +486,8 @@ SECTIONS = (
                  "it is a square, or a circle.", "Measure > Region"),
             "The page **Measure** has its numbers: the **Flux density**, the **Peak** and where it is, the **Mean**, "
             "and how much the values scatter. A click on one copies it, and **Copy** takes all of them.",
-            "Drag the region to another place, a handle to change its size, and the round handle to turn it. The "
-            "numbers follow. Under **Place and size** they can be typed.",
+            "Drag the region by its edge to move it, by a handle to change its size, and by the round one to turn it. "
+            "Its numbers follow. Place and size can be typed, too, under them.",
             "{Measure > Delete|Delete} removes it, and `Ctrl+Z` brings it back.",
         )),
         Bullets((
@@ -499,8 +501,8 @@ SECTIONS = (
         )),
         Heading("The whole image, and its noise"),
         Bullets((
-            Item("{Page Measure > Whole image} has the same of all of it, with the **Noise**, and the **Dynamic range**: "
-                 "the peak over the noise. The higher that is, the fainter the things one can trust.",
+            Item("{Page Measure > Whole image} has the numbers of all of it, with the **Noise**, and the **Dynamic "
+                 "range**: the peak over the noise. The higher that is, the fainter the things one can trust.",
                  "Page Measure > Whole image"),
             Item("The noise is measured in the noise box, at first a band along the foot of the image. {Measure > Where "
                  "the noise is measured…} puts it on the picture: drag it to a part without a source. Contours and "
@@ -519,7 +521,7 @@ SECTIONS = (
                  "region stand its flux density, its peak, its place and its size, with their errors.",
                  "Measure > Fit a source"),
             "The size is there **As seen** and **Without the blur** of the beam. **Left over** says how much the fit "
-            "does not explain, and **Background** whether there is a constant one under the source.",
+            "does not explain. With **Background** you choose whether a constant one is fitted under the source.",
         )),
         Heading("A distance"),
         Item("`L`, the tool **Ruler**: click two places, or drag from one to the other. At the line stand how far apart "
