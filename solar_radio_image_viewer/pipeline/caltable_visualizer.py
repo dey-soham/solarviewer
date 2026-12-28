@@ -115,6 +115,15 @@ class PlotArea(QStackedWidget):
         super().resizeEvent(event)
         self._settling.start()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._settling.start()
+
+    def hideEvent(self, event):
+        """In a window that is closed nothing is drawn any more."""
+        super().hideEvent(event)
+        self._settling.stop()
+
     def _read(self, event):
         ax = event.inaxes
         if ax is None:
@@ -184,6 +193,10 @@ class VisualizationApp(FileViewer):
     def activity_area(self):
         """What is going on is said over the plots, clear of the controls."""
         return self.plot if self.path is not None else super().activity_area()
+
+    def closeEvent(self, event):
+        self._finding.stop()
+        super().closeEvent(event)
 
     # ------------------------------------------------------- its four lines
     def _more(self):

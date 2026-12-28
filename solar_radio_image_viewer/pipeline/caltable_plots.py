@@ -571,6 +571,7 @@ def _antenna_grid(figure, table, choice, palette, xlabel, plot):
             if several > 1 and column == 0:
                 ax.set_ylabel(quantity.axis)
             ax.grid(linewidth=0.5)
+            ax.margins(y=0.05 * several)  # (lower plots, in which a cross takes more of the height)
             ax.yaxis.set_major_locator(_ValueLocator(max(3, 7 - rows * several)))
             if plot(ax, quantity, antenna, place):
                 _not_too_close(ax, choice, quantity)
