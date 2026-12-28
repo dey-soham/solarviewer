@@ -1,20 +1,27 @@
 """
-The main window's menu bar, and opening images from it (Open, Open Recent).
+The main window's menu bar, and opening images from it (Open…, Open recent).
+
+What a command is called, where it stands and which keys it has is in one table
+(core/places.py). Here is what each does and what it needs. What cannot act now
+is greyed and says why; what is about something that this image has not (a
+second channel, a polarization, a composite) is not there at all.
 """
 
 import logging
 import os
+from functools import partial
 
-from PyQt5.QtCore import QEvent, QObject, QSettings, Qt
+from PyQt5.QtCore import QEvent, QObject, QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAction, QApplication, QMessageBox, QWidget
+from PyQt5.QtWidgets import QAction, QApplication, QLabel, QMessageBox, QWidget
 
+from ..processing.dependencies import NO_COORDINATES
 from ..processing.fits_io import IMAGE, SPECTRUM
+from ..processing.stokes import CORRELATIONS
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import (
-    ANNOTATION_NEEDED,
-    ANNOTATIONS_NEEDED,
+    BACKGROUND_NEEDED,
     COMPOSITE_NEEDED,
     CUBE_NEEDED,
     FREQUENCIES_NEEDED,
@@ -24,13 +31,17 @@ from ..ui.errors import (
     ITSELF_NEEDED,
     NOT_ON_SERVER,
     ONE_IMAGE_NEEDED,
+    PLACE_NEEDED,
+    POLARIZATION_NEEDED,
     REGION_NEEDED,
     REGIONS_NEEDED,
-    SELECTION_NEEDED,
+    SELECTED_NEEDED,
     SERIES_NEEDED,
+    UNIT_NEEDED,
     show_error,
 )
 from ..ui.file_facts import Facts, day_text, facts_of, joined
+from ..ui.product_names import product_name
 from ..ui.qt_exit import before_qt_exit
 from ..ui.recent_files import (
     ask_disk,
@@ -40,19 +51,29 @@ from ..ui.recent_files import (
     recent_images,
     told_apart,
 )
+from ..ui.stokes_picker import BASE, MEANINGS
+from ..ui.stretch_combo import STRETCHES, ZSCALE
 from ..ui.styles import theme_manager
 from ..ui.widgets import as_typed
 from .compare import INSPECTOR_SHOWN
-from .composite_controls import NOT_OF_THIS, needs_of
+from .copying import AS_PYTHON
+from .difference import OVER, Difference
 from .file_navigation import what_to_open
+from .last_change import deed
+from .places import COMMANDS, DIFFERENCES, LAYOUTS, MENUS, ON_THE_PICTURE, menu_path, window_keys
+from .pointing import bring_up
+from .presets import AUTO_RANGES
 from .put_it import PutIt, is_of_another
-from .region_commands import REGIONS, is_region_file
+from .radial_filter import MODES
+from .region_commands import REGION_NAMES, REGIONS, is_region_file
 from .session import SESSION
 from .timeline import TIMELINE
+from .zoom_box import zoom_to_next_box
 
 logger = logging.getLogger(__name__)
 
-# The switches of the menus are kept in the settings, under these names
+# The switches of the menus and of Preferences are kept in the settings, under
+# these names
 SCROLL_ZOOM = "view/scroll_zoom"
 AUTO_PRESETS = "display/auto_presets"
 
@@ -65,21 +86,113 @@ NEEDS = {
     # (one selected, and on the image)
     REGION_NEEDED: lambda pane: pane.selected_region is not None and bool(pane.current_roi),
     REGIONS_NEEDED: lambda pane: bool(pane.regions),
-    SELECTION_NEEDED: lambda pane: pane.selected_region is not None,
     SERIES_NEEDED: lambda pane: not pane.page.player.why_not(pane),
     FREQUENCIES_NEEDED: lambda pane: pane.timeline.several_frequencies,
-    ANNOTATION_NEEDED: lambda pane: pane.selected_annotation is not None,
-    ANNOTATIONS_NEEDED: lambda pane: pane.annotation_count() > 0,
     COMPOSITE_NEEDED: lambda pane: pane.composite is not None,
     ONE_IMAGE_NEEDED: lambda pane: pane.painted_composite() is None,
     ITSELF_NEEDED: lambda pane: pane.compared is None,
-    **{why: needs_of(kind) for kind, why in NOT_OF_THIS.items()},
     CUBE_NEEDED: lambda pane: pane.plane_count > 1,
+    POLARIZATION_NEEDED: lambda pane: len(pane._available_stokes) > 1,
+    UNIT_NEEDED: lambda pane: _offered(pane.tb_btn),
+    PLACE_NEEDED: lambda pane: _offered(pane.hpc_btn),
+    BACKGROUND_NEEDED: lambda pane: pane.has_background(),
     # (what makes a new image of the file: of a difference that is another one)
     IN_SOLAR_XY: lambda pane: pane.compared is None,
     IN_KELVIN: lambda pane: pane.compared is None,
     NOT_ON_SERVER: lambda pane: not pane._is_remote_mode,
 }
+# What an image has or has not. Without it the commands that are about it are not
+# in the menus: of most images they would be greyed for ever. (The finder has
+# them, and says what they need: core/window_commands.py.)
+THERE_OR_NOT = frozenset((
+    FREQUENCIES_NEEDED, COMPOSITE_NEEDED, CUBE_NEEDED, POLARIZATION_NEEDED, UNIT_NEEDED, PLACE_NEEDED, BACKGROUND_NEEDED,
+))
+
+NONE_OPENED = "No image was opened yet"
+# The rules for the range, by the mode of core/presets.py
+RANGES = {
+    "minmax": "full range", "p1_99": "range 1-99", "p01_999": "range 0.1-99.9", "p5_95": "range 5-95",
+    "above_0": "range above 0", "median_rms": "range by noise", ZSCALE: "zscale",
+}
+# What lies on the picture: its command, and the switch of the pane that it is
+ON_PICTURE = {
+    "beam": "show_beam_checkbox",
+    "solar disk": "show_solar_disk_checkbox",
+    "solar grid": "show_sun_grid_checkbox",
+    "coordinate grid": "show_grid_checkbox",
+    "contours": "show_contours_checkbox",
+    "scale bar": "show_scale_bar_checkbox",
+}
+
+
+def _offered(control):
+    """Whether a ``control`` of a pane is not greyed by itself (the whole window
+    is, while it works on something)."""
+    return control.isEnabledTo(control.parentWidget())
+
+
+def shown_key(name):
+    """The key of the command ``name`` as a menu shows it ("Del")."""
+    return QKeySequence(COMMANDS[name].keys[0]).toString(QKeySequence.NativeText)
+
+
+def _with_key(name):
+    """What the entry of the command ``name`` says. A key that the picture has
+    itself is written there; any other the entry shows because it takes it."""
+    command = COMMANDS[name]
+    own = command.keys and command.keys[0] in ON_THE_PICTURE
+    return f"{command.name}\t{shown_key(name)}" if own else command.name
+
+
+def why_greyed(control):
+    """Why a ``control`` of a pane (a button, a switch or an action) cannot act,
+    as the last line of its tooltip has it; "" if it can."""
+    offered = control.isEnabled() if isinstance(control, QAction) else _offered(control)
+    lines = [line for line in control.toolTip().replace("<br>", "\n").splitlines() if line.strip()]
+    return "" if offered else lines[-1] if lines else "Not now"
+
+
+def why_no_step(pane, kind):
+    """Why there is no image to step to ("prev", "next", "first" or "last")."""
+    ahead = kind in ("next", "last")
+    if any(True for _place in pane._places_ahead(kind)) or (ahead and pane._steps_look_again()):
+        return ""
+    if len(pane._file_list) < 2:
+        return "There is no other image in the folder"
+    return f"This is the {'last' if ahead else 'first'} image"
+
+
+def difference_kind(pane):
+    """Which of DIFFERENCES the ``pane`` shows."""
+    difference = pane.difference
+    if difference is None:
+        return ""
+    return OVER if difference.kind == "running" and difference != Difference("running") else difference.kind
+
+
+def stokes_note(name):
+    """What the Stokes product ``name`` is, in a few words for beside it."""
+    first, _, second = MEANINGS.get(name, "").partition(": ")
+    words = second if len(name) == 1 and first == f"Stokes {name}" else first
+    return words if words.startswith("Stokes") else words[:1].lower() + words[1:]
+
+
+def all_in(menu):
+    """The actions in ``menu`` and in its submenus."""
+    for action in menu.actions():
+        yield action
+        if action.menu() is not None:
+            yield from all_in(action.menu())
+
+
+def _why_no_sky(pane):
+    return "" if pane.current_wcs is not None else NO_COORDINATES[:1].upper() + NO_COORDINATES[1:]
+
+
+def _group_of_stokes(name):
+    """The planes of the image, what is made of them, or the correlations."""
+    return "correlation" if name in CORRELATIONS else "plane" if name in BASE else "product"
+
 
 # Opened at once, more files than this are asked about first. Of those that
 # do not open, this many are said in the window: it has to fit the screen
@@ -103,10 +216,17 @@ class TabKeys(QObject):
     presses before the widget with the keyboard has them. Not shortcuts: a
     desktop matches Ctrl+Shift+Tab against both Ctrl+Shift+Tab and
     Ctrl+Backtab, and a key that matches two shortcuts is ambiguous to Qt,
-    which then does nothing."""
+    which then does nothing.
+
+    Where words are selected in a label, Ctrl+C is theirs before it is a
+    command's (Edit > Copy picture), in every window."""
 
     def eventFilter(self, receiver, event):
-        if event.type() == QEvent.KeyPress and isinstance(receiver, QWidget):
+        if event.type() == QEvent.ShortcutOverride:
+            if isinstance(receiver, QLabel) and receiver.hasSelectedText() and event.matches(QKeySequence.Copy):
+                event.accept()
+                return True
+        elif event.type() == QEvent.KeyPress and isinstance(receiver, QWidget):
             step = tab_step(event.key(), event.modifiers())
             window = receiver.window() if step else None
             if isinstance(window, MenusMixin):
@@ -131,44 +251,54 @@ class MenusMixin:
 
     Host attributes/methods used:
 
-    ``_add_difference_menu``, ``_add_preset_actions``, ``_add_radial_filter_menu``,
-    ``_launch_pipeline_tool``, ``_on_theme_changed``,
-    ``_open_preferences_dialog``, ``_toggle_fullscreen``,
-    ``_update_cache_menu_item``, ``_update_theme_action_text``,
-    ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``create_copy_commands``,
-    ``create_region_commands``, ``create_region_file_commands``, ``create_session_commands``,
-    ``disconnect_remote``,
-    ``export_as_casa_image``, ``export_as_fits``, ``export_as_hpc_fits``,
-    ``export_data``, ``fit_2d_gaussian``,
-    ``handle_add_tab``, ``import_regions``, ``launch_data_downloader_gui``,
-    ``launch_radio_data_downloader_gui``, ``offer_sessions``,
-    ``open_helioviewer_browser``, ``open_session``,
-    ``open_spectrum``, ``reconnect_remote``, ``save_sub_image``,
-    ``save_tb_map_as_fits``, ``setup_annotate_menu``, ``setup_composite_menu``, ``show_about_dialog``,
-    ``show_cache_manager``, ``show_command_palette``, ``show_coordinate_transformation_dialog``,
-    ``show_create_video_dialog``, ``show_format_conversion_dialog``,
-    ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``,
-    ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
-    ``show_radio_calculator``,
-    ``show_remote_connection_dialog``, ``show_remote_file_browser``,
-    ``show_time_series``, ``show_unit_conversion_dialog``, ``show_update_dialog``, ``show_whats_new``,
-    ``tab_widget``,
-    ``tabs``, ``toggle_theme``
+    ``_launch_pipeline_tool``, ``_on_theme_changed``, ``_open_preferences_dialog``,
+    ``_pane_to_compare``, ``_show_difference``, ``_show_region_names``, ``full_screen``, ``leave``,
+    ``add_new_tab``, ``annotate_with``, ``annotation_command``, ``choose_regions``, ``choose_session``,
+    ``clear_regions``, ``_close_composite``, ``close_current_tab``, ``close_tab``, ``copy_as_python``,
+    ``copy_numbers``, ``copy_picture``, ``disconnect_remote``, ``export_all_regions``, ``export_casa_region``,
+    ``export_ds9_region``, ``export_as_casa_image``,
+    ``export_as_fits``, ``export_as_hpc_fits``, ``export_data``, ``export_plane``, ``fit_2d_gaussian``,
+    ``handle_add_tab``, ``import_regions``, ``launch_data_downloader_gui``, ``launch_radio_data_downloader_gui``,
+    ``offer_sessions``, ``open_helioviewer_browser``, ``open_session``, ``open_spectrum``, ``paste_path``,
+    ``reconnect_remote``, ``refresh_welcome``, ``reopen_last_session``, ``save_session``, ``save_sub_image``,
+    ``save_tb_map_as_fits``, ``show_about_dialog``, ``show_cache_manager``, ``show_command_palette``,
+    ``show_coordinate_transformation_dialog``, ``show_create_video_dialog``, ``show_format_conversion_dialog``,
+    ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``, ``show_noaa_events_viewer``,
+    ``show_phase_shift_dialog``, ``show_radio_calculator``, ``show_remote_connection_dialog``,
+    ``show_remote_file_browser``, ``show_first_steps``, ``show_time_series``, ``show_unit_conversion_dialog``,
+    ``show_update_dialog``, ``show_whats_new``, ``tab_widget``, ``tabs``, ``toggle_theme``
     """
 
     def create_menus(self):
-        """File · View · Image · Tools · Download · Apps · Help."""
+        """The menus, by what one wants to do."""
         self._commands = {}  # what an action needs, and its own status tip
-        self.switches = {}  # the actions of the menus' switches, by their settings
-        menubar = self.menuBar()
-        self._create_file_menu(menubar)
-        self._create_view_menu(menubar)
-        self._create_image_menu(menubar)
-        self._create_tools_menu(menubar)
-        self._create_download_menu(menubar)
-        self._create_apps_menu(menubar)
-        self._create_help_menu(menubar)
+        self.commands = {}  # the actions, by their names in core.places
+        self.switches = {}  # those that are kept in the settings, by the setting
+        # What is looked up as a menu opens, for the active pane: whether an action
+        # has a tick, what it is called, what it does and why it cannot act now
+        self._ticks, self._words, self._tips, self._reasons = {}, {}, {}, {}
+        self._headings = []  # (the heading of a group, what the group is about: one of THERE_OR_NOT)
+        for title, fill in zip(MENUS, (
+            self._fill_file_menu, self._fill_edit_menu, self._fill_view_menu, self._fill_image_menu,
+            self._fill_measure_menu, self._fill_time_menu, self._fill_combine_menu, self._fill_tools_menu,
+            self._fill_help_menu,
+        )):
+            menu = self.menuBar().addMenu(title)
+            menu.setToolTipsVisible(True)  # (a greyed command's says why)
+            fill(menu)
+            menu.aboutToShow.connect(partial(self.look_up_commands, menu))
+            # (what was greyed for the menu: its key says so itself)
+            menu.aboutToHide.connect(self.refresh_commands)
+        # These two are in Preferences alone (and found by Ctrl+K)
+        self.scroll_zoom_action = self._switch(
+            None, "Scroll to zoom", SCROLL_ZOOM,
+            "Zoom the picture with the mouse wheel, or by scrolling or pinching on a trackpad")
+        self.auto_preset_act = self._switch(
+            None, "Give images of known instruments their usual look", AUTO_PRESETS,
+            "Open images of AIA, HMI, LASCO and the like with the colormap and the range usual for them")
         self._create_tab_keys()
+        self.pane_changed.connect(self.place_keys_card)
+        theme_manager.register_callback(self._on_theme_changed)
 
     def _create_tab_keys(self):
         """Ctrl+Tab and Ctrl+Shift+Tab (or Ctrl+PgDown and Ctrl+PgUp) step
@@ -189,26 +319,81 @@ class MenusMixin:
         if count > 1:
             self.tab_widget.setCurrentIndex((self.tab_widget.currentIndex() + step) % count)
 
-    def _action(self, menu, text, slot, tip, shortcut=None, needs=None, settles=True):
-        """Add an action to ``menu``; ``shortcut`` is a key or a list of
-        them; ``needs``, one of NEEDS, what it does not work without. The pane
-        goes over to the image on its screen first (settle_player), unless the
-        command ``settles`` that itself, as a step does."""
-        act = QAction(text, self)
-        if shortcut:
-            if isinstance(shortcut, (list, tuple)):
-                act.setShortcuts(list(shortcut))
-            else:
-                act.setShortcut(shortcut)
-        act.setStatusTip(tip)
+    # ------------------------------------------------- how a command is made
+    def _add(self, menu, name, slot, tip, needs=None, settles=True, tick=None, why=None, words=None):
+        """Add the command ``name`` of the table in core.places to ``menu``.
+        ``needs``: what it does not work without, one of NEEDS or several.
+        The pane goes over to the image on its screen first (settle_player),
+        unless the command ``settles`` that itself, as a step does. ``tick``,
+        ``why`` and ``words`` are asked with the active pane as the menu opens:
+        whether the command has a tick, why it cannot act now ("" if it can),
+        and what it is called; ``tip`` may be asked so too."""
+        action = self.commands[name] = QAction(_with_key(name), self)
+        action.setObjectName(name)
+        if callable(tip):
+            self._tips[action] = tip
+        else:
+            action.setStatusTip(tip)
+        action.setShortcuts([QKeySequence(key) for key in window_keys(name)])
         if settles:
-            act.triggered.connect(lambda: self.settle_player(ends=bool(needs)))
-        act.triggered.connect(slot)
-        menu.addAction(act)
-        if needs:
-            self.needs(act, needs)
-        return act
+            action.triggered.connect(lambda _on=False: self.settle_player(ends=bool(needs)))
+        action.triggered.connect(lambda _on=False: slot())
+        menu.addAction(action)
+        if needs or why is not None:  # (what is greyed for a reason is offered again once that is gone)
+            self.needs(action, needs or ())
+        for asked, answers in ((tick, self._ticks), (why, self._reasons), (words, self._words)):
+            if asked is not None:
+                answers[action] = asked
+        action.setCheckable(tick is not None)
+        return action
 
+    def _submenu(self, menu, name, needs=None):
+        """The submenu ``name`` of the table, in ``menu``."""
+        inner = menu.addMenu(COMMANDS[name].name)
+        inner.setToolTipsVisible(True)
+        action = self.commands[name] = inner.menuAction()
+        action.setObjectName(name)
+        if needs:
+            self.needs(action, needs)
+        return inner
+
+    def _heading(self, menu, text="", of=None):
+        """A line in ``menu`` between two groups, with the ``text`` over the
+        second if it has one. It goes with a group that is there only for an
+        image that has what it is ``of``."""
+        line = menu.addSection(text) if text else menu.addSeparator()
+        if of is not None:
+            self._headings.append((line, of))
+
+    def _switch(self, menu, name, setting, tip):
+        """A switch that is on at first and kept in the settings as ``setting``;
+        in ``menu`` by its ``name`` in the table, or, for Preferences, by itself."""
+        action = QAction(_with_key(name) if name in COMMANDS else name, self, checkable=True)
+        action.setObjectName(name)
+        action.setChecked(QSettings("SolarViewer", "SolarViewer").value(setting, True, type=bool))
+        action.toggled.connect(lambda on: QSettings("SolarViewer", "SolarViewer").setValue(setting, on))
+        action.setStatusTip(tip)
+        if menu is not None:
+            self.commands[name] = action
+            action.setShortcuts([QKeySequence(key) for key in window_keys(name)])
+            menu.addAction(action)
+        self.switches[setting] = action
+        return action
+
+    def _pressing(self, attribute):
+        """What a command does that is a switch or a button of the pane, by its
+        ``attribute`` there, and whether it is on and why it is greyed."""
+        return {
+            "slot": lambda: getattr(self.tab_widget.currentWidget(), attribute).click(),
+            "tick": lambda pane: getattr(pane, attribute).isChecked(),
+            "why": lambda pane: why_greyed(getattr(pane, attribute)),
+        }
+
+    def _with_pane(self, do):
+        """``do`` with the active pane, for a command."""
+        return lambda: do(self.tab_widget.currentWidget())
+
+    # ------------------------------------------------ what they need, and are
     def settle_player(self, ends):
         """Before a command: while other images pass before a pane's own
         (core/playback.py), the pane goes over to the one on its screen, for
@@ -218,25 +403,10 @@ class MenusMixin:
             player = pane.page.player
             (player.stop if ends else player.hold)()
 
-    def _switch(self, menu, text, setting, tip):
-        """Add a switch to ``menu``, on at first, kept in the settings as
-        ``setting``. Preferences may have it too, in the same words."""
-        act = QAction(text, self, checkable=True)
-        act.setChecked(QSettings("SolarViewer", "SolarViewer").value(setting, True, type=bool))
-        act.toggled.connect(lambda on: QSettings("SolarViewer", "SolarViewer").setValue(setting, on))
-        act.setStatusTip(tip)
-        menu.addAction(act)
-        self.switches[setting] = act
-        return act
-
     def needs(self, action, what):
         """``action`` is greyed, and says so, while the active pane lacks
         ``what`` (one of NEEDS, or several: the first of those is said)."""
-        self._commands[action] = ((what,) if isinstance(what, str) else what, action.statusTip())
-        # (a menu passes over its greyed entries, so the status bar does not
-        # say their tip: a tooltip does. The other entries have none.)
-        for menu in action.associatedWidgets():
-            menu.setToolTipsVisible(True)
+        self._commands[action] = ((what,) if isinstance(what, str) else tuple(what), action.statusTip())
 
     def refresh_commands(self):
         """Offer the commands that have what they need in the active pane;
@@ -256,7 +426,43 @@ class MenusMixin:
             action.setEnabled(not why)
             action.setStatusTip(why or tip)
             action.setToolTip(why)
+            action.setVisible(not any(missing[what] for what in needs if what in THERE_OR_NOT))
+        for line, what in self._headings:
+            line.setVisible(not missing[what])
         self.offer_sessions()
+
+    def offer_in(self, menu, *names):
+        """The commands ``names`` in another ``menu`` as well, with the words, the
+        keys and the ticks that they have in the menu bar (look_up_commands comes first)."""
+        menu.setToolTipsVisible(True)
+        menu.addActions([self.commands[name] for name in names])
+
+    def look_up_commands(self, menu=None):
+        """What the menus are not told of when it changes: the ticks, what a
+        command is called now, and why some cannot act. Of those in ``menu``,
+        as it opens, or of all of them, for who reads them otherwise."""
+        pane = self.tab_widget.currentWidget()
+        if pane is None:
+            return
+        wanted = None if menu is None else set(all_in(menu))
+
+        def looked_up(answers):
+            return ((action, ask(pane)) for action, ask in answers.items() if wanted is None or action in wanted)
+
+        for action, tip in looked_up(self._tips):
+            action.setStatusTip(tip)
+            if action in self._commands:
+                self._commands[action] = (self._commands[action][0], tip)
+        self.refresh_commands()
+        for action, ticked in looked_up(self._ticks):
+            action.setChecked(bool(ticked))
+        for action, words in looked_up(self._words):
+            action.setText(words)
+        for action, why in looked_up({action: why for action, why in self._reasons.items() if action.isEnabled()}):
+            if why:
+                action.setEnabled(False)
+                action.setStatusTip(why)
+                action.setToolTip(why)
 
     def explain_shortcut(self, event):
         """Qt passes the key of a greyed command on as any other: say in the
@@ -268,120 +474,178 @@ class MenusMixin:
                 return True
         return False
 
-    def _create_file_menu(self, menubar):
-        """File: open, tabs, remote server, export, preferences, quit."""
-        menu = menubar.addMenu("&File")
-        # Ctrl+Shift+O opened FITS files when they had their own item
-        self._action(menu, "Open image…", self.open_image,
-                     "Open a FITS file or CASA image (a dynamic spectrum opens in its viewer)",
-                     ["Ctrl+O", "Ctrl+Shift+O"])
-        # The same opening, under a name that says spectra are welcome
-        self._action(menu, "Open dynamic spectrum…", self.open_dynamic_spectrum,
-                     "Open a dynamic spectrum FITS file in the dynamic spectrum viewer")
-        self.recent_menu = menu.addMenu("Open recent")
+    # ---------------------------------------------------------------- File
+    def _fill_file_menu(self, menu):
+        add = partial(self._add, menu)
+        add("open", self.open_image,
+            "Open an image (FITS or CASA), a dynamic spectrum, a region file or a session")
+        self.recent_menu = self._submenu(menu, "recent files")
+        self._add(self.recent_menu, "forget recent files", self._clear_recent, "Only the list: the files stay",
+                  why=lambda pane: "" if recent_images() else NONE_OPENED)
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
-        self.recent_menu.setToolTipsVisible(True)  # (the whole paths)
+        add("open session", self.choose_session, "Open a saved session: its tabs and images, as they were")
+        self.reopen_session_act = add(
+            "reopen session", self.reopen_last_session, "Open what was open when SolarViewer was last closed")
 
         menu.addSeparator()
-        self.create_session_commands(menu)
+        data = self._submenu(menu, "get data")
+        self._add(data, "download images", self.launch_data_downloader_gui,
+                  "Download images of the Sun (SDO, SOHO, STEREO, GOES, IRIS) and prepare them")
+        self._add(data, "download spectra", self.launch_radio_data_downloader_gui,
+                  "Download dynamic spectra (RSTN, e-CALLISTO, OVRO-LWA, Wind, STEREO, Parker Solar Probe, "
+                  "Solar Orbiter) as FITS")
+        self._add(data, "solar activity", self.show_noaa_events_viewer,
+                  "Flares, coronal mass ejections, active regions and X-rays of a day")
+        self._add(data, "helioviewer", self.open_helioviewer_browser,
+                  "Images of SDO, SOHO, STEREO and more over a time range, from Helioviewer")
+        self.connect_remote_act = add(
+            "connect", self.connect_to_server, "Open the images on another computer, over SSH")
+        self.server_menu = self._submenu(menu, "server")
+        self.browse_remote_act = self._add(
+            self.server_menu, "open from server", self.show_remote_file_browser,
+            "Open an image from the server you are connected to")
+        self.reconnect_remote_act = self._add(
+            self.server_menu, "reconnect", self.reconnect_remote, "Make the lost connection to the server again")
+        self.disconnect_remote_act = self._add(
+            self.server_menu, "disconnect", self.disconnect_remote, "End the connection to the server")
+        for action in (self.server_menu.menuAction(), *self.server_menu.actions()):
+            action.setVisible(False)  # (until there is one: remote_mode._show_connection_state)
 
         menu.addSeparator()
-        self._action(menu, "New tab", self.handle_add_tab, "An empty tab, for another image", "Ctrl+N")
-        self._action(menu, "Close tab", self.close_current_tab, "Close this tab and what it shows", "Ctrl+W")
+        add("save figure", self.export_data,
+            "Save the picture for a paper, a slide or as it looks here (PDF, PNG, SVG, TIFF)", IMAGE_NEEDED)
+        self.image_data_menu = data = self._submenu(menu, "save image data", IMAGE_NEEDED)
+        for name, slot, tip, needs in (
+            ("save fits", self.export_as_fits,
+             "Save the image as it is shown (in K, in Solar XY…), with all its Stokes planes", IMAGE_NEEDED),
+            ("save casa image", self.export_as_casa_image,
+             "Save the image as a CASA image, with all its Stokes planes, in RA/Dec", IMAGE_NEEDED),
+            ("save channel", self.export_plane,
+             "Save the channel shown, alone, as FITS or a CASA image, with all its Stokes planes", CUBE_NEEDED),
+            ("save solar xy", self.export_as_hpc_fits,
+             "Save the Stokes product shown in helioprojective coordinates (Solar XY)", IN_SOLAR_XY),
+            ("save kelvin", self.save_tb_map_as_fits,
+             "Save the image in brightness temperature (K), with all its Stokes planes", IN_KELVIN),
+            ("save part", self.save_sub_image,
+             "Save the part of the image in the selected region, as FITS or a CASA image", REGION_NEEDED),
+        ):
+            self._add(data, name, slot, tip, needs)
+        self.region_data_menu = files = self._submenu(menu, "save region files", REGIONS_NEEDED)
+        self._add(files, "save regions", self.export_all_regions,
+                  "All the regions on this image in one file, for CASA or DS9", REGIONS_NEEDED)
+        self._add(files, "save region casa", self.export_casa_region,
+                  "The outline of the selected region, for the tasks of CASA", REGION_NEEDED)
+        self._add(files, "save region ds9", self.export_ds9_region,
+                  "The outline of the selected region, for SAOImage DS9", REGION_NEEDED)
+        add("save video", self.show_create_video_dialog, "Make a video of the images of the folder, or of others")
+        self.save_session_act = add(
+            "save session", self.save_session, "Save everything that is open, and how it is shown, to come back to")
+        self._session_tips = {act: act.statusTip() for act in (self.save_session_act, self.reopen_session_act)}
 
         menu.addSeparator()
-        remote = menu.addMenu("Remote server")
-        self.connect_remote_act = self._action(
-            remote, "Connect…", self.show_remote_connection_dialog,
-            "Connect to a remote server via SSH", "Ctrl+Shift+R")
-        self.reconnect_remote_act = self._action(
-            remote, "Reconnect", self.reconnect_remote, "Make the lost connection to the server again")
-        self.reconnect_remote_act.setVisible(False)  # until a connection is lost
-        self.browse_remote_act = self._action(
-            remote, "Open remote image…", self.show_remote_file_browser,
-            "Open a FITS file or CASA image from the connected server")
-        self.browse_remote_act.setVisible(False)  # until connected
-        self.disconnect_remote_act = self._action(
-            remote, "Disconnect", self.disconnect_remote, "Disconnect from the remote server")
-        self.disconnect_remote_act.setVisible(False)  # until connected
-        self.clear_cache_act = self._action(
-            menu, "Manage cache…", self.show_cache_manager,
-            "See what is cached (remote files, solar activity, etc.), and clear it")
-        menu.aboutToShow.connect(self._update_cache_menu_item)
+        add("read again", self._with_pane(lambda pane: pane.reload_image()),
+            "Read the file of the image again, which may have changed since", IMAGE_NEEDED)
+        menu.addSeparator()
+        add("new tab", self.handle_add_tab, "An empty tab, for another image")
+        add("close tab", self.close_current_tab, "Close this tab and what it shows")
+        add("exit", self.leave, "Quit SolarViewer, and close its windows")
+
+    def connect_to_server(self):
+        """File > Connect to a server…, by its key also where it is not in the
+        menu, as there is one."""
+        if self._connection_state() == "connected":
+            server = self.remote_connection.connection_info
+            self.statusBar().showMessage(f"Connected to {server} already: {menu_path('open from server')} has its images", 8000)
+        else:
+            self.show_remote_connection_dialog()
+
+    # ---------------------------------------------------------------- Edit
+    def _fill_edit_menu(self, menu):
+        add = partial(self._add, menu)
+        # (not greyed but while the menu is open: their keys work without it, and
+        # nobody tells that there is something to undo now)
+        for name, back, does, nothing, tip in (
+            ("undo", True, "undo_annotation", "There is nothing to undo",
+             "Take back the last change to the regions, the annotations or the line"),
+            ("redo", False, "redo_annotation", "There is nothing to do again", "Do again what was undone last"),
+        ):
+            add(name, partial(self.annotation_command, does), tip, IMAGE_NEEDED,
+                words=lambda pane, name=name, back=back: f"{COMMANDS[name].name} {deed(pane, back)}".rstrip(),
+                why=lambda pane, back=back, nothing=nothing: "" if deed(pane, back) else nothing)
+        menu.addSeparator()
+        add("copy picture", self.copy_picture,
+            "Put the picture on the clipboard as this pane shows it, twice as sharp", IMAGE_NEEDED)
+        add("copy numbers", self.copy_numbers,
+            "Copy the numbers of the selected region, or of the whole image, as a table", IMAGE_NEEDED)
+        self.copy_python_action = add(
+            "copy as python", self.copy_as_python, AS_PYTHON, IMAGE_NEEDED, why=self.why_not_as_python)
+        add("paste path", self.paste_path, "Open the file whose path was copied, in a terminal or a file manager")
+        menu.addSeparator()
+        add("preferences", self._open_preferences_dialog,
+            "The theme and the size of everything, how images open, the start, and what is kept on this computer")
+
+    # ---------------------------------------------------------------- View
+    def _fill_view_menu(self, menu):
+        add = partial(self._add, menu, settles=False)  # (a movie goes on while the view changes)
+
+        def look(name, action, tip, **more):
+            add(name, self._with_pane(lambda pane: getattr(pane, action).trigger()), tip, IMAGE_NEEDED, **more)
+
+        look("whole image", "reset_view_action", "All of the image, as large as there is room for")
+        look("the sun", "sun_action", "The whole disk of the Sun, with a margin round it", why=_why_no_sky)
+        look("one degree", "zoom_60arcmin_action", "One degree of the sky, round the middle of the view", why=_why_no_sky)
+        look("pixels one to one", "one_to_one_action", "A pixel of the image on each one of the screen")
+        look("zoom in", "zoom_in_action", "Closer. The mouse wheel does it at the pointer")
+        look("zoom out", "zoom_out_action", "Farther away")
+        add("zoom to a box", self._with_pane(zoom_to_next_box),
+            "Drag a box over what you want to see larger. A drag with the right button does it at any time", IMAGE_NEEDED)
+        look("view before", "view_before_action", "Where the picture was before it went to another place at once",
+             why=lambda pane: "" if pane._view_to_go_back_to() else "The picture has not gone to another place yet")
 
         menu.addSeparator()
-        # Ctrl+S saves, as in most applications; Ctrl+E as before
-        self._action(menu, "Export figure…", self.export_data,
-                     "Save the plot for a paper, a slide or as it looks here (PDF, PNG, SVG, TIFF)",
-                     ["Ctrl+S", "Ctrl+E"], IMAGE_NEEDED)
-        export = self.image_data_menu = menu.addMenu("Export image as")
-        self.needs(export.menuAction(), IMAGE_NEEDED)
-        self._action(export, "FITS…", self.export_as_fits,
-                     "Save the image as it is shown (in K, in Solar XY…), with all its Stokes planes",
-                     "Ctrl+Shift+F", IMAGE_NEEDED)
-        self._action(export, "CASA image…", self.export_as_casa_image,
-                     "Save the image as a CASA image, with all its Stokes planes, in RA/Dec",
-                     needs=IMAGE_NEEDED)
-        self._action(export, "Plane of the cube…", self.export_plane,
-                     "Save the plane shown, alone, as FITS or a CASA image, with all its Stokes planes",
-                     needs=CUBE_NEEDED)
-        self._action(export, "Helioprojective FITS…", self.export_as_hpc_fits,
-                     "Save the Stokes product shown in helioprojective coordinates (Solar XY)",
-                     "Ctrl+H", IN_SOLAR_XY)
-        self._action(export, "Brightness temperature FITS…", self.save_tb_map_as_fits,
-                     "Save the image in brightness temperature (K), with all its Stokes planes",
-                     needs=IN_KELVIN)
-        export = self.region_data_menu = menu.addMenu("Export region as")
-        self.needs(export.menuAction(), REGION_NEEDED)
-        self._action(export, "Sub-image…", self.save_sub_image,
-                     "Save the image's part in the selected region as FITS or a CASA image",
-                     "Ctrl+Shift+S", REGION_NEEDED)
-        self.create_region_file_commands(export)
-
-        menu.addSeparator()
-        self._action(menu, "Preferences…", self._open_preferences_dialog,
-                     "The theme and the UI scale, how images open, and what is looked for at the start",
-                     "Ctrl+,")
-        menu.addSeparator()
-        self._action(menu, "Exit", self.leave, "Quit SolarViewer, and close its windows", "Ctrl+Q")
-
-    def _create_view_menu(self, menubar):
-        """View: theme, fullscreen, timeline, overview, scroll zoom, command
-        palette, log console."""
-        menu = menubar.addMenu("&View")
-        self.theme_action = self._action(
-            menu, "Switch to light mode", self.toggle_theme,
-            "Change the theme of SolarViewer and of the windows opened from it", "Ctrl+D")
-        self.fullscreen_action = self._action(
-            menu, "Toggle fullscreen", self.full_screen.toggle,
-            "Give this window the whole screen, or take it back", "F11")
+        add("all images", self._with_pane(lambda pane: pane.toggle_overview()),
+            "All the images of the folder at a glance, as small pictures in the place of the image",
+            (IMAGE_NEEDED, NOT_ON_SERVER), settles=False, tick=lambda pane: pane.overview_open())  # (it ends no movie)
         self._switch(
-            menu, "Timeline", TIMELINE,
-            "The images of a folder in time under the image, with their light curve: to play and to go through",
+            menu, "timeline", TIMELINE,
+            "The images of the folder in time under the picture, with their light curve: to play and to go through",
         ).toggled.connect(self._show_timelines)
+
+        self._heading(menu, of=PLACE_NEEDED)
+        for name in ("ra dec", "solar xy"):
+            self._add_conversion(menu, name, "hpc_btn", PLACE_NEEDED)
+
+        menu.addSeparator()
         panel = self._switch(
-            menu, "Panel at the right", INSPECTOR_SHOWN,
-            "What the image is and how it is shown, beside it; without it the picture has the room")
-        panel.setShortcut("I")
+            menu, "inspector", INSPECTOR_SHOWN,
+            "How the image is shown, its numbers and what is known of it. Without the panel the picture has its room")
         panel.toggled.connect(self._show_panels)
         self.needs(panel, IMAGE_NEEDED)
-        overview = self._action(
-            menu, "Overview", lambda: self.tab_widget.currentWidget().toggle_overview(),
-            "All the images of the folder at a glance, as small pictures in the place of the image", "O")
-        self.needs(overview, NOT_ON_SERVER)  # (it ends no movie)
-        self.scroll_zoom_action = self._switch(
-            menu, "Scroll to zoom", SCROLL_ZOOM,
-            "Zoom the image with the mouse wheel, or by scrolling or pinching on a trackpad")
-        menu.addSeparator()
-        self._action(
-            menu, "Command palette…", self.show_command_palette,
-            "Find any command, colormap, tab or file by a few letters of its name", "Ctrl+K")
-        self.log_console_action = self._action(
-            menu, "Log console", self.show_log_console,
-            "What SolarViewer prints and logs, as it comes, and where its log file is", "Ctrl+L")
+        self.theme_action = self._add(
+            menu, "dark theme", self.toggle_theme, "Light on dark, in this window and in those opened from it",
+            tick=lambda pane: theme_manager.is_dark)
+        self.fullscreen_action = add(
+            "full screen", self.full_screen.toggle, "The picture alone, on the whole screen",
+            tick=lambda pane: self.full_screen.on)
 
-        self._update_theme_action_text()
-        theme_manager.register_callback(self._on_theme_changed)
+    def _add_conversion(self, menu, name, control, needs):
+        """The command ``name`` has the image in another unit or frame, one of
+        the two that the ``control`` of the pane shows."""
+        label = COMMANDS[name].name
+
+        def convert(pane):
+            shown = getattr(pane, control).current_label()
+            if shown and shown != label:
+                getattr(pane, control).clicked.emit(False)
+
+        tips = {
+            "ra dec": "The image in equatorial coordinates (right ascension and declination)",
+            "solar xy": "The image in helioprojective coordinates, with the Sun's north up",
+            "jy/beam": "The values as a flux density in every beam",
+            "kelvin": "The values as a brightness temperature",
+        }
+        self._add(menu, name, self._with_pane(convert), tips[name], (IMAGE_NEEDED, needs),
+                  tick=lambda pane: getattr(pane, control).current_label() == label)
 
     def _show_timelines(self):
         for page in self.tabs:
@@ -391,137 +655,321 @@ class MenusMixin:
         for page in self.tabs:
             page.refresh_inspector()
 
-    def _create_image_menu(self, menubar):
-        """Image: what works on the image in the current tab: its details,
-        display presets and filter, annotations, fits, copies of what it
-        shows."""
-        menu = menubar.addMenu("&Image")
-        self._action(menu, "Image metadata…", self.show_metadata,
-                     "The current image's header and details", "Ctrl+M", IMAGE_NEEDED)
-        self._create_plane_menu(menu)
+    # --------------------------------------------------------------- Image
+    def _fill_image_menu(self, menu):
+        add = partial(self._add, menu)
+        add("image information", self.show_metadata,
+            "The telescope, the time, the beam and the size of the image, and all of its header", IMAGE_NEEDED)
+
+        self._heading(menu, of=POLARIZATION_NEEDED)
+        self._stokes_menu = self._submenu(menu, "stokes", (IMAGE_NEEDED, POLARIZATION_NEEDED))
+        self._stokes_menu.aboutToShow.connect(self._fill_stokes_menu)
+        self._heading(menu, of=UNIT_NEEDED)
+        for name in ("jy/beam", "kelvin"):
+            self._add_conversion(menu, name, "tb_btn", UNIT_NEEDED)
 
         menu.addSeparator()
-        # (as the timeline under the image has them)
-        play = QAction("Play the timeline", self)
-        play.setStatusTip("Show the images of its folder, or the planes of the cube, one after another, or stop (Space)")
-        play.triggered.connect(lambda: self.tab_widget.currentWidget().page.player.toggle())
-        menu.addAction(play)
-        self.needs(play, SERIES_NEEDED)
-        for name, key, way in (("higher", "Alt+Up", 1), ("lower", "Alt+Down", -1)):
-            self._action(
-                menu, f"Same time, {name} frequency",
-                lambda _on=False, way=way: self.tab_widget.currentWidget().timeline.step_frequency(way),
-                f"Go to the image taken at the time of this one at the next {name} frequency, in its folder "
-                "or in those beside it",
-                key, FREQUENCIES_NEEDED, settles=False)  # (what plays goes on, from the image on screen)
+        # (a composite has colours of its own, a difference a look of its own)
+        self._colormap_menu = self._submenu(menu, "colormap", (IMAGE_NEEDED, ONE_IMAGE_NEEDED))
+        self._colormaps_from = self._colormap_menu.addSeparator()  # (the maps on offer stand before it)
+        for name, look in (("aia look", ("AIA", 171)), ("magnetogram look", ("HMI", "B"))):
+            self._add(self._colormap_menu, name, self._with_pane(lambda pane, look=look: pane.apply_instrument_preset(*look)),
+                      "The colormap, the stretch and the range usual for such an image",
+                      (IMAGE_NEEDED, ITSELF_NEEDED, ONE_IMAGE_NEEDED))
+        self._colormap_menu.addSeparator()
+        self._add(self._colormap_menu, "all colormaps", self._with_pane(self._offer_colormaps),
+                  "Every colormap there is, to find one by its name", (IMAGE_NEEDED, ONE_IMAGE_NEEDED))
+        self._colormap_menu.aboutToShow.connect(self._fill_colormap_menu)
+
+        self._stretch_menu = self._submenu(menu, "stretch", (IMAGE_NEEDED, ONE_IMAGE_NEEDED))
+        for key, (name, tip) in STRETCHES.items():
+            if key == ZSCALE:  # (which finds its range itself, and stands among the ranges)
+                continue
+            action = self._stretch_menu.addAction(name)
+            action.setCheckable(True)
+            action.setStatusTip(tip)
+            action.triggered.connect(lambda _on=False, key=key: self._choose("stretch", key))
+            self._ticks[action] = lambda pane, key=key: pane.stretch_combo.currentText() == key
+
+        ranges = self._submenu(menu, "range", IMAGE_NEEDED)
+        for mode, name in RANGES.items():
+            tip = "A range found in the background of the image, with a linear stretch" if mode == ZSCALE else AUTO_RANGES[mode].tip
+            self._add(ranges, name, self._with_pane(lambda pane, mode=mode: pane.choose_range(mode)), tip,
+                      (IMAGE_NEEDED, ONE_IMAGE_NEEDED), tick=lambda pane, mode=mode: pane._rule_in_use() == mode)
+        ranges.addSeparator()
+        self._add(ranges, "same range", **self._pressing("keep_range_switch"),
+                  tip="The next images in the range, the stretch and the colours of this one: they can be compared",
+                  needs=IMAGE_NEEDED)
+        add("usual look", self._with_pane(lambda pane: pane.reset_display()),
+            "The colormap, the stretch, the gamma and the range that are usual for this kind of image", (IMAGE_NEEDED, ONE_IMAGE_NEEDED))
 
         menu.addSeparator()
-        # Presets: entries come from core/presets.py
-        presets = menu.addMenu("Display presets")
-        self.auto_preset_act = self._switch(
-            presets, "Auto-apply instrument presets", AUTO_PRESETS,
-            "Open images of known instruments (AIA, HMI, LASCO…) with their usual colormap and range")
-        presets.addSeparator()
-        self._add_preset_actions(presets)
-        self._add_radial_filter_menu(menu)
-        self._add_difference_menu(menu)
-        composite = menu.addMenu("Composite")  # (core/composite_controls.py)
-        self.needs(composite.menuAction(), IMAGE_NEEDED)
-        self.setup_composite_menu(composite)
-
-        # The Annotate tool's commands (tools/annotations.py)
-        annotate = menu.addMenu("Annotate")
-        self.needs(annotate.menuAction(), IMAGE_NEEDED)
-        self.setup_annotate_menu(annotate)
-        self.create_region_commands(menu.addMenu("Regions"))  # (core/region_commands.py)
+        over = self._submenu(menu, "on the picture", IMAGE_NEEDED)
+        tips = {
+            "beam": "The beam of the image in a corner: the smallest thing that it can show",
+            "solar disk": "The outline of the Sun, where the coordinates of the image have it",
+            "solar grid": "Lines of equal longitude and latitude on the Sun",
+            "coordinate grid": "Lines of equal coordinate",
+            "contours": "Lines of equal brightness, of this image or of another",
+            "scale bar": "How long an arcminute is, with north and east",
+        }
+        for name, attribute in ON_PICTURE.items():
+            self._add(over, name, **self._pressing(attribute), tip=tips[name], needs=IMAGE_NEEDED)
+        add("title and labels", self._with_pane(lambda pane: pane.show_plot_customization_dialog()),
+            "The title of the picture, what is written at its axes, its fonts, ticks and margins", IMAGE_NEEDED)
 
         menu.addSeparator()
-        self._action(menu, "Fit 2D Gaussian", self.fit_2d_gaussian,
-                     "Fit a 2D Gaussian to the selected region", "Ctrl+G", REGION_NEEDED)
+        even = self._submenu(menu, "even out", IMAGE_NEEDED)
+        self.radial_filter_actions = {}
+        tips = {
+            "off": "The image as it is",
+            "ratio": "Divided by the median brightness at each distance from the Sun",
+            "nrgf": "Standard deviations from the median at each distance from the Sun",
+            "fnrgf": "Standard deviations from a background that varies round the Sun, too",
+        }
+        for mode, (name, _) in MODES.items():
+            action = self.radial_filter_actions[mode] = even.addAction(name)
+            action.setCheckable(True)
+            action.setStatusTip(tips[mode])
+            action.triggered.connect(lambda _on=False, mode=mode: self._apply_to_current_tab("set_radial_filter", mode))
+            self._ticks[action] = lambda pane, mode=mode: pane.radial_filter == mode
+            self.needs(action, (IMAGE_NEEDED, ITSELF_NEEDED, ONE_IMAGE_NEEDED))
+        self._heading(even, of=BACKGROUND_NEEDED)
+        self.background_action = self._add(
+            even, "subtract background",
+            self._with_pane(lambda pane: pane.set_background_subtraction(not pane.background_subtracted)),
+            "The image of LASCO, COR1 or COR2 less the F corona and the stray light stored with it: the K corona is left",
+            (IMAGE_NEEDED, ITSELF_NEEDED, ONE_IMAGE_NEEDED, BACKGROUND_NEEDED), tick=lambda pane: pane.background_subtracted)
+        add("noise box", self._with_pane(lambda pane: pane.show_rms_box_dialog()),
+            "The box, away from the source, in which the noise of the image is measured", IMAGE_NEEDED)
 
-        menu.addSeparator()
-        self.create_copy_commands(menu)
+    def _choose(self, what, name):
+        """Have the pane show the Stokes product, the stretch or the colormap ``name``."""
+        self.settle_player(ends=False)
+        pane = self.tab_widget.currentWidget()
+        ways = {
+            "stokes": pane.stokes_combo.setCurrentText, "stretch": pane.choose_stretch, "colormap": pane.cmap_combo.setCurrentText}
+        ways[what](name)
 
-    def _create_plane_menu(self, image_menu):
-        """Image > Plane of the cube: the control under the image, for the
-        keyboard."""
-        menu = image_menu.addMenu("Plane of the cube")
-        self.needs(menu.menuAction(), CUBE_NEEDED)
-        for text, by, key, tip in (
-            ("Previous plane", -1, ",", "One channel, or time, back in the cube shown"),
-            ("Next plane", 1, ".", "One channel, or time, on in the cube shown"),
+    def _fill_stokes_menu(self):
+        """What the planes of the image give: those of the polarization, and
+        what is made of them. What is not in the image is greyed."""
+        menu, combo = self._stokes_menu, self.tab_widget.currentWidget().stokes_combo
+        menu.clear()
+        for index in range(combo.count()):
+            item, name = combo.model().item(index), combo.itemText(index)
+            if index and _group_of_stokes(name) != _group_of_stokes(combo.itemText(index - 1)):
+                menu.addSeparator()
+            action = menu.addAction(product_name(name))
+            action.setProperty("note", stokes_note(name))
+            action.setCheckable(True)
+            action.setChecked(name == combo.currentText())
+            action.setEnabled(item.isEnabled())
+            action.setStatusTip(item.toolTip())
+            action.setToolTip("" if item.isEnabled() else item.toolTip())
+            action.triggered.connect(lambda _on=False, name=name: self._choose("stokes", name))
+
+    def _offer_colormaps(self, pane):
+        """The list of them all, under its box on the page Display."""
+        bring_up(pane.page, pane.cmap_combo)
+        QTimer.singleShot(0, pane.cmap_combo.open_card)  # (once the page is laid out)
+
+    def _fill_colormap_menu(self):
+        """The colormaps offered first (of a difference they are others), and
+        the one in use, if it is none of these."""
+        menu, combo = self._colormap_menu, self.tab_widget.currentWidget().cmap_combo
+        for action in menu.actions():
+            if action is self._colormaps_from:
+                break
+            menu.removeAction(action)
+            action.deleteLater()
+        now = combo.currentText()
+        for name in dict.fromkeys([*combo.preferred_items, now]):
+            action = QAction(name, menu, checkable=True)
+            action.setChecked(name == now)
+            action.setStatusTip("The colours from the lowest value to the highest")
+            action.triggered.connect(lambda _on=False, name=name: self._choose("colormap", name))
+            menu.insertAction(self._colormaps_from, action)
+
+    # ------------------------------------------------------------- Measure
+    def _fill_measure_menu(self, menu):
+        add = partial(self._add, menu)
+        for name, tool, tip in (
+            ("move", "pan_action", "Drag the picture, scroll to zoom, double-click to go closer"),
+            ("region", "rect_action", "Drag on the picture to draw a rectangle, and see what is in it (Shift: a square)"),
+            ("region ellipse", "ellipse_action", "Drag on the picture to draw an ellipse, and see what is in it (Shift: a circle)"),
+            ("ruler", "ruler_action", "How far apart two places are on the sky"),
+            ("profile", "profile_action", "The values along a line"),
+            ("annotate", "annotate_action", "Text, arrows, boxes and ovals on the picture"),
         ):
-            self._action(
-                menu, text, lambda _=False, by=by: self.tab_widget.currentWidget().step_plane_by_key(by), tip, key,
-                CUBE_NEEDED, settles=False,
-            )
-        self._action(menu, "Go to plane…", lambda: self.tab_widget.currentWidget().plane_stepper.ask(),
-                     "Type the number, the frequency or the time of the plane to show", needs=CUBE_NEEDED)
+            add(name, self._with_pane(lambda pane, tool=tool: getattr(pane, tool).trigger()), tip, IMAGE_NEEDED,
+                tick=lambda pane, tool=tool: getattr(pane, tool).isChecked())
+        self._heading(menu, "Annotations")
+        add("annotate text", partial(self.annotate_with, "text"), "Click on the picture where it goes, and type", IMAGE_NEEDED)
+        add("annotate arrow", partial(self.annotate_with, "arrow"), "Drag from its tail to its head", IMAGE_NEEDED)
+        self._heading(menu, "Regions")
+        add("fit a source", self.fit_2d_gaussian,
+            "Fit a 2D Gaussian to the source in the selected region: its place, its size and its flux", REGION_NEEDED)
+        add("delete", self.delete_selected, "Delete what is selected: a region, a measured line, annotations", IMAGE_NEEDED,
+            words=self._words_of_delete, why=lambda pane: "" if self._selected(pane)[0] else SELECTED_NEEDED)
+        add("delete regions", self.clear_regions, "Delete every region on this image", REGIONS_NEEDED)
+        self.region_names_action = self._switch(
+            menu, "region names", REGION_NAMES,
+            "Write the names of the regions beside them where there are several, here and in figures")
+        self.region_names_action.toggled.connect(self._show_region_names)
+        add("load regions", self.choose_regions, "Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image",
+            IMAGE_NEEDED)
 
-    def _create_tools_menu(self, menubar):
-        """Tools: making new images from images, one or a folder of them, and
-        videos; the calculator."""
-        menu = menubar.addMenu("&Tools")
-        self._action(menu, "Solar phase centre shift…", self.show_phase_shift_dialog,
-                     "Move the Sun of an image, or of a folder of images, to where it really was", "Ctrl+P")
-        self._action(menu, "Transform coordinates…", self.show_coordinate_transformation_dialog,
-                     "Convert images between RA/Dec and helioprojective coordinates")
-        self._action(menu, "Convert units…", self.show_unit_conversion_dialog,
-                     "Convert images between flux density (Jy/beam) and brightness temperature (K)")
-        self._action(menu, "Convert image format…", self.show_format_conversion_dialog,
-                     "Convert images between CASA image and FITS")
+    @staticmethod
+    def _selected(pane):
+        """What Delete takes: (its name, what deletes it), ("", None) for nothing.
+        One kind of thing is chosen at a time."""
+        chosen, line = len(pane.chosen_annotations), pane.line_in_hand()
+        if chosen:
+            return "annotation" if chosen == 1 else f"{chosen} annotations", pane.delete_annotation
+        if line is not None:
+            return line, partial(pane.remove_line, line)
+        return ("region", pane.delete_region) if pane.selected_region is not None else ("", None)
+
+    def _words_of_delete(self, pane):
+        words = f"{COMMANDS['delete'].name} {self._selected(pane)[0]}".rstrip()
+        return f"{words}\t{shown_key('delete')}"
+
+    def delete_selected(self):
+        """Measure > Delete."""
+        _what, delete = self._selected(self.tab_widget.currentWidget())
+        if delete is not None:
+            delete()
+        else:
+            self.statusBar().showMessage(SELECTED_NEEDED, 8000)
+
+    # ---------------------------------------------------------------- Time
+    def _fill_time_menu(self, menu):
+        add = partial(self._add, menu, settles=False)  # (what plays goes on, from the image on screen)
+        add("play", self._with_pane(lambda pane: pane.page.player.toggle()),
+            "Show the images of the folder, or the channels of the cube, one after another, or stop", SERIES_NEEDED,
+            words=lambda pane: f"{'Stop' if pane.page.player.playing else COMMANDS['play'].name}\t{shown_key('play')}")
         menu.addSeparator()
-        self._action(menu, "Time series…", self.show_time_series,
-                     "Light curves, spectra, dynamic spectra, time–distance maps and source positions from the images of the folder",
-                     "Ctrl+Shift+T")
-        self._action(menu, "Create video…", self.show_create_video_dialog,
-                     "Make a video from a sequence of images")
-        self._action(menu, "Solar radio calculator…", self.show_radio_calculator,
-                     "Plasma frequency and height, drifting bursts, beams and temperatures, the Sun on a date")
-        return menu
-
-    def _create_download_menu(self, menubar):
-        """Download: data from the archives."""
-        menu = menubar.addMenu("&Download")
-        self._action(menu, "Solar data…", self.launch_data_downloader_gui,
-                     "Download solar images (SDO, SOHO, STEREO, GOES, IRIS) and prepare them")
-        self._action(menu, "Radio spectra…", self.launch_radio_data_downloader_gui,
-                     "Download radio spectra (RSTN, e-CALLISTO, OVRO-LWA, Wind, STEREO, Parker Solar Probe, Solar Orbiter) as FITS")
-
-    def _create_apps_menu(self, menubar):
-        """Apps: the other windows SolarViewer ships."""
-        menu = menubar.addMenu("&Apps")
-        self._action(menu, "Solar activity", self.show_noaa_events_viewer,
-                     "Flares, active regions and other solar activity of a day")
-        self._action(menu, "Helioviewer browser", self.open_helioviewer_browser,
-                     "Solar images of SDO, SOHO, STEREO and more over a time range, from Helioviewer")
+        for name, kind, step in (
+            ("previous image", "prev", lambda pane: pane.step_by_button("prev")),
+            ("next image", "next", lambda pane: pane.step_by_button("next")),
+            ("first image", "first", lambda pane: pane._on_first_file()),
+            ("last image", "last", lambda pane: pane._on_last_file()),
+        ):
+            add(name, self._with_pane(step), "Of those of the folder, in the order of their names or of their times",
+                IMAGE_NEEDED, why=lambda pane, kind=kind: why_no_step(pane, kind))
+        self._heading(menu, of=FREQUENCIES_NEEDED)
+        for name, way in (("higher frequency", 1), ("lower frequency", -1)):
+            add(name, self._with_pane(lambda pane, way=way: pane.timeline.step_frequency(way)),
+                "The image taken at the same time, in this folder or in those beside it", FREQUENCIES_NEEDED)
+        self._heading(menu, of=CUBE_NEEDED)
+        for name, by in (("previous channel", -1), ("next channel", 1)):
+            add(name, self._with_pane(lambda pane, by=by: pane.step_plane_by_key(by)),
+                "Of those in the file, a cube of several frequencies or times", CUBE_NEEDED)
+        add("go to channel", self._with_pane(lambda pane: pane.plane_stepper.ask()),
+            "Type its number, its frequency or its time", CUBE_NEEDED)
         menu.addSeparator()
-        self._action(menu, "Dynamic spectrum viewer",
-                     lambda: self._launch_pipeline_tool("dynamic_spectrum_viewer"),
-                     "Look at dynamic spectra (FITS files), clean them and measure bursts")
-        self._action(menu, "Create dynamic spectra…",
-                     lambda: self._launch_pipeline_tool("create_dynamic_spectra"),
-                     "Make a dynamic spectrum (FITS) from Measurement Sets, here or on a server")
-        self._action(menu, "Calibration table visualizer",
-                     lambda: self._launch_pipeline_tool("caltable_visualizer"),
-                     "Plot the gains of CASA bandpass and selfcal tables, and crossphase files")
-        self._action(menu, "Log viewer",
-                     lambda: self._launch_pipeline_tool("log_viewer"),
-                     "View, search and follow a log: of the SIMPL pipeline, CASA, SolarViewer or any program")
-
-    def _create_help_menu(self, menubar):
-        """Help: what is new, shortcuts, updates, about."""
-        menu = menubar.addMenu("&Help")
-        self._action(menu, "What's new", self.show_whats_new,
-                     "The main things new in this version, with a link to try each")
-        self._action(menu, "Keyboard shortcuts", self.show_keyboard_shortcuts,
-                     "Every key and mouse gesture of this window, with a field to find one", "F1")
-        self._action(menu, "Check for updates…", self.show_update_dialog,
-                     "See whether there is a newer version, and install it")
+        add("find an image", self._with_pane(lambda pane: pane.find_image()),
+            "By its time, its number, its frequency or a part of its name", IMAGE_NEEDED)
+        add("which files", self._with_pane(lambda pane: pane.which_files()),
+            "Which files of the folder to go through, by a part of their names", IMAGE_NEEDED)
+        add("new images", self._with_pane(lambda pane: pane.timeline.follow(not pane.timeline.following)),
+            "Go on to each new image as it is written into the folder", IMAGE_NEEDED,
+            tick=lambda pane: pane.timeline.following,
+            why=lambda pane: "" if pane.timeline.following else pane.timeline.why_not_follow())
         menu.addSeparator()
-        self._action(menu, "About SolarViewer", self.show_about_dialog,
-                     "Its version, what it runs on, and where to report a problem")
+        self._add(menu, "light curves", self.show_time_series,
+                  "The flux, the peak, the size and the place of a source through the folder, spectra, time–distance maps")
 
+    # ------------------------------------------------------------- Combine
+    def _fill_combine_menu(self, menu):
+        add = partial(self._add, menu)
+        key = shown_key("composite")
+        self._heading(menu, "Composite")
+        add("composite", self._with_pane(lambda pane: pane.offer_composites()),
+            "Several images in one picture, each at its place on the Sun: frequencies in colours, radio on an EUV image",
+            IMAGE_NEEDED,
+            # (with a composite the key goes between that and the image)
+            words=lambda pane: COMMANDS["composite"].name + (f"\t{key}" if pane.composite is None else ""))
+        add("this image alone", self._with_pane(lambda pane: pane.composite_or_image()),
+            "The image of the pane without the others of the composite, and the composite again",
+            (IMAGE_NEEDED, COMPOSITE_NEEDED), tick=lambda pane: pane.composite is not None and pane.shown_composite() is None)
+        add("close composite", self._close_composite, "The image of the pane alone from now on, as it was before",
+            (IMAGE_NEEDED, COMPOSITE_NEEDED))
+        self._heading(menu, "Side by side")
+        for size, name in LAYOUTS.items():
+            add(name, self._with_pane(lambda pane, size=size: pane.page._layout_actions[size].trigger()),
+                "One picture in the window" if size == 1 else f"Room for {size} pictures, which can be moved together",
+                tick=lambda pane, size=size: pane.page.layout_size == size,
+                why=lambda pane, size=size: why_greyed(pane.page._layout_actions[size]))
+        self._heading(menu, "Difference")
+        self.difference_actions = {}
+        for kind, name in DIFFERENCES.items():
+            self.difference_actions[kind] = add(
+                name, partial(self._choose_difference, kind), {
+                    "": "The image, and not its difference from another",
+                    "running": "The image less the one before it in time, at the same frequency (running difference)",
+                    OVER: "The image less the one so many images, or seconds, before it (running difference)",
+                    "base": lambda pane: f"The image less the base (base difference). The base: {pane.base_in_words()}",
+                    "ratio": lambda pane: "The image divided by the base (base ratio), blank where that is only noise. "
+                    f"The base: {pane.base_in_words()}",
+                }[kind], IMAGE_NEEDED, settles=False, tick=lambda pane, kind=kind: difference_kind(pane) == kind)
+        for name, choose, tip in (
+            ("less this image", "use_as_base", "Show the other images of the folder less the one shown now"),
+            ("less another image", "choose_base", "Show the images of the folder less one that you choose, such as a mean of quiet times"),
+        ):
+            add(name, lambda choose=choose: getattr(self._pane_to_compare(), choose)(), tip, IMAGE_NEEDED, settles=False)
+
+    def _choose_difference(self, kind):
+        """Show the difference ``kind``. The one from the image before is on or
+        off, as its key has it."""
+        shown = difference_kind(self.tab_widget.currentWidget())
+        self._show_difference("" if kind == shown == "running" else kind)
+
+    # --------------------------------------------------------------- Tools
+    def _fill_tools_menu(self, menu):
+        add = partial(self._add, menu)
+        for name, tool, tip in (
+            ("spectrum viewer", "dynamic_spectrum_viewer", "Look at dynamic spectra (FITS files), clean them and measure bursts"),
+            ("create spectra", "create_dynamic_spectra", "Make a dynamic spectrum (FITS) from Measurement Sets, here or on a server"),
+            ("calibration tables", "caltable_visualizer", "Plot the gains of CASA bandpass and selfcal tables, and crossphase files"),
+        ):
+            add(name, partial(self._launch_pipeline_tool, tool), tip)
+        menu.addSeparator()
+        convert = self._submenu(menu, "convert files")
+        self._add(convert, "convert format", self.show_format_conversion_dialog, "Between FITS and CASA images, one or a folder of them")
+        self._add(convert, "convert units", self.show_unit_conversion_dialog,
+                  "Between flux density (Jy/beam) and brightness temperature (K)")
+        self._add(convert, "convert coordinates", self.show_coordinate_transformation_dialog, "Between RA/Dec and Solar XY")
+        add("move the sun", self.show_phase_shift_dialog,
+            "Give an image, or a folder of images, the right place of the Sun (solar phase centre)")
+        menu.addSeparator()
+        add("calculator", self.show_radio_calculator,
+            "Plasma frequency and height, drifting bursts, beams and temperatures, the Sun on a date")
+        add("log files", partial(self._launch_pipeline_tool, "log_viewer"),
+            "Read, search and follow a log: of the SIMPL pipeline, of CASA or of any program")
+
+    # ---------------------------------------------------------------- Help
+    def _fill_help_menu(self, menu):
+        add = partial(self._add, menu)
+        add("first steps", self.show_first_steps,
+            "Cards on the window itself show the main things, one after the other")
+        add("find a command", self.show_command_palette,
+            "Any command, setting, colormap, tab or image by a few letters of its name")
+        add("keyboard shortcuts", self.show_keyboard_shortcuts, "Every key and mouse gesture, with a field to find one")
+        add("example", self._with_pane(lambda pane: pane.open_example()),
+            "Images of a made-up burst at several frequencies, and its spectrum, to try things on")
+        menu.addSeparator()
+        add("what's new", self.show_whats_new, "The main things new in this version, with a link to try each")
+        add("where is it now", self.show_where_is_it,
+            "Every command of SolarViewer 1.4 beside what it is called now, and where it is")
+        menu.addSeparator()
+        self.log_console_action = add(
+            "messages", self.show_log_console, "What SolarViewer prints and logs, as it comes, and where its log file is")
+        add("updates", self.show_update_dialog, "See whether there is a newer version, and install it")
+        add("about", self.show_about_dialog, "Its version, what it runs on, and where to report a problem")
+
+    # ------------------------------------------------------------- opening
     def open_image(self):
         """Open a FITS file or CASA image in the current tab (File menu)."""
         current_tab = self.tab_widget.currentWidget()
@@ -558,25 +1006,22 @@ class MenusMixin:
             action.triggered.connect(lambda _=False, path=path: self.open_recent_image(path))
 
     def _fill_recent_menu(self):
-        """File > Open Recent: the images opened lately, newest first."""
+        """File > Open recent: the images opened lately, newest first."""
         menu = self.recent_menu
         menu.clear()
         paths = recent_images()
         self.add_recent(menu, paths)
         if not paths:
-            menu.addAction("No recent images").setEnabled(False)
-            return
+            menu.addAction(NONE_OPENED).setEnabled(False)
         menu.addSeparator()
-        clear = menu.addAction("Clear list")
-        clear.setToolTip("Forget these files; the files themselves stay")
-        clear.triggered.connect(self._clear_recent)
+        menu.addAction(self.commands["forget recent files"])
 
     def _clear_recent(self):
         clear_recent_images()
         self.refresh_welcome()
 
     def open_recent_image(self, path):
-        """Open ``path`` where it belongs (File > Open Recent)."""
+        """Open ``path`` where it belongs (File > Open recent)."""
         return self.open_path(path, chosen=True)
 
     def open_path(self, path, tab=None, new_tab=False, chosen=False):

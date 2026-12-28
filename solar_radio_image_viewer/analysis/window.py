@@ -27,6 +27,7 @@ from PyQt5.QtWidgets import (
 
 from ..core.exports import figure_kinds
 from ..pipeline.spectra_common import file_stem, utc, write_replacing
+from ..core.places import menu_path
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import show_error, show_warning
@@ -42,7 +43,7 @@ from ..ui.styles import (
     themed,
 )
 from ..ui.tab_order import ReadingOrder
-from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, link_button, segmented
+from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, quiet_button, segmented
 from .dynamic_spectrum import DynamicSpectrumPage
 from .light_curves import LightCurvesPage
 from .measuring import images
@@ -155,8 +156,7 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
         self.frequency_box.setAccessibleName("Frequency")
         self.frequency_box.setToolTip("Which images are measured and shown: those of one frequency, or all")
         self.frequency_box.activated.connect(lambda _index: self._frequency_chosen())
-        self.whole_button = link_button("Whole range", lambda: self.model.choose_part(None))
-        self.whole_button.setAutoDefault(False)
+        self.whole_button = quiet_button("Whole range", lambda: self.model.choose_part(None))
         self.whole_button.setToolTip("Measure and show the images of all times again (a double-click on the plot does it, too)")
         policy = self.whole_button.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
@@ -205,7 +205,8 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
         foot.addWidget(self.progress)
         self.said = ElidedLabel("", "Meta", mode=Qt.ElideRight)
         foot.addWidget(self.said, 1)
-        self.stop_button = link_button("Stop", self._stop_or_go)
+        self.stop_button = QPushButton("Stop")
+        self.stop_button.clicked.connect(self._stop_or_go)
         self.stop_button.setAutoDefault(False)
         foot.addWidget(self.stop_button)
         box, buttons = button_bar(
@@ -338,7 +339,7 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
         elif model.stopped:
             text = f"Stopped: {done:,} of {total:,} measured" if model.series is not None else "Stopped"
         elif measurer.failed:
-            text = "The images could not be measured: the log (View > Log console) says why"
+            text = f"The images could not be measured: the log ({menu_path('messages')}) says why"
         elif model.placing:
             names = " and ".join(model.placing)
             text = f"Finding where {names} {'is' if len(model.placing) == 1 else 'are'} in the images"

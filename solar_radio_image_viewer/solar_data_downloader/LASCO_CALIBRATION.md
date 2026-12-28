@@ -143,8 +143,8 @@ of the field, far more than the raw counts do (the vignetting hid most of
 the fall-off, which is why byte-scaled raw images such as Helioviewer's
 look flat). SolarViewer opens the image as it is, square-root stretched
 between its 1st and 99th percentiles, and offers two display choices for
-coronagraph images in the Display tab (and in the menu, Image > Radial
-filter). The "Radial filter" draws the departure from a smooth
+coronagraph images on the page Display (and in the menu, Image > Even out
+the fall-off with distance). The radial filter draws the departure from a smooth
 background in local standard deviations, where the background and the
 spread are fitted ring by ring as low-order Fourier series in position
 angle (the Fourier normalizing radial graded filter of Druckmüllerová,

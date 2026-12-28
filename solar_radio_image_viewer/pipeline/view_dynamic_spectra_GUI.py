@@ -59,6 +59,9 @@ from ..ui.styles import (
     CONTROL_HEIGHT,
     SPACE_L,
     SPACE_M,
+    SPACE_S,
+    SPACE_XL,
+    SPACE_XS,
     palette_for as get_palette,
     strong,
     theme_manager,
@@ -74,10 +77,11 @@ from ..ui.widgets import (
     DecimalSpinBox,
     ElidedLabel,
     ScrollPage,
+    StatusBar,
     as_typed,
     kicker,
     kicker_row,
-    link_button,
+    quiet_button,
     segmented,
     take_comma,
     vrule,
@@ -113,14 +117,14 @@ class _ControlScroll(ScrollPage):
     ``least`` px at the least. The scroll bar stands in their right margin,
     so nothing moves when it comes."""
 
-    SIDE = 14  # px left and right of the blocks
+    SIDE = SPACE_L  # px left and right of the blocks
 
     def __init__(self, blocks, least):
         self._least = least
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(self.SIDE, 16, self.SIDE, 16)
-        layout.setSpacing(24)
+        layout.setContentsMargins(self.SIDE, SPACE_L, self.SIDE, SPACE_L)
+        layout.setSpacing(SPACE_XL)
         for block in blocks:
             layout.addWidget(block)
         layout.addStretch()
@@ -131,7 +135,7 @@ class _ControlScroll(ScrollPage):
         return self.verticalScrollBar().sizeHint().width() if self.scrolls() else 0
 
     def _make_room(self):
-        self.widget().layout().setContentsMargins(self.SIDE, 16, self.SIDE - self._bar_width(), 16)
+        self.widget().layout().setContentsMargins(self.SIDE, SPACE_L, self.SIDE - self._bar_width(), SPACE_L)
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.LayoutRequest and watched is self.widget():
@@ -712,8 +716,6 @@ class MainWindow(
         # The canvas column and the side panel, the panel's width dragged
         # as the screen needs (remembered)
         self.mainSplitter = QSplitter(Qt.Horizontal)
-        self.mainSplitter.setObjectName("PanelSplitter")
-        self.mainSplitter.setHandleWidth(5)
         self.mainSplitter.setChildrenCollapsible(False)
         self.setCentralWidget(self.mainSplitter)
 
@@ -752,10 +754,10 @@ class MainWindow(
         self.canvas.set_frequency_scale(self._frequency_axis_setting())
         plotWrap = QWidget()
         plotLayout = QVBoxLayout(plotWrap)
-        plotLayout.setContentsMargins(8, 8, 14, 0)
+        plotLayout.setContentsMargins(SPACE_S, SPACE_S, SPACE_L, 0)
         plotLayout.addWidget(self.canvas)
         columnLayout.addWidget(plotWrap, 1)
-        inset = 8 + PyQtGraphSpectrumCanvas.AXIS_WIDTH
+        inset = SPACE_S + PyQtGraphSpectrumCanvas.AXIS_WIDTH
 
         columnLayout.addWidget(self._time_bar(inset))
 
@@ -767,10 +769,10 @@ class MainWindow(
         self.minimap.resizeRequested.connect(self.onMinimapResize)
         self.overviewWrap = QWidget()
         overviewLayout = QHBoxLayout(self.overviewWrap)
-        overviewLayout.setContentsMargins(inset, 0, 14, 0)
+        overviewLayout.setContentsMargins(inset, 0, SPACE_L, 0)
         overviewLayout.addWidget(self.minimap)
         columnLayout.addWidget(self.overviewWrap)
-        columnLayout.addSpacing(8)
+        columnLayout.addSpacing(SPACE_S)
 
         self.toolBar = self._tool_toolbar()
         outerLayout.addWidget(self.toolBar)
@@ -804,7 +806,7 @@ class MainWindow(
         bar = _FittingBar()
         bar.setFixedHeight(44)
         layout = bar.layout()
-        layout.setContentsMargins(inset, 0, 14, 0)
+        layout.setContentsMargins(inset, 0, SPACE_L, 0)
         # (the time bar is always there: navGroup is it, for the mixins)
         self.navGroup = bar
 
@@ -831,12 +833,12 @@ class MainWindow(
         # times); middle: where in the file (the pager, the span shown);
         # right: Go to
         left = QHBoxLayout()
-        left.setSpacing(16)
+        left.setSpacing(SPACE_L)
         left.addWidget(segmented(list(self._modeButtons.values())))
         self.pagesWidget = QWidget()
         pagesLayout = QHBoxLayout(self.pagesWidget)
         pagesLayout.setContentsMargins(0, 0, 0, 0)
-        pagesLayout.setSpacing(8)
+        pagesLayout.setSpacing(SPACE_S)
         self.navDurationSpin = DecimalSpinBox()
         self.navDurationSpin.setRange(1.0, 1440.0)
         self.navDurationSpin.setDecimals(1)
@@ -857,7 +859,7 @@ class MainWindow(
         self.rangeWidget.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
         rangeLayout = QHBoxLayout(self.rangeWidget)
         rangeLayout.setContentsMargins(0, 0, 0, 0)
-        rangeLayout.setSpacing(8)
+        rangeLayout.setSpacing(SPACE_S)
         self.rangeFromEdit = QLineEdit()
         self.rangeToEdit = QLineEdit()
         for edit, end in ((self.rangeFromEdit, "Start"), (self.rangeToEdit, "End")):
@@ -878,7 +880,7 @@ class MainWindow(
         layout.addStretch(1)
 
         middle = QHBoxLayout()
-        middle.setSpacing(16)
+        middle.setSpacing(SPACE_L)
         self.pagerWidget = QWidget()
         self.pagerWidget.setLayout(self._pager())
         middle.addWidget(self.pagerWidget)
@@ -930,7 +932,7 @@ class MainWindow(
         self._set_page_label(1, 1)
         layout = QHBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout.setSpacing(SPACE_XS)
         layout.addWidget(self.firstBtn)
         layout.addWidget(self.prevBtn)
         layout.addWidget(self.pageLabel)
@@ -965,7 +967,7 @@ class MainWindow(
         bar.setObjectName("CanvasBar")
         bar.setFixedHeight(44)
         layout = bar.layout()
-        layout.setContentsMargins(14, 0, 14, 0)
+        layout.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
 
         self.panBtn = self._tool_button(
             "hand", "Pan",
@@ -992,7 +994,7 @@ class MainWindow(
             ("Measure", [self.crossBtn, self.driftBtn]),
         ):
             group = QHBoxLayout()
-            group.setSpacing(8)
+            group.setSpacing(SPACE_S)
             label = QLabel(name)
             label.setObjectName("Meta")
             labels.append(label)
@@ -1051,11 +1053,11 @@ class MainWindow(
         self.driftPanel.setObjectName("Pinned")
         # (rows of a name and a value, as the cursor's under it)
         driftLayout = QGridLayout(self.driftPanel)
-        driftLayout.setContentsMargins(14, 10, 14, 10)
-        driftLayout.setHorizontalSpacing(12)
-        driftLayout.setVerticalSpacing(4)
+        driftLayout.setContentsMargins(SPACE_L, SPACE_S, SPACE_L, SPACE_M)
+        driftLayout.setHorizontalSpacing(SPACE_M)
+        driftLayout.setVerticalSpacing(SPACE_XS)
         header, _aside = kicker_row("Drift", "Newkirk model")
-        copy = link_button("Copy", self._copy_drift)
+        copy = quiet_button("Copy", self._copy_drift)
         copy.setToolTip("Copy the measurement as text, with its dates")
         header.layout().addWidget(copy)
         driftLayout.addWidget(header, 0, 0, 1, 2)
@@ -1098,12 +1100,12 @@ class MainWindow(
         block = QWidget()
         layout = QVBoxLayout(block)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(14)
+        layout.setSpacing(SPACE_M)
         layout.addWidget(kicker("Display"))
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(10)
+        grid.setHorizontalSpacing(SPACE_M)
+        grid.setVerticalSpacing(SPACE_S)
         grid.setColumnStretch(1, 1)
         layout.addLayout(grid)
 
@@ -1146,7 +1148,7 @@ class MainWindow(
         # γ, indented under Scale (Gamma only)
         self.gammaLabel = QLabel("γ")
         self.gammaLabel.setObjectName("Label")
-        self.gammaLabel.setContentsMargins(8, 0, 0, 0)
+        self.gammaLabel.setContentsMargins(SPACE_S, 0, 0, 0)
         self.gammaSlider = QSlider(Qt.Horizontal)
         self.gammaSlider.setRange(1, 300)
         self.gammaSlider.setValue(100)
@@ -1159,7 +1161,7 @@ class MainWindow(
         self.gammaRow = QWidget()
         gammaLayout = QHBoxLayout(self.gammaRow)
         gammaLayout.setContentsMargins(0, 0, 0, 0)
-        gammaLayout.setSpacing(10)
+        gammaLayout.setSpacing(SPACE_S)
         gammaLayout.addWidget(self.gammaSlider, 1)
         gammaLayout.addWidget(self.gammaValue)
         addRow(self.gammaLabel, self.gammaRow)
@@ -1227,7 +1229,7 @@ class MainWindow(
         self.manualLimitsWidget = QWidget()
         manualLayout = QHBoxLayout(self.manualLimitsWidget)
         manualLayout.setContentsMargins(0, 0, 0, 0)
-        manualLayout.setSpacing(6)
+        manualLayout.setSpacing(SPACE_S)
         manualLayout.addWidget(self.vminEntry)
         dash = QLabel("–")
         dash.setObjectName("Meta")
@@ -1258,7 +1260,7 @@ class MainWindow(
         averageWidget = QWidget()
         averageRow = QHBoxLayout(averageWidget)
         averageRow.setContentsMargins(0, 0, 0, 0)
-        averageRow.setSpacing(6)
+        averageRow.setSpacing(SPACE_S)
         averageRow.addWidget(self.timeBinSpin, 1)
         averageRow.addWidget(self.freqBinSpin, 1)
         addRow("Average", averageWidget)
@@ -1274,10 +1276,10 @@ class MainWindow(
         card = QFrame()
         card.setObjectName("Card")
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(10)
+        layout.setContentsMargins(SPACE_M, SPACE_M, SPACE_M, SPACE_M)
+        layout.setSpacing(SPACE_S)
         header = QHBoxLayout()
-        header.setSpacing(8)
+        header.setSpacing(SPACE_S)
         dot = QLabel(str(number))
         dot.setObjectName("StepNumber")
         dot.setProperty("small", "true")
@@ -1291,7 +1293,7 @@ class MainWindow(
         layout.addLayout(header)
         bodyLayout = QVBoxLayout()
         bodyLayout.setContentsMargins(28, 0, 0, 0)
-        bodyLayout.setSpacing(10)
+        bodyLayout.setSpacing(SPACE_S)
         layout.addLayout(bodyLayout)
         return card, header, bodyLayout
 
@@ -1308,7 +1310,7 @@ class MainWindow(
         block = QWidget()
         layout = QVBoxLayout(block)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(14)
+        layout.setSpacing(SPACE_M)
         layout.addWidget(kicker("Clean"))
 
         # 1. Masks
@@ -1338,13 +1340,14 @@ class MainWindow(
         self.extendMaskBtn.setPopupMode(QToolButton.MenuButtonPopup)
         self.extendMaskBtn.setMenu(extendMenu)
         self.extendMaskBtn.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.extendMaskBtn.setFixedHeight(CONTROL_HEIGHT)
         self.extendMaskBtn.clicked.connect(self.onExtendDefault)
         self.clearMaskBtn = QPushButton("Clear")
         self.clearMaskBtn.setObjectName("GhostButton")
         self.clearMaskBtn.setToolTip("Remove all masks and Keep boxes (Undo brings them back)")
         self.clearMaskBtn.clicked.connect(self.onClearMasks)
         buttons = QHBoxLayout()
-        buttons.setSpacing(6)
+        buttons.setSpacing(SPACE_XS)
         buttons.addWidget(self.extendMaskBtn)
         buttons.addWidget(self.clearMaskBtn)
         buttons.addStretch()
@@ -1354,7 +1357,7 @@ class MainWindow(
         # 2. RFI flagging (automatic: rfi_flagging.py), on or off for all
         # that is shown, and for the file saved
         self.rfiCard, head, body = self._step_card(2, "RFI flagging")
-        self.rfiSettingsBtn = link_button("Settings…", self.openRfiSettings)
+        self.rfiSettingsBtn = quiet_button("Settings…", self.openRfiSettings)
         self.rfiSettingsBtn.setToolTip("What counts as RFI, what flagged pixels become and how they show")
         head.addWidget(self.rfiSettingsBtn)
         self.rfiBtn = Switch()
@@ -1375,7 +1378,7 @@ class MainWindow(
         self._rfi_timer.timeout.connect(self._rfi_settings_changed)
         self.rfiSlider.valueChanged.connect(lambda _: self._rfi_timer.start(300))
         sensitivity = QHBoxLayout()
-        sensitivity.setSpacing(10)
+        sensitivity.setSpacing(SPACE_S)
         for text in ("gentle", None, "strong"):
             if text is None:
                 sensitivity.addWidget(self.rfiSlider, 1)
@@ -1414,7 +1417,7 @@ class MainWindow(
         self.bandpassMethodCombo.setAccessibleName("Divide or subtract")
         self.bandpassMethodCombo.currentIndexChanged.connect(self.onBandpassMethodChanged)
         combos = QHBoxLayout()
-        combos.setSpacing(6)
+        combos.setSpacing(SPACE_S)
         combos.addWidget(self.bandpassScopeCombo, 1)
         combos.addWidget(self.bandpassMethodCombo, 1)
         body.addLayout(combos)
@@ -1633,14 +1636,16 @@ class MainWindow(
         self.pageStatus = QLabel()
         self.cleanStatus = QLabel()
         self.toolStatus = QLabel()
-        # (16px between the items, 12px from the window's edges)
-        self.pageStatus.setContentsMargins(10, 0, 8, 0)
-        self.cleanStatus.setContentsMargins(8, 0, 0, 0)
-        self.toolStatus.setContentsMargins(8, 0, 10, 0)
+        # (16px between the items and from the window's edges, of which Qt's
+        # layout has two at the left)
+        self.pageStatus.setContentsMargins(SPACE_L - 2, 0, SPACE_S, 0)
+        self.cleanStatus.setContentsMargins(SPACE_S, 0, 0, 0)
+        self.toolStatus.setContentsMargins(SPACE_S, 0, 0, 0)
         # The file shown (the plot has no title); a long name leaves room for
         # what the bar says (resizeEvent)
         self.fileLabel = ElidedLabel(role="SecondaryText")
         self.fileLabel.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
+        self.setStatusBar(StatusBar())
         self.statusBar().addWidget(self.pageStatus)
         self.statusBar().addWidget(self.cleanStatus)
         self.statusBar().addPermanentWidget(self.fileLabel)

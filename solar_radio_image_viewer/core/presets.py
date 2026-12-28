@@ -10,12 +10,14 @@ An image that no preset is for opens with the look chosen in Preferences
 (ui/looks.py).
 
 To add an instrument, add an ``Instrument`` to ``INSTRUMENTS`` (it shows up in
-the Display presets menu automatically) and, if it should be applied automatically on
-load, a rule in ``detect_instrument`` (processing/instruments.py).
+the menu, and among the looks of instruments in the list of colormaps, by itself)
+and, if it should be applied automatically on load, a rule in
+``detect_instrument`` (processing/instruments.py).
 """
 
 import logging
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Dict, Optional, Tuple, Union
 
 import matplotlib
@@ -26,8 +28,8 @@ from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.instruments import WAVELENGTHS, colormap_of, detect_instrument
 from ..processing.ranges import display_range, range_found  # noqa: F401
 from ..ui.busy import busy
-from ..ui.errors import BACKGROUND_NEEDED, IMAGE_NEEDED, ITSELF_NEEDED, ONE_IMAGE_NEEDED
 from ..ui.looks import as_shown, difference_look, usual_look
+from ..ui.searchable_combobox import Look, colormap_name
 from ..ui.stretch_combo import stretch_name
 
 logger = logging.getLogger(__name__)
@@ -148,7 +150,7 @@ INSTRUMENTS = {
     "EIT": Instrument(
         "SOHO/EIT",
         {
-            w: Preset(f"SOHO EIT {w}", "above_0", "sqrt", colormap_of("EIT", w), "inferno")
+            w: Preset(f"SOHO EIT {w} Å", "above_0", "sqrt", colormap_of("EIT", w), "inferno")
             for w in WAVELENGTHS["EIT"]
         },
         default_variant=171,
@@ -167,7 +169,7 @@ INSTRUMENTS = {
     "IRIS": Instrument(
         "IRIS SJI",
         {
-            w: Preset(f"IRIS SJI {w}", "above_0", "sqrt", colormap_of("IRIS", w), "viridis")
+            w: Preset(f"IRIS SJI {w} Å", "above_0", "sqrt", colormap_of("IRIS", w), "viridis")
             for w in WAVELENGTHS["IRIS"]
         },
         default_variant=1330,
@@ -176,7 +178,7 @@ INSTRUMENTS = {
         "GOES SUVI",
         {
             w: Preset(
-                f"GOES SUVI {w}", "above_0", "sqrt", colormap_of("SUVI", w), "inferno"
+                f"GOES SUVI {w} Å", "above_0", "sqrt", colormap_of("SUVI", w), "inferno"
             )
             for w in WAVELENGTHS["SUVI"]
         },
@@ -339,8 +341,19 @@ class PresetsMixin:
             return
 
         preset, self.range_chosen = get_preset(instrument, variant), None
-        with busy(f"Applying the {preset.label} preset…", self):
+        with busy(f"Applying the look of {preset.label}…", self):
             self._apply_preset(preset, vrange)
+
+    def instrument_looks(self):
+        """What the list of colormaps offers of the instruments: their colours
+        with the stretch and the range. (A difference has a look of its own.)"""
+        if self.difference_of() is not None:
+            return []
+        return [
+            Look(preset.label, resolve_cmap(preset, "gray"), partial(self.apply_instrument_preset, name, variant))
+            for name, instrument in INSTRUMENTS.items() if instrument.in_menu
+            for variant, preset in instrument.presets.items()
+        ]
 
     def _apply_preset(self, preset, vrange=None):
         self.set_background_subtraction(preset.background, redraw=False)
@@ -373,7 +386,7 @@ class PresetsMixin:
             self._plot_timer.stop()
         self.plot_image(vmin, vmax, stretch, cmap, gamma, interpolation="nearest")
         self.show_status_message(
-            f"{preset.label} preset: {self.range_words(vmin, vmax)}, {cmap}, {stretch_name(stretch)}"
+            f"Look of {preset.label}: {self.range_words(vmin, vmax)}, {colormap_name(cmap)}, {stretch_name(stretch)}"
         )
 
     def _auto_apply_instrument_preset(self, vrange=None):
@@ -386,7 +399,7 @@ class PresetsMixin:
         if match is None:
             return False
         preset = get_preset(*match)
-        with busy(f"Applying the {preset.label} preset…", self):
+        with busy(f"Applying the look of {preset.label}…", self):
             self._apply_preset(replace(preset, range=self.range_chosen or preset.range), vrange)
         return True
 
@@ -426,15 +439,14 @@ class PresetsMixin:
 
 
 class PresetMenuMixin:
-    """The main window's menus of display presets, built from their tables,
-    and of the radial filter.
+    """What the main window's menus set of the display.
 
     Mixed into :class:`SolarRadioImageViewerApp`; relies on its attributes via
     ``self``.
 
     Host attributes/methods used:
 
-    ``needs``, ``settle_player``, ``tab_widget``
+    ``settle_player``, ``tab_widget``
     """
 
     def _apply_to_current_tab(self, method_name, *args):
@@ -442,94 +454,3 @@ class PresetMenuMixin:
         if current_tab:
             self.settle_player(ends=False)
             getattr(current_tab, method_name)(*args)
-
-    def _add_preset_actions(self, preset_menu):
-        from PyQt5.QtWidgets import QAction, QMenu
-
-        def add_action(menu, label, status_tip, shortcut, needs, method_name, *args):
-            action = QAction(label, self)
-            if shortcut:
-                action.setShortcut(shortcut)
-            action.setStatusTip(status_tip)
-            action.triggered.connect(
-                lambda checked=False: self._apply_to_current_tab(method_name, *args)
-            )
-            menu.addAction(action)
-            self.needs(action, needs)
-
-        for mode, auto in AUTO_RANGES.items():
-            add_action(preset_menu, auto.name, auto.tip, auto.shortcut, ONE_IMAGE_NEEDED, "choose_range", mode)
-        preset_menu.addSeparator()
-
-        for name, inst in INSTRUMENTS.items():
-            if not inst.in_menu:
-                continue
-            submenu = QMenu(inst.menu_label, self)
-            for variant, preset in inst.presets.items():
-                add_action(
-                    submenu,
-                    inst.variant_names.get(variant) or inst.variant_label.format(variant),
-                    f"Set display range and colormap for {preset.label}",
-                    inst.shortcuts.get(variant),
-                    (ITSELF_NEEDED, ONE_IMAGE_NEEDED),  # (a difference has a look of its own)
-                    "apply_instrument_preset",
-                    name,
-                    variant,
-                )
-            preset_menu.addMenu(submenu)
-
-    def _add_radial_filter_menu(self, menu):
-        """The radial filter (core/radial_filter.py): made for coronagraph
-        images, for which the Display tab has it too, offered here for any."""
-        from PyQt5.QtWidgets import QAction, QActionGroup
-
-        from .radial_filter import MODES
-
-        radial_menu = menu.addMenu("Radial filter")
-        self.needs(radial_menu.menuAction(), IMAGE_NEEDED)
-        group = QActionGroup(self)
-        group.setExclusive(True)
-        self.radial_filter_actions = {}
-        flatten = "Flatten the radial fall-off for display: "
-        tips = {
-            "off": "Draw the image as it is",
-            "ratio": flatten + "divide by the median brightness at each distance from the Sun",
-            "nrgf": flatten + "standard deviations from the median at each distance from the Sun",
-            "fnrgf": flatten + "standard deviations from a background that varies round the Sun too",
-        }
-        for mode, (name, _) in MODES.items():
-            action = QAction(name, self, checkable=True)
-            action.setStatusTip(tips[mode])
-            action.triggered.connect(lambda checked=False, m=mode: self._apply_to_current_tab("set_radial_filter", m))
-            group.addAction(action)
-            radial_menu.addAction(action)
-            self.radial_filter_actions[mode] = action
-        self.radial_filter_actions["off"].setChecked(True)
-        radial_menu.addSeparator()
-        self.background_action = QAction("Subtract background", self, checkable=True)
-        self.background_action.setStatusTip(
-            "Draw a prepared image of LASCO, COR1 or COR2 less the F corona and stray light stored with it, "
-            "leaving the K corona"
-        )
-        self.background_action.triggered.connect(lambda checked=False: self._apply_to_current_tab("set_background_subtraction", checked))
-        radial_menu.addAction(self.background_action)
-        radial_menu.setToolTipsVisible(True)
-        radial_menu.aboutToShow.connect(self._check_radial_filter_action)
-
-    def _check_radial_filter_action(self):
-        """The Radial filter submenu marks the current tab's choices; the
-        background entry is offered only for a file that carries one."""
-        tab = self.tab_widget.currentWidget()
-        mode = getattr(tab, "radial_filter", "off") if tab else "off"
-        action = self.radial_filter_actions.get(mode)
-        if action is not None:
-            action.setChecked(True)
-        has = bool(tab is not None and hasattr(tab, "has_background") and tab.has_background())
-        why = ITSELF_NEEDED if getattr(tab, "compared", None) is not None else tab.why_no_colours() if tab else ""
-        for action in (*self.radial_filter_actions.values(), self.background_action):
-            action.setEnabled(not why)
-            action.setToolTip(why)
-        if not why and not has:
-            self.background_action.setEnabled(False)
-            self.background_action.setToolTip(BACKGROUND_NEEDED)
-        self.background_action.setChecked(has and tab.background_subtracted)

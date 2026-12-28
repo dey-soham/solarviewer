@@ -40,13 +40,34 @@ def several(count, what):
     return f"{count:,} {what}{'' if count == 1 else 's'}"
 
 
-class FindImageCard(Card):
+class StripCard(Card):
+    """A card of ``pane`` over ``of``, a button of its strip."""
+
+    def __init__(self, title, pane, **how):
+        super().__init__(title, pane, **how)
+        self._pane = pane
+
+    def _stand(self):
+        """Over what opened it, their right edges in line, or, where the strip is not
+        there (for a single image), at the foot of the picture."""
+        if self.of.isVisible():
+            self.place_over(self.of, self.height(), right=True)
+            return
+        picture = self.of = self._pane.canvas
+        corner = picture.mapToGlobal(picture.rect().bottomRight())
+        self._move_to(corner - QPoint(self.width() + SPACE_S, self.height() + SPACE_S), self.height())
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._pane.canvas.setFocus()  # (its keys are the picture's again)
+
+
+class FindImageCard(StripCard):
     """The card of ``pane``. ``open_over(button)`` opens it to find an image, with
     ``files`` to say which files to go through."""
 
     def __init__(self, pane):
         super().__init__(FILES, pane, reset=self._turn_round, width=WIDTH)
-        self._pane = pane
         self._which = False  # it is asked which files, not for an image
         self._names = None  # of all the images of the folder, once it is listed: to choose the files from
         self._steps = ()  # along the strip
@@ -99,7 +120,7 @@ class FindImageCard(Card):
 
     # --------------------------------------------------------- coming and going
     def open_over(self, button, files=False):
-        """Open over ``button``, their right edges in line."""
+        """Open over ``button``."""
         self.of = button
         self._pictures.clear()
         self._turn_to(files)
@@ -110,7 +131,7 @@ class FindImageCard(Card):
     def _turn_to(self, files):
         """Show the side that finds an image, or that for the ``files``."""
         self._which, self._names = files, None
-        kind = self._kind()
+        kind = self._pane.timeline.kind
         find_one = f"Find {'an' if kind == 'image' else 'a'} {kind}"
         self.set_title(FILES if files else find_one)
         self.reset_button.setText(f"{find_one if files else FILES}…")
@@ -141,27 +162,13 @@ class FindImageCard(Card):
         self.search.setFocus(Qt.PopupFocusReason)
         self.search.selectAll()
 
-    def _stand(self):
-        """Over what opened it or, where the strip is not there (for a single
-        image), at the foot of the picture."""
-        if self.of.isVisible():
-            self.place_over(self.of, self.height(), right=True)
-            return
-        picture = self.of = self._pane.canvas
-        corner = picture.mapToGlobal(picture.rect().bottomRight())
-        self._move_to(corner - QPoint(self.width() + SPACE_S, self.height() + SPACE_S), self.height())
-
     def hideEvent(self, event):
         super().hideEvent(event)
         self._typing.stop()
         self._pane.page.player.expect(self._pane, [])
-        self._pane.canvas.setFocus()  # (its keys are the picture's again)
         self._arrive()
 
     # --------------------------------------------------------- what there is to find
-    def _kind(self):
-        return self._pane.planes().kind.lower() if self._pane.timeline.along_planes else "image"
-
     def _ways(self):
         """What can be typed, in words."""
         line = self._pane.timeline
@@ -254,7 +261,7 @@ class FindImageCard(Card):
             plane = self._pane.planes()[step]
             title, beside, name = plane.value or plane.name, "", plane.name if plane.value else ""
         else:
-            title = strip.when_text(place) if strip.timed else f"Image {number}"
+            title = strip.when_text(place) if strip.named else f"Image {number}"
             beside, name = line.frequency_name(), self._name(step)
         if not self._live:
             return Row(title, name, end=number, there=there)
@@ -288,7 +295,7 @@ class FindImageCard(Card):
             said = "" if self._names is None else f"{count:,} of {several(total, 'file')}"
             nothing = f"Listing {pane._folder_name()}…" if self._names is None else self._no_such("file")
         else:
-            said, nothing = self._what_is_found(), self._no_such(self._kind())
+            said, nothing = self._what_is_found(), self._no_such(pane.timeline.kind)
             narrowed = self._found.kind == "name" and 0 < count < total and not pane.timeline.along_planes
         self.nothing.setText("" if count else nothing)
         self.said.setFullText(said)
@@ -327,7 +334,7 @@ class FindImageCard(Card):
         if found.kind == "name":
             return f"{len(found.places):,} of {total:,}" if found.places else ""
         chosen = self._pane.files_chosen() if self._chosen_files() else ""
-        said = several(total, self._kind()) + (f" named {chosen}" if chosen else "")
+        said = several(total, line.kind) + (f" named {chosen}" if chosen else "")
         return said if self._live else f"{said} · Enter fetches one"
 
     # -------------------------------------------------------------- the small pictures

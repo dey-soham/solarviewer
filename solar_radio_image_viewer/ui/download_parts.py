@@ -31,7 +31,7 @@ from PyQt5.QtWidgets import (
 from .background import Cancelled, run_in_thread
 from .icons import set_icon
 from .item_delegates import KIND_ROLE, NOTE_ROLE
-from .styles import FONT_CAPTION, SPACE_S, SPACE_XS, text_font, theme_manager
+from .styles import FIELD_INSET, FONT_CAPTION, SPACE_S, SPACE_XS, text_font, theme_manager
 from .timeline import EPOCH, Scale
 from .widgets import elided_path
 
@@ -247,7 +247,7 @@ class FolderField(QFrame):
         self._choose = choose
         self._base = self._added = ""
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(SPACE_S, 0, 1, 0)
+        layout.setContentsMargins(FIELD_INSET, 0, 1, 0)
         layout.setSpacing(SPACE_XS)
         self.label = QLabel()
         self.label.setTextFormat(Qt.RichText)

@@ -29,6 +29,7 @@ from ..ui.saving import ask_save_path
 from ..utils.saved_settings import saved
 from ..version import __version__
 from .compare import MAX_PANES, PANES
+from .places import menu_path
 from .session import (
     FORMAT,
     SUFFIX,
@@ -209,8 +210,8 @@ class SessionsMixin:
         settings.setValue(SAID_IT_IS_KEPT, True)
         return ask(
             self, "Close SolarViewer?",
-            "Your tabs and images are kept. The start page offers them as “Last session” the next time, and so "
-            "does File > Reopen last session.",
+            "Your tabs and images are kept. The start page offers them the next time, and "
+            f"{menu_path('reopen session')} brings them back.",
             "Close", "Keep it open", harmless=True,
         )
 
@@ -254,19 +255,6 @@ class SessionsMixin:
             action.setEnabled(offered)
             action.setStatusTip(self._session_tips[action] if offered else why)
             action.setToolTip("" if offered else why)
-
-    def create_session_commands(self, menu):
-        """The commands, in the File ``menu``."""
-        self.save_session_act = self._action(
-            menu, "Save session…", self.save_session,
-            "Save everything that is open, and how it is shown, to come back to")
-        self._action(menu, "Open session…", self.choose_session,
-                     "Open a saved session: its tabs and images, as they were")
-        self.reopen_session_act = self._action(
-            menu, "Reopen last session", self.reopen_last_session,
-            "Open what was open when SolarViewer was last closed")
-        self._session_tips = {act: act.statusTip() for act in (self.save_session_act, self.reopen_session_act)}
-        menu.setToolTipsVisible(True)  # (a greyed command's says why)
 
     # --------------------------------------------------------------- saving
     def session_state(self, files):

@@ -9,13 +9,15 @@ from PyQt5.QtWidgets import QLabel
 from ..ui.widgets import link_button
 from .planes import PlaneStepper
 from .playback import APART
+from .spectrum import Channels, Frequencies
 
 STEP_KEYS = {Qt.Key_Left: "prev", Qt.Key_Right: "next"}
 ALMOST = 0.005  # so much of the image may be out of sight, and all of it is still shown
 
 
 class NavigationMixin:
-    """Builds the navigation of a pane, and sees to its buttons.
+    """Builds the navigation of a pane, and sees to its buttons. Across the strip
+    are its ``frequencies`` and, of a cube, its ``channels`` (core/spectrum.py).
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
 
@@ -34,7 +36,9 @@ class NavigationMixin:
         self._next_file_btn.clicked.connect(lambda: self._step_on_strip("next"))
         self._overview_btn = strip.all_button
         self._overview_btn.clicked.connect(self.toggle_overview)
-        # (of a cube: its planes, beside the images)
+        self.frequencies, self.channels, self._lists = Frequencies(self), Channels(self), {}
+        strip.frequency_asked.connect(self.choose_frequency)
+        # (of a cube: its channels, beside the images)
         self.plane_stepper = PlaneStepper(self)
         strip.channel_slot.addWidget(self.plane_stepper)
         self._first_file_btn = self._time_link("First image", "first")
@@ -47,14 +51,40 @@ class NavigationMixin:
 
     def _time_link(self, name, kind):
         """The time of the first image, or of the last, which is a link to it."""
-        button = link_button(name, lambda: self._go_to_end(kind), flush=True)
+        button = link_button(name, lambda: self._go_to_end(kind), flush=kind == "first")
         button.setAccessibleName(name)
         return button
 
-    def _step_on_strip(self, kind):
-        """The image before ("prev") or after ("next") on the strip, or the
-        plane of the cube, where those are on it."""
-        self.step_by_button(kind, "plane" if self.timeline.along_planes else "file")
+    def choose_frequency(self):
+        """The list of the frequencies, over that in the strip."""
+        self._open_list(self.frequencies, self.timeline.strip.frequency_button)
+
+    def choose_channel(self, button):
+        """The list of the channels of a cube, over the ``button`` with the one
+        shown."""
+        self._open_list(self.channels, button)
+
+    def _open_list(self, spectrum, button):
+        from ..dialogs.frequency_list import FrequencyCard
+
+        if spectrum not in self._lists:
+            self._lists[spectrum] = FrequencyCard(self, spectrum)
+        self._lists[spectrum].open_over(button)
+
+    def _step_on_strip(self, kind, key=False):
+        """To the image before ("prev") or after ("next") on the strip, by its button
+        or a ``key``: the file, or the plane of a cube. Where that has channels at
+        several times, those of one channel are on it."""
+        line, player = self.timeline, self.page.player
+        if line.along_planes and not line.has_all_planes:
+            way = 1 if kind == "next" else -1
+            if not key:
+                player.step_along(self, way)
+            elif not player.step_along(self, way, at_once=True):
+                self.step_when_ready(lambda: player.step_along(self, way))
+        else:
+            step = self.step_by_key if key else self.step_by_button
+            step(kind, "plane" if line.along_planes else "file")
 
     def step_by_arrow(self, event):
         """Left and Right go to the image before and after on the strip, while
@@ -63,7 +93,7 @@ class NavigationMixin:
         kind = STEP_KEYS.get(event.key())
         if kind is None or event.modifiers() & Qt.ShiftModifier or not self.timeline.wanted or not self._all_in_sight():
             return False
-        self.step_by_key(kind, "plane" if self.timeline.along_planes else "file")
+        self._step_on_strip(kind, key=True)
         return True
 
     def _all_in_sight(self):

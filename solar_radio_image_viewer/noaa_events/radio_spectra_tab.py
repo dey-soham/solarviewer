@@ -855,7 +855,7 @@ class GroundRule(TimeRow):
         return any(lane.has_time() and not lane.isHidden() for lane in self.lanes)
 
     def paint_row(self, painter, width, height, left, right, start, end, palette):
-        painter.setPen(QColor(palette["plot_grid"]))
+        painter.setPen(QColor(palette["line"]))
         painter.drawLine(0, height // 2, int(right), height // 2)
 
 

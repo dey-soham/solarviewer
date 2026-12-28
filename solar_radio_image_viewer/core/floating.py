@@ -88,6 +88,7 @@ class Floating(QFrame):
         return False
 
     def mousePressEvent(self, event):
+        self.raise_()
         if event.button() == Qt.LeftButton:
             self._held, self._dragged = event.pos(), False
 

@@ -57,7 +57,6 @@ from PyQt5.QtWidgets import (
     QShortcut,
     QSpinBox,
     QStackedWidget,
-    QStatusBar,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
@@ -86,7 +85,7 @@ from ..ui.styles import (
     theme_manager,
     themed,
 )
-from ..ui.widgets import ElidedLabel, PathEdit, button_bar, dialog_layout, empty_page, kicker, vrule
+from ..ui.widgets import ElidedLabel, PathEdit, StatusBar, button_bar, dialog_layout, empty_page, kicker, vrule
 from .log_lines import ERROR, LEVELS, LogLines, log_entry
 from .spectra_common import write_replacing
 
@@ -1123,7 +1122,7 @@ class PipelineLoggerGUI(QMainWindow):
         self.log_stack.addWidget(empty_page(self.empty_label, self.open_button))
         self.log_stack.addWidget(self.log_table)
         framed = QVBoxLayout()
-        framed.setContentsMargins(14, 0, 14, SPACE_S)
+        framed.setContentsMargins(SPACE_L, 0, SPACE_L, SPACE_S)
         framed.addWidget(self.log_stack)
         main_layout.addLayout(framed, 1)
 
@@ -1132,7 +1131,7 @@ class PipelineLoggerGUI(QMainWindow):
         self.log_table.customContextMenuRequested.connect(self._show_context_menu)
 
         # Create status bar
-        self.status_bar = QStatusBar()
+        self.status_bar = StatusBar()
         self.setStatusBar(self.status_bar)
 
         # Stops a load; a load shows in the pill
@@ -1144,7 +1143,7 @@ class PipelineLoggerGUI(QMainWindow):
 
         # How many lines are shown
         self.log_count_label = QLabel()
-        self.log_count_label.setContentsMargins(SPACE_S, 0, SPACE_S, 0)
+        self.log_count_label.setContentsMargins(SPACE_S, 0, 0, 0)
         self.status_bar.addPermanentWidget(self.log_count_label)
 
         rows = self.log_model.rows
@@ -1163,8 +1162,8 @@ class PipelineLoggerGUI(QMainWindow):
         bar.setObjectName("TopBar")
         bar.setFixedHeight(48)
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(14, 0, 14, 0)
-        layout.setSpacing(10)
+        layout.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
+        layout.setSpacing(SPACE_S)
 
         # As the main window's: typed or pasted and entered, or chosen with the icon
         self.path_edit = PathEdit()
@@ -1215,7 +1214,7 @@ class PipelineLoggerGUI(QMainWindow):
     def _filter_row(self):
         """What is shown of the log, and how the table keeps up with it."""
         layout = QHBoxLayout()
-        layout.setContentsMargins(14, SPACE_S, 14, SPACE_S)
+        layout.setContentsMargins(SPACE_L, SPACE_S, SPACE_L, SPACE_S)
         layout.setSpacing(SPACE_S)
 
         def switch(text, tip):
