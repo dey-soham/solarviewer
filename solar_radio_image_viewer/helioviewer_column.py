@@ -22,6 +22,7 @@ from .ui.slider_field import SliderField
 from .ui.styles import SPACE_L, SPACE_M
 from .ui.widgets import ScrollPage, link_button
 from .ui.work_window import COLUMN, Block, Rows
+from .utils.words import counted
 
 # What the field can be besides Helioviewer's presets
 AS_IMAGE, ROUND_REGION, DRAWN, DRAW = "image", "region", "drawn", "draw"
@@ -285,7 +286,7 @@ class MovieBlock(Block):
         self.add_row("Images", self.step)
         self.speed = _box("Speed", "How fast it plays, and is saved (> and < change it)")
         for fps in Playback.FPS:
-            _add(self.speed, f"{fps} image{'s' if fps > 1 else ''} a second", fps)
+            _add(self.speed, f"{counted(fps, 'image')} a second", fps)
         self.speed.activated.connect(lambda _i: self.speed_chosen.emit(self.speed.currentData()))
         self.add_row("Speed", self.speed)
         self.note = QLabel()

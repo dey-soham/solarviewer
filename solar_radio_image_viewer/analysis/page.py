@@ -246,7 +246,6 @@ def one_of(names, tip=""):
 def way(words, does, tip=""):
     """A link in a column, as wide as its ``words``, that ``does`` something."""
     link = link_button(words, lambda: does(), flush=True)
-    link.setAutoDefault(False)
     link.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
     link.setToolTip(tip)
     return link
@@ -404,7 +403,6 @@ class Nothing(QWidget):
         self.remedy.setAutoDefault(False)
         self.remedy.clicked.connect(lambda: self._instead.does())
         self.other = link_button("", lambda: self._instead.other[1]())
-        self.other.setAutoDefault(False)
         layout = QVBoxLayout(self)
         layout.setSpacing(SPACE_S)
         layout.addStretch(2)

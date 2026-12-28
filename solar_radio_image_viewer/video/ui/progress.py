@@ -23,13 +23,12 @@ class WorkDialog(QDialog):
 
     cancel_requested = pyqtSignal()
 
-    def __init__(self, title, text, parent=None, cancelling_text="Cancelling…"):
+    def __init__(self, title, text, parent=None):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setWindowModality(Qt.WindowModal)
         self.cancelling = False
         self.writes = True  # whether stopping the job loses a file it was writing
-        self._cancelling_text = cancelling_text
         self._finished = False
         layout = dialog_layout(self)
         self.status = ActivityLabel(text, self)
@@ -63,7 +62,7 @@ class WorkDialog(QDialog):
             super().reject()
         elif not self.cancelling:
             self.cancelling = True
-            self.status.start(self._cancelling_text)
+            self.status.start("Cancelling…")
             self.bar.hide()
             self.buttons.setEnabled(False)
             self.cancel_requested.emit()
@@ -120,7 +119,7 @@ class Job(QThread):
 Outcome = namedtuple("Outcome", "result error cancelled")
 
 
-def run_with_dialog(parent, title, text, work, cancelling_text="Cancelling…", wait=True):
+def run_with_dialog(parent, title, text, work, wait=True):
     """Run ``work(progress, cancelled)`` on a thread behind a modal WorkDialog
     and wait for it to end, the window drawing; an Outcome. ``progress`` as
     for Job (a text of "" leaves the text as it is); ``work`` looks at
@@ -129,7 +128,7 @@ def run_with_dialog(parent, title, text, work, cancelling_text="Cancelling…", 
     answer) Cancel closes the dialog at once, and ``work``, which then writes
     nothing any more, ends alone. Nothing in ``work`` may touch a widget or
     QPixmap."""
-    dialog = WorkDialog(title, text, parent, cancelling_text)
+    dialog = WorkDialog(title, text, parent)
     state = {"result": None, "error": None, "cancelled": False}
 
     def show(new_text, done, total):

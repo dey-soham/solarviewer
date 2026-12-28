@@ -74,7 +74,6 @@ from ..ui.styles import (
 from ..ui.widgets import empty_note, link_button, segmented
 from ..utils.sizes import progress_text, size_text
 from ..utils.whole_files import whole_file
-
 from ..utils.words import counted
 from .cache import _noaa_cache, keep
 from .day_axis import SCALE_INSET

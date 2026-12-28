@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 # Cache entries unused for longer, and the cache size kept to
 CACHE_MAX_AGE_DAYS = 30
-CACHE_MAX_BYTES = 2 * 1024**3
+CACHE_MAX_BYTES = 2 * 10**9
 
 SOCKET_FOLDER = 70  # characters: the longest path of a folder that sockets fit in
 

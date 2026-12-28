@@ -62,12 +62,12 @@ _ESCAPES = re.compile(r"\x1b(?:\[[0-9;?]*[@-~]|\][^\x07]*\x07|[@-Z\\^_])")  # (c
 class LogRecord:
     """One line of a log."""
 
-    def __init__(self, level, name, message, timestamp=None, rank=None):
+    def __init__(self, level, name, message, timestamp=None):
         self.level = level  # as the log calls it
         self.name = name
         self.message = message
         self.timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S") if timestamp is None else timestamp
-        self.rank = rank_of(level, INFO) if rank is None else rank
+        self.rank = rank_of(level, INFO)
 
 
 def rank_of(level, other=None):

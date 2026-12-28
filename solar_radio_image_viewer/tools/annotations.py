@@ -691,9 +691,9 @@ class AnnotationsMixin:
         )
         self.refresh_tool_card()  # (what the keys do now)
 
-    def _end_typing(self, keep=True):
+    def _end_typing(self):
         if self._annot_editor is not None:
-            self._annot_editor.finish(keep)
+            self._annot_editor.finish(True)
 
     def _typing_finished(self, keep):
         editor = self._annot_editor

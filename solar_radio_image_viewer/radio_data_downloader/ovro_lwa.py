@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 import numpy as np
 
 from ..utils.sizes import size_text
+from ..utils.words import counted
 from . import radio_data_downloader as rdd
 from .radio_data_downloader import ArchiveUnreachable, Cancelled, _check, _say
 
@@ -269,7 +270,7 @@ def lwa_spectrum(start, end, output_dir, whole_day=None, progress=None, counts=N
     if not files:
         _say(progress, "The archive has no OVRO-LWA file for this time range")
         return []
-    _say(progress, f"Found {len(files)} file{'s' if len(files) > 1 else ''}: {', '.join(f.name for f in files)}")
+    _say(progress, f"Found {counted(len(files), 'file')}: {', '.join(f.name for f in files)}")
     total = sum(f.channels for f in files)
     lo, hi = np.datetime64(start, "ms"), np.datetime64(end, "ms")
     pieces, read = [], 0

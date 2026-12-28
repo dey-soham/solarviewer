@@ -89,6 +89,7 @@ from .ui.work_window import ViewWindow
 from .utils.saved_settings import saved
 from .utils.sizes import size_text
 from .utils.typed_times import TYPE_A_TIME, TYPE_EITHER, typed_time
+from .utils.words import counted
 
 logger = logging.getLogger(__name__)
 
@@ -181,13 +182,13 @@ def plan_summary(name: str, plan: Plan, budget: Optional[int] = None) -> str:
     if not count:
         parts.append("no images")
         return " · ".join(parts)
-    images = f"{count:,} image" + ("s" if count != 1 else "")
+    images = counted(count, "image")
     gap = typical_gap([frame.observed for frame in downloads])
     if gap:
         images += f" at {cadence_text(gap)}"
     repeats = len(plan.frames) - count
     if repeats:
-        images += f", and {repeats:,} repeat{'s' if repeats > 1 else ''}"
+        images += f", and {counted(repeats, 'repeat')}"
     parts.append(images)
     parts.append(megabytes(count, plan.view.width, plan.view.height))
     if plan.message:
@@ -588,7 +589,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.time_edit = QLineEdit()
         self.time_edit.setAccessibleName("Time of the image, UTC")
         attach_date_picker(self.time_edit, lambda _text: self._time_entered(), now=("Now", "The latest image", lambda: datetime.utcnow()))
-        self.time_edit.returnPressed.connect(self._time_entered)
+        # (once the key is done with: it goes on to the window, which looks for the images again if
+        # the picture has the keys by then)
+        self.time_edit.returnPressed.connect(self._time_entered, Qt.QueuedConnection)
         self.time_edit.textChanged.connect(lambda _text: set_tone(self.time_edit, None))
         self.time_edit.ensurePolished()
         metrics = self.time_edit.fontMetrics()
