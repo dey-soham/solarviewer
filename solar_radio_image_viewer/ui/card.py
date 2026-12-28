@@ -100,12 +100,15 @@ class Popover(QFrame):
         "above"), or on the other where there is no room."""
         self.of = widget
         at, width, height = widget.mapToGlobal(QPoint(0, 0)), self.width(), self.height()
+        window, along = widget.window().geometry(), at.x()
+        if along + width > window.right() + 1 and at.x() + widget.width() - width >= window.left():
+            along = at.x() + widget.width() - width  # (their right edges in line: it stays over its window)
         places = {
             # (its heading in line with what was pressed)
             "left": QPoint(at.x() - width - apart, at.y() - SPACE_M),
             "right": QPoint(at.x() + widget.width() + apart, at.y() - SPACE_M),
-            "below": QPoint(at.x(), at.y() + widget.height() + apart),
-            "above": QPoint(at.x(), at.y() - height - apart),
+            "below": QPoint(along, at.y() + widget.height() + apart),
+            "above": QPoint(along, at.y() - height - apart),
         }
         room = self._room()
 
