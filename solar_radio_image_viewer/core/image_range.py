@@ -51,6 +51,7 @@ WHOLE = View((1, 1), (-0.5, 0.5), (-0.5, 0.5), (1, 1), (), "")  # (of the values
 KEPT = 20_000  # images whose ends are kept, some 300 bytes each
 AT_A_TIME = max(1, WORKERS // 2)  # images being read: the other processes are free for what the user does
 SOON_MS, GIVE_WAY_MS = 50, 500
+IN_A_ROW = 200  # images that are still to be read, behind which none is looked for that others have read
 VANISHES = 50  # so many times the middle one of the peaks is the highest: what is no burst cannot be seen then
 
 
@@ -119,16 +120,21 @@ def one_for_all(ends, rule):
     there = [place for place, one in enumerate(ends) if one is not None]
     if not there:
         return None
-    most = np.full(len(ends), np.nan)
-    most[there] = [ends[place].most for place in there]
-    broken = standing_out(most, np.ones(len(ends), bool))
-    return (*around([ends[place] for place in there if place not in broken], rule), broken)
+    most = np.array([ends[place].most for place in there])
+    low, high, broken = holding_all(most, np.array([ends[place].by_rule[RULES.index(rule)] for place in there]))
+    return low, high, tuple(there[place] for place in broken)
 
 
-def around(ends, rule):
-    """The range that holds those which ``rule`` gives the images with the
-    ``ends``, each of which counts."""
-    held = np.array([one.by_rule[RULES.index(rule)] for one in ends])
+def holding_all(most, held):
+    """The same of images that all count: ``most`` has the Ends.most of each, and
+    ``held`` the range that it has by itself [image, its lower and its upper end]."""
+    broken, whole = standing_out(most, np.ones(len(most), bool)), np.ones(len(most), bool)
+    whole[list(broken)] = False
+    return (*around(held[whole]), broken)
+
+
+def around(held):
+    """The range that holds the ``held`` ones [image, its lower and its upper end]."""
     return float(held[:, 0].min()), float(held[:, 1].max())
 
 
@@ -397,8 +403,15 @@ class OneRange(QObject):
         self._go_on_or_show()
 
     def _drop_known(self):
-        """The images whose values others have found are not to be read here."""
-        known = [job for series in self._series for job in series.missing if is_known(job)]
+        """The images whose values others have found are not to be read here. (They
+        read them in the same order: of ten thousand most are not looked at.)"""
+        known, in_a_row = [], 0
+        for job in chain.from_iterable(series.missing for series in self._series):
+            in_a_row = 0 if is_known(job) else in_a_row + 1
+            if not in_a_row:
+                known.append(job)
+            elif in_a_row > IN_A_ROW:
+                break
         for job in known:
             for series in self._series:
                 series.missing.pop(job, None)

@@ -174,7 +174,7 @@ class RenderingMixin(ScreenPlotMixin):
     ``make_room_for_key``, ``mark_composite``, ``_marks_from``,
     ``paint_composite``, ``painted_composite``,
     ``plot_settings``, ``psf``, ``redraw_measurements``, ``shape_annotations``,
-    ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
+    ``show_beam_checkbox``, ``disk_is_drawn``, ``edge_on_composites``,
     ``show_status_message``, ``shown_composite``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``solar_disk_style``, ``source_path``,
     ``sun_on_image``, ``take_range``, ``text_annotations``, ``usual_range``, ``_view_target``
@@ -203,7 +203,7 @@ class RenderingMixin(ScreenPlotMixin):
             # Overlay states
             "show_beam": self.show_beam_checkbox.isChecked(),
             "show_grid": self.show_grid_checkbox.isChecked(),
-            "show_solar_disk": self.show_solar_disk_checkbox.isChecked(),
+            "show_solar_disk": (self.disk_is_drawn(), self.edge_on_composites),
             "show_sun_grid": self.show_sun_grid_checkbox.isChecked(),
             "show_scale_bar": self.show_scale_bar_checkbox.isChecked(),
             "show_contours": self.show_contours_checkbox.isChecked(),

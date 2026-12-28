@@ -49,6 +49,7 @@ MESSAGES = "messages"
 MOVE_SUN = "move the sun"  # the window
 MEASUREMENT_SETS = "measurement sets"
 CALCULATOR = "calculator"
+PREFERENCES = "preferences"
 PLOT = "plot"  # one in a window of its own
 
 # ... and which of them those are, by the name of their class: F1 there shows its keys first
@@ -61,7 +62,7 @@ WINDOWS = {
     "RadioCalculatorDialog": CALCULATOR,
     "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
     "XRayCurve": PLOT, "ComparisonWindow": PLOT,
-    "LogConsole": MESSAGES,
+    "LogConsole": MESSAGES, "PreferencesDialog": PREFERENCES,
 }
 
 GROUPS = (
@@ -328,6 +329,11 @@ GROUPS = (
         Row(("Ctrl+C",), "Copy the value that is selected"),
         Row(("Alt+Down",), "In the field Time: the calendar"),
     ), CALCULATOR),
+    Group("Preferences", (
+        Row(("Ctrl+Tab", "Ctrl+PgDown"), "Next page"),
+        Row(("Ctrl+Shift+Tab", "Ctrl+PgUp"), "Previous page"),
+        Row(("Esc", "Ctrl+W"), "Close the window: what was changed is kept already"),
+    ), PREFERENCES),
 )
 
 # The few that are shown on the picture, for who begins

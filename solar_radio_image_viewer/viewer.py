@@ -1168,7 +1168,7 @@ class SolarRadioImageViewerApp(
         # server while there is one
         self.status_line = StatusLine(self.tab_widget.currentWidget)
         self.setStatusBar(self.status_line)
-        self.tab_widget.currentChanged.connect(lambda _index: self.status_line.refresh())
+        self.tab_widget.currentChanged.connect(self.status_line.tab_changed)
         self.remote_status_btn = StatusDotButton()
         self.remote_status_btn.clicked.connect(self._on_remote_status_clicked)
         self.remote_status_btn.hide()
@@ -1326,7 +1326,6 @@ class SolarRadioImageViewerApp(
         if index >= 0 and index < len(self.tabs):
             if len(self.tabs) == 1:
                 self.add_new_tab(EMPTY_TAB)
-                self.statusBar().clearMessage()  # (it spoke of the tab that closes)
             page = self.tabs.pop(index)
             has_keys = page.isAncestorOf(self.focusWidget() or self)
             self.tab_widget.removeTab(index)
@@ -1347,7 +1346,6 @@ class SolarRadioImageViewerApp(
     def handle_add_tab(self):
         """Handle the add tab button click"""
         self.add_new_tab(EMPTY_TAB)
-        self.statusBar().clearMessage()  # (it spoke of the tab before)
 
     def add_new_tab(self, name, on_stage=None, place=None):
         """A new tab, with one pane: returns the pane (the page holding it

@@ -40,21 +40,30 @@ class SeriesLayer(CanvasOverlay):
     def draw_in(self, drawing, ax):
         """Draw it on ``ax``, if ``is_figure(drawing)`` and it ``shows()`` any."""
 
-    def _paint_hint(self, painter, hint):
-        """What the mouse and the keys do now, parts with " · " between them: at
-        the top of the image, as the card of a tool (core/tool_card.py), in one
-        line or two. An image too small for them has none over it: the foot of
-        the window says it."""
-        metrics, palette, clip = painter.fontMetrics(), theme_manager.palette, self.axes_rect()
-        parts = hint.split(" · ")
+    def says_the_hint(self):
+        """Whether ``hint`` can be read over the picture."""
+        return False
+
+    def _hint_in_lines(self):
+        """What the mouse and the keys do now, parts with " · " between them, in
+        one line or two, with the size of the box round them. An image too small
+        for them has none over it (None): the foot of the window says it."""
+        metrics, clip, parts = self.fontMetrics(), self.axes_rect(), self.hint.split(" · ")
         half = (len(parts) + 1) // 2
-        for words in (hint, " · ".join(parts[:half]) + "\n" + " · ".join(parts[half:]), "\n".join(parts[:half])):
+        for words in (self.hint, " · ".join(parts[:half]) + "\n" + " · ".join(parts[half:]), "\n".join(parts[:half])):
             took = metrics.boundingRect(QRect(0, 0, 0, 0), Qt.AlignHCenter, words)
             width, height = took.width() + 2 * SPACE_M, took.height() + 2 * SPACE_S
             if width <= clip.width() - 2 * SPACE_S:
-                break
-        else:
+                return words, width, height
+        return None
+
+    def _paint_hint(self, painter):
+        """At the top of the image, as the card of a tool (core/tool_card.py)."""
+        laid_out = self._hint_in_lines()
+        if laid_out is None:
             return
+        words, width, height = laid_out
+        palette, clip = theme_manager.palette, self.axes_rect()
         left, top = round(clip.center().x() - width / 2), round(clip.top()) + SPACE_M
         box = QRectF(left + 0.5, top + 0.5, width - 1, height - 1)
         painter.setPen(QPen(QColor(palette["line"]), 1))
