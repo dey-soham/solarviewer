@@ -81,7 +81,6 @@ from .dynamic_spectra_parts import (
 )
 from .viewer_link import ViewerLink
 from ..remote.file_cache import server_name
-from ..remote.ssh_manager import UnknownHostKey, trust_host_key
 from ..ui.activity import begin_activity
 from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
@@ -187,6 +186,12 @@ class RunLog:
         r"|\(see the CASA documentation or your system admin\)"
     )
 
+    # the engine says where in the window something is chosen: by the names of 1.4
+    CALLED_NOW = (
+        ('"Use only autocorrelations" unticked', "another choice of “Baselines”"),
+        ('"Use only autocorrelations"', "“Baselines”, “None: autocorrelations”"),
+    )
+
     def __init__(self):
         self.done = 0
         self.total = 0
@@ -199,6 +204,8 @@ class RunLog:
     def feed(self, line):
         """Take in ``line``; the text to show in the log for it, or None
         (progress lines are not shown)."""
+        for name, now in self.CALLED_NOW:
+            line = line.replace(name, now)
         kind, value = parse_svds_line(line)
         if kind == "PROGRESS":
             done, total = value
@@ -275,7 +282,7 @@ def info_text(info):
             return "Drawing the plot."
         if stage == "done":
             read, uvcut = info["samples"], info["uvcut"]
-            cut = f", and {percent(uvcut / read)} outside the UV range" if uvcut else ""
+            cut = f", and {percent(uvcut / read)} outside the range of baselines" if uvcut else ""
             return (f"Of {read:,} samples (rows × channels), {percent(info['flagged'] / read)} were flagged{cut}. "
                     f"The spectrum is {percent(info['filled_fraction'])} filled.")
     except (KeyError, TypeError, ZeroDivisionError):
@@ -1040,7 +1047,7 @@ def done_text(log, took, fits, plot="", server=""):
             tone = "warning"
     filled = info.get("filled_fraction")
     if filled is not None and filled < 0.999:
-        why = ["no data"] + ["flagged"] * bool(info.get("flagged")) + ["outside the UV range"] * bool(info.get("uvcut"))
+        why = ["no data"] + ["flagged"] * bool(info.get("flagged")) + ["outside the range of baselines"] * bool(info.get("uvcut"))
         why = " or ".join([", ".join(why[:-1])] + why[-1:] if len(why) > 1 else why)
         lines.append(f"{percent(1 - filled)} of the spectrum is blank: {why}.")
         tone = "warning" if filled < 0.5 else tone
@@ -1116,7 +1123,7 @@ def validate_params(p, summary=None):
     if p.get("autocorr"):
         pass  # no baselines to cut by their length
     elif uvmin < 0 or uvmax < 0:
-        err("uvmin", "The UV range cannot be negative.")
+        err("uvmin", "The length of a baseline cannot be negative.")
     elif uvmax > 0 and uvmax <= uvmin:  # 0 means no limit on that side
         err("uvmax", "The longest baseline must be longer than the shortest (0: no limit).")
 
@@ -3709,9 +3716,7 @@ class DynamicSpectraDialog(WorkWindow):
     def _fail_start(self, text):
         self._log("Error: " + text)
         self._show_log_box()
-        self._leave()
-        self.fail(text, ("Show the log", self._show_log))
-        self._run_ended("Failed")
+        self._failed(text)
 
     def _cancel_start(self, text):
         """Give up before the run exists (Stop pressed, or the output not to be replaced)."""
@@ -4138,6 +4143,8 @@ class DynamicSpectraDialog(WorkWindow):
     @staticmethod
     def _unknown_key_in(error):
         """The UnknownHostKey behind ``error`` (a RemoteError chains the cause), or None."""
+        from ..remote.ssh_manager import UnknownHostKey  # (not before there is a server: it takes as long as the window)
+
         seen = 0
         while error is not None and seen < 8:
             if isinstance(error, UnknownHostKey):
@@ -4157,8 +4164,10 @@ class DynamicSpectraDialog(WorkWindow):
             return
         if handle is not self._handle or self._state != REMOTE:
             return  # the job ended or the window moved on while the question was open: trust nothing
+        from ..remote import ssh_manager
+
         try:
-            trust_host_key(key.hostname, key.key)  # only after the explicit click
+            ssh_manager.trust_host_key(key.hostname, key.key)  # only after the explicit click
         except Exception as e:
             self._stop_answered(handle, False, f"the key of {node} could not be saved: {plain_error(e)}")
             return
@@ -4371,7 +4380,7 @@ class DynamicSpectraDialog(WorkWindow):
             plot = ""
         host = getattr(self._conn, "host", "") if remote else ""
         text, tone = done_text(self._runlog, self._took(), path, plot, server=host)
-        self._log(text)
+        self._log(text.replace(" The log says why.", ""))
         self._show_what_came(path, plot, host, text.split("\n")[1:], tone if tone == "warning" else None)
         if remote:
             self.finish(f"Dynamic spectrum saved on {host}", next=("Copy it here", self._retry_download))
@@ -4421,8 +4430,16 @@ class DynamicSpectraDialog(WorkWindow):
         text = as_sentence(text)
         if not self._runlog.errors:  # (else the log has it in the engine's words)
             self._log(text)
+        self._failed(text)
+
+    def _failed(self, text):
+        """``text`` says what happened and what to do; it stays in sight over the log."""
+        def show_log():
+            self._show_log()
+            self.banner.say(text, "error")
+
         self._leave()
-        self.fail(text, ("Show the log", self._show_log))
+        self.fail(text, ("Show the log", show_log))
         self._run_ended("Failed")
 
     def _run_ended(self, how):
