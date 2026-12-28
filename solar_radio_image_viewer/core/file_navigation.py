@@ -434,6 +434,7 @@ class FileNavigationMixin:
 
             browser.fileSelected.connect(on_file_selected)
             browser.exec_()
+            browser.deleteLater()
             main_window._show_connection_state()  # (it may have reconnected)
 
         except Exception:
