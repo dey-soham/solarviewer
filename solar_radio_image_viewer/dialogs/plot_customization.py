@@ -8,15 +8,15 @@ asks with ``exec_()``, and takes ``get_settings()``.
 
 from PyQt5.QtCore import QSize, Qt
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import QButtonGroup, QComboBox, QLabel, QLineEdit, QPushButton, QSpinBox
+from PyQt5.QtWidgets import QButtonGroup, QComboBox, QLineEdit, QPushButton, QSpinBox
 
 from ..core.contours import image_words
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS
 from ..ui.controls import OnceLetGo, Switch
 from ..ui.icons import tile_icon
 from ..ui.live_window import LiveWindow
-from ..ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_L, set_hand_cursor, theme_manager, themed
-from ..ui.widgets import DecimalSpinBox, segmented
+from ..ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_L, theme_manager, themed
+from ..ui.widgets import DecimalSpinBox, hint, segmented
 from ..ui.work_window import COLUMN
 from .form import width_spin
 
@@ -92,14 +92,13 @@ class PlotCustomizationDialog(LiveWindow):
         self._show(self._given)
         self.show_image()
         themed(self, self._paint_swatches)
-        set_hand_cursor(self)
 
     # ----------------------------------------------------------- its rows
     def _first_rows(self):
         self.text_size = self._size_spin("Of the names of the axes. All other text becomes larger or smaller with it")
         self.text_size.valueChanged.connect(self._scale_fonts)
         self.add_row("Text size", self.text_size)
-        self._size_hint = self.add_row("", _hint(
+        self._size_hint = self.add_row("", hint(
             f"Until you change it: {FONT_CAPTION} pt on the screen, {DEFAULT_PLOT_SETTINGS['axis_label_fontsize']} pt in a figure."
         ))
         self._follow_sizes = OnceLetGo(self._show_size_hint, self)  # (what is under it moves up as it goes)
@@ -121,7 +120,7 @@ class PlotCustomizationDialog(LiveWindow):
             edit.editingFinished.connect(self.take_typed)
             self.add_row(name, edit)
         if self.live:  # (they would misname another)
-            self.add_row("", _hint("The title is for this image only, a name for all in the same coordinates or unit."))
+            self.add_row("", hint("The title is for this image only, a name for all in the same coordinates or unit."))
 
     def _add(self, block, name, key, field, tip):
         """The row ``name`` for the setting ``key``."""
@@ -388,10 +387,3 @@ def _same_colour(one, other):
     if "auto" in (one, other) or "transparent" in (one, other):
         return one == other
     return QColor(one) == QColor(other)
-
-
-def _hint(text):
-    label = QLabel(text)
-    label.setObjectName("Hint")
-    label.setWordWrap(True)
-    return label

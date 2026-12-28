@@ -1037,7 +1037,7 @@ class SSHConnection:
         def fetch(partial, progress):
             self._waiting_on(self._shared_sftp()).get(remote_path, partial, callback=progress)
 
-        return self._download(remote_path, local_path, progress_callback, fetch)
+        return self._download(local_path, progress_callback, fetch)
 
     def download_directory(
         self,
@@ -1072,9 +1072,9 @@ class SSHConnection:
                 files = self._get_files_recursive_with_sizes(remote_path, phase=phase)
                 self._download_files(files, partial, progress)
 
-        return self._download(remote_path, local_path, progress_callback, fetch)
+        return self._download(local_path, progress_callback, fetch)
 
-    def _download(self, remote_path, local_path, progress_callback, fetch):
+    def _download(self, local_path, progress_callback, fetch):
         """One download at a time: ``fetch(path, progress)`` into a path
         beside ``local_path``, which it is moved to once whole. One that
         fails or is stopped leaves nothing, and what was there before."""

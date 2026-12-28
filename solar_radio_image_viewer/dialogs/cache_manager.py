@@ -11,7 +11,7 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
 from ..ui.activity import ActivityLabel
-from ..ui.styles import SPACE_M, set_hand_cursor, set_tone
+from ..ui.styles import SPACE_M, set_tone
 from ..ui.widgets import discard, link_button
 from ..utils.words import counted
 from .settings_page import SettingRow, SettingsPage
@@ -83,7 +83,6 @@ class StoragePage(SettingsPage):
                 self._groups.append(group)
                 for one in some:
                     group.add(self._row(one))
-        set_hand_cursor(self)
         if at is not None and self.buttons:
             list(self.buttons.values())[min(at, len(self.buttons) - 1)].setFocus(Qt.OtherFocusReason)
 

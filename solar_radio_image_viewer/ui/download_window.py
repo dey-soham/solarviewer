@@ -64,7 +64,7 @@ from .geometry import bring_forward
 from .messages import toast
 from .qt_exit import close_on_interrupt
 from .saving import show_in_folder, told_path
-from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
+from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
 from .widgets import ScrollPage, discard, kicker, link_button
 from .work_window import NAMES, WorkSide, WorkSides
 
@@ -349,7 +349,6 @@ class DownloadSide(WorkSide):
     def _ready(self):
         """The form is there: its texts, and the theme's part of them."""
         themed(self, self._restyle)
-        set_hand_cursor(self)
 
     def _restyle(self, _palette):
         """Rich text and the log hold the theme's colours: they are written again."""
@@ -1078,7 +1077,6 @@ class GetData(WorkSides):
         self._told = None  # (the notice of the main window, what it says of a download that has ended)
         self._closing = False
         self.head.add_step(self._ways())
-        set_hand_cursor(self.head)
 
     # --------------------------------------------------------- its sides
     def make_side(self, number):

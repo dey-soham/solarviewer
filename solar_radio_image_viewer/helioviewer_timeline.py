@@ -497,7 +497,7 @@ class FrameBand(QWidget):
                 self._paint_mark(painter, palette, y, left, right)
             painter.restore()
             y += self.LANE + 2
-        self._paint_cursor(painter, palette, left, right, bottom)
+        self._paint_cursor(painter, palette, left, right)
         part = self.axis.moves.part_on(self)
         if part is not None:
             box = QRectF(left, self.RULER - 2, right - left, bottom - self.RULER + 2)
@@ -552,7 +552,7 @@ class FrameBand(QWidget):
             return
         middle = y + self.LANE / 2 + 0.5
         if self.dense():
-            self._paint_bar(painter, palette, y, left, right)
+            self._paint_bar(painter, palette, y)
             return
         for index in self._visible():
             x = self.x_of_frame(index)
@@ -595,7 +595,7 @@ class FrameBand(QWidget):
             edges.append((lo, hi))
         return edges
 
-    def _paint_bar(self, painter, palette, y, left, right):
+    def _paint_bar(self, painter, palette, y):
         """Too many frames for marks: one bar, each frame's stretch of it in
         its state's colour, so it fills in as the frames come."""
         painter.setPen(Qt.NoPen)
@@ -698,7 +698,7 @@ class FrameBand(QWidget):
             return self.frames[self.current].observed.strftime("%H:%M:%S")
         return self.axis.cursor_text()
 
-    def _paint_cursor(self, painter, palette, left, right, bottom):
+    def _paint_cursor(self, painter, palette, left, right):
         hours = self.axis.cursor
         edge = self._edge_marker()
         if edge is not None:

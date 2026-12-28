@@ -448,7 +448,7 @@ class MarksMixin:
                 self._set_view(ax, *limits)
         else:
             self._unplaced = self.imagename, view
-        self.init_region_editor(ax)
+        self.init_region_editor()
         self.schedule_plot()
 
     def _move_marks(self, move, view=None, onto=None):

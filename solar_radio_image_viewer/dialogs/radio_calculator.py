@@ -52,10 +52,10 @@ from ..ui.date_picker import TIME_FORMAT, attach_date_picker
 from ..ui.file_facts import day_text
 from ..ui.icons import set_icon
 from ..ui.messages import toast
-from ..ui.styles import CONTROL_SMALL, SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, set_tone
+from ..ui.styles import CONTROL_SMALL, SPACE_L, SPACE_M, SPACE_S, set_tone
 from ..ui.tab_order import ReadingOrder
 from ..ui.value_rows import ValueRows, true_minus
-from ..ui.widgets import NumberEdit, ScrollPage, inline_unit, link_button, segmented
+from ..ui.widgets import NumberEdit, ScrollPage, hint, inline_unit, link_button, segmented
 from ..ui.work_window import Block, Rows, _KeepsItsSize
 from .form import readable_number
 from .overlay_cards import density_model_combo, density_times_spin
@@ -265,7 +265,6 @@ class _Part(Block):
         self._rows = self._new_rows()
         self.body.addLayout(self._rows)
         self._make_rows()
-        set_hand_cursor(self)
 
     def _make_rows(self):
         raise NotImplementedError
@@ -349,14 +348,6 @@ def _mhz(frequency):
     return f"{frequency:,.2f} MHz"
 
 
-def _note(text=""):
-    """A line under a field, about it."""
-    note = QLabel(text)
-    note.setObjectName("Hint")
-    note.setWordWrap(True)
-    return note
-
-
 def _segments(*choices):
     """A choice between a few, each (its name, its tooltip)."""
     segments = segmented([name for name, _tip in choices], stretch=True)
@@ -392,7 +383,7 @@ class _Corona(QObject):
 
     def add_to(self, part):
         """The row of ``part`` in which it is chosen, over what the model is of."""
-        combo, spin, says = density_model_combo(self.name), density_times_spin(self.times), _note()
+        combo, spin, says = density_model_combo(self.name), density_times_spin(self.times), hint()
         spin.setPrefix("density × ")
         combo.setAccessibleName("Model")
         spin.setAccessibleName("Density, times the model's")
@@ -453,7 +444,7 @@ class _Plasma(_Part):
             (HARMONICS[1][2], "Emission at twice the plasma frequency (H)"),
         )
         self.emission.chosen.connect(lambda _number: self._follow())
-        self._emission_note = _note()
+        self._emission_note = hint()
         self.add_row("Emission", self.emission, note=self._emission_note)
         self._corona.add_to(self)
         self._corona.changed.connect(self._follow)
@@ -630,7 +621,7 @@ class _Beam(_Part):
         self.baseline = self.add_value("Baseline", "km", _RESOLUTION_TIP, self._resolve)
         self.resolution = self.add_value(
             "Resolution", "arcsec", _RESOLUTION_TIP, self._resolve,
-            note=_note("What the longest baseline of an array resolves: λ / B"),
+            note=hint("What the longest baseline of an array resolves: λ / B"),
         )
         self._resolved, self._heated = self.baseline, self.flux  # (those given last)
 
@@ -707,7 +698,7 @@ class _Sun(_Part):
                 "rotation": f"Its number, and how much of it has passed.\n{_BY_SUNPY}",
             },
         )
-        self.why_not = _note("The Sun could not be worked out for that time")
+        self.why_not = hint("The Sun could not be worked out for that time")
         self.why_not.hide()
         self.body.addWidget(self.why_not)
 
@@ -800,7 +791,7 @@ class _Lengths(_Part):
     def _make_rows(self):
         self.angle = self.add_value("Angle", "arcsec", _LENGTH_TIP, self._measure, 1.0)
         self.length = self.add_value("Length", "km", _LENGTH_TIP, self._measure)
-        self._day = _note()
+        self._day = hint()
         self.radii = self.add_value("In solar radii", "R☉", _LENGTH_TIP, self._measure, note=self._day)
         self._measured = self.angle
         self._sun.changed.connect(lambda: self._measure(self._measured))
@@ -894,7 +885,7 @@ class RadioCalculatorDialog(_KeepsItsSize, ReadingOrder, QDialog):
         # what takes another place)
         self.page = ScrollPage(column, fades=True)
         whole.addWidget(self.page)
-        self.says = _note()
+        self.says = hint()
         blocks.addWidget(self.says)
 
         pane = viewer.tab_widget.currentWidget()

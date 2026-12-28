@@ -53,6 +53,14 @@ def mark_colour(light):
     return "#00708c" if light else MARK
 
 
+def _palette_around(widget):
+    """The colours of the window that ``widget`` stands in, which may have a theme of its own."""
+    parent = widget.parent()
+    while parent is not None and not hasattr(parent, "current_theme"):
+        parent = parent.parent()
+    return get_palette(getattr(parent, "current_theme", "dark"))
+
+
 def tick_font():
     """A plot's tick values: small."""
     return text_font(FONT_CAPTION)
@@ -790,7 +798,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         """The frequency (MHz) at a position along the frequency axis."""
         return float(10.0**y) if self._log_freq else float(y)
 
-    def draw_spectrum(self, fast=False):
+    def draw_spectrum(self):
         """Render the dynamic spectrum using PyQtGraph (GPU accelerated)."""
         if self._data is None:
             return
@@ -1720,10 +1728,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.drawn.emit()
 
     def _theme_palette(self):
-        parent = self.parent()
-        while parent is not None and not hasattr(parent, "current_theme"):
-            parent = parent.parent()
-        return get_palette(getattr(parent, "current_theme", "dark"))
+        return _palette_around(self)
 
     def _style_label(self, label, text):
         label.setText(text, color=self._theme_palette()["text_3"], size=f"{FONT_CAPTION}pt")
@@ -1915,12 +1920,6 @@ class OverviewStrip(QWidget):
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Click or drag to go to a time. Drag an edge of the outline to show more or less")
 
-    def _palette(self):
-        parent = self.parent()
-        while parent is not None and not hasattr(parent, "current_theme"):
-            parent = parent.parent()
-        return get_palette(getattr(parent, "current_theme", "dark"))
-
     def set_span(self, seconds):
         """The file's length, for the words over it ("Whole file · 12.5 h")."""
         there = seconds is not None and np.isfinite(seconds) and seconds > 0
@@ -1979,7 +1978,7 @@ class OverviewStrip(QWidget):
         from PyQt5.QtCore import QRectF
         from PyQt5.QtGui import QPainter, QPainterPath, QPen
 
-        p = self._palette()
+        p = _palette_around(self)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)

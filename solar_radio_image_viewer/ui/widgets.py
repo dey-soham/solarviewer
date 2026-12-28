@@ -293,6 +293,17 @@ def empty_note(text, parent=None):
     return label
 
 
+def hint(text="", tip=""):
+    """A line of small text that explains what it stands under, over as many lines as
+    it needs. (What it says may hold a name or a unit of a file: no markup.)"""
+    label = QLabel(text)
+    label.setObjectName("Hint")
+    label.setTextFormat(Qt.PlainText)
+    label.setWordWrap(True)
+    label.setToolTip(tip)
+    return label
+
+
 def empty_page(note, button):
     """A page for the place of what is not there yet: ``note`` (a label)
     and under it the ``button`` that brings it."""

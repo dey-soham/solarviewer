@@ -60,12 +60,13 @@ from ..processing.differences import in_words
 from ..processing.image_meta import utc_time
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
+from ..ui.controls import show_state
 from ..ui.empty_canvas import Small, SmallForm, Start
 from ..ui.geometry import COVERED
 from ..ui.icons import icon, set_icon
 from ..ui.image_rows import Note, in_whole_parts
 from ..ui.indicator import paint_ring, spin_now
-from ..ui.styles import CONTROL_SMALL, SPACE_L, _qt_deleted, set_hand_cursor, theme_manager
+from ..ui.styles import CONTROL_SMALL, SPACE_L, _qt_deleted, theme_manager
 from ..ui.widgets import (
     ScrollPage,
     as_typed,
@@ -325,10 +326,7 @@ def draw_overlay(pane, name, on):
     if name == "solar_disk":
         pane.set_disk(bool(on))
         return
-    box = overlay_box(pane, name)
-    blocked = box.blockSignals(True)
-    box.setChecked(bool(on))
-    box.blockSignals(blocked)
+    show_state(overlay_box(pane, name), on)
 
 
 def overlay_style(pane, name):
@@ -617,9 +615,7 @@ class PaneFrame(QFrame):
         pane = self.pane
         page = self._page
         on = pane.linked
-        self.link_button.blockSignals(True)
-        self.link_button.setChecked(not on)
-        self.link_button.blockSignals(False)
+        show_state(self.link_button, not on)
         set_icon(self.link_button, "link-2" if on else "link-2-off")
         word, why, cannot = goes_alone(pane, page)
         self.notice.say(word, why, cannot)
@@ -737,7 +733,6 @@ class EmptySlot(QFrame):
             self._offered = others
             start = Start("", "Open…", "An image to show here", lambda: self.addRequested.emit(self.index))
             self._form.offer(Small("image", "No image here yet", "", start, "or drop an image here", others))
-            set_hand_cursor(self)
             self._fit()
 
     def _fit(self):
@@ -1118,7 +1113,6 @@ class ImagePage(QWidget):
         pane.content_changed.connect(self.header.refresh)  # (its place among the files is known after the image)
         self.frames[pane] = PaneFrame(pane, self)
         pane.take_range_switch()
-        set_hand_cursor(self.frames[pane])
         if slot is None:
             self._resize_slots(self._fitting_layout(len(self.panes) + 1))
             slot = self.free_slot()

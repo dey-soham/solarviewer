@@ -1005,7 +1005,7 @@ class RoiStatsMixin:
             self.select_annotation(None)
         self.refresh_tool_card()
 
-    def init_region_editor(self, ax):
+    def init_region_editor(self):
         """After a plot or a change of tool: the regions painted again, and
         measured again if the image changed under them. (One that is off this
         image stays: the next may reach there, as the last one did.)"""

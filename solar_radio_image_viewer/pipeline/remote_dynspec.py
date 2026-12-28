@@ -378,7 +378,7 @@ except BaseException as e:
 '''
 
 
-def _classify_failure(label, text, is_container):
+def _classify_failure(label, text):
     """(detail line, [fixes]) for the output of a failed candidate check."""
     low = text.lower()
     tail = " ".join(text.strip().splitlines()[-3:])[:300]
@@ -516,7 +516,7 @@ def detect_runtime(conn, probe_ms=None, hints=(), on_candidate=None):
         if rc == 0 and "SVCHECK OK" in text:
             rt.asked = number <= given
             return rt
-        d, f = _classify_failure(path, text, kind == "container")
+        d, f = _classify_failure(path, text)
         details.append(d)
         for x in f:
             if x not in fixes:

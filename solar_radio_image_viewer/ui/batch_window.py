@@ -49,7 +49,7 @@ from .images_choice import FOLDER, ImagesChoice, base
 from .saving import told_path
 from .start_page import StartPage
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
-from .widgets import PathEdit, as_typed, kicker, segmented
+from .widgets import PathEdit, as_typed, hint, kicker, segmented
 from .work_window import NAMES, WorkWindow
 
 SETTLE_MS = 300  # after the last keystroke in the folder or the names of the new files
@@ -96,14 +96,6 @@ class NameEdit(PathEdit):
     """The name of a new file: one too long is shown with both its ends."""
 
     shorten = staticmethod(lambda metrics, name, width: elide_name(name, metrics, width))
-
-
-def hint():
-    """A line of small text under a setting."""
-    note = role_label(role="Hint")
-    note.setTextFormat(Qt.PlainText)  # (it may name a unit as a file writes it)
-    note.setWordWrap(True)
-    return note
 
 
 def with_asides(text, asides, palette):

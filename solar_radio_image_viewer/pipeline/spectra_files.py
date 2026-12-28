@@ -1185,7 +1185,7 @@ class SpectraFilesMixin:
         finally:
             self._working -= 1
 
-    def _read_page(self, page_idx, show=True):
+    def _read_page(self, page_idx):
         """Read page ``page_idx`` (from the file or the server) in the
         background; shown when read if it is still the current page, else
         kept for later."""

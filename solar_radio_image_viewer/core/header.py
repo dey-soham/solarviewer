@@ -553,8 +553,8 @@ class HeaderMixin:
             return ()
         return tuple(self._available_stokes)
 
-    def show_header_context(self, time):
-        """What the header says of the image shown, at ``time``."""
+    def show_header_context(self):
+        """What the header says of the image shown."""
         loaded = self.current_image_data is not None
         if not loaded:
             self.tb_btn.clear()

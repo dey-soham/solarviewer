@@ -40,13 +40,13 @@ from ..processing.fits_io import image_stem
 from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
-from ..ui.controls import Section, Switch
+from ..ui.controls import Section, Switch, show_state
 from ..ui.geometry import bring_forward
 from ..ui.plot_window import how_to_go_about
 from ..ui.product_names import product_words
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, theme_manager
 from ..ui.value_rows import true_minus
-from ..ui.widgets import ScrollPage, empty_note, link_button, segmented
+from ..ui.widgets import ScrollPage, empty_note, hint, link_button, segmented
 from ..ui.work_window import COLUMN, Block, Rows
 from ..utils.saved_settings import saved
 from ..version import __version__
@@ -243,14 +243,6 @@ def one_of(names, tip=""):
     return box
 
 
-def show_state(switch, on):
-    """The ``switch`` is on or off, as it was chosen elsewhere."""
-    switch.blockSignals(True)
-    switch.setChecked(on)
-    switch.blockSignals(False)
-    switch.update()
-
-
 def way(words, does, tip=""):
     """A link in a column, as wide as its ``words``, that ``does`` something."""
     link = link_button(words, lambda: does(), flush=True)
@@ -258,15 +250,6 @@ def way(words, does, tip=""):
     link.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
     link.setToolTip(tip)
     return link
-
-
-def hint(text="", tip=""):
-    """A line of small text about what is over it."""
-    label = QLabel(text)
-    label.setObjectName("Hint")
-    label.setWordWrap(True)
-    label.setToolTip(tip)
-    return label
 
 
 def _line_icon(curve):
@@ -352,9 +335,7 @@ class CurveList(Section):
             box.setText(curve.name.replace("&", "&&"))
             box.setIcon(_line_icon(curve))
             box.setToolTip(f"Show or hide the curve of {within(curve.name)}")
-            box.blockSignals(True)
-            box.setChecked(on)
-            box.blockSignals(False)
+            show_state(box, on)
         self._curves = [curve if on else None for _key, curve, on in entries]
         self._tell()
 

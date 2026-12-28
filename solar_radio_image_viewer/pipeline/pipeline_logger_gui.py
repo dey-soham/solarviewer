@@ -82,7 +82,6 @@ from ..ui.styles import (
     SPACE_S,
     SPACE_XS,
     mono_font,
-    set_hand_cursor,
     set_tone,
     text_font,
     theme_manager,
@@ -1018,7 +1017,6 @@ class PipelineLoggerGUI(FileViewer):
         self._make_status()
         self.offer(self._start_page())
         self._update_status()
-        set_hand_cursor(self)
 
         # Set up log monitor with no initial log file
         self.log_monitor = LogMonitorThread()

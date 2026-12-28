@@ -43,7 +43,7 @@ from .ui.icons import as_search_field, set_icon
 from .ui.messages import toast
 from .ui.saving import show_in_folder, told_path
 from .ui.status_line import StatusLine
-from .ui.styles import SPACE_L, SPACE_M, set_hand_cursor, theme_manager
+from .ui.styles import SPACE_L, SPACE_M, theme_manager
 from .ui.widgets import ElidedLabel, link_button, linked, segmented
 from .ui.work_window import ViewWindow
 from .utils.words import counted
@@ -251,7 +251,6 @@ class LogConsole(ViewWindow):
         for keys, slot in (("Ctrl+F", self._to_the_search), ("Escape", self._on_escape), ("Ctrl+Q", self.close)):
             QShortcut(QKeySequence(keys), self, slot)
         QShortcut(QKeySequence(Qt.Key_Down), self.search_input, self.text_edit.setFocus, context=Qt.WidgetShortcut)
-        set_hand_cursor(self)
         self.text_edit.setFocus()
         listen().tell(self)
         self._say_what_is_shown()

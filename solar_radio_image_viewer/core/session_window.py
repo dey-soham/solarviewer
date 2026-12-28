@@ -442,9 +442,7 @@ class SessionsMixin:
                     if cancelled:
                         break
                     done += "server" not in states[slot]["file"]
-                    cancelled = not self._open_pane(
-                        page, panes[slot], states[slot], files, refused, work, (done, total)
-                    )
+                    cancelled = not self._open_pane(panes[slot], states[slot], files, refused, work, (done, total))
                 if cancelled and not pages:  # (nothing that was open is closed yet)
                     self.close_tab(self.tabs.index(page))
                     break
@@ -492,7 +490,7 @@ class SessionsMixin:
         page.lay_out()
         return page, panes
 
-    def _open_pane(self, page, pane, state, files, refused, work, position):
+    def _open_pane(self, pane, state, files, refused, work, position):
         """Open ``state``'s image in ``pane``. False if the user cancelled. One
         that does not open leaves its pane empty."""
         named = state["file"]

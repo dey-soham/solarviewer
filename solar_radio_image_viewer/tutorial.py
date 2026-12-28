@@ -62,7 +62,6 @@ from .ui.styles import (
     SPACE_S,
     SPACE_XL,
     WEIGHT_MEDIUM,
-    set_hand_cursor,
     strong,
     text_font,
     theme_manager,
@@ -1490,7 +1489,6 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
 
         QShortcut(QKeySequence(QKeySequence.Find), self, self._to_search)
         theme_manager.register_callback(self._on_theme_changed, owner=self)
-        set_hand_cursor(self)
         if not isinstance(section, str) or section_by_id(section) is None:
             section = self._remembered()
         self.show_section(section or SECTIONS[0].id)
@@ -1680,7 +1678,6 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
         row.setContentsMargins(SPACE_XL, SPACE_L, SPACE_XL, SPACE_XL)
         row.addWidget(column, 1)
         row.addStretch(0)
-        set_hand_cursor(body)
         return ScrollPage(body, fades=True, parent=self.stack)
 
     # -- from one topic to another

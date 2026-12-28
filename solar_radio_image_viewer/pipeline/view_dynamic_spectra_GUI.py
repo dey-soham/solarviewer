@@ -1074,7 +1074,7 @@ class MainWindow(
         )
         if self._scale_open:
             self._suit_scale()
-        self.canvas.draw_spectrum(fast=fast)
+        self.canvas.draw_spectrum()
         self._show_colours()
         if not fast:
             self.canvas.renew_profiles()
