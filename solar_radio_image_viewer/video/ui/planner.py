@@ -436,8 +436,8 @@ class FramePlanner(QObject):
                     path = os.path.join(glob.escape(folder), pattern)
                     layer["series_files"] = self._sorted_by_time(job, glob.glob(path))
                 if layer.get("enabled", True) and not layer["series_files"]:
-                    path = posixpath.join(folder, pattern)
-                    result.problem = ("No contour files", f"No files match {path}")
+                    where = folder if spec.remote is not None else told_path(folder)
+                    result.problem = ("No contour files", f"No files match {posixpath.join(where, pattern)}")
                     return result
             scanned.append(layer)
 

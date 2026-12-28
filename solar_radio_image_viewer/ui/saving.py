@@ -19,6 +19,7 @@ from ..processing.fits_io import is_casa_image
 from ..utils.reasons import FULL, NO_FOLDER, NO_ROOM, NO_WRITING, NOT_ALLOWED, why_failed
 from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
+from ..utils.words import told_path
 from .errors import ask
 from .recent_files import ask_disk
 
@@ -152,14 +153,6 @@ def could_not_save(path, error):
 def not_written(path, error):
     """That the file ``path`` could not be written, and why, in a sentence."""
     return f"{told_path(path)} could not be written: {why_not_written(error, path)}."
-
-
-def told_path(path):
-    """``path`` as a message says it: "~" for the home folder, "" for none."""
-    if not path:
-        return ""
-    whole, home = os.path.abspath(path), os.path.expanduser("~")
-    return "~" + whole[len(home):] if (whole + os.sep).startswith(home + os.sep) else whole
 
 
 def no_writing_in(folder):

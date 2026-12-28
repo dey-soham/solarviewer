@@ -46,6 +46,7 @@ from ..ui.status_line import UnderPointer
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
 from ..ui.widgets import ElidedLabel, FittedCombo, as_typed, empty_note, segmented
 from ..utils.reasons import clause, sentence, why_failed
+from ..utils.words import told_path
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
 
@@ -399,7 +400,7 @@ class VisualizationApp(FileViewer):
         path = os.path.abspath(os.path.expanduser(path))
         name = os.path.basename(path)
         if not os.path.exists(path):
-            self.could_not_open(path, f"There is no {path}", gone=True)
+            self.could_not_open(path, f"There is no {told_path(path)}", gone=True)
             return False
         is_table = os.path.isdir(path)
         missing = caltable_missing_text() if is_table else ""

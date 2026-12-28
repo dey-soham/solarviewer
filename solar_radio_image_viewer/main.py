@@ -27,6 +27,7 @@ from .ui.widgets import as_typed
 from .utils.command_line import command
 from .utils.reasons import why_failed
 from .utils.saved_settings import saved
+from .utils.words import told_path
 from . import __version__
 
 import warnings
@@ -313,7 +314,7 @@ def main():
             if not ask(
                 None,
                 "CASA has no data yet",
-                f"CASA keeps the tables it computes with in {folder}, a folder that has to be made first. "
+                f"CASA keeps the tables it computes with in {told_path(folder)}, a folder that has to be made first. "
                 "SolarViewer can make it and start again. CASA then downloads the tables, about 870 MB, once.",
                 "Make it and start again",
                 no="Quit",
@@ -323,7 +324,7 @@ def main():
             try:
                 os.makedirs(folder)
             except OSError as e:
-                said = f"{folder} could not be made: {why_failed(e, writing=True)}. Make it and start SolarViewer again."
+                said = f"{told_path(folder)} could not be made: {why_failed(e, writing=True)}. Make it and start SolarViewer again."
             else:
                 start_again_at_exit()
                 app.quit()
