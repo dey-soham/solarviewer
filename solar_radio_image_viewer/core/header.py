@@ -372,8 +372,8 @@ class PageHeader(_CanvasBar):
         self.optional = [
             [_Step(self.combine_button.set_words_shown)],
             [_Step(self.title.show_line)],
+            [_Step(self._name_stokes)],  # (nothing is lost with it, as with the figures of a frequency)
             [_Step(self.title.show_whole)],
-            [_Step(self._name_stokes)],
             [_Step(self.save_button.set_words_shown)],
             [_Step(self.open_button.set_words_shown)],
             [_Step(self.title.show_uncut)],
