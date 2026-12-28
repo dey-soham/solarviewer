@@ -191,7 +191,6 @@ ROLES = {
     "MessageBanner": "a line that says what is wrong in a window, with the way out (ui/messages.py; "
     "tone=\"info\", \"success\", \"warning\" or \"error\")",
     # What lies over the page
-    "CanvasTools": "a QFrame of icon buttons over the image (the Annotate tool's strip)",
     "Notice": "a QFrame over the foot of the image that says for a while what was done (ui/notice.py)",
     "OverlayCard": "a QFrame, the card of what is being waited for (ui/background.py), in a QDialog that is",
     "Clear": "nothing but what is in it",
@@ -345,60 +344,6 @@ LIGHT_TOKENS = {
 }
 
 
-def _with_old_names(t, **more):
-    """The tokens ``t`` with the names 1.4 had for them, for what still reads
-    those: a name goes from here once nothing does."""
-    old = {
-        "base": t["field"],
-        "surface_elevated": t["overlay"],
-        "canvas_glow": t["canvas"],
-        "button": t["fill"],
-        "button_hover": t["fill_hover"],
-        "button_pressed": t["fill_press"],
-        "border": t["line"],
-        "border_light": t["line"],
-        "divider": t["line"],
-        "row_rule": t["line"],
-        "hover": t["fill"],
-        "pressed": t["fill_hover"],
-        "text_strong": t["text"],
-        "text_dim": t["text_2"],
-        "text_secondary": t["text_3"],
-        "text_faint": t["text_3"],
-        "text_bright": t["text"],
-        "input_text": t["text"],
-        "disabled": t["text_off"],
-        "highlight": t["accent_text"],
-        "highlight_hover": t["accent_text"],
-        "highlight_soft": t["accent_soft"],
-        "highlight_on_soft": t["accent_text"],
-        "highlight_deep": t["accent"],
-        "highlight_knob": t["knob"],
-        "highlight_text": t["on_accent"],
-        "accent_hover": t["accent_soft"],
-        "accent_pressed": t["accent_soft_over"],
-        "slider_handle": t["knob"],
-        "slider_groove": t["fill_press"],
-        "hist_out": t["fill"],
-        "link": t["accent_text"],
-        "outline": t["edge"],
-        "status_on": t["success"],
-        "status_off": t["error"],
-        "secondary": t["accent_text"],
-        "switch_track": t["edge"],
-        "switch_track_hover": t["edge"],
-        "switch_knob": t["knob"],
-        "plot_bg": t["canvas"],
-        "plot_text": t["text_2"],
-        "plot_grid": t["line"],
-        "toolbar_bg": t["window"],
-        "highlight_glow": t["accent_soft"],
-        "button_gradient_start": t["accent"],
-        "button_gradient_end": t["accent"],
-    }
-    return {**old, **t, **more}
-
-
 # (the splash screen's own golden sun look, until it has the window's)
 _BRAND = {
     "brand_gold": "#d4a535",
@@ -406,36 +351,36 @@ _BRAND = {
     "brand_star": "#ffffff",
     "brand_shadow": "#000000",
 }
-DARK_PALETTE = _with_old_names(
-    DARK_TOKENS,
+DARK_PALETTE = {
+    **DARK_TOKENS,
     **_BRAND,
-    brand_glow="#ffd700",
-    brand_glow_mid="#e8b84a",
-    brand_glow_edge="#d4a535",
-    brand_ground="#080810",
-    brand_ground_edge="#0c0c18",
-    brand_text="#f8f8fc",
-    brand_text_dim="#7a7a8c",
-    shadow="rgba(0, 0, 0, 0.55)",
-    pane_colors=PANE_COLORS_DARK,
-    curve_colors=CURVE_COLORS_DARK,
-    curve=CURVE_COLORS_DARK[0],
-)
-LIGHT_PALETTE = _with_old_names(
-    LIGHT_TOKENS,
+    "brand_glow": "#ffd700",
+    "brand_glow_mid": "#e8b84a",
+    "brand_glow_edge": "#d4a535",
+    "brand_ground": "#080810",
+    "brand_ground_edge": "#0c0c18",
+    "brand_text": "#f8f8fc",
+    "brand_text_dim": "#7a7a8c",
+    "shadow": "rgba(0, 0, 0, 0.55)",
+    "pane_colors": PANE_COLORS_DARK,
+    "curve_colors": CURVE_COLORS_DARK,
+    "curve": CURVE_COLORS_DARK[0],
+}
+LIGHT_PALETTE = {
+    **LIGHT_TOKENS,
     **_BRAND,
-    brand_glow="#c47f17",
-    brand_glow_mid="#b8860b",
-    brand_glow_edge="#a67c00",
-    brand_ground="#ffffff",
-    brand_ground_edge="#faf8f5",
-    brand_text="#1a1a1a",
-    brand_text_dim="#6b6b7a",
-    shadow="rgba(27, 29, 34, 0.18)",
-    pane_colors=PANE_COLORS_LIGHT,
-    curve_colors=CURVE_COLORS_LIGHT,
-    curve=CURVE_COLORS_LIGHT[0],
-)
+    "brand_glow": "#c47f17",
+    "brand_glow_mid": "#b8860b",
+    "brand_glow_edge": "#a67c00",
+    "brand_ground": "#ffffff",
+    "brand_ground_edge": "#faf8f5",
+    "brand_text": "#1a1a1a",
+    "brand_text_dim": "#6b6b7a",
+    "shadow": "rgba(27, 29, 34, 0.18)",
+    "pane_colors": PANE_COLORS_LIGHT,
+    "curve_colors": CURVE_COLORS_LIGHT,
+    "curve": CURVE_COLORS_LIGHT[0],
+}
 
 
 def palette_for(theme):
@@ -1484,6 +1429,7 @@ def _ticks(p):
         background-color: {p['accent_soft_over']};
     }}
     QPushButton#LevelChip:checked:hover, QPushButton#LevelChip:pressed {{
+        color: {p['text']};
         background-color: {p['accent_soft_press']};
     }}
     QPushButton#LevelChip:disabled {{
@@ -1925,7 +1871,7 @@ def _popups(p):
     """What lies over the page: menus, lists that drop down, tooltips, notices."""
     return f"""
     /* ===== What lies over the page ===== */
-    QFrame#CanvasTools, QFrame#Notice, QFrame#OverlayCard, QFrame#CommandPalette, QFrame#PathSuggestions {{
+    QFrame#Notice, QFrame#OverlayCard, QFrame#CommandPalette, QFrame#PathSuggestions {{
         background-color: {p['overlay']};
         border: 1px solid {p['line']};
         border-radius: {RADIUS_LG}px;
