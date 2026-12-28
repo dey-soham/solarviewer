@@ -25,6 +25,7 @@ from .qt_exit import before_qt_exit
 
 EVERY_MS = 500
 FIRST_MS = 5000  # (the start makes a quarter of a million objects, which stay)
+FEW = 60_000  # objects: for fewer new ones all there is is not gone through (a step to the next image leaves 8,500)
 
 
 class GarbageCollector(QObject):
@@ -53,7 +54,11 @@ class GarbageCollector(QObject):
             return
         self._young = 0
         reached = len(gc.get_objects(0)) + len(gc.get_objects(1))
-        if self._come + reached > self._old // 4:  # (Python's own measure for going through all there is)
+        enough = max(self._old // 4, FEW)  # (a quarter: Python's own measure for going through all there is)
+        if self._come + reached > enough:
+            # Many of those that came have gone by themselves since: in a movie nearly all
+            self._come = len(gc.get_objects(2)) - self._old
+        if self._come + reached > enough:
             gc.collect()
             self._old, self._come = len(gc.get_objects(2)), 0
         else:
