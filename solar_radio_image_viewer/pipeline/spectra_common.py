@@ -157,6 +157,13 @@ def digits_apart(values, least=2, most=6):
     return most
 
 
+def standing_alone(known):
+    """Which of the samples that are ``known`` or not no line leads to: the only one
+    there is, and one between two gaps. A plot shows them as dots."""
+    known = np.r_[False, known, False]
+    return np.flatnonzero(known[1:-1] & ~known[:-2] & ~known[2:])
+
+
 class ShortSpinBox(DecimalSpinBox):
     """A number without the zeros at its end: 15, not 15.0."""
 

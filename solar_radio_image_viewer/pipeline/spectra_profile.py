@@ -24,7 +24,17 @@ from ..ui.plot_window import MovesOnTop, PlotWindow
 from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, themed
 from ..ui.value_axis import ValueAxis
 from ..ui.widgets import segmented
-from .spectra_common import clock, digits_apart, time_axis_name, unit_in, utc, value_texts, value_words, write_replacing
+from .spectra_common import (
+    clock,
+    digits_apart,
+    standing_alone,
+    time_axis_name,
+    unit_in,
+    utc,
+    value_texts,
+    value_words,
+    write_replacing,
+)
 from .spectrum_canvas import FrequencyAxisItem, TimeAxisItem, crosses_days
 
 logger = logging.getLogger(__name__)
@@ -70,11 +80,9 @@ class Profile:
 
     @property
     def alone(self):
-        """The same of the samples that no line leads to: the only one there is, or one
-        between two gaps."""
+        """The same of the samples that no line leads to."""
         x, y = self.broken
-        known = np.r_[False, np.isfinite(x) & np.isfinite(y), False]
-        there = np.flatnonzero(known[1:-1] & ~known[:-2] & ~known[2:])
+        there = standing_alone(np.isfinite(x) & np.isfinite(y))
         return x[there], y[there]
 
     def words_at(self, i):
