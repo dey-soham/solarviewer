@@ -296,11 +296,11 @@ class AnnotationsMixin:
         del self._annot_undo[:-HISTORY]
         self._annot_redo.clear()
 
-    def say_undoable(self, text):
+    def say_undoable(self, text, *notes):
         """What was done, over the foot of the picture, with Undo: the last
-        change there is."""
+        change there is. ``notes`` are lines under it."""
         self.window().statusBar().clearMessage()  # (it may be about what is gone)
-        self.page.undo_offered = toast(self, text, link=("Undo", self.undo_annotation)), text
+        self.page.undo_offered = toast(self, text, *notes, link=("Undo", self.undo_annotation)), text
 
     def _withdraw_undo(self):
         """The notice with Undo goes: that would take back another change now."""
@@ -501,7 +501,7 @@ class AnnotationsMixin:
         if self.selected_annotation is not None and self.selected_annotation[1] is annotation:
             self.selected_annotation = None
         self._annot_changed()
-        self.show_status_message(f"{describe(kind, annotation)} deleted (Ctrl+Z brings it back)")
+        self.say_undoable(f"{describe(kind, annotation)} deleted")
 
     def duplicate_annotation(self):
         selected = self.selected_annotation
@@ -538,7 +538,7 @@ class AnnotationsMixin:
             getattr(self, name).clear()
         self.selected_annotation = None
         self._annot_changed()
-        self.show_status_message("Annotations deleted (Ctrl+Z brings them back)")
+        self.say_undoable("Annotation deleted" if count == 1 else f"{count} annotations deleted")
 
     def set_annotation_color(self, color):
         """``color`` for the selected annotation, and for the next ones."""

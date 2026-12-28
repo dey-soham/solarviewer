@@ -86,7 +86,7 @@ ALSO = {
     "Same range for all images": "keep lock the range for the next images brightness",
     "Read again": "refresh reload",
     "Read large images at a lower resolution": "fast load preview downsample",
-    "Reset the display": "usual look colours range",
+    "Reset the display": "usual look range",
     "Title and labels…": "plot style font text size axis background margins ticks",
     "Solar grid": "sun heliographic stonyhurst carrington longitude latitude",
     "Image metadata…": "wcs info properties",
@@ -115,11 +115,14 @@ ALSO = {
     "Solar XY · helioprojective": "x/y arcsec",
     "Lfrac · the part linearly polarized": "l/i fraction",
     "Vfrac · the part circularly polarized": "v/i fraction",
+    "Measure": "statistics numbers",
     "Min": "minimum lowest",
     "Max": "maximum highest",
 }
 # In the timeline's menu, but the menus of the window have them by other names
 ELSEWHERE = ("Hide timeline",)
+# On the pages of the inspector, and found by other names too
+REPEATED = ("Search all colormaps", "All header entries…", "Solar activity…", "Images of the Sun…", "Save video…")
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py)
 WHILE_IT_PLAYS = ("Timeline", "Zoom", "Files of the folder", "Open tab", "Inspector", "View")
@@ -301,8 +304,8 @@ def _of_tools(pane):
 
 
 def _of_header(pane):
-    """The inspector's header: what the image is in, and the windows about
-    its time."""
+    """What the image is in, which the header has, and the windows about its
+    time, which are on the page Info."""
     entries = []
     for control, place in ((pane.tb_btn, "Unit"), (pane.hpc_btn, "Coordinates")):
         for button in control.findChildren(QPushButton):
@@ -419,6 +422,8 @@ def _of_inspector(root, tab):
         # (a settings button is a mark alone: "Grid settings: its colour and lines")
         mark = not widget.text()
         name = widget.accessibleName() or widget.text() or lines[0].partition(":")[0]
+        if name in REPEATED:
+            continue
         opens = (mark or widget.text().endswith("…")) and not name.endswith("…")
         entries.append(Entry(
             name + "…" * opens, f"{tab} › {_heading(widget, root)}", widget.click, " ".join(lines),

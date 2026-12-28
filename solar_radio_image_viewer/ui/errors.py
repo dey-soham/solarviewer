@@ -144,7 +144,7 @@ def message_box(parent, icon, title, message, detail=None, buttons=QMessageBox.O
     not show. To wait for it, ``exec_()`` it; to show it and go on, give its
     ``modality``. (``message`` may hold formatting: names in it go through
     ``widgets.as_typed``, as the functions below see to themselves.)"""
-    box = _Box(icon, title, title, buttons, parent)
+    box = _Box(icon, title, as_typed(title), buttons, parent)
     if modality is not None:
         box.setWindowModality(modality)
     box.setInformativeText(message)

@@ -33,13 +33,10 @@ import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QPen
 from PyQt5.QtWidgets import (
-    QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QToolButton,
     QVBoxLayout,
-    QWidget,
 )
 
 from ..dialogs.form import readable_number
@@ -52,7 +49,7 @@ from ..ui.busy import busy
 from ..ui.card import Popover
 from ..ui.controls import Switch
 from ..ui.styles import SPACE_L, SPACE_M
-from ..ui.widgets import discard, kicker, kicker_row, link_button, rule, toggle_row
+from ..ui.widgets import discard, kicker, link_button, rule, toggle_row
 from ..processing.regions import with_its_pixels
 from ..processing.sky_view import moved_boxes
 from ..processing.sky_view import snap as _snap
@@ -861,97 +858,6 @@ class SyncPopover(Popover):
         self.adjustSize()
         self.place_over(button, self.sizeHint().height())
         self.show()
-
-
-class CursorValues(QFrame):
-    """Pinned under the cursor readout while there is more than one pane:
-    the value under the cursor in each pane."""
-
-    def __init__(self, page, parent=None):
-        super().__init__(parent)
-        self.setObjectName("Pinned")
-        self._page = page
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 8, 14, 10)
-        layout.setSpacing(6)
-        row, self.note = kicker_row("Values at cursor", "")
-        layout.addWidget(row)
-        self._grid = QGridLayout()
-        self._grid.setContentsMargins(0, 0, 0, 0)
-        self._grid.setHorizontalSpacing(12)
-        self._grid.setVerticalSpacing(3)
-        layout.addLayout(self._grid)
-        self._cells = {}  # pane -> the label with its value
-        self._captions = {}  # pane -> that with what it shows
-        self.hide()
-
-    def rebuild(self):
-        """A cell per pane: its badge, what it shows, the value."""
-        while self._grid.count():
-            widget = self._grid.takeAt(0).widget()
-            if widget is not None:
-                discard(widget)
-        self._cells, self._captions = {}, {}
-        for index, pane in enumerate(self._page.panes):
-            letter = self._page.letter(pane)
-            cell = QWidget()
-            cell_layout = QHBoxLayout(cell)
-            cell_layout.setContentsMargins(0, 0, 0, 0)
-            cell_layout.setSpacing(6)
-            badge = QLabel(letter)
-            badge.setObjectName("PaneBadge")
-            badge.setProperty("letter", letter)
-            cell_layout.addWidget(badge)
-            caption = self._captions[pane] = QLabel()
-            caption.setObjectName("Meta")
-            cell_layout.addWidget(caption)
-            cell_layout.addStretch()
-            value = QLabel("—")
-            cell_layout.addWidget(value)
-            self._grid.addWidget(cell, index // 2, index % 2)
-            self._cells[pane] = value
-        self._grid.setColumnStretch(0, 1)
-        self._grid.setColumnStretch(1, 1)
-        self.name_images()
-        self.clear()
-
-    def name_images(self):
-        """Beside each badge, what tells the image on that pane's screen from
-        the others (the same frequency beside every one says nothing)."""
-        from .compare import pane_tags
-
-        tags = pane_tags(list(self._captions))
-        # (its time, or its frequency if that tells more of them apart)
-        part = max((-1, 0), key=lambda place: len({tag.split(" · ")[place] for tag in tags.values()}))
-        for pane, tag in tags.items():
-            self._captions[pane].setToolTip(tag)
-            if len(tag) > 14:  # (room for the value beside it)
-                tag = tag.split(" · ")[part]
-            if len(tag) > 14:  # ("13:25:05 −…", of a difference)
-                tag = f"{tag[:11].rstrip()}…"
-            self._captions[pane].setText(tag)
-
-    def show_values(self, values):
-        """``values``: pane -> value (None off that image or out of sync)."""
-        for pane, label in self._cells.items():
-            label.setText(
-                format_value(values.get(pane))
-            )
-        self._note_sync()
-
-    def clear(self):
-        for label in self._cells.values():
-            label.setText("—")
-        self._note_sync()
-
-    def _note_sync(self):
-        page = self._page
-        out = [
-            page.letter(pane)
-            for pane in page.panes
-            if pane not in page.sync.in_sync()
-        ]
-        self.note.setText(f"{', '.join(out)} not in sync" if out else "")
 
 
 def sync_button(page):
