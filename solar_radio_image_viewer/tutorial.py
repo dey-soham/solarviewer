@@ -62,7 +62,7 @@ from .ui.styles import (
     text_font,
     theme_manager,
 )
-from .ui.widgets import empty_note, foot_buttons, key_caps, kicker, rule
+from .ui.widgets import empty_note, foot_buttons, key_caps, rule
 
 # ---------------------------------------------------------------------------
 # The blocks a section is made of
@@ -2359,7 +2359,9 @@ class TutorialDialog(TryIt, QDialog):
         layout = QVBoxLayout(column)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_M)
-        layout.addWidget(kicker(section.group))
+        group = QLabel(section.group)  # (as small over the title as in the list)
+        group.setObjectName("Caption")
+        layout.addWidget(group)
         title = QLabel(section.title)
         title.setObjectName("DialogTitle")
         title.setWordWrap(True)
