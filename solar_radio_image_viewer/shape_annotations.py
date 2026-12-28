@@ -136,29 +136,35 @@ def _casing(a, width, color):
     return [withStroke(linewidth=width + 2 * CASING, foreground=outline_of(color), alpha=alpha)]
 
 
-def _in_view(ax):
-    """Of a text: only what is within the axes ``ax`` is drawn. (By its box,
-    too: the outline of these axes is a path, which texts do not heed.)"""
-    return dict(clip_on=True, clip_box=ax.bbox)
+def _words(ax, a, x, y, text, color, alpha, **look):
+    """``text`` of the annotation ``a`` at (x, y), and the thin line round its
+    letters as a text of its own under it: as an effect of the words themselves it
+    would make outlines of them in an SVG or a PDF, which nobody can select or
+    write anew. Returns the artists."""
+    # (By the box of the axes, too: the outline of these axes is a path, which
+    # texts do not heed)
+    look.update(clip_on=True, clip_box=ax.bbox)
+    texts, casing = [], None if look.get("bbox") else _casing(a, LETTERS, color)
+    if casing:
+        texts.append(
+            ax.text(x, y, text, color=outline_of(color), alpha=CASING_ALPHA * alpha, path_effects=casing, **look)
+        )
+    return [*texts, ax.text(x, y, text, color=color, alpha=alpha, **look)]
 
 
 def draw_text(ax, a):
     """Draw the text annotation ``a``; returns its artists."""
-    bbox_props, color = None, a.get("color", "yellow")
+    bbox_props = None
     if a.get("background"):
         bbox_props = dict(boxstyle="round,pad=0.3", facecolor=a["background"], alpha=0.7)
-    t = ax.text(
-        a["x"], a["y"], a["text"],
-        color=color,
+    texts = _words(
+        ax, a, a["x"], a["y"], a["text"], a.get("color", "yellow"), a.get("alpha", 1.0),
         fontsize=a.get("fontsize", 12),
         fontweight=a.get("fontweight", "normal"),
         fontstyle=a.get("fontstyle", "normal"),
         bbox=bbox_props,
-        alpha=a.get("alpha", 1.0),
-        path_effects=None if bbox_props else _casing(a, LETTERS, color),
-        **_in_view(ax),
     )
-    return [_mark(t, "text", a)]
+    return [_mark(text, "text", a) for text in texts]
 
 
 def draw_arrow(ax, a):
@@ -234,18 +240,10 @@ def draw_shape(tab, ax, s):
     # Optional label
     label = s.get("label", "")
     if label:
-        txt = ax.text(
-            s["center_x"],
-            s["center_y"],
-            f"  {label}",
-            color=color,
-            fontsize=9,
-            alpha=alpha,
-            verticalalignment="center",
-            path_effects=_casing(s, LETTERS, color),
-            **_in_view(ax),
+        texts = _words(
+            ax, s, s["center_x"], s["center_y"], f"  {label}", color, alpha, fontsize=9, verticalalignment="center"
         )
-        artists.append(_mark(txt, "shape", s))
+        artists += [_mark(text, "shape", s) for text in texts]
     return artists
 
 
