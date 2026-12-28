@@ -41,7 +41,6 @@ from PyQt5.QtWidgets import (
     QActionGroup,
     QApplication,
     QFrame,
-    QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -62,8 +61,9 @@ from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import Small, SmallForm, Start
 from ..ui.geometry import COVERED
 from ..ui.icons import icon, set_icon
+from ..ui.image_rows import Note
 from ..ui.indicator import paint_ring, spin_now
-from ..ui.styles import CONTROL_SMALL, SPACE_L, _qt_deleted, set_hand_cursor, set_tone, theme_manager
+from ..ui.styles import CONTROL_SMALL, SPACE_L, _qt_deleted, set_hand_cursor, theme_manager
 from ..ui.widgets import (
     ScrollPage,
     as_typed,
@@ -101,7 +101,6 @@ LAYOUTS = (
     (6, "grid-3x2", "Up to six images in two rows of three"),
 )
 GRID_GAP = 6
-OWN_WAY = "Own way"  # what is said of a pane that does not follow the others, as the user has it
 # A change of layout happens under a picture of the image area as it
 # was: a wash of the background comes over it, with a spinner, while the
 # panes draw themselves into their new places (held at most VEIL_HOLD_MS
@@ -488,12 +487,7 @@ class PaneFrame(QFrame):
         self.name = _Name("Meta")
         row.addWidget(self.name)
         row.addStretch()
-        # Why a linked pane does not follow the image being edited
-        self.notice = QLabel()
-        self.notice.setObjectName("Badge")
-        set_tone(self.notice, "warning")
-        self.notice.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.notice.hide()
+        self.notice = Note()  # why it does not follow the image being edited
         row.addWidget(self.notice)
         self.link_button = QToolButton()
         self.link_button.setObjectName("RowButton")
@@ -518,6 +512,7 @@ class PaneFrame(QFrame):
         row.addWidget(self.close_button)
         self._layout.addWidget(self.header)
         self._layout.addWidget(pane, 1)
+        self._enlarged = False
 
         # Pressing the pane, its canvas or its header makes it the active one
         for widget in (self.header, pane, pane.canvas, getattr(pane, "empty_canvas", None)):
@@ -565,10 +560,11 @@ class PaneFrame(QFrame):
     def set_enlarged(self, count):
         """It has the room of all ``count`` panes, and offers the way back to
         them; 0: it is one among the others."""
+        self._enlarged = bool(count)
         self.all_button.setText("Both images" if count == 2 else f"All {count} images")
-        self.all_button.setVisible(bool(count))
-        for button in (self.link_button, self.close_button):
-            button.setVisible(not count)
+        self.all_button.setVisible(self._enlarged)
+        self.close_button.setVisible(not count)
+        self.refresh_link()
 
     def set_active(self, active):
         self.setProperty("active", "true" if active else "false")
@@ -588,9 +584,9 @@ class PaneFrame(QFrame):
         self.name.setFullText(name)
 
     def refresh_link(self):
-        """The link: whole, broken, or dimmed with the reason it cannot
-        follow the active pane (another sky frame, or no sky in common),
-        the reason also in a badge beside it."""
+        """The link: whole, or broken where the image goes its own way. One that
+        cannot follow the active pane (another sky frame, or no sky in common)
+        has a badge in its place, which says why."""
         pane = self.pane
         page = self._page
         on = pane.linked
@@ -598,21 +594,12 @@ class PaneFrame(QFrame):
         self.link_button.setChecked(not on)
         self.link_button.blockSignals(False)
         set_icon(self.link_button, "link-2" if on else "link-2-off")
-        reason, badge = unfollowed(pane, page)
-        opacity = 0.45 if reason else 1.0
-        if getattr(self, "_link_opacity", None) != opacity:
-            self._link_opacity = opacity
-            effect = QGraphicsOpacityEffect(self.link_button)
-            effect.setOpacity(opacity)
-            self.link_button.setGraphicsEffect(effect)
-        set_tone(self.notice, "warning" if badge else None)
-        badge = badge or ("" if on else OWN_WAY)
-        self.notice.setText(badge)
-        self.notice.setToolTip(reason or "")
-        self.notice.setVisible(bool(badge))
-        self.name.setVisible(not badge)  # (that takes its room)
-        if reason:
-            self.link_button.setToolTip(reason)
+        word, why, cannot = goes_alone(pane, page)
+        self.notice.say(word, why, cannot)
+        self.name.setVisible(not word)  # (that takes its room)
+        self.link_button.setVisible(not (cannot or self._enlarged))
+        if cannot:
+            self.link_button.setToolTip(why)
         elif on:
             self.link_button.setToolTip(
                 "Follows the other panes (click to let it go its own way)" + stays_behind(pane, page)
@@ -624,12 +611,13 @@ class PaneFrame(QFrame):
 def unfollowed(pane, page):
     """(why, badge) when linked ``pane`` cannot follow the active pane:
     its image is in another sky frame, or shares no sky with the active
-    one; (None, None) otherwise."""
+    one; (None, None) otherwise, also while the active one goes its own way."""
     active = page.active_pane
     if (
         not pane.linked
         or active is None
         or pane is active
+        or not active.linked
         or pane.current_image_data is None
         or active.current_image_data is None
     ):
@@ -654,6 +642,17 @@ def unfollowed(pane, page):
             "No overlap",
         )
     return None, None
+
+
+def goes_alone(pane, page):
+    """(a word on why the image of ``pane`` does not go along with the others, "" where
+    it does; that in a sentence; whether it cannot, though the user has it linked)."""
+    why, word = unfollowed(pane, page)
+    if word:
+        return word, why, True
+    if pane.linked:
+        return "", "", False
+    return "Own way", "It does not follow the others: the link in its head has it do so again", False
 
 
 def stays_behind(pane, page):
@@ -1378,7 +1377,7 @@ class ImagePage(QWidget):
             return ""
         return (
             f"{listed([self.letter(pane) for pane in stray])} cannot follow "
-            f"{self.letter(self._active)}: see the pane header"
+            f"{self.letter(self._active)}: {'its head says' if len(stray) == 1 else 'their heads say'} why"
         )
 
     def regions_changed(self):
