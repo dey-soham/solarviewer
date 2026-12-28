@@ -53,7 +53,7 @@ _ANY_IMAGES = (
 )
 
 
-_SINCE_2_0 = "range_rule", "text_scale", "named_by_hand"  # what settings of 1.4 do not have
+_SINCE_2_0 = "range_rule", "text_scale", "fitted", "named_by_hand"  # what settings of 1.4 do not have
 _CONTOURS = "contour_layers", "contour_options"
 _REGION = "region_enabled", "x_min_spinbox", "x_max_spinbox", "y_min_spinbox", "y_max_spinbox"
 
@@ -206,6 +206,7 @@ class PresetsMixin:
             "widgets": {name: self._value_of(name) for name in self._PRESET_WIDGETS},
             "range_rule": self.range_rule,
             "text_scale": self._text_scale(),
+            "fitted": self._fitted,
             "named_by_hand": not self._name_is_suggested(),
             "composite": self.viewer_composite,
             "plane": self.viewer_plane,
@@ -258,6 +259,7 @@ class PresetsMixin:
         shown = {**self._defaults["widgets"], **_AS_IN_1_4, **state.get("widgets", {})}
         self._apply_values({**shown, "range_rule": state.get("range_rule", "")})
         self._set_text_scale(state.get("text_scale", 1))
+        self._fitted = bool(state.get("fitted"))
         name = os.path.splitext(shown["output_file_edit"])[0]
         self._suggested_output = name if self._was_suggested(state, name) else ""
         self._settle_look()
