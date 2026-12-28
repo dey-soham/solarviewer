@@ -22,7 +22,7 @@ from ...processing.plot_style import (
     DEFAULT_SUN_GRID_STYLE,
 )
 from ...ui.background import Cancelled
-from ...ui.errors import ask, show_error
+from ...ui.errors import ask
 from ...ui.messages import toast
 from ...ui.saving import ask_save_path
 from ...utils.whole_files import whole_file
@@ -80,6 +80,11 @@ def _first_word(text):
 def _plain(value):
     """What JSON has no word for: numpy's numbers, sets."""
     return value.item() if hasattr(value, "item") else list(value)
+
+
+def _why(error):
+    """Why a file could not be read or written: the disk's words, or those of what was in it."""
+    return getattr(error, "strerror", None) or str(error)
 
 
 def _as_text(state):
@@ -321,6 +326,8 @@ class PresetsMixin:
                     (index for index in range(widget.count()) if _first_word(_words_of(widget, index)) == _first_word(value)), 0
                 )))
             elif name == "colormap_combo":
+                if not isinstance(value, str):
+                    raise TypeError(f"{value} is no colormap")
                 widget.setCurrentText(value)
             elif isinstance(widget, QComboBox):
                 widget.setCurrentIndex(max(0, index_of_kept(widget, value)))
@@ -422,7 +429,7 @@ class PresetsMixin:
             with whole_file(path) as unfinished, open(unfinished, "w") as f:
                 f.write(text)
         except (OSError, TypeError, ValueError) as e:
-            show_error(self, "Could not save the settings", str(e))
+            self.banner.say(f"The settings could not be saved: {_why(e)}", "error", ("Save elsewhere…", self.save_settings))
             return
         without = ()
         if problem:
@@ -443,10 +450,10 @@ class PresetsMixin:
             with open(path) as f:
                 state = json.load(f)
         except (OSError, ValueError) as e:
-            show_error(self, "Could not load the settings", str(e))
+            self._say_not_loaded(path, f"could not be read: {_why(e)}")
             return
         if not isinstance(state, dict) or not isinstance(state.get("widgets"), dict):
-            show_error(self, "Could not load the settings", "This is not a file of video settings.")
+            self._say_not_loaded(path, "is not a file of video settings")
             return
         before = self._settings_state()
         try:
@@ -454,9 +461,11 @@ class PresetsMixin:
         except Exception as e:  # (a value of another kind than its setting's)
             logger.warning(f"Settings of {path}: {type(e).__name__}: {e}")
             self._apply_settings_state(before)
-            show_error(
-                self,
-                "Could not load the settings",
-                f"{os.path.basename(path)} is damaged: some of its values are not those of video "
-                "settings. The settings are as they were.",
-            )
+            self._say_not_loaded(path, "is damaged: some of its values are not those of video settings")
+            return
+        toast(self, "Settings loaded", path=path)
+
+    def _say_not_loaded(self, path, why):
+        self.banner.say(
+            f"{os.path.basename(path)} {why}. Nothing was changed.", "error", ("Choose another file…", self.load_settings)
+        )

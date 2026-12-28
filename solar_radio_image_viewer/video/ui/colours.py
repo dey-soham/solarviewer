@@ -70,6 +70,7 @@ class ColoursMixin:
         self.quiet_label.setObjectName("Caption")
         self.quiet_label.setToolTip("The highest value of all is more than 50 times that of most images")
         self.log_link = link_button("Use the Log stretch", lambda: self.stretch_combo.setCurrentText("log"))
+        self.log_link.setToolTip("The colours go in powers of ten: the quiet Sun and the burst both show")
         self.quiet_row = beside(self.quiet_label, self.log_link, stretch=True)
         self.left_out_label = QLabel()
         self.left_out_label.setObjectName("Caption")
@@ -185,6 +186,7 @@ class ColoursMixin:
         self.gamma_spinbox.setSingleStep(0.1)
         self.gamma_spinbox.setValue(1.0)
         self.gamma_spinbox.setToolTip("The power: below 1 brings out faint features, above 1 bright ones")
+        self.gamma_spinbox.valueChanged.connect(self._say_colours)
         self._gamma_words = block.add_row("Gamma", self.gamma_spinbox)
 
         self.rule_combo = QComboBox()
@@ -264,7 +266,7 @@ class ColoursMixin:
             self._say_of_range(None)
         self._say_colours()
 
-    def _say_colours(self):
+    def _say_colours(self, *_):
         """The block says beside its title what is set in it."""
         if self._paints_composite():
             self._colours_block.set_aside("of the composite")
@@ -497,7 +499,8 @@ class ColoursMixin:
     def _look_with(self, stretch, colormap, gamma):
         """The values of LOOK_SETTINGS of images in these colours, with the
         range a new window finds."""
-        look = {name: self._defaults["widgets"][name] for name in LOOK_SETTINGS}
+        at_first = {**self._defaults["widgets"], "range_rule": self._defaults["range_rule"]}
+        look = {name: at_first[name] for name in LOOK_SETTINGS}
         return {**look, "stretch_combo": stretch, "colormap_combo": colormap, "gamma_spinbox": gamma}
 
     def _show_look_of_change(self):

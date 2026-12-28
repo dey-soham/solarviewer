@@ -354,15 +354,15 @@ class VideoCreationDialog(
             return
 
         # What stops it is said before anything is asked
-        output_file = self.output_file_edit.text().strip()
+        self.output_file_edit.take_apart()
+        output_file = self.output_file_edit.text()
         if not output_file or output_file.endswith(os.sep):
             self.banner.say("The video needs a name")
             self.output_file_edit.setFocus()
             return
-        output_file = os.path.abspath(os.path.expanduser(output_file))
         # The name it gets, format's extension and all, is the one asked about
-        typed, output_file = output_file, with_extension(output_file, self.format_combo.currentData())
-        problem = cannot_save(typed) or cannot_save(output_file)
+        output_file = with_extension(os.path.abspath(output_file), self.format_combo.currentData())
+        problem = cannot_save(output_file)
         if problem:
             self.banner.say(problem, "error", ("Choose another place", self.browse_output_file))
             return
@@ -375,7 +375,8 @@ class VideoCreationDialog(
         existing = existing_files(
             output_file, len(video_files), csv=bool(line_plot and line_plot.get("csv"))
         )
-        if existing and not ask(self, *replace_question(existing), "Replace it" if len(existing) == 1 else "Replace them", "Keep it" if len(existing) == 1 else "Keep them"):
+        them = "it" if len(existing) == 1 else "them"
+        if existing and not ask(self, *replace_question(existing), f"Replace {them}", f"Keep {them}"):
             return
         if not self._enough_disk_and_memory(output_file):
             return
@@ -384,7 +385,7 @@ class VideoCreationDialog(
         options["cpu_count"] = self.cores_spinbox.value()
         self.preview_panel.play_button.setChecked(False)
         self._said_done = False
-        self.start_job("Getting ready", self.stop_work)
+        self.start_job("Getting ready", self._cancel_video)
         self._begin_watching()
         self.worker = VideoWorker(video_files, output_file, options, remote=self.remote)
         self.worker.video_created.connect(self.on_video_creation_finished)
@@ -473,9 +474,11 @@ class VideoCreationDialog(
         return "A video is still being made" if self._making_video() and not self.worker.is_cancelled else ""
 
     def stop_work(self):
-        """Stop it: that takes until the frames being drawn are done."""
-        if self.worker is not None and self.worker.isRunning():
-            self.worker.cancel()
+        """Stop it, as its Stop does: that takes until the frames being drawn are done."""
+        self.foot.job.stop_button.click()
+
+    def _cancel_video(self):
+        self.worker.cancel()
 
     def on_video_creation_cancelled(self):
         """The video was stopped: nothing was written."""

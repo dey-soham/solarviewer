@@ -39,7 +39,7 @@ class OverlaysMixin:
             ("timestamp_check", "Time",
              "When each image was observed, and at which frequency or by which\n"
              "instrument, as the title of an image in the main window"),
-            ("colorbar_check", "Colorbar", "The values of the colours, beside the image"),
+            ("colorbar_check", "Colorbar", ""),  # (see _follow_composite)
             ("line_plot_check", "Light curve",
              "Under the image, how its brightness goes in time: drawn on as the video\n"
              "goes on. What it is of is chosen under Light curve below"),

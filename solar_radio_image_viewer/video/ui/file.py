@@ -67,11 +67,11 @@ class SaveAs(QWidget):
 
     def __init__(self, browse):
         super().__init__()
-        self._folder = self._ending = self._said = ""
+        self._folder = self._name = self._ending = self._said = ""
         self.name_edit = QLineEdit()
         self.name_edit.setAccessibleName("Name of the video")
         self.name_edit.textChanged.connect(self._tell)
-        self.name_edit.editingFinished.connect(self._take_apart)
+        self.name_edit.editingFinished.connect(self.take_apart)
         self.folder_label = ElidedLabel(role="Caption", mode="path")
         self.change_button = link_button("Change…", browse, flush=True)
         column = QVBoxLayout(self)
@@ -94,7 +94,7 @@ class SaveAs(QWidget):
         stem, ending = os.path.splitext(name)
         if ending.lower() in EXTENSIONS:
             name, self._ending = stem, ending
-        self._folder = folder or self._folder
+        self._folder, self._name = folder or self._folder, name
         self.name_edit.blockSignals(True)
         self.name_edit.setText(name)
         self.name_edit.setCursorPosition(0)
@@ -108,10 +108,14 @@ class SaveAs(QWidget):
         if self._said != said:
             self.textChanged.emit(self._said)
 
-    def _take_apart(self):
-        """A path was typed as the name, or an ending with it: each goes to its place."""
-        name = self.name_edit.text()
-        if os.sep in name or os.path.splitext(name.strip())[1].lower() in EXTENSIONS:
+    def take_apart(self):
+        """A path was typed as the name, or an ending with it: each goes to its place.
+        (A folder alone is where the video goes, as it is called already.)"""
+        name = self.name_edit.text().strip()
+        path = os.path.expanduser(name)
+        if os.path.isabs(path) and os.path.isdir(path):
+            self.setText(os.path.join(path, self._name + self._ending))
+        elif os.sep in name or os.path.splitext(name)[1].lower() in EXTENSIONS:
             self.setText(os.path.expanduser(self.text()))
 
     def setToolTip(self, tip):
@@ -193,6 +197,7 @@ class FileMixin:
         self.multiprocessing_check.toggled.connect(follow_cores)
         follow_cores(True)
         self.fps_spinbox.valueChanged.connect(self._file_chosen)
+        self.output_file_edit.textChanged.connect(self._file_chosen)
         for combo in (self.quality_combo, self.format_combo):
             combo.currentIndexChanged.connect(self._follow_format)
             combo.currentIndexChanged.connect(self._file_chosen)

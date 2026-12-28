@@ -197,8 +197,8 @@ class LightCurveMixin:
             self._curve_grid.addWidget(remove, 2 * row + 1, 2)
             source.setVisible(len(sources) > 1)
             self.curve_rows.append((source, quantity, area, remove))
-        order = [box for boxes in self.curve_rows for box in boxes]
-        for before, after in zip(order, [*order[1:], self.add_curve_btn]):
+        order = [self._curve_block.heading, *(box for boxes in self.curve_rows for box in boxes), self.add_curve_btn]
+        for before, after in zip(order, order[1:]):
             QWidget.setTabOrder(before, after)
         if place and self.curve_rows:
             box = self.curve_rows[min(place[0], len(self.curve_rows) - 1)][place[1]]

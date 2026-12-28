@@ -149,14 +149,13 @@ class TimesFields(QWidget):
 
     def __init__(self, every):
         super().__init__()
-        self.edits = QLineEdit(), QLineEdit()
+        self.edits, self._every = (QLineEdit(), QLineEdit()), every
         self._long = None
         self._word = hint("to")
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setHorizontalSpacing(SPACE_S)
         self._grid.setVerticalSpacing(SPACE_S)
-        self._grid.addWidget(every, 2, 0, 1, 3)
         self.set_long(False)
 
     def set_long(self, long):
@@ -165,7 +164,7 @@ class TimesFields(QWidget):
             return
         self._long = long
         first, last = self.edits
-        for widget in (first, self._word, last):
+        for widget in (first, self._word, last, self._every):
             self._grid.removeWidget(widget)
         if long:
             self._word.hide()
@@ -177,6 +176,7 @@ class TimesFields(QWidget):
             self._grid.setColumnStretch(0, 1)
             self._grid.setColumnStretch(2, 1)
             self._word.show()
+        self._grid.addWidget(self._every, 2, 0, 1, 3)
 
 
 class FramesMixin:

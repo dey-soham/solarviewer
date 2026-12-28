@@ -167,6 +167,7 @@ class ImagesMixin:
         self.set_subject(
             " · ".join(filter(None, facts)), self._open_images_card, "Change…" if files or plan.files else "Choose images…"
         )
+        self.head.change_button.setToolTip("The folder and the files, on this computer or a server, and what of them is shown")
         self.setWindowTitle(f"{name} — {self.TITLE}" if name else self.TITLE)
 
     # ---------- The Stokes product ----------
@@ -319,10 +320,11 @@ class ImagesMixin:
         if not plan.input_files:
             label.stop("")  # (a single image)
             return
-        text = f"{counted(len(plan.input_files), 'image')} found"
+        all_casa = plan.casa == len(plan.input_files)
+        text = f"{counted(len(plan.input_files), 'CASA image' if all_casa else 'image')} found"
         if self.remote is not None:
             text += f" on {self.remote.label}"
-        notes = [f"{plan.casa:,} of them CASA"] if plan.casa else []
+        notes = [f"{plan.casa:,} of them CASA"] if plan.casa and not all_casa else []
         if plan.others:
             notes.append(f"{counted(plan.others, 'other file')} left out")
         text = ", ".join([text, *notes])

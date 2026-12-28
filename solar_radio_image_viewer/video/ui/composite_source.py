@@ -111,6 +111,12 @@ class CompositeSourceMixin:
         painted = self._paints_composite()
         for box in (self.x_min_spinbox, self.x_max_spinbox, self.y_min_spinbox, self.y_max_spinbox):
             box.setMinimum(-box.maximum() if painted else 0)  # (a corona goes on beyond the image)
+        self.colorbar_check.setText("Key" if painted else "Colorbar, key" if self._shows_composite() else "Colorbar")
+        self.colorbar_check.setToolTip(
+            "The colours of the images, how long after the time of the frame each was\n"
+            "observed and what its colour is full at, beside the picture" if painted
+            else "The colours and the values they stand for, beside the image"
+        )
         self._follow_difference()
         self._follow_stokes()
         self._offer_products(self._facts)
