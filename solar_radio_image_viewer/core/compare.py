@@ -1090,7 +1090,7 @@ class ImagePage(QWidget):
         for name, stack in self._page_stacks.items():
             self.inspector_tabs.addTab(stack, name)
         self._compare_panel = ComparePanel(self)
-        self.inspector_tabs.addTab(ScrollPage(self._compare_panel), PANES)
+        self.inspector_tabs.addTab(ScrollPage(self._compare_panel, fades=True), PANES)
         for name in ("Time", "Layers", PANES):
             self.offer_page(name, False)  # (until there are several images, a composite, several panes)
         self.show_page(saved(INSPECTOR_PAGE, "Display"))

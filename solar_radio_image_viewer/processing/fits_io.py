@@ -367,6 +367,21 @@ def named_as_fits(path):
     return name.endswith(FITS_EXTENSIONS)
 
 
+_SPECTRUM_NAME = re.compile(r"dyn_?spec|dspec|spectr", re.IGNORECASE)
+
+
+def named_as_spectrum(name):
+    """Whether the FITS file ``name`` is named as a dynamic spectrum."""
+    return bool(_SPECTRUM_NAME.search(name))
+
+
+def named_as_casa_image(name):
+    """Whether the folder ``name`` is named as a CASA image: x.image, x.im,
+    x.image.pbcor... (``is_casa_image`` looks what it is.)"""
+    name = name.lower()
+    return name.endswith((".image", ".im")) or ".image." in name
+
+
 def is_fits(path):
     """Whether ``path`` is a FITS file by its name (``named_as_fits``). A
     CASA image (a folder) is not, even so named. The one rule for choosing

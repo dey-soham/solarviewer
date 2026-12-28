@@ -60,6 +60,7 @@ class ImageStatsMixin:
             "Pos. DR": found["Max"] / rms if has_noise else np.nan,
             "Neg. DR": found["Min"] / rms if has_noise else np.nan,
         })
+        self.image_statistics = found
         for row, name in enumerate(IMAGE_STATISTICS):
             self.image_stats_table.item(row, 1).setText(readable_number(found[name], 6))
         self.image_stats_table.show()  # (hidden until there is an image)

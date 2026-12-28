@@ -81,11 +81,11 @@ class PanelsMixin:
     def create_inspector(self):
         """This pane's pages of the inspector, for its page to stack (see
         core.compare.ImagePage and its PAGES)."""
-        self.display_page = ScrollPage(self._display_page())
-        self.measure_page = ScrollPage(self._measure_page())
-        self.time_page = ScrollPage(self._time_page())
-        self.info_page = ScrollPage(self._info_page())
-        self.layers_page = ScrollPage(self._layers_page())
+        self.display_page = self._display_page()
+        self.measure_page = ScrollPage(self._measure_page(), fades=True)
+        self.time_page = ScrollPage(self._time_page(), fades=True)
+        self.info_page = ScrollPage(self._info_page(), fades=True)
+        self.layers_page = ScrollPage(self._layers_page(), fades=True)
         self.cursor_readout = PointerReadout(self)
         self.cursor_readout.follow_tools(self._tool_tips)
         self.inspector_tabs = None  # the tabs of the inspector's pages

@@ -442,19 +442,10 @@ class PageHeader(_CanvasBar):
         window.add_recent(menu, paths)
         if paths:
             menu.addSeparator()
-        connection = window.remote_connection
-        if connection is not None and connection.is_connected():
-            menu.addAction(f"From {connection.connection_info}…").triggered.connect(window.show_remote_file_browser)
-        else:
-            menu.addAction("From a server…").triggered.connect(window.show_remote_connection_dialog)
-        menu.addAction("Download solar images…").triggered.connect(window.launch_data_downloader_gui)
+        window.look_up_commands()
+        window.offer_in(menu, "connect", "open from server", "download images")
         menu.addSeparator()
-        menu.addAction("Open session…").triggered.connect(window.choose_session)
-        window.offer_sessions()
-        again = menu.addAction("Reopen last session")
-        again.setEnabled(window.reopen_session_act.isEnabled())
-        again.setToolTip(window.reopen_session_act.toolTip())
-        again.triggered.connect(window.reopen_last_session)
+        window.offer_in(menu, "open session", "reopen session")
 
     def _save(self):
         self._window().export_data()
@@ -462,17 +453,12 @@ class PageHeader(_CanvasBar):
     def _fill_save_menu(self):
         menu, window = self.save_button.arrow.menu(), self._window()
         menu.clear()
-        menu.addAction("Save figure…\tCtrl+S").triggered.connect(window.export_data)
+        window.look_up_commands()
+        window.offer_in(menu, "save figure")
         menu.addSeparator()
-        menu.addAction("Copy picture\tCtrl+C").triggered.connect(window.copy_picture)
-        menu.addAction("Copy as Python").triggered.connect(window.copy_as_python)
+        window.offer_in(menu, "copy picture", "copy as python")
         menu.addSeparator()
-        for text, commands in (("Save image data", window.image_data_menu), ("Save regions", window.region_data_menu)):
-            inner = menu.addMenu(text)
-            inner.setToolTipsVisible(True)
-            inner.addActions(commands.actions())
-            inner.menuAction().setEnabled(commands.menuAction().isEnabled())
-        menu.addAction("Save video…").triggered.connect(window.show_create_video_dialog)
+        window.offer_in(menu, "save image data", "save region files", "save video")
 
     # ----------------------------------------------- several images in one
     def open_combine_card(self, button=None):

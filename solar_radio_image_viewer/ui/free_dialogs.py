@@ -3,7 +3,8 @@ What every dialog of the application gets as it opens.
 
 A message box gets the look of the program's (``ui.errors.dress``), whoever
 made it: Qt makes some itself, such as the question of its file dialog whether
-to replace a file.
+to replace a file. That file dialog, which shows where the desktop has none to
+lend, gets the drawings of the other lists of files.
 
 A modal dialog moves on its own: GNOME attaches it to the window it belongs
 to, where it opens glued to that window's title bar and can't be moved apart
@@ -13,12 +14,27 @@ freely, as the other windows of the application are. Short questions (message
 boxes, input prompts) and file pickers stay attached, as is usual for them.
 """
 
-from PyQt5.QtCore import QEvent, QObject
-from PyQt5.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMessageBox
+from functools import lru_cache
+
+from PyQt5.QtCore import QDateTime, QDir, QEvent, QFileInfo, QObject, QSize, Qt
+from PyQt5.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QDialog,
+    QFileDialog,
+    QFileIconProvider,
+    QInputDialog,
+    QMessageBox,
+    QTreeView,
+)
 
 from .errors import dress
+from .icons import icon
 from .qt_exit import before_qt_exit
+from .styles import SPACE_S
 
+FILES_SIZE = QSize(800, 480)  # Qt's file dialog at least
+CELL_ROOM = SPACE_S + 3  # at each side of a cell's text
 _ROOT = "freesModalDialogs"  # (property of the windows registered)
 _ATTACHED = (QMessageBox, QInputDialog, QFileDialog)
 
@@ -29,6 +45,8 @@ class _Watch(QObject):
             return False
         if isinstance(obj, QMessageBox):
             dress(obj)
+        elif isinstance(obj, QFileDialog):
+            dress_files(obj)
         elif (
             isinstance(obj, QDialog)
             and not isinstance(obj, _ATTACHED)
@@ -48,6 +66,54 @@ def _registered(widget):
             return True
         widget = widget.parentWidget()
     return False
+
+
+class _FileIcons(QFileIconProvider):
+    """What is in a folder, in the drawings of the program: by the names alone,
+    as it is asked of every file there at once."""
+
+    def icon(self, what):
+        if isinstance(what, QFileInfo):
+            return icon(self._drawing(what))
+        return icon({QFileIconProvider.File: "file", QFileIconProvider.Folder: "folder"}.get(what, "monitor"))
+
+    @staticmethod
+    def _drawing(file):
+        from ..processing.fits_io import named_as_casa_image, named_as_fits, named_as_spectrum
+
+        name = file.fileName()
+        if file.isRoot():
+            return "monitor"
+        if file.isDir():
+            if file.absoluteFilePath() == QDir.homePath():
+                return "house"
+            return "table" if name.lower().endswith(".ms") else "image" if named_as_casa_image(name) else "folder"
+        return "file" if not named_as_fits(name) else "spectrum" if named_as_spectrum(name) else "image"
+
+
+@lru_cache(maxsize=None)
+def _file_icons():
+    return _FileIcons()  # (one, which stays: a dialog does not keep its own)
+
+
+def dress_files(dialog):
+    """Give the QFileDialog ``dialog``, about to show, the drawings of the
+    program, as large as in its other lists, and columns that hold what stands
+    in them: Qt has them for smaller letters, and nothing beside these."""
+    table = dialog.findChild(QTreeView, "treeView")
+    if table is None:
+        return  # (it is the desktop's own, which takes nothing from here)
+    dialog.setIconProvider(_file_icons())
+    dialog.setHistory(dialog.history())  # (what stands for the folder it is in is drawn again)
+    for view in dialog.findChildren(QAbstractItemView):
+        view.setIconSize(QSize(16, 16))
+
+    dialog.resize(dialog.size().expandedTo(FILES_SIZE))
+    day = QDateTime(2028, 12, 28, 22, 58).toString(Qt.SystemLocaleShortDate)
+    for column, widest in enumerate(("", "1023.88 MiB", "svsession File", day)):
+        room = table.fontMetrics().horizontalAdvance(widest) + 2 * CELL_ROOM
+        if widest and table.header().sectionSize(column) < room:  # (Qt keeps the widths that the user gave them)
+            table.header().resizeSection(column, room)
 
 
 _watch = None
