@@ -154,7 +154,8 @@ class ContourCard(OverlayCard):
         self.chips.set_levels(layer["pos_levels"], offered)
         self.negative_switch.setChecked(bool(layer["neg_levels"]))
         _set_colour(self.color_combo, layer["pos_color"])
-        self.linewidth_spin.setValue(layer["pos_linewidth"])
+        if self.linewidth_spin.value() != layer["pos_linewidth"]:  # (else it is being typed: "2", and then ".5")
+            self.linewidth_spin.setValue(layer["pos_linewidth"])
         self.show_image()
 
     def _offer_stokes(self, layer):

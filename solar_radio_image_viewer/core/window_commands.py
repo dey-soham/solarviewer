@@ -93,6 +93,11 @@ OFTEN = frozenset((
     "same range", "region", "fit a source", "find an image", "light curves", "composite", "two images", "running difference",
     "spectrum viewer", "first steps", "example", "keyboard shortcuts", "where is it now",
 ))
+# and what one begins with, while there is no image
+AT_START = frozenset((
+    "open", "reopen session", "connect", "download images", "download spectra", "solar activity", "helioviewer",
+    "spectrum viewer", "first steps", "example", "keyboard shortcuts", "where is it now",
+))
 # What a word means before anything else, though something else is called so: 1.4
 # had a tab Statistics, the strip's curve can be the mean, a stretch is Histogram
 FIRST = {
@@ -252,6 +257,7 @@ def _of_commands(window):
     """The commands of the menus, in their order, those that a menu does not
     show now too."""
     entries, served = [], window.remote_connection is not None
+    often = AT_START if window.tab_widget.currentWidget().current_image_data is None else OFTEN
     for name, action in window.commands.items():
         command = COMMANDS[name]
         if action.menu() is not None:
@@ -275,7 +281,7 @@ def _of_commands(window):
             text, first = command.full, (*first, command.name.lower().rstrip("…"))
         entry = Entry(
             text, command.place.rpartition(BETWEEN)[0], action.trigger, tip, keys, why_not, state,
-            also=command.also, first=first, name=command.name, often=name in OFTEN)
+            also=command.also, first=first, name=command.name, often=name in often)
         _give_words(entry, name)
         entries.append(entry)
     return entries

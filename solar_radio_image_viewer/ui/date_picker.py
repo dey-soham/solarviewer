@@ -52,6 +52,20 @@ def _band():
     return _color("accent_soft")
 
 
+class _Wheel:
+    """The whole steps that a mouse wheel is turned: a touchpad sends many small ones."""
+
+    def __init__(self):
+        self._turned = 0
+
+    def steps(self, event):
+        """How many are complete with ``event``; away from oneself is up."""
+        self._turned += event.angleDelta().y()
+        steps = int(self._turned / 120)
+        self._turned -= 120 * steps
+        return steps
+
+
 class CalendarGrid(QWidget):
     """The painted grid: the days of a month, the months of a year or a
     page of years. Days after ``latest`` cannot be picked (no data yet; one
@@ -74,7 +88,7 @@ class CalendarGrid(QWidget):
         self.shown = self.selected.replace(day=1)  # the month on screen
         self.band = None
         self._hover = None
-        self._turned = 0  # what the wheel has turned since the last step
+        self._wheel = _Wheel()
         self.first_weekday = 0  # Monday
         self.setFixedSize(CELL.width() * 7, CELL.height() * 7)
 
@@ -253,12 +267,9 @@ class CalendarGrid(QWidget):
         self._look_at(self._within(date(year, month, 1)), self.mode)
 
     def wheelEvent(self, event):
-        self._turned += event.angleDelta().y()
-        if abs(self._turned) < 120:  # (a touchpad sends many small ones)
-            return
-        sign = -1 if self._turned > 0 else 1
-        self._turned = 0
-        if self.can_step(sign):
+        steps = self._wheel.steps(event)
+        sign = -1 if steps > 0 else 1
+        if steps and self.can_step(sign):
             self.step(sign)
 
     def paintEvent(self, event):
@@ -359,6 +370,7 @@ class TimeEdit(QLineEdit):
         self.setAlignment(Qt.AlignCenter)
         self.setFixedWidth(self.fontMetrics().horizontalAdvance("00:00:00") + 28)
         self.setToolTip("Hours : minutes : seconds (UTC)\nThe arrow keys or the wheel step the part under the cursor")
+        self._wheel = _Wheel()
 
     def value(self):
         try:
@@ -392,7 +404,9 @@ class TimeEdit(QLineEdit):
             super().keyPressEvent(event)
 
     def wheelEvent(self, event):
-        self._step(1 if event.angleDelta().y() > 0 else -1)
+        steps = self._wheel.steps(event)
+        if steps:
+            self._step(1 if steps > 0 else -1)
         event.accept()
 
 

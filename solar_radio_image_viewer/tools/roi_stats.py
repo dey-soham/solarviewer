@@ -218,9 +218,13 @@ class Region:
         return a > 0 and b > 0 and ((x - cx) / a) ** 2 + ((y - cy) / b) ** 2 <= 1
 
     def on_image(self, size):
-        """Whether any of it can be on an image of ``size`` [x, y] pixels."""
+        """Whether any of it is on an image of ``size`` [x, y] pixels: it holds
+        one of them, or is so thin that it lies between them there."""
         xs, ys = zip(*self.outline())
-        return max(xs) > -0.5 and min(xs) < size[0] - 0.5 and max(ys) > -0.5 and min(ys) < size[1] - 0.5
+        x1, y1, x2, y2 = self.corners
+        there = max(xs) > -0.5 and min(xs) < size[0] - 0.5 and max(ys) > -0.5 and min(ys) < size[1] - 0.5
+        thin = min(x2 - x1, y2 - y1) < math.sqrt(2)  # (a circle as wide as that always holds one)
+        return there and (thin or region_pixels(self.shape, self.corners, self.angle, size) is not None)
 
     def area(self):
         x1, y1, x2, y2 = self.corners
@@ -728,13 +732,14 @@ class RoiStatsMixin:
 
     def show_roi_stats(self, found):
         """Show what is ``found`` in the selected region (region_panel.Measured),
-        and in short in the status line."""
+        and of the active pane in short in the status line."""
         self.show_region_numbers(found)
         self.stats_table.show()  # (hidden until there are statistics)
         for button, tip in self._region_uses.items():
             button.setEnabled(found.values > 0)
             button.setToolTip(tip if found.values else "Every pixel in the region is blank")
-        if self.window():
+        page = getattr(self, "page", None)
+        if page is None or page.active_pane is self:  # (not a pane whose region only follows)
             self.show_status_message(self.region_in_short(found))
 
     def region_in_short(self, found):
