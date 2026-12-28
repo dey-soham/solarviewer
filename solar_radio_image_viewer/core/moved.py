@@ -207,7 +207,7 @@ MOVED = tuple(Moved(*one) for one in (
     ("overlay-grid-settings", "Coordinate grid settings (gear)", "Inspector > Display > Overlays",
      Now("Coordinate grid settings…", SETTINGS, "show_grid_checkbox")),
     ("overlay-disk", "Solar disk", "Inspector > Display > Overlays", "solar disk"),
-    ("overlay-disk-settings", "Solar disk settings (gear)", "Inspector > Display > Overlays",
+    ("overlay-disk-settings", "Solar disk settings (gear), Plasma levels", "Inspector > Display > Overlays",
      Now("Solar disk settings…", SETTINGS, "show_solar_disk_checkbox")),
     ("overlay-sun-grid", "Sun grid", "Inspector > Display > Overlays", "solar grid"),
     ("overlay-sun-grid-settings", "Sun grid settings (gear)", "Inspector > Display > Overlays",
