@@ -186,24 +186,7 @@ class FrameCache:
         except (OSError, ValueError):
             return {}
 
-    def note_id(self, frame) -> bool:
-        """The image id, learnt after the download, into the frame's sidecar."""
-        if getattr(frame, "image_id", None) is None:
-            return False
-        path = self.sidecar(frame)
-        record = self.read_record(frame)
-        if not record and not self.path(frame).is_file():
-            return False
-        if record.get("image_id") == frame.image_id:
-            return True
-        record.update(image_id=frame.image_id)
-        return keep(_write_whole, path, _json_bytes(record))
-
     # ------------------------------------------------------------ size, trimming
-
-    def files(self) -> List[Path]:
-        """The frames here, oldest use first."""
-        return [path for _, path in _by_age(self.root.rglob("*.png"))]
 
     def size(self) -> Tuple[int, int]:
         """``(bytes, frames)`` on disk, sidecars counted in the bytes."""
@@ -280,22 +263,6 @@ class FrameCache:
         self._trimmer = threading.Thread(target=run, name="helioviewer-cache-trim", daemon=True)
         self._trimmer.start()
         return self._trimmer
-
-    def clear(self) -> int:
-        """Every frame and sidecar gone; how many files went."""
-        gone = 0
-        if not self.root.exists():
-            return 0
-        for path in sorted(self.root.rglob("*"), key=lambda p: len(p.parts), reverse=True):
-            try:
-                if path.is_file():
-                    path.unlink()
-                    gone += 1
-                elif path.is_dir():
-                    path.rmdir()
-            except OSError as e:
-                logger.info("Could not remove %s: %s", path, e)
-        return gone
 
 
 def _json_bytes(record: dict) -> bytes:
