@@ -1,8 +1,7 @@
 """
-The pieces of a settings dialog's flat form, as the batch windows and the
-inspector have them: blocks of rows under a kicker, each row named in the
-Hint role, values as a name over a monospace number, and how a number is
-written.
+The pieces of a small window's flat form: blocks of rows under a heading, each
+row after its name, and the fields that several of them have (a colour, a line,
+a box of pixels); and how a number is written.
 """
 
 import math
@@ -11,7 +10,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPalette, QPixmap
 from PyQt5.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QSpinBox, QVBoxLayout
 
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, themed
 from ..ui.widgets import DecimalSpinBox, kicker
 
 
@@ -26,12 +25,14 @@ def field_label(text):
 
 
 def form_block(layout, title=None, pairs=1, longest=""):
-    """A block added to ``layout``: ``title`` as a kicker over a grid of
+    """A block added to ``layout``: ``title`` as a heading over a grid of
     rows with ``pairs`` of (name, field) side by side. ``longest`` is the
     longest name in the blocks of a window, so that their fields line up.
     Returns the grid."""
     block = QVBoxLayout()
     block.setSpacing(SPACE_S)
+    if title and layout.count():  # (a heading is nearer to its rows than to those before it)
+        block.setContentsMargins(0, max(SPACE_XL - layout.spacing(), 0), 0, 0)
     if title:
         block.addWidget(kicker(title))
     grid = QGridLayout()
