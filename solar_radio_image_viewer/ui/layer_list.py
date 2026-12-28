@@ -428,7 +428,7 @@ class LayersBlock(QWidget):
         self.floor_row = field_row("Colour from", _line(self.floor, of_it))
         self.levels = LevelChips(self._written, self._level_of)
         self.levels.changed.connect(self._take_levels)
-        self.levels_row = field_row("", self.levels)
+        self.levels_row = field_row("Lines at, %", self.levels)
         self.levels_name = self.levels_row.findChild(QLabel)
         for row in (self.meaning, self.ways, self.scale_row, self.floor_row, self.levels_row):
             section.body.addWidget(row)
