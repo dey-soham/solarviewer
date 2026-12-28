@@ -117,7 +117,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         return times and (model.several_frequencies or bool(self.channels_there)) or model.beside is not None
 
     def how_to(self):
-        return "Click to go to the image of that time and frequency, drag over a part to see only that time, double-click to see all"
+        return "Click to go to an image, drag over a part to see only that time, double-click to see all"
 
     # ------------------------------------------------------- what is chosen
     @property
