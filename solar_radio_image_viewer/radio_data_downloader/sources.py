@@ -41,6 +41,15 @@ def _hours_text(hours):
     return f"{first:02d}–{last:02d} UTC"
 
 
+def _day_text(hours, span):
+    """The hours of an observing day, which goes by one date also where it began
+    the day before or ends the day after (see RSTN_SITES)."""
+    first, last = hours[0], hours[1] or 24
+    if span[0] < 0:
+        return f"{first:02d} UTC the day before to {last:02d} UTC"
+    return f"{first:02d} to {last:02d} UTC" if first < last else f"{first:02d} UTC to {last:02d} UTC the day after"
+
+
 def _years_text(first, last=None):
     return f"{first}–{last}" if last else f"since {first}"
 
@@ -195,7 +204,8 @@ class Rstn(Source):
         return super().processed(on and not options.isdisjoint(("flag_channels", "flag_calibration")), options)
 
     def day_note(self, station):
-        return f"its observing day, about {_hours_text(rdd.RSTN_SITES[station]['hours'])}"
+        site = rdd.RSTN_SITES[station]
+        return _day_text(site["hours"], site["span"])
 
     def day_window(self, station, day):
         before, after = rdd.RSTN_SITES[station]["span"]
@@ -362,7 +372,7 @@ class OvroLwa(Source):
         return f"{self.band} every 0.26 s · since {lwa.LWA_FIRST.year}, daily about {_hours_text(lwa.LWA_HOURS)}"
 
     def day_note(self, choice):
-        return f"its observing day, about {_hours_text(lwa.LWA_HOURS)} (about 1 GB)"
+        return _day_text(lwa.LWA_HOURS, lwa.LWA_SPAN)
 
     def day_window(self, choice, day):
         before, after = lwa.LWA_SPAN

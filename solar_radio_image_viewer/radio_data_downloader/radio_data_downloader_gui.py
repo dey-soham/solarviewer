@@ -849,7 +849,7 @@ class RadioSide(DownloadSide):
         self.folder_field.show_folder(self.base_dir, self.output_dir()[len(self.base_dir):])
         source, on = self.source(), self.process_switch.isChecked()
         last = self._last_day is not None and self.day() == self._last_day
-        self.mode_note.setText("The last day that is published" if last else first_up(source.day_note(self.choice())))
+        self.mode_note.setText("The last day that is published" if last else source.day_note(self.choice()))
         switch = source.switch
         count = {key for key in source.options if on or switch is None or key not in switch.governs}
         self.processing.set_aside(source.processed(on, {key for key in count if self.option_boxes[key].isChecked()}))
