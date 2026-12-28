@@ -63,12 +63,12 @@ from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.status_line import StatusLine
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager, themed
 from ..ui.styles import palette_for as get_palette
-from ..ui.widgets import DecimalSpinBox, segmented
+from ..ui.widgets import segmented
 from ..ui.work_window import ViewWindow
 from ..utils.saved_settings import saved
 from .image_position import ImagePositionMixin
 from .spectra_colours import SpectraColoursMixin
-from .spectra_common import _channel_medians, clock, listed, rebin, set_usable, utc
+from .spectra_common import ShortSpinBox, _channel_medians, clock, listed, rebin, set_usable, utc
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
 from .spectra_measured import SpectraMeasuredMixin
@@ -575,12 +575,12 @@ class MainWindow(
         pagesLayout = QHBoxLayout(self.pagesWidget)
         pagesLayout.setContentsMargins(0, 0, 0, 0)
         pagesLayout.setSpacing(SPACE_S)
-        self.navDurationSpin = DecimalSpinBox()
+        self.navDurationSpin = ShortSpinBox()
         self.navDurationSpin.setRange(1.0, 1440.0)
         self.navDurationSpin.setDecimals(1)
         self.navDurationSpin.setValue(15.0)
         self.navDurationSpin.setSuffix(" min")
-        self.navDurationSpin.setButtonSymbols(DecimalSpinBox.NoButtons)
+        self.navDurationSpin.setButtonSymbols(ShortSpinBox.NoButtons)
         self.navDurationSpin.setFixedWidth(80)
         self.navDurationSpin.setToolTip("How much time a page holds")
         self.navDurationSpin.valueChanged.connect(self.onNavDurationChanged)
