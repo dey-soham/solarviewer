@@ -16,6 +16,7 @@ itself) and, if it should be applied automatically on load, a rule in
 """
 
 import logging
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Dict, Optional, Tuple, Union
@@ -25,6 +26,8 @@ import numpy as np
 
 from ..dialogs.form import readable_number
 from ..processing.colormaps import ensure_solar_colormaps
+from ..processing.fits_io import is_fits
+from ..processing.image_meta import fits_header
 from ..processing.instruments import WAVELENGTHS, colormap_of, detect_instrument
 from ..processing.ranges import display_range, range_found  # noqa: F401
 from ..ui.busy import busy
@@ -379,15 +382,22 @@ class PresetsMixin:
         """Apply the preset matching the loaded image (in the range
         ``vrange`` if given, or by the rule the user chose). Returns True if
         one did."""
-        match = detect_instrument(
-            getattr(self, "current_header", {}) or {}, self.source_path()
-        )
+        match = self._instrument()
         if match is None:
             return False
         preset = get_preset(*match)
         with busy(f"Applying the look of {preset.label}…", self):
             self._apply_preset(replace(preset, range=self.range_chosen or preset.range), vrange)
         return True
+
+    def _instrument(self):
+        """What detect_instrument tells of the image. The header of its file says more
+        of that than one of a converted copy does."""
+        path, header = self.source_path(), getattr(self, "current_header", None)
+        if path != self.imagename and is_fits(path):
+            with suppress(OSError):  # (the file may be gone since)
+                header = fits_header(path)
+        return detect_instrument(header or {}, path)
 
     # ------------------------------------------------------------- reset
     def _presets_automatic(self):
@@ -400,7 +410,7 @@ class PresetsMixin:
         opening."""
         if self.difference_of() is not None or not self._presets_automatic():
             return None
-        match = detect_instrument(getattr(self, "current_header", {}) or {}, self.source_path())
+        match = self._instrument()
         return None if match is None else get_preset(*match)
 
     def usual_display(self):
