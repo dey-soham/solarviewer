@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """
-Radio Data Downloader GUI: the window that downloads solar radio dynamic
-spectra (RSTN spectrographs, e-CALLISTO stations, OVRO-LWA and the radio
-receivers of Wind, STEREO, Parker Solar Probe and Solar Orbiter) and writes
-them as FITS files for the Dynamic Spectrum Viewer.
+The side of "Get data" with the dynamic radio spectra: of the RSTN spectrographs,
+the e-CALLISTO stations, OVRO-LWA and the radio receivers of Wind, STEREO, Parker
+Solar Probe and Solar Orbiter, written as FITS files for the dynamic spectrum
+viewer (the window, and what this side shares with the images of the Sun, is
+ui.download_window).
 
-It has the solar downloader's shape: the form on the left (source, time
-range, folder, processing), on the right what the download will give,
-checked with the archive as the form changes, with the bursts reported on
-the day; during a download the right column shows progress and a log
-(ui.download_window has what the two windows share).
+The form says from where, from when and where to; beside it stands what that will
+get, checked with the archive as the form changes, with the bursts reported on the
+day; during a download progress and a log take its place.
 
-What differs from one source to the next is in sources.py: the window asks
-the chosen source.
+What differs from one source to the next is in sources.py: this module asks the
+chosen source.
 """
 
 import logging
@@ -23,16 +22,19 @@ from collections import Counter
 from datetime import datetime, timedelta
 
 try:
-    from PyQt5.QtCore import QObject, Qt, QThread, pyqtSignal
+    from PyQt5.QtCore import QRectF, QSize, Qt, QThread, pyqtSignal
+    from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen
     from PyQt5.QtWidgets import (
+        QAbstractItemView,
         QCheckBox,
-        QGridLayout,
         QHBoxLayout,
-        QLabel,
-        QLineEdit,
-        QScrollArea,
+        QListWidget,
+        QListWidgetItem,
+        QPushButton,
         QSizePolicy,
         QStackedWidget,
+        QStyle,
+        QStyledItemDelegate,
         QVBoxLayout,
         QWidget,
     )
@@ -45,43 +47,54 @@ from . import radio_data_downloader as rdd
 from . import sources
 from ..noaa_events import noaa_events as _noaa_events  # noqa: F401 (loaded here: its package imports Qt, never from a worker thread)
 from ..ui.activity import Spinner
-from ..ui.date_picker import attach_date_picker
-from ..ui.download_parts import (
-    SteadyCombo,
-    _duration_text,
-    _escape,
-    _label,
-    _muted,
-    _segments,
-    _short_home,
-    _size_text,
-    _switch,
-    ask_in_background,
-)
+from ..ui.controls import Switch
+from ..ui.download_parts import LinkText, SteadyCombo, _escape, _label, _muted, _size_text, ask_in_background
 from ..ui.download_window import (
+    AROUND,
     CANCELLED,
+    DAY_FORMAT,
+    DAY_HINT,
     IN_FUTURE,
-    DownloadWindow,
-    LinkText,
+    SPECTRA,
+    DownloadSide,
     facts,
+    first_up,
+    how_long,
     link,
     plural,
     read_time,
-    show_downloader,
+    shortened,
+    show_get_data,
     window_text,
 )
-from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, set_tone, text_font, theme_manager
-from ..ui.widgets import kicker, kicker_row, rule
+from ..ui.styles import (
+    FONT_BODY,
+    FONT_CAPTION,
+    RADIUS,
+    SPACE_L,
+    SPACE_M,
+    SPACE_S,
+    SPACE_XXL,
+    set_tone,
+    text_font,
+    theme_manager,
+)
+from ..ui.widgets import kicker, segmented
 from ..utils.network import plain_reason
 
 logger = logging.getLogger(__name__)
 
-DAY_FORMAT = "%Y-%m-%d"
-DAY_HINT = "YYYY-MM-DD"
+AROUND_IMAGE, DAY, RANGE = 0, 1, 2  # the choices of "When"
+WHENS = ("image", "day", "range")  # as the settings have them
 BURST_MARGIN = timedelta(minutes=5)  # around a burst picked from the list
 THROUGHPUT_MB_S = 2.0  # assumed, for the time estimate
 SETTINGS_GROUP = "RadioDownloader"
 
+BURSTS_ARE = {  # in a few words, beside each burst
+    "I": "noise storm", "II": "a shock wave, slow drift", "III": "beams of electrons, fast drift",
+    "IV": "broad continuum after a flare", "V": "continuum after type III", "VI": "a series of type III",
+    "VII": "a series of types III and V", "CTM": "continuum",
+}
 BURST_TYPES = {
     "I": "Type I: short narrow-band bursts (noise storm)",
     "II": "Type II: slow drift, a shock wave (often with a CME)",
@@ -95,11 +108,11 @@ BURST_TYPES = {
 
 # sources.OPTIONS: the text of each, its tooltip, and whether it is on at first
 OPTION_TEXTS = {
-    "flag_channels": ("Flag bad channels", "Blank the frequency channels known to carry interference, then fill them in from those beside them", True),
-    "flag_calibration": ("Flag calibration periods", "Blank the spectra of the daily calibrations", True),
+    "flag_channels": ("Fill in bad channels", "The frequency channels known to carry interference are filled in from those beside them", True),
+    "flag_calibration": ("Leave out the calibrations", "Blank the spectra of the daily calibrations", True),
     "divide_median": ("Divide by each channel's median", "Relative intensity: flattens the receiver's frequency response", False),
     "subtract_background": ("Subtract each channel's median", "Remove the constant background of each channel (the horizontal stripes)", False),
-    "keep_raw": ("Keep downloaded files", "Leave the archive's files next to the spectra", False),
+    "keep_raw": ("Keep the files as downloaded, too", "Leave the archive's files next to the spectra", False),
 }
 
 
@@ -159,36 +172,138 @@ def bursts_question(days):
     return ask
 
 
-def spectrum_viewer(widget):
-    """The SolarViewer window that shows a spectrum file in the Dynamic
-    Spectrum Viewer for ``widget``: the main window itself, or the one a
-    window opened from it (Solar Activity) belongs to. None without one: the
-    downloader, or Solar Activity, run on its own.
+# ------------------------------------------------------------ the bursts of a day
+class BurstList(QListWidget):
+    """The bursts that were reported, one in a row that is pressed to have its
+    time: ``chosen`` sends it. (Painted: a day can have hundreds.)"""
 
-    Solar Activity has an ``open_spectrum`` too, which enlarges one of its
-    own plots; the main window is the one that also opens files."""
-    while widget is not None:
-        if hasattr(widget, "open_spectrum") and hasattr(widget, "open_path"):
-            return widget
-        widget = widget.parent() if isinstance(widget, QObject) else None
-    return None
+    chosen = pyqtSignal(dict)
+    ROW, GAP = 28, 4  # px
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("NavList")
+        self.setAccessibleName("Bursts: press one to have its time")
+        self.setItemDelegate(_BurstRow(self))
+        self.setMouseTracking(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.setSelectionMode(QAbstractItemView.NoSelection)
+        self.setUniformItemSizes(True)
+        self.setMinimumHeight(3 * (self.ROW + self.GAP))
+        self.viewport().setCursor(Qt.PointingHandCursor)
+        self.itemClicked.connect(self._press)
+        self.of_now = None  # the (start, end) that is asked for: that burst's row is tinted
+        self._shown = None
+
+    def show_bursts(self, bursts, station, of_now):
+        """``bursts`` in rows; of those of a network, whether ``station`` saw
+        them."""
+        self.of_now = of_now
+        what = [id(burst) for burst in bursts], station
+        if what != self._shown:
+            self._shown = what
+            self.clear()
+            days = {burst["start"].date() for burst in bursts}
+            for burst in bursts:
+                item = QListWidgetItem()
+                item.setData(Qt.UserRole, (burst, _span_text(burst, len(days) > 1), *_seen_by(burst, station)))
+                item.setToolTip(BURST_TYPES.get(burst["type"], "") + "\nPress it for the spectrum of its time, 5 min more on both sides")
+                item.setData(Qt.AccessibleTextRole, f"{_span_text(burst, True)}, type {burst['type']}")
+                self.addItem(item)
+        self.viewport().update()
+
+    def _press(self, item):
+        self.chosen.emit(item.data(Qt.UserRole)[0])
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space) and self.currentItem() is not None:
+            self._press(self.currentItem())
+        else:
+            super().keyPressEvent(event)
 
 
-# ------------------------------------------------------------------ window
-class RadioDataDownloaderGUI(DownloadWindow):
-    """The Radio Data Downloader window."""
+class _BurstRow(QStyledItemDelegate):
+    def sizeHint(self, _option, _index):
+        return QSize(100, BurstList.ROW + BurstList.GAP)
+
+    def paint(self, painter, option, index):
+        burst, span, seen, own = index.data(Qt.UserRole)
+        palette = theme_manager.palette
+        view = self.parent()
+        row = QRectF(option.rect).adjusted(0, 0, -1, -BurstList.GAP)
+        over = bool(option.state & QStyle.State_MouseOver)
+        now = burst_window(burst) == view.of_now
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(palette["accent_soft" if now else "fill_hover" if over else "fill"]))
+        painter.drawRoundedRect(row, RADIUS, RADIUS)
+        if view.hasFocus() and view.currentRow() == index.row():
+            painter.setPen(QPen(QColor(palette["accent_text"]), 1))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRoundedRect(row.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
+        inside = row.adjusted(SPACE_M, 0, -SPACE_M, 0)
+        small, body = text_font(FONT_CAPTION), text_font(FONT_BODY)
+        painter.setFont(small)
+        painter.setPen(QColor(palette["text" if own else "text_3"]))
+        painter.drawText(inside, Qt.AlignRight | Qt.AlignVCenter, seen)
+        room = inside.width() - QFontMetricsF(small).horizontalAdvance(seen) - SPACE_M
+        x = inside.left()
+        metrics = QFontMetricsF(body)
+        kind = burst["type"] if burst["type"] == "CTM" else f"Type {burst['type']}"
+        for text, wide, font, colour in (
+            (span, metrics.horizontalAdvance("00:00–00:00" if len(span) <= 11 else "00-00 00:00–00:00") + SPACE_L, body, "text"),
+            (kind, metrics.horizontalAdvance("Type VIII") + SPACE_M, body, "text"),
+            (BURSTS_ARE.get(burst["type"], ""), room, small, "text_2"),
+        ):
+            left = inside.left() + room - x
+            if left < SPACE_XXL:
+                break
+            painter.setFont(font)
+            painter.setPen(QColor(palette[colour]))
+            place = QRectF(x, inside.top(), min(wide, left), inside.height())
+            painter.drawText(place, Qt.AlignLeft | Qt.AlignVCenter,
+                             QFontMetricsF(font).elidedText(text, Qt.ElideRight, place.width()))
+            x += wide
+        painter.restore()
+
+
+def burst_window(burst):
+    """(start, end) that shows a burst, with a margin."""
+    return ((burst["start"] - BURST_MARGIN).replace(second=0),
+            (burst["end"] + timedelta(minutes=1) + BURST_MARGIN).replace(second=0))
+
+
+def _span_text(burst, with_day):
+    span = f"{burst['start']:%H:%M}" + (f"–{burst['end']:%H:%M}" if burst["end"] > burst["start"] else "")
+    return f"{burst['start']:%m-%d} {span}" if with_day else span
+
+
+def _seen_by(burst, station):
+    """(who saw a burst, whether ``station`` is one of them)."""
+    seen = burst["stations"]
+    own = any(name.upper() == station.upper() for name in seen)
+    if burst["source"] == "NOAA":
+        return seen[0], own
+    if own:
+        return station + (f" and {len(seen) - 1} more" if len(seen) > 1 else ""), True
+    return plural(len(seen), ("station", "stations")), False
+
+
+# ------------------------------------------------------------------- the side
+class RadioSide(DownloadSide):
+    """Dynamic radio spectra from the ground and from space."""
 
     SETTINGS_GROUP = SETTINGS_GROUP
-    OPENS_IN = "the dynamic spectrum viewer"
     OPEN_TEXT = "Open spectrum"
     OPEN_TIP = "Show the first spectrum in the dynamic spectrum viewer"
     RESULTS = ("spectrum", "spectra")
-    TILES = ("Fetched", "Converted")
-    SUMMARY_ROWS = ("Station", "Time range", "Observes", "Output")
+    DETAILS = ("Taken", "Receivers", "Files")
     ONE_PER_TIME = False  # (two receivers start together)
 
-    def __init__(self, parent=None, initial_datetime=None):
-        super().__init__("Download radio spectra", spectrum_viewer(parent), initial_datetime)
+    def __init__(self, viewer=None, image=None):
+        super().__init__(viewer, image)
         self._bursts = {}  # day tuple -> bursts
         self._bursts_failed = set()  # day tuples no list answered for
         self._burst_worker = None
@@ -197,182 +312,119 @@ class RadioDataDownloaderGUI(DownloadWindow):
         self._burst_stations = []  # or one of these (a burst picked from the list saw them)
         self._switched = {}  # the setting of a source's switch -> as last turned here
         self._begin()
-        self._assemble()
+        self._build_form()
         self.choose_source(self._setting("network", sources.DEFAULT))
         self.on_source_changed()
         self._ready()
 
     # ------------------------------------------------------------ the form
     def _build_form(self):
-        self.form = QWidget()
-        layout = QVBoxLayout(self.form)
-        layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
-        layout.setSpacing(SPACE_L)
-
-        # Source: where the spectrum comes from, and its station or receiver
-        block = QVBoxLayout()
-        block.setSpacing(SPACE_S)
-        block.addWidget(kicker("Source"))
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_S)
         self.source_combo = SteadyCombo("Source")
-        self.source_combo.setToolTip("The instrument or network the spectrum comes from")
         group = None
         for source in sources.SOURCES.values():
-            if source.group != group:  # a heading, not to be chosen
+            if source.group != group:
                 group = source.group
-                self.source_combo.addItem(group)
-                heading = self.source_combo.model().item(self.source_combo.count() - 1)
-                heading.setFlags(Qt.NoItemFlags)
-                heading.setFont(text_font(FONT_CAPTION, "medium"))
-            self.source_combo.addItem(source.name, source.key)
-            self.source_combo.setItemData(self.source_combo.count() - 1, source.tip, Qt.ToolTipRole)
+                self.source_combo.add_heading(group)
+            self.source_combo.add(source.name, source.key, f"{source.band} · {source.about}", source.tip)
         self.source_combo.setMaxVisibleItems(self.source_combo.count())
         self.source_combo.currentIndexChanged.connect(self.on_source_changed)
-        row.addWidget(self.source_combo, 3)
+        # (what there is to know of a source stands under its station, or under the
+        # source itself where there is nothing else to choose)
+        self.source_note, self.station_note = self._note_of_two_lines(), self._note_of_two_lines()
+        self.add_row("Source", self.source_combo, note=self.source_note)
+
         self.station_pages = QStackedWidget()
         self.station_pages.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.choice_combos = {}
         for source in sources.SOURCES.values():
             combo = SteadyCombo(source.picks)
             combo.setMaxVisibleItems(20)
-            for text, value, tip in source.choices():
-                combo.addItem(text, value)
-                if tip:
-                    combo.setItemData(combo.count() - 1, tip, Qt.ToolTipRole)
+            for choice in source.choices():
+                combo.add(*choice)
             if source.listed:
                 combo.addItem("Asking the archive…", "")
                 combo.setToolTip(f"The {source.picks.lower()}s with files in this time range, as the archive lists them")
             else:
-                combo.setCurrentIndex(max(combo.findData(self._setting(source.setting, "")), 0))
-                combo.setToolTip(f"The {source.picks.lower()} the spectrum is from")
+                combo.setCurrentIndex(max(combo.findData(self._setting(source.setting, "") or self._at_work_now(source)), 0))
             combo.currentIndexChanged.connect(self.on_station_changed)
             self.choice_combos[source.key] = combo
             self.station_pages.addWidget(combo)
-        row.addWidget(self.station_pages, 4)
-        block.addLayout(row)
-        self.station_note = _label("", "Meta")
-        self.station_note.setWordWrap(True)
-        block.addWidget(self.station_note)
-        layout.addLayout(block)
+        self.station_label = self.add_row("Station", self.station_pages, note=self.station_note)
 
-        # Time range
-        block = QVBoxLayout()
-        block.setSpacing(SPACE_S)
-        head, _ = kicker_row("Time range", "UTC")
-        block.addWidget(head)
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_S)
-        self.mode_group, self.mode_buttons = _segments(["Whole day", "Time range"])
-        for button, tip in zip(self.mode_buttons, ("One spectrum of the whole day", "The part between two times")):
+        self.when = segmented(["Around my image", "Whole day", "Range"], stretch=True)
+        self.mode_buttons = self.when.findChildren(QPushButton)
+        for button, tip in zip(self.mode_buttons, (
+                "Half an hour on both sides of the time of your image", "One spectrum of the whole day", "The part between two times")):
             button.setToolTip(tip)
-            button.clicked.connect(lambda _=False, b=button: self._pick(self.mode_buttons, b, self.on_mode_changed))
-        row.addWidget(self.mode_group)
-        self.mode_note = _label("", "Meta")
+        self.add_row("When, UTC", self.when, wide=True)
+        self.around_text = _label()
+        self.around_label = self.add_row("Time", self.around_text)
+        self.day_edit = self.time_field("Day", self._day_edited, fmt=DAY_FORMAT)
+        self.mode_note = _label(role="Hint")
         self.mode_note.setWordWrap(True)
-        row.addWidget(self.mode_note, 1)
-        row.addStretch()
-        block.addLayout(row)
-        if self.initial_datetime is not None:  # around the image's time
-            moment = self.initial_datetime.replace(microsecond=0)
-            start, end = moment - timedelta(minutes=30), moment + timedelta(minutes=30)
-            day = moment.date()
-        else:
-            day = (datetime.utcnow() - timedelta(days=1)).date()
-            start = datetime.combine(day, datetime.min.time()).replace(hour=12)
-            end = start + timedelta(hours=1)
-        self.time_pages = QStackedWidget()
-        self.time_pages.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        day_page = QWidget()
-        grid = QGridLayout(day_page)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(SPACE_S)
-        grid.setVerticalSpacing(SPACE_XS)
-        grid.addWidget(_label("Day", "Meta"), 0, 0)
-        self.day_edit = QLineEdit(day.strftime(DAY_FORMAT))
-        self.day_edit.setPlaceholderText(DAY_HINT)
-        self.day_edit.setToolTip(f"UTC, as {DAY_HINT} (Alt+Down: calendar)")
-        self.day_edit.setAccessibleName("Day, UTC")
-        self.day_edit.textEdited.connect(self.update_summary)
-        attach_date_picker(self.day_edit, self.update_summary, fmt=DAY_FORMAT)
-        grid.addWidget(self.day_edit, 1, 0)
-        grid.addWidget(QWidget(), 1, 1)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
-        self.time_pages.addWidget(day_page)
-        range_page = QWidget()
-        range_page.setLayout(self._time_fields(start, end))
-        self.time_pages.addWidget(range_page)
-        block.addWidget(self.time_pages)
-        layout.addLayout(block)
-        self._pick(self.mode_buttons, self.mode_buttons[0 if self.initial_datetime is None else 1])
-        self.time_pages.setCurrentIndex(0 if self.whole_day() else 1)
+        self.day_label = self.add_row("Day", self.day_edit, note=self.mode_note)
+        self._range_fields()
+        self.range_note = LinkText("Hint")
+        self.range_note.linkActivated.connect(self._summary_link)
+        self.start_label = self.add_row("From", self.start_edit)
+        self.end_label = self.add_row("To", self.end_edit, note=self.range_note)
+        yesterday = datetime.combine(datetime.utcnow().date() - timedelta(days=1), datetime.min.time())
+        self._show_time(self.day_edit, yesterday, DAY_FORMAT)
+        self._show_times(yesterday + timedelta(hours=12), yesterday + timedelta(hours=13))
+        self.when.choose(DAY if self.image is None else self._when_for_image())
+        self.when.chosen.connect(self._when_picked)
+        self._take_image_time()
+        self.add_folder()
 
-        # Save to
-        block = QVBoxLayout()
-        block.setSpacing(SPACE_S)
-        block.addWidget(kicker("Save to"))
-        block.addLayout(self._folder_row())
-        layout.addLayout(block)
-
-        # Processing
-        self.processing_block = QWidget()
-        block = QVBoxLayout(self.processing_block)
-        block.setContentsMargins(0, 0, 0, 0)
-        block.setSpacing(SPACE_S)
-        self.processing_kicker = kicker("Processing")
-        block.addWidget(self.processing_kicker)
-        self.process_switch = _switch(True)
+        self.processing = self.add_block("Processing", "processing")
+        self.process_switch = Switch("")
         self.process_switch.toggled.connect(self.on_processing_changed)
-        block.addWidget(self._processing_card(self.process_switch))
+        self.processing.body.addWidget(self.process_switch)
+        self.processing_desc = _label(role="Hint")
+        self.processing_desc.setWordWrap(True)
+        self.processing.body.addWidget(self.processing_desc)
         self.option_boxes = {}
         for key, (text, tip, default) in OPTION_TEXTS.items():
-            box = self.option_boxes[key] = QCheckBox(text, self.options_row)  # (its place for the Tab key)
-            box.setObjectName("SmallCheck")
+            box = self.option_boxes[key] = QCheckBox(text)
             box.setToolTip(tip)
             box.setChecked(self._setting(key, default))
             box.toggled.connect(self.update_summary)
+            self.processing.body.addWidget(box)
         self.keep_raw_box = self.option_boxes["keep_raw"]
-        layout.addWidget(self.processing_block)
-        layout.addStretch(1)  # (all the room left over: the blocks keep their spacing whatever a source shows)
-        return self.form
 
-    # ------------------------------------------------------ the side column
-    def _build_summary(self):
-        page, layout = self._summary_head()
-        layout.addWidget(self._timeline_box())
-        self.timeline_name.setText("Timeline · one tick per 15 min file")
-        layout.addWidget(rule())
-        self.bursts_head = _label("", "Meta")
-        self.bursts_head.setTextFormat(Qt.RichText)
-        self.bursts_head.setWordWrap(True)
+    def _at_work_now(self, source):
+        """The choice of ``source`` that looks at the Sun at the time of the
+        image, None where that makes no difference or there is no image."""
+        if self.image is None:
+            return None
+        return next(iter(source.at_work(self.image.time - AROUND, self.image.time + AROUND)), None)
+
+    def _build_more(self, column):
+        """The bursts that were reported on the day."""
+        self.bursts = QWidget()
+        inside = QVBoxLayout(self.bursts)
+        inside.setContentsMargins(0, 0, 0, 0)
+        inside.setSpacing(SPACE_S)
         row = QHBoxLayout()
         row.setSpacing(SPACE_S)
-        row.addWidget(self.bursts_head, 1)
+        self.bursts_head = kicker("")
         self.bursts_spinner = Spinner(12)
-        self.bursts_spinner.setToolTip("Asking the burst lists")
+        self.bursts_spinner.setToolTip("Asking the lists of bursts")
+        self.bursts_by = _label(role="Caption")
+        row.addWidget(self.bursts_head)
         row.addWidget(self.bursts_spinner, 0, Qt.AlignVCenter)
-        self.bursts_label = QLabel()
-        self.bursts_label.setTextFormat(Qt.RichText)
-        self.bursts_label.setWordWrap(True)
-        self.bursts_label.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        self.bursts_label.linkActivated.connect(self.use_burst)
-        self.bursts_label.linkHovered.connect(self._about_burst)
-        scroll = QScrollArea()  # (a day can have hundreds)
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setWidget(self.bursts_label)
-        scroll.setMinimumHeight(4 * self.bursts_label.fontMetrics().lineSpacing())
-        scroll.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Ignored)
-        bursts = QVBoxLayout()
-        bursts.setSpacing(SPACE_XS)
-        bursts.addLayout(row)
-        bursts.addWidget(scroll, 1)
-        layout.addLayout(bursts, 1)
-        self.note_label = LinkText("Meta")
-        self.note_label.linkActivated.connect(self._summary_link)
-        layout.addWidget(self.note_label)
-        return page
+        row.addStretch(1)
+        row.addWidget(self.bursts_by)
+        inside.addLayout(row)
+        self.bursts_label = LinkText("Hint")
+        self.bursts_label.linkActivated.connect(self._summary_link)
+        inside.addWidget(self.bursts_label)
+        self.burst_list = BurstList()
+        self.burst_list.chosen.connect(self.use_burst)
+        inside.addWidget(self.burst_list, 1)
+        inside.addStretch(0)
+        column.addWidget(self.bursts, 1)
+        column.addStretch(0)
 
     # ------------------------------------------------------------- state
     def source(self):
@@ -393,8 +445,11 @@ class RadioDataDownloaderGUI(DownloadWindow):
     def options(self):
         return {key: box.isChecked() for key, box in self.option_boxes.items()}
 
+    def around_image(self):
+        return self.when.index() == AROUND_IMAGE and self.image is not None
+
     def whole_day(self):
-        return self.mode_buttons[0].isChecked()
+        return self.when.index() == DAY
 
     def day(self):
         moment = read_time(self.day_edit.text(), DAY_FORMAT)
@@ -404,6 +459,8 @@ class RadioDataDownloaderGUI(DownloadWindow):
         """(start, end) of the request, UTC. A whole day is what the source
         makes of it: 00:00 to 24:00, or the hours its observing day's file
         may span."""
+        if self.around_image():
+            return self.image.time - AROUND, self.image.time + AROUND
         if not self.whole_day():
             return self.range_times()
         day = self.day()
@@ -422,78 +479,106 @@ class RadioDataDownloaderGUI(DownloadWindow):
 
     def kept_settings(self):
         values = {"network": self.source().key, **self.options(), **self._switched}
+        if self.image is not None:  # (without one there is less to choose from)
+            values["when"] = WHENS[self.when.index()]
         for source in sources.SOURCES.values():  # what was chosen for each source
             choice = self.choice_combos[source.key].currentData()
             if choice:
                 values[source.setting] = choice
         return values
 
+    # ---------------------------------------------------------- the image's time
+    def _take_image_time(self):
+        there = self.image is not None
+        if there:
+            if "range" not in self._by_hand:
+                self._show_times(self.image.time - AROUND, self.image.time + AROUND)
+            if "day" not in self._by_hand:
+                self._show_time(self.day_edit, self.image.time, DAY_FORMAT)
+        elif self.when.index() == AROUND_IMAGE:
+            self.when.choose(RANGE)
+            self._by_hand.discard("when")
+        self.mode_buttons[AROUND_IMAGE].setVisible(there)
+        self._show_when()
+
+    def go_to(self, moment, until=None):
+        moment = moment.replace(microsecond=0)
+        if until is None and self.image is not None and moment == self.image.time:
+            self._by_hand.clear()
+            self._take_image_time()
+            self.update_summary()
+        elif until is None:
+            self.set_window(moment - AROUND, moment + AROUND)
+        else:
+            self.set_window(moment, until.replace(microsecond=0))
+
+    def _show_when(self):
+        mode = self.when.index()
+        for label, shown in ((self.around_label, mode == AROUND_IMAGE), (self.day_label, mode == DAY),
+                             (self.start_label, mode == RANGE), (self.end_label, mode == RANGE)):
+            self.show_row(label, shown)
+
+    def _day_edited(self, _text):
+        self._by_hand.add("day")
+        self.update_summary()
+
     # ------------------------------------------------------------- events
     def on_source_changed(self, *args):
         source = self.source()
         combo = self.choice_combos[source.key]
         self.station_pages.setCurrentWidget(combo)
-        # (a source with nothing to choose shows no list)
-        self.station_pages.setVisible(source.listed or combo.count() > 1)
+        self.station_label.setText(source.picks)
+        alone = not source.listed and combo.count() < 2  # nothing to choose from
+        self.show_row(self.station_label, not alone)
+        self.source_note.setVisible(alone)
         self._updating = True
         if source.switch is not None:
             kept = self._setting(source.switch.setting, source.switch.default)
             self.process_switch.setChecked(self._switched.get(source.switch.setting, kept))
-            self.process_switch.setAccessibleName(source.switch.title)
-            for widget in (self.process_switch, self.processing_title):
-                widget.setToolTip(f"Off: {source.switch.off[0].lower()}{source.switch.off[1:]}")
+            self.process_switch.setText(source.switch.title)
+            self.process_switch.setToolTip(f"Off: {source.switch.off[0].lower()}{source.switch.off[1:]}")
         # (what the archive lists is filled in when it answers: the one chosen
         # before, in this window or the last time, is wanted again)
         self._wanted_station = (combo.currentData() or self._setting(source.setting, "")) if source.listed else None
         self._burst_stations = []
         self._updating = False
-        # its processing: the switch when it has one, and its options two to a
-        # row (behind "Options" when there is a switch to hang them on)
-        for box in self.option_boxes.values():
-            self.options_grid.removeWidget(box)
-            box.hide()
-        for i, key in enumerate(source.options):
-            self.options_grid.addWidget(self.option_boxes[key], i // 2, i % 2)
-            self.option_boxes[key].show()
-        self.processing_block.setVisible(source.switch is not None or bool(source.options))
-        self.processing_row.setVisible(source.switch is not None)
-        under_title = self.process_switch.sizeHint().width() + SPACE_S if source.switch is not None else 0
-        self.options_grid.setContentsMargins(under_title, 0, 0, 0)
-        self.processing_kicker.setText("Processing" if source.switch is not None else "Files")
-        self._show_options()
+        self.process_switch.setVisible(source.switch is not None)
+        self.processing_desc.setVisible(source.switch is not None)
+        for key, box in self.option_boxes.items():
+            box.setVisible(key in source.options)
+        self.processing.setVisible(source.switch is not None or bool(source.options))
+        self.processing.set_title("Processing" if source.switch is not None else "Files")
         self.on_station_changed()
-
-    def _show_options(self):
-        source = self.source()
-        self.options_row.setVisible(bool(source.options) and (self._options_open or source.switch is None))
-        # (one of the options may add a line to the description above them)
-        self._describe_in(2 if self._options_open and source.switch is not None else 1)
 
     def on_station_changed(self, *args):
         if self._updating:
             return
         source, choice = self.source(), self.choice()
-        self.station_note.setText(facts(source.note(choice)))
-        self.mode_note.setText(source.day_note(choice))
+        for note in (self.source_note, self.station_note):
+            note.setText(facts(source.note(choice)))
+            note.setToolTip(source.details(choice))
+        self.mode_note.setText(first_up(source.day_note(choice)))
         if source.listed and choice:
             self._wanted_station = choice
-        self.mode_note.setVisible(self.whole_day())
         self.update_summary()
 
-    def on_mode_changed(self):
-        whole = self.whole_day()
-        self.time_pages.setCurrentIndex(0 if whole else 1)
-        if whole:  # the day follows the window, and back
+    def _when_for_image(self):
+        when = self._setting("when", "image")
+        return WHENS.index(when) if when in WHENS else RANGE
+
+    def _when_picked(self, mode):
+        self._by_hand.add("when")
+        if mode == DAY:  # the day follows the window, and back
             start, _ = self.range_times()
-            if start is not None:
-                self.day_edit.setText(start.strftime(DAY_FORMAT))
-        else:
+            if start is not None and "range" in self._by_hand:
+                self._show_time(self.day_edit, start, DAY_FORMAT)
+        elif mode == RANGE and "day" in self._by_hand:
             day = self.day()
-            start, end = self.range_times()
+            start, _ = self.range_times()
             if day is not None and start is not None and start.date() != day:
                 start = datetime.combine(day, start.time())
                 self._show_times(start, start + timedelta(seconds=self._window_seconds))
-        self.mode_note.setVisible(whole)
+        self._show_when()
         self.update_summary()
 
     def on_processing_changed(self, on):
@@ -503,48 +588,51 @@ class RadioDataDownloaderGUI(DownloadWindow):
         self.update_summary()
 
     def set_window(self, start, end):
-        self._pick(self.mode_buttons, self.mode_buttons[1])
-        self.time_pages.setCurrentIndex(1)
-        self.mode_note.hide()
+        self._updating = True
+        self.when.choose(RANGE)
+        self._updating = False
         super().set_window(start, end)
 
-    def _burst(self, target):
-        """The burst a link of the list stands for, or None."""
-        bursts = self._bursts.get(self._burst_days) or []
-        return bursts[int(target)] if target.isdigit() and int(target) < len(bursts) else None
-
-    def _about_burst(self, target):
-        """The tooltip of the list: what the burst under the mouse is."""
-        burst = self._burst(target)
-        about = BURST_TYPES.get(burst["type"], "") + "\n" if burst else ""
-        self.bursts_label.setToolTip(about.lstrip() + "Click a time to download around that burst")
-
-    def use_burst(self, target):
-        """A burst in the list was clicked: its time, with a margin, and
-        where the stations are those the archive lists (e-CALLISTO) one
-        that saw it when the chosen one did not."""
-        if target == "ask":
-            self._bursts.pop(self._burst_days, None)
-            self._burst_days = None
-            self._ask_bursts(*self.times())
-            return
-        burst = self._burst(target)
-        if burst is None:
-            return
-        start = (burst["start"] - BURST_MARGIN).replace(second=0)
-        end = (burst["end"] + timedelta(minutes=1) + BURST_MARGIN).replace(second=0)
-        source = self.source()
+    def use_burst(self, burst):
+        """A burst in the list was pressed: its time, with a margin, and
+        where the source is the network that reported it a station that saw it,
+        when the chosen one did not."""
+        source, current = self.source(), self.choice()
         if source.listed:
             seen = [s.upper() for s in burst["stations"]]
-            current = self.choice()
             if not current or current == source.every or current.upper() not in seen:
                 self._wanted_station = burst["stations"][0] if burst["stations"] else None
                 self._burst_stations = list(burst["stations"])
-        self.set_window(start, end)
+        elif burst["source"] == "NOAA" and current not in burst["stations"]:
+            self._updating = True
+            self._choose_station(burst["stations"][0])
+            self._updating = False
+            self.on_station_changed()
+        self.set_window(*burst_window(burst))
+
+    def _choose_station(self, name):
+        combo = self.choice_combos[self.source().key]
+        combo.setCurrentIndex(combo.findData(name))
 
     def _summary_link(self, target):
         if target == "day":
-            self._pick(self.mode_buttons, self.mode_buttons[0], self.on_mode_changed)
+            start, _end = self.times()
+            if start is not None:
+                self._by_hand.add("day")
+                self._show_time(self.day_edit, start, DAY_FORMAT)
+            self.when.choose(DAY)
+        elif target == "back":
+            self._by_hand.discard("range")
+            self.when.choose(AROUND_IMAGE)
+            self._take_image_time()
+        elif target == "flare":
+            self.window().open_solar_activity()
+        elif target == "bursts":
+            self._bursts.pop(self._burst_days, None)  # (one of the lists may have answered)
+            self._burst_days = None
+            self._ask_bursts(*self.times())
+        elif target.startswith("station:"):
+            self._choose_station(target.partition(":")[2])
         else:
             super()._summary_link(target)
 
@@ -572,21 +660,27 @@ class RadioDataDownloaderGUI(DownloadWindow):
         self._count_worker = None
         source = sources.SOURCES[key[0]]
         if isinstance(answer, Exception):
-            self._failed = (key, str(answer))
+            why = str(answer)
+            self._not_answered(key, f"{source.name}: the archive could not be reached" + (f" ({why})" if why else ""))
             combo = self.choice_combos[key[0]]
             if source.listed and not combo.currentData():
-                combo.setItemText(combo.currentIndex(), "The archive could not be reached")
+                combo.setItemText(combo.currentIndex(), "Not known")
         else:
             self._found = (key, answer)
             if source.listed:
                 self._fill_stations(answer)
         self.update_summary()
+        self._go_on_if_known()
 
     def _stop_count(self):
         super()._stop_count()
         if self._count_worker is not None:
             self._count_worker.stopped = True
             self._count_worker = None
+
+    def _waits(self):
+        """A failed question is asked again first."""
+        return f"Asking the archive of {self.source().name}" if self._failed is not None else ""
 
     def _fill_stations(self, answer):
         """What the archive lists for the window (e-CALLISTO's stations with
@@ -598,10 +692,8 @@ class RadioDataDownloaderGUI(DownloadWindow):
         wanted += [s.upper() for s in self._burst_stations]
         self._updating = True
         combo.clear()
-        for text, value, tip in items:
-            combo.addItem(text, value)
-            if tip:
-                combo.setItemData(combo.count() - 1, tip, Qt.ToolTipRole)
+        for choice in items:
+            combo.add(*choice)
         index = -1
         for name in wanted:
             index = next((i for i in range(combo.count()) if str(combo.itemData(i)).upper() == name), -1)
@@ -647,63 +739,45 @@ class RadioDataDownloaderGUI(DownloadWindow):
     def _render_bursts(self):
         days = self._burst_days
         chosen = self.source()
-        rstn = chosen.bursts == "noaa"  # its station's reports to NOAA; else e-CALLISTO's list
+        rstn = chosen.bursts == "noaa"  # its stations' reports to NOAA; else e-CALLISTO's list
         bursts = self._bursts.get(days)
-        failed = "The burst lists" if days in self._bursts_failed else ""
+        failed = "The lists of bursts" if days in self._bursts_failed else ""
         if ("NOAA" if rstn else "e-CALLISTO") in getattr(bursts, "missing", ()):
-            failed = "NOAA's event list" if rstn else "e-CALLISTO's burst list"
+            failed = "NOAA's list of events" if rstn else "e-CALLISTO's list of bursts"
         self.bursts_spinner.setVisible(bool(days) and bursts is None and not failed)
-        self.bursts_label.setToolTip("")
+        # (that nothing can be reached is said once, above)
+        self.bursts.setVisible(bool(days) and not (failed and self._failed))
         if not days:
-            self.bursts_head.setText("")
-            self.bursts_label.setText("")
             return
-        when = days[0].strftime("%Y-%m-%d") + (f" to {days[-1]:%m-%d}" if len(days) > 1 else "")
+        when = f"{days[0]:%Y-%m-%d}" + (f" to {days[-1]:%m-%d}" if len(days) > 1 else "")
         if self.whole_day() and self.day() is not None:
             when = f"{self.day():%Y-%m-%d}"
-        secondary, accent = theme_manager.palette["text_3"], theme_manager.palette["accent_text"]
         station = self.choice() if (rstn or chosen.listed) else ""
         if station == getattr(chosen, "every", None):
             station = ""
-        source = f"reported by {_escape(station)}" if rstn else "seen by e-CALLISTO"
+        self.bursts_head.setText(f"Radio bursts of {when}")
+        self.bursts_by.setText("reported by the RSTN stations" if rstn else "seen by the e-CALLISTO stations")
         if bursts is None or failed:
-            self.bursts_head.setText(f"Bursts {source} · {when}")
-            text = _muted(f"{failed} could not be reached. " if failed else "Asking the burst lists…", secondary)
-            self.bursts_label.setText(text + (link("ask", "Ask again") if failed else ""))
-            return
-        # RSTN: NOAA's reports of this station; e-CALLISTO: its network's
-        # list. A whole day keeps the bursts in it.
-        if rstn:
-            indexed = [(i, b) for i, b in enumerate(bursts) if b["source"] == "NOAA" and b["stations"] == [station]]
+            shown, said = [], _escape(f"{failed} could not be reached. ") + link("bursts", "Try again") if failed else "Asking the lists of bursts…"
         else:
-            indexed = [(i, b) for i, b in enumerate(bursts) if b["source"] == "e-CALLISTO"]
+            shown, said = self._bursts_here(bursts, "NOAA" if rstn else "e-CALLISTO", days)
+        self.bursts_label.setText(said)
+        self.bursts_label.setVisible(bool(said))
+        self.burst_list.setVisible(bool(shown))
+        self.burst_list.show_bursts(shown, station, self.times())
+
+    def _bursts_here(self, bursts, network, days):
+        """(the bursts to show, what to say in their place): those in the list of
+        the ``network``. A whole day keeps the bursts in it."""
+        shown = [b for b in bursts if b["source"] == network]
         start, end = self.times()
         if self.whole_day() and start is not None:
-            indexed = [(i, b) for i, b in indexed if b["end"] >= start and b["start"] <= end]
-        mark = f"<span style='color:{accent}'>●</span>"
-        seen_here = not rstn and station
-        legend = f"<br>{mark} seen by {_escape(station)}" if seen_here and indexed else ""
-        self.bursts_head.setText(facts(f"Bursts {source} · {when}") + legend)
-        if not indexed:
-            none = f"None reported by {_escape(station)} (NOAA's event lists)" if rstn else "None listed"
-            if not rstn and not any(map(rdd.has_callisto_list, days)):
-                none = "No burst list for this time: e-CALLISTO's cover 2010–11 and 2020 on"
-            self.bursts_label.setText(_muted(none, secondary))
-            return
-        rows = []
-        for i, b in indexed:
-            span = f"{b['start']:%H:%M}" + (f"–{b['end']:%H:%M}" if b["end"] > b["start"] else "")
-            if len(days) > 1:
-                span = f"{b['start']:%m-%d} " + span
-            if rstn:
-                extra = ""
-            else:
-                saw = seen_here and any(s.upper() == station.upper() for s in b["stations"])
-                extra = (f"{mark} " if saw else "") + _muted(plural(len(b["stations"]), ("station", "stations")), secondary)
-            rows.append(f"<tr><td style='padding-right:10px'>{link(i, span)}</td>"
-                        f"<td style='padding-right:10px'>{_escape(b['type'])}</td><td>{extra}</td></tr>")
-        self.bursts_label.setText(f"<table cellspacing='0' cellpadding='1'>{''.join(rows)}</table>")
-        self._about_burst("")
+            shown = [b for b in shown if b["end"] >= start and b["start"] <= end]
+        if shown:
+            return shown, ""
+        if network == "e-CALLISTO" and not any(map(rdd.has_callisto_list, days)):
+            return [], "There is no list for this time: those of e-CALLISTO cover 2010–11 and 2020 on"
+        return [], "None were reported"
 
     # ------------------------------------------------------------ summary
     def estimate(self):
@@ -723,22 +797,36 @@ class RadioDataDownloaderGUI(DownloadWindow):
         return out
 
     def _show_form(self):
-        """What the form says of itself: the folder and the processing."""
+        """What the form says of itself: whose time it has, the folder and the
+        processing."""
+        if self.image is not None:
+            start, end = self.image.time - AROUND, self.image.time + AROUND
+            self.around_text.setText(f"{start:%H:%M} to {end:%H:%M} on {self.image.time:%Y-%m-%d}")
+            own = "range" not in self._by_hand
+            self.range_note.setText(_escape(f"Around your image, {shortened(self.image.name)}") if own
+                                    else link("back", f"Around your image, {self.image.time:%H:%M:%S}"))
+        else:
+            self.range_note.setText(link("flare", "Find a day with a flare"))
         self.folder_field.show_folder(self.base_dir, self.output_dir()[len(self.base_dir):])
-        source, switch = self.source(), self.source().switch
+        source, on = self.source(), self.process_switch.isChecked()
+        switch = source.switch
+        count = {key for key in source.options if on or switch is None or key not in switch.governs}
+        self.processing.set_aside(source.processed(on, {key for key in count if self.option_boxes[key].isChecked()}))
         if switch is None:
             return
-        on, options = self.process_switch.isChecked(), self.options()
-        muted = theme_manager.palette["text_3" if self.form.isEnabled() else "text_off"]
-        self.processing_title.setText(switch.title + (_muted(f" · {switch.aside}", muted) if switch.aside else ""))
-        self.processing_desc.setText(facts((source.processing(options) if on else switch.off) + source.besides(options)))
-        for key, (_text, tip, _default) in OPTION_TEXTS.items():
-            usable = on or key not in switch.governs
-            self.option_boxes[key].setEnabled(usable)
-            self.option_boxes[key].setToolTip(tip if usable else f"Part of “{switch.title}”, which is off")
+        said = switch.on if on else switch.off
+        self.processing_desc.setText(said)
+        self.processing_desc.setVisible(bool(said))
+        for key in source.options:
+            self.option_boxes[key].setEnabled(key in count)
+            self.option_boxes[key].setToolTip(OPTION_TEXTS[key][1] if key in count else f"Part of “{switch.title}”, which is off")
 
-    def _day_problem(self):
-        """What is wrong with the day, or ""; its field is marked."""
+    def _time_problem(self):
+        """What is wrong with the time, or ""; its field is marked."""
+        if self.around_image():
+            return ""
+        if not self.whole_day():
+            return self._range_problem()
         good = self.day() is not None
         set_tone(self.day_edit, None if good else "error")
         return "" if good else f"Write the day as {DAY_HINT}"
@@ -750,91 +838,75 @@ class RadioDataDownloaderGUI(DownloadWindow):
         if self._phase == "running" or self._show_ended():
             return
         source, station = self.source(), self.choice()
-        bad = self._day_problem() if self.whole_day() else self._range_problem()
-        key = self._request_key()
-        if key != self._count_key:  # a new question for the archive
-            self._stop_count()
-            self._count_key, self._found, self._failed = key, None, None
-            if key is not None:
-                self._count_timer.start()
-        failed = self._failed[1] if self._failed and self._failed[0] == key else None
+        bad = self._time_problem()
+        self._put_question(self._request_key())
+        failed = self._failed is not None
         est = self._estimate = self.estimate()
         start, end, spectra = est["start"], est["end"], est["spectra"]
         night = "" if bad or self.whole_day() or start > datetime.utcnow() else source.night(station, start, end)
-        its_day = link("day", "Use its observing day")
-        checking = not bad and est["files"] is None and failed is None
-        self.archive_spinner.setVisible(checking)
+        checking = not bad and est["files"] is None and not failed
 
         # the count and its line
         tone = None
         if bad:
-            count, said, tone = "—", _escape(bad), "error"
-        elif failed is not None:
-            count, said, tone = "Unknown", f"The archive could not be reached. {link('ask', 'Ask again')}", "error"
+            count, said = "Spectra", ""
+        elif failed:
+            count, said = "Spectra", "Not known until the archive answers"
         elif checking:
-            count, said = "…", "Asking the archive…"
+            count, said = "Spectra", "Asking the archive what it has…"
         elif not spectra:
-            count, said, tone = "No data", _escape(self._no_data_reason()), "warning"
+            count, said, tone = "No spectra", _escape(self._no_data_reason()), "warning"
             if night:  # (that is the reason)
-                said, night = f"{said}. {its_day}", ""
+                said, night = f"{said}. {self._ways_out(start, end)}", ""
         else:
             count = plural(spectra, self.RESULTS)
-            said = (f"from {plural(est['files'], ('file', 'files'))} · ≈ {_size_text(est['size_mb'])} · "
-                    f"about {_duration_text(est['seconds'])}")
-            short = self._short_of_space(est["size_mb"])
-            if short:
-                said, tone = f"{said}<br>{_escape(short)}", "warning"
-        self.count_label.setText(count)
-        set_tone(self.size_label, tone)
-        self.size_label.setText(said)
-        self.size_label.setToolTip(failed or "")
-
-        self._show_details(est, bad)
+            said = _escape(f"About {_size_text(est['size_mb'])} · {how_long(est['seconds'])}")
+        self._say_count(count, said, tone, asking=checking)
+        self._show_details(est, bool(bad) or not spectra)
         positions = est.get("positions")  # the files across the window (e-CALLISTO's 15 min files)
-        self.timeline_box.setVisible(source.timeline and bool(positions))
+        self.timeline.setVisible(source.timeline and bool(positions))
         if positions:
-            names = [f"{start + (end - start) * p:%Y-%m-%d %H:%M}" for p in positions]
-            self.timeline.set_positions(positions, names)
-            self._show_ends(start, end)
+            self.timeline.set_range(start, end)
+            self.timeline.set_mark(self.image.time if self.image is not None else None, "your image")
+            self.timeline.set_times([start + (end - start) * p for p in positions])
 
-        # a note at the foot
-        problem = "" if bad else self._folder_problem()
-        note = _escape(problem) or (f"{_escape(night)}. {its_day}" if night else "")
-        set_tone(self.note_label, "warning" if problem else None)
-        self.note_label.setText(note)
-        self.note_label.setVisible(bool(note))
+        short = "" if bad else self._short_of_space(est["size_mb"])
+        self._say_note(short or (f"{_escape(night)}. {self._ways_out(start, end)}" if night else ""), "warning" if short else None)
 
         # the button (e-CALLISTO with no station listed yet would mean every station)
-        waiting = source.listed and not station
-        why_not = bad or problem
-        if failed is not None:
-            why_not = why_not or "The archive could not be reached"
-        elif not checking and not spectra:
-            why_not = why_not or "Nothing to download"
-        elif waiting:
-            why_not = why_not or "Waiting for the archive's list of stations"
-        self.download_button.setText(f"Download {plural(spectra, self.RESULTS)}" if spectra else "Download")
-        self.download_button.setEnabled(not why_not)
-        self.download_button.setToolTip(why_not or f"Save to {_short_home(self.output_dir())}")
+        nothing = "Nothing to download" if not (bad or failed or checking or spectra) else ""
+        needed = bad or self._folder_problem()
+        if not needed and source.listed and not station and not failed:
+            nothing = nothing or "Waiting for the archive's list of stations"
+        self._offer(f"Download {plural(spectra, self.RESULTS)}" if spectra else "Download", needed or nothing, said=not needed)
         self._ask_bursts(start, end)
         self._render_bursts()
 
-    def _show_details(self, est, bad):
+    def _ways_out(self, start, end):
+        """Out of the night of a station: another that sees the Sun then, or the
+        day of this one."""
+        other = next(iter(self.source().at_work(start, end)), "")
+        if not other:
+            return link("day", "Take its observing day")
+        day = link("day", f"{self.choice()}'s observing day")
+        return f"{link(f'station:{other}', f'Take {other}')}, which observes then, or {day}"
+
+    def _show_details(self, est, nothing):
         source, start, end = self.source(), est["start"], est["end"]
-        secondary = theme_manager.palette["text_3"]
-        name, aside, row, text = source.describe(self.choice(), est)
-        aside = _escape(aside).replace("-", "\u2011")  # (e-CALLISTO stays in one piece)
-        self._put("Station", _escape(name) + (_muted(f" · {aside}", secondary) if aside else ""), "Source")
-        self._put("Observes", _escape(text), row)
-        if bad:
-            self._put("Time range", "—")
-        elif self.whole_day() and source.observing_day:
-            self._put("Time range", f"{self.day():%Y-%m-%d}" + _muted(" · its observing day", secondary))
+        muted = theme_manager.palette["text_3"]
+        self._put("Receivers", "" if nothing else _escape(source.receivers(est)))
+        if nothing:
+            taken = files = ""
+        elif self.whole_day():
+            taken = f"{self.day():%Y-%m-%d}" + _muted(f" · {source.day_note(self.choice())}", muted)
         else:
-            self._put("Time range", _escape(window_text(start, end)))
-        self._put("Output", "Dynamic spectrum as FITS")
-        if bad:
-            self._put("On disk", "")
+            taken = _escape(window_text(start, end))
+        if not nothing:
+            files = "Dynamic spectrum as FITS" + _muted(f" · from {plural(est['files'], ('file', 'files'))} of the archive", muted)
+        self._put("Taken", taken)
+        self._put("Files", files)
+        if start is None or end is None or end <= start:
+            self._put("Already here", "")
         else:
             self._look_in_folder(start, end)
 
@@ -875,15 +947,18 @@ class RadioDataDownloaderGUI(DownloadWindow):
     def _begin(self):
         self._missed = {"download": [], "read": []}  # why files did not arrive, or could not be read
         self._last_said = ""
+        unit = self.source().unit if hasattr(self, "source_combo") else "files"
+        self._unit = (unit[:-1], unit)
 
     def _left(self):
         # (OVRO-LWA's channels are written once all are here)
         return super()._left() if self.source().unit == "files" else ""
 
-    def start_download(self):
-        unit = self.source().unit
-        self._unit = (unit[:-1], unit)
-        super().start_download()
+    def _progress_facts(self):
+        return [f"{self._processed:,} converted"] if self._processed else []
+
+    def _making(self):
+        return "Converting to FITS"
 
     def update_counts(self, fetched, written, total):
         self._fetched, self._processed, self._total = fetched, written, total
@@ -913,14 +988,14 @@ class RadioDataDownloaderGUI(DownloadWindow):
         return ". ".join(said)
 
     def download_finished(self, files):
-        self.files = list(files)
         trouble = self._trouble()
-        if not files:
-            self._finish("Nothing found", trouble or self._last_said, "warning")
-            return
-        failed = sum(len(reasons) for reasons in self._missed.values())
-        self._finish(f"Done · {failed} failed" if failed else "Done", trouble, "warning" if failed else None, "Download again")
-        self._open_when_done()
+        if files:
+            self._succeeded(files, trouble)
+        else:
+            self._nothing_came(trouble or self._last_said or "The archive has no spectrum for this time")
+
+    def _nearest_to_image(self, files):
+        return files[0]  # (the higher band first)
 
     def _show_in_viewer(self, path):
         self.viewer.open_spectrum(path)
@@ -932,10 +1007,5 @@ class RadioDataDownloaderGUI(DownloadWindow):
         super().stop_work()
 
 
-def launch_gui(parent=None, initial_datetime=None) -> RadioDataDownloaderGUI:
-    """Show the Radio Data Downloader window (see show_downloader)."""
-    return show_downloader(RadioDataDownloaderGUI, "_radio_downloader", parent, initial_datetime)
-
-
 if __name__ == "__main__":
-    launch_gui()
+    show_get_data(SPECTRA)
