@@ -179,6 +179,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._in_place = None  # the steps, as they were put in that order
         self._standing = np.empty(0, int), None, False  # what PictureGrid.arrange was told, but for the size
         self._in_time = []  # the numbers of the images in the order of time, of a table those of each row
+        self._seconds = np.empty(0)  # when each was taken, by its number (NaN: not known)
         self._days = False  # they are of several days
         self._dated = set()  # the images whose captions have the date
         self._decimals = 0  # and the digits of a second in all of them
@@ -656,6 +657,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             )
             numbers = np.array([[self._number(path) if path else -1 for path in row] for row in table.paths])
             self._standing, self._in_time = (numbers, headings, False), [row[row >= 0] for row in numbers]
+            times = np.broadcast_to(np.array(table.seconds, float), numbers.shape)
         else:
             steps = self._in_place = self._in_order(self._steps)
             numbers = np.array([self._number(step) for step in steps], int)
@@ -666,6 +668,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self._decimals = self._pane.timeline.strip.track.decimals
             self._standing = numbers, None, steps is self._steps and None not in times
             self._in_time = [np.array([self._number(step) for step in self._steps], int)]
+        self._seconds = np.full(len(self._paths), np.nan)
+        self._seconds[numbers[numbers >= 0]] = np.array(times, float)[numbers >= 0]
         for of_these in (self._ranges, self._broken, self._fresh, self._outstanding):
             of_these.clear()
         (numbers, headings, named), was_empty = self._standing, self.empty
