@@ -117,7 +117,7 @@ def _evaluated(line):
 
 def _lines(path, within=0):
     block = "Host *"  # what the lines after an Include belong to
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8", errors="surrogateescape").splitlines():
         if _BLOCK.match(line):
             block = line = _evaluated(line)
         included = _INCLUDE.match(line)
@@ -128,9 +128,12 @@ def _lines(path, within=0):
                 pattern = os.path.join(config_path().parent, os.path.expanduser(pattern))
                 for name in sorted(glob.glob(pattern)):
                     try:
-                        yield from list(_lines(Path(name), within + 1))
-                    except (OSError, ValueError) as e:
+                        lines = list(_lines(Path(name), within + 1))
+                        SSHConfig.from_text("\n".join(lines))  # (raises what is wrong with it)
+                    except Exception as e:
                         logger.warning(f"[SSH] Ignoring {name}: {e}")
+                    else:
+                        yield from lines
             yield block
 
 

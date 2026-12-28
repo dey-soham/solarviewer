@@ -26,7 +26,7 @@ import time
 from contextlib import contextmanager, suppress
 
 from .solar_axes import standard_axes, use_standard_axes
-from .temp_files import session_id
+from .temp_files import session_folder, session_id
 
 logger = logging.getLogger(__name__)
 
@@ -621,15 +621,38 @@ def repacking(source, copy):
         yield reader, writer
 
 
+@contextmanager
+def _name_for_casa(path):
+    """The name under which CASA is to write the FITS file ``path``. In one with a
+    bracket, its own or that of a folder ("run [2]"), it takes what follows for no
+    part of the name: it gets a plain one, through a link to its folder."""
+    if not set("[(") & set(path):
+        yield path
+        return
+    with session_folder("export") as links:
+        link = os.path.join(links, "to")
+        os.symlink(os.path.dirname(os.path.abspath(path)), link)
+        plain = os.path.join(link, f".{session_id()}.fits")
+        try:
+            yield plain
+            os.replace(plain, path)
+        finally:
+            with suppress(FileNotFoundError):
+                os.remove(plain)
+            os.remove(link)
+
+
 def write_fits(image, fits_path, stokeslast=True):
     """The open CASA ``image`` tool writes the FITS file ``fits_path``. One
     named .gz is gzipped here: CASA crashes on that name."""
     if not fits_path.lower().endswith(".gz"):
-        image.tofits(fits_path, overwrite=True, stokeslast=stokeslast)
+        with _name_for_casa(fits_path) as name:
+            image.tofits(name, overwrite=True, stokeslast=stokeslast)
         return
     plain = f"{fits_path}.fits"
     try:
-        image.tofits(plain, overwrite=True, stokeslast=stokeslast)
+        with _name_for_casa(plain) as name:
+            image.tofits(name, overwrite=True, stokeslast=stokeslast)
         with repacking(plain, fits_path) as files:
             shutil.copyfileobj(*files)
     finally:

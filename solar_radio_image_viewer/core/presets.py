@@ -206,7 +206,8 @@ def get_preset(instrument, variant=None):
 
 def resolve_cmap(preset, current_cmap):
     """Return the colormap to use: preferred, else fallback, else current."""
-    ensure_solar_colormaps()
+    if preset.cmap not in matplotlib.colormaps:  # (one of sunpy's, if anything)
+        ensure_solar_colormaps()
     if preset.cmap in matplotlib.colormaps:
         return preset.cmap
     return preset.fallback_cmap or current_cmap

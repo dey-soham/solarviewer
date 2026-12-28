@@ -13,7 +13,7 @@ import re
 
 import numpy as np
 from astropy.io import fits
-from PyQt5.QtWidgets import QMessageBox
+from PyQt5.QtWidgets import QApplication, QMessageBox
 
 from ..processing.temp_files import session_folder
 from ..ui.background import Cancelled
@@ -596,6 +596,11 @@ class SpectraSavingMixin:
         if self._bandpass_method == "divide":
             return f"{name}, times the background"
         return f"{name} above the background" + (f" ({unit})" if self._values_name(original=True).endswith(")") and unit else "")
+
+    def copyPicture(self):
+        """The spectrum with its axes on the clipboard, as large as it is here."""
+        QApplication.clipboard().setImage(self.canvas.picture())
+        self.statusBar().showMessage("Copied the picture", 5000)
 
     def exportFigure(self):
         """The part of the spectrum in view, as it shows: a window asks how large it

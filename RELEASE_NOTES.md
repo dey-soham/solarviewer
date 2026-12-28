@@ -22,6 +22,7 @@
 *   **On the Picture**: The solar limb is dashed, grids are quieter, and contours, regions and the beam have a thin dark edge that shows them on every colormap. With **Move** chosen, the pointer says what a line is. This is the screen alone: figures are drawn as before.
 *   **Full Screen** (F11) shows the picture alone, with its time, frequency and day beside it.
 *   **Tabs** are there from the second image on, and say time and frequency. The window opens as large as it was closed.
+*   **On Wayland With Two Monitors** menus, lists and cards open at their button on either screen. A window that is open already comes to the front when it is asked for again, which it could not do there before.
 *   **What Went Wrong** stands where the image would be, with what to do about it, and not in a box to press away. What was done is said at the foot of the picture for some seconds, with **Undo** where there is something to undo.
 
 ### Beginning
@@ -33,11 +34,16 @@
 
 ### How an Image Looks
 *   **Colours**: The list of colormaps has a search and shows each on the image while you go through it. The looks of AIA, HMI, LASCO and others are in the same list.
-*   **Range**: The buttons are Full, 1–99% and 0.1–99.9%, with more behind the dots. The one you choose holds for the next image, too. **Same range for all images** is one switch in place of three.
+*   **Range**: The buttons are Full, 1–99% and 0.1–99.9%, and **More** has the others. The one you choose holds for the next image, too. **Same range for all images** is one switch in place of three.
 *   **EUV Images** open brighter: between 1% and 99.7% of the values above 0, and not up to the brightest pixel.
 *   **What Lies on the Picture** has a row each: beam, solar disk, solar grid, coordinate grid, contours and scale bar. The settings of each are a card beside its switch that acts at once; Esc takes back what was changed.
 *   **Contours** of another image follow in time: with each step the image of its folder that is nearest is taken, and the key says how far off it is.
 *   **Title, Labels and Fonts** are set in a small window beside the picture, which draws each change.
+
+### All Images
+*   **All Images** (O), **Overview** before, shows the whole folder at once, each picture as large as fits, in order of time or by time and frequency. The brightest is marked, and so are those that seem broken. The one under the pointer is shown larger, with its peak. Type a time or a number to go to it.
+*   **What You Select** can be put side by side, made into a composite, a figure or a video, or stepped through alone: the foot of the page has a button for each. Its range is found from the images selected, so that no burst is cut off.
+*   **By Time and Frequency** is there about a second after it is asked for, with ten thousand images, too. It took 25 seconds.
 
 ### Measuring
 *   **The Page Measure** opens by itself when a region is drawn, and its numbers change while it is dragged. It gives the place of the peak, and a click on a number copies it with all its digits.
@@ -49,7 +55,7 @@
 
 ### Combining Images
 *   **One Button, Combine** (C): a composite, images side by side, or a difference. It lists what can be made of the images there are, and says why not of others.
-*   **Side by Side**: this time at every frequency, or before, now and after, in one click. Three images can stand in a row. An EUV image beside a radio image is upright, at the same scale.
+*   **Side by Side**: this time at every frequency, or before, now and after, in one click; **With other images…** takes files. Three images can stand in a row. An EUV image beside a radio image is upright, at the same scale.
 *   **Differences**: D shows the last kind and goes back to the image. A label on the picture says what is taken away.
 *   **An Image of Another Kind** opened while one is there offers to go on top of it, beside it or in its place.
 *   **The Page Images** has all that is in the picture. A layer taken out comes back with **Undo**, and an EUV layer can have a colormap of its own.
@@ -66,7 +72,7 @@
 
 ### Dynamic Spectra
 *   **A First Page** says what a dynamic spectrum is and leads to a file, a server, the archives, an example, or to making one from Measurement Sets. The spectra you opened last are there as small pictures with their bursts.
-*   **Interference No Longer Hides the Sun**: A file opens in colours that leave out the channels with interference. The buttons for 0.5–99.5% and for the full range are beside it.
+*   **Interference No Longer Hides the Sun**: A file opens in colours that leave out the channels with interference. The buttons for 0.5–99.5% and for the full range are beside it. A range set by hand holds for the file it was set in.
 *   **Clean** is one switch for interference and background together, from **Gentle** to **Strong**. **Steps** has the two apart, with the masks; the settings act at once.
 *   **The Front of a Burst Stays In**: The search for interference took it out, 28% of the burst in the example, as it rises as steeply as interference comes on. Now sharp edges are left in where a burst rises; the panel says so, and a link takes them out all the same.
 *   **Spectra of One Channel** were an empty plot. Now they are drawn, and **Show the light curve** is one click away.
@@ -106,6 +112,13 @@
 ### Calibration Tables and Log Files
 *   **Calibration Tables** finds out by itself what kind of table it opens. **Over frequency**, **Over time**, **By antenna** and **Waterfall** are the views (keys 1 to 4), each with amplitude, phase or both; Ctrl+F finds an antenna. The plots zoom and move as the image does, and **Save figure…** has the sizes for a paper or a slide.
 *   **Log Files** has the levels side by side, marks what you search for, folds long lines, and follows a log that is being written.
+
+### Preferences, Messages and Help
+*   **Preferences** (Ctrl+,) has pages, and what you change acts at once. New in it are the range that images open with, how many images are worked on at once, and one folder to save in.
+*   **Storage** in the menu Edit, **Manage cache** before, says what SolarViewer keeps on this computer, how much room it takes and what comes back by itself. Each kind has a button to clear it.
+*   **Messages of SolarViewer** (Ctrl+L), **Log console** before, can show warnings or errors alone, finds a text and has the times in a column.
+*   **When Something Goes Wrong**, the window says first what is still there, and after a crash it offers **Restore what was open**. **Help > Report a problem…** shows the whole report, and you can change it: SolarViewer sends nothing by itself.
+*   **Opening a Session** leaves what is open where it is. Its images come in new tabs, unless you choose **Replace what is open**.
 
 ## Version 1.4.0
 

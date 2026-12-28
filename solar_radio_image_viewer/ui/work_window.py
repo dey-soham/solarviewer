@@ -282,12 +282,12 @@ class YouWillGet(QFrame):
         while self._lines.count():
             self._lines.takeAt(0).widget().deleteLater()
         for what, note in lines:
-            line = QWidget()
+            line = QWidget(self)
             pair = QVBoxLayout(line)
             pair.setContentsMargins(0, 0, 0, 0)
             pair.setSpacing(SPACE_XS // 2)
             for text, role in ((what, "Strong"), (note, "SecondaryText")):
-                label = QLabel(text)
+                label = QLabel(text, line)  # (shown before it is there, it would be a window for a moment)
                 label.setObjectName(role)
                 label.setTextFormat(Qt.PlainText)
                 label.setWordWrap(True)

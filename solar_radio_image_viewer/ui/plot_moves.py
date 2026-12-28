@@ -258,10 +258,9 @@ class PlotMoves(QObject):
         button, ax, (x, y), moved = self._drag
         if button == 3:
             if ax is not None:
-                self._drag[3] = moved = moved or max(abs(event.x - x), abs(event.y - y)) >= MIN_ZOOM_BOX
+                self._drag[3] = moved = moved or max(abs(event.x - x), abs(event.y - y)) >= self._least_box()
                 if moved:
-                    left, right = sorted(_kept(end, ax.bbox.x0, ax.bbox.x1) for end in (x, event.x))
-                    low, high = sorted(_kept(end, ax.bbox.y0, ax.bbox.y1) for end in (y, event.y))
+                    (left, right), (low, high) = self._box(ax, (x, y), (event.x, event.y))
                     self.canvas.drawRectangle([left, self.canvas.figure.bbox.height - high, right - left, high - low])
             return
         if (event.x, event.y) == (x, y):
@@ -290,11 +289,20 @@ class PlotMoves(QObject):
             at = QPoint(round(event.x / ratio), round((self.canvas.figure.bbox.height - event.y) / ratio))
             self.menuRequested.emit(at, ax)
 
+    def _least_box(self):
+        return MIN_ZOOM_BOX * self._ratio()
+
+    def _box(self, ax, *corners):
+        """((left, right), (low, high)) of what is between two ``corners``, all in pixels. If
+        these are hardly apart along one axis, that is all of it: a part of the other was meant."""
+        return [
+            tuple(sorted(_kept(end, low, high) for end in ends)) if abs(ends[1] - ends[0]) >= self._least_box() else (low, high)
+            for ends, low, high in zip(zip(*corners), ax.bbox.min, ax.bbox.max)
+        ]
+
     def _to_box(self, ax, *corners):
         """Show what is between two ``corners``, in pixels."""
-        corners = [
-            (_kept(x, ax.bbox.x0, ax.bbox.x1), _kept(y, ax.bbox.y0, ax.bbox.y1)) for x, y in corners
-        ]
+        corners = list(zip(*self._box(ax, *corners)))
         ends = ax.transLimits.inverted().transform(ax.transAxes.inverted().transform(corners)).T  # (in the numbers of the scale)
 
         def change(number, whole, now, _place):
