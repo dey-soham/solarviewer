@@ -1,5 +1,6 @@
 """
-ROI statistics tool for SolarViewer.
+The regions of a pane: rectangles and ellipses drawn on the picture, moved,
+resized and turned there, and measured.
 """
 
 import copy
@@ -16,11 +17,13 @@ from PyQt5.QtWidgets import QWidget
 
 from ..shape_annotations import pixel_scales_deg, world_degrees
 from ..dialogs.form import name_in_title, readable_number
-from ..processing.regions import put_on_pixels, region_pixels, statistics
+from ..processing.regions import put_on_pixels, region_pixels
 from ..processing.sky_view import OFF, snap
 from ..ui.errors import say_region_needed
 from ..ui.messages import toast
 from ..ui.styles import DARK_TOKENS
+from ..ui.value_rows import true_minus
+from .fitting import ellipse_outline
 from .geometry import HANDLES, TURN_STEP, handle_points, outline_distance
 from .geometry import turned as _turned
 from .preview import contrast_colors
@@ -28,7 +31,7 @@ from .region_histogram import RegionHistogram
 
 logger = logging.getLogger(__name__)
 
-NO_REGION_HINT = "No selection. Draw a rectangle or ellipse on the image."
+NO_REGION_HINT = "Draw a region to measure a part of it"
 # A drag shorter than this (screen pixels) either way is a click
 CLICK_PX = 3
 # The selected region's handles: their size, and how near the mouse must be
@@ -39,6 +42,7 @@ GRAB_PX = 6
 # The selected region's round handle, which turns it: how far out from its
 # box it is (screen pixels); Shift turns it by TURN_STEP
 TURN_PX = 22
+PEAK_PX = 8  # the ring round the highest value, from its middle
 # The accent of what is chosen on the picture, one light enough for a dark
 # casing round it in either theme: the picture has none
 CHOSEN = QColor(DARK_TOKENS["accent_text"])
@@ -51,24 +55,46 @@ _turn_cursors = {}
 
 
 def _place(centre, width, height, turn=""):
-    """What the Statistics tab says of where a region is: its ``centre`` in
-    the image's frame, and its size in arcsec."""
+    """Where a region is, in words: its ``centre`` in the image's frame, and
+    its size in arcsec."""
     return f"Centre: {centre}\nSize: {width:.1f}″ × {height:.1f}″{turn}"
+
+
+def blank_count(size, measured):
+    """What is said after a count of ``size`` pixels of those without a value:
+    ", 37 blank", ", all blank", or ""."""
+    if measured == size:
+        return ""
+    return ", all blank" if not measured else f", {size - measured:,} blank"
 
 
 def pixel_count(size, measured):
     """How many pixels, and how many of them are blank: "1,681 pixels, 37 blank"."""
-    text = f"{size:,} pixel{'s' * (size != 1)}"
-    if measured == size:
-        return text
-    return text + (", all blank" if not measured else f", {size - measured:,} blank")
+    return f"{size:,} pixel{'s' * (size != 1)}{blank_count(size, measured)}"
 
 
 def pixels_left_out(tab):
-    """What is said beside a count of pixels where Fast load has read a part
-    of them (the Sum is of these alone): ", one in 9 (Fast load)", or ""."""
+    """What is said beside a count of pixels where a large image was read at a
+    lower resolution (the Sum is of those read alone): ", one in 9 read", or ""."""
     step = getattr(tab, "_downsample", 1) or 1
-    return f", one in {step**2} (Fast load)" if step > 1 else ""
+    return f", one in {step**2} read" if step > 1 else ""
+
+
+def highest_at(data, highest):
+    """The pixel (x, y) of ``data`` [x, y] that is its ``highest`` value, the
+    first as they lie in memory."""
+    turned = data.flags.f_contiguous and not data.flags.c_contiguous
+    rows = data.T if turned else data  # (as they lie in memory: else a large image takes ten times as long)
+    x, y = (int(at) for at in np.unravel_index(int(np.argmax(rows.ravel() == highest)), rows.shape))
+    return (y, x) if turned else (x, y)
+
+
+def nearest_handle(shown, mouse, reach):
+    """The number of the handle nearest to the point ``mouse`` among those
+    ``shown`` (as CanvasOverlay.shown_handles has them), None if none is
+    within ``reach`` pixels."""
+    near = [(math.hypot(point.x() - mouse.x(), point.y() - mouse.y()), number) for number, point in shown]
+    return min(near)[1] if near and min(near)[0] <= reach else None
 
 
 def shift_held(event):
@@ -493,28 +519,33 @@ class RegionLayer(CanvasOverlay):
     contrast with the image. With the Region tool, and with Move, the
     selected region is in the accent, with handles to resize it and a round
     one to turn it; with the other tools it is a little stronger than others
-    there are. Several have their names on them. The RMS
-    box is on it, dashed, while its window is open. While the Time series
-    window is, the regions have the colours and the names of its curves
-    (``region_marks`` of the pane).
+    there are. Several have their names on them. The noise
+    box is on it, dashed, while it is moved, and the highest value where it is
+    asked for. While the window with the light curves is open, the regions have
+    the colours and the names of its curves (``region_marks`` of the pane).
     """
 
     def __init__(self, tab):
         super().__init__(tab)
         self.preview = None  # (shape, corners) of a region being drawn
         self.edited = None  # (region, corners, angle) of a region being moved, resized or turned
-        self.rms_box = None  # (x1, x2, y1, y2) while its window is open
+        self.rms_box = None  # (x1, x2, y1, y2) while it is moved
+        self.peak = None  # the pixel (x, y) of the highest value, while it is marked
+        self._marks_seen = None  # the region_marks that the page Measure has the colours of
         self._words = {}  # the names painted last, as pictures: a halo takes its time
         tab.canvas.region_layer = self  # (the canvas's other overlays raise it)
 
     def refresh(self):
         super().refresh()
+        if self._tab.region_marks is not self._marks_seen:
+            self._marks_seen = self._tab.region_marks
+            self._tab.colours_changed()
         self._tab.content_changed.emit()
 
     def paintEvent(self, event):
         tab = self._tab
         ax = tab._nav_axes()
-        if ax is None or not (tab.regions or self.preview or self.rms_box):
+        if ax is None or not (tab.regions or self.preview or self.rms_box or self.peak):
             return
         clip, (left, right) = self.axes_rect(), ax.get_xlim()
         scale = clip.width() / abs(right - left)
@@ -567,24 +598,55 @@ class RegionLayer(CanvasOverlay):
                 points = self._outline(painter, region_outline(region.shape, *mark.placed), QColor(mark.colour), halo)
             clear = stalk if region is selected else ()
             self._draw_name(painter, mark, points, halo, clear, words, written, needed=region is chosen)
+        if tab.passing is None:
+            for region, ellipse in tab.fits.ellipses(tab.current_image_data):
+                self._draw_source(painter, ellipse, colour_of(region), CASING if region is selected else halo)
         if self.preview is not None:
             self._outline(painter, region_outline(*self.preview), CHOSEN, CASING, strong=True, filled=True)
         if self.rms_box is not None:
-            self._draw_rms_box(painter, line, halo)
+            self._draw_rms_box(painter)
+        if self.peak is not None:
+            self._draw_peak(painter)
         painter.end()
 
-    def _draw_rms_box(self, painter, line, halo):
-        """The RMS box round its pixels, with its name."""
+    def _draw_source(self, painter, ellipse, ink, halo):
+        """The source fitted in a region where it is half as high as its peak: an
+        ellipse with its two axes, which no region has."""
+        middle, along, across = ellipse
+        self._outline(painter, ellipse_outline(ellipse), ink, halo)
+        axes = self.to_widget([middle - along, middle + along, middle - across, middle + across])
+        for colour, width in ((halo, 2.6), (ink, 1.0)):
+            pen = QColor(colour)
+            pen.setAlphaF(0.55 if colour is halo else 0.85)
+            painter.setPen(QPen(pen, width, Qt.SolidLine, Qt.FlatCap))
+            painter.drawLine(axes[0], axes[1])
+            painter.drawLine(axes[2], axes[3])
+
+    def _draw_rms_box(self, painter):
+        """The noise box round its pixels, with its name and its handles."""
         x1, x2, y1, y2 = (v - 0.5 for v in self.rms_box)
         box = QRectF(*self.to_widget([(x1, y1), (x2, y2)])).normalized()
         painter.setBrush(Qt.NoBrush)
-        for colour, width in ((halo, 3.2), (line, 1.4)):
-            painter.setPen(QPen(colour, width, Qt.CustomDashLine, Qt.FlatCap))
-            pen = painter.pen()
+        for colour, width in ((CASING, 3.2), (CHOSEN, 1.6)):
+            pen = QPen(colour, width, Qt.CustomDashLine, Qt.FlatCap)
             pen.setDashPattern([5 / width, 4 / width])  # (the same dashes, whatever the width)
             painter.setPen(pen)
             painter.drawRect(box)
-        self._write(painter, "RMS box", box.left() + 6, box.top() + 6 + painter.fontMetrics().ascent(), line, halo)
+        at = box.left() + 8, box.top() + 8 + painter.fontMetrics().ascent()
+        self._write(painter, "Noise", *at, CHOSEN, CASING)
+        self.draw_handles(painter, (x1, y1, x2, y2), 0.0, CHOSEN, knob=False)
+
+    def _draw_peak(self, painter):
+        """A ring round the pixel of the highest value, with a line from each
+        side: what is in it stays to be seen."""
+        (middle,) = self.to_widget([self.peak])
+        painter.setBrush(Qt.NoBrush)
+        for colour, width in ((CASING, 3.4), (CHOSEN, 1.6)):
+            painter.setPen(QPen(colour, width, Qt.SolidLine, Qt.FlatCap))
+            painter.drawEllipse(middle, PEAK_PX, PEAK_PX)
+            for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+                way = QPointF(dx, dy)
+                painter.drawLine(middle + way * PEAK_PX, middle + way * (PEAK_PX + 6))
 
     def _draw_name(self, painter, mark, points, halo, clear, words, written, needed):
         """The name of a region beside its outline ``points``, off the points
@@ -653,9 +715,9 @@ class RoiStatsMixin:
     ``current_image_data``, ``current_wcs``, ``_downsample``,
     ``end_tool``, ``export_region_btn``, ``fit_gaussian_btn``, ``flux_of``,
     ``histogram_btn``, ``info_label``, ``_is_already_hpc``,
-    ``keep_card_clear``, ``_measure_press``, ``_nav_axes``, ``own_label``,
+    ``keep_card_clear``, ``_measure_press``, ``_nav_axes``, ``noise_box``, ``own_label``,
     ``page``, ``_profile_quantity``, ``put_region_tool_away``, ``refresh_region_list``,
-    ``refresh_tool_card``, ``_region_layer``, ``region_mode``,
+    ``refresh_tool_card``, ``region_drawn``, ``_region_layer``, ``region_mode``,
     ``_region_uses``, ``regions``, ``remember_change``, ``say_undoable``,
     ``select_annotation``, ``selected_region``, ``settings_windows``, ``show_flux``,
     ``shown_title``, ``show_status_message``, ``stats_table``,
@@ -664,32 +726,31 @@ class RoiStatsMixin:
 
     region_marks = None  # {key of a region: RegionMark} while the Time series window is open
 
-    def show_roi_stats(self, roi, place="", name="Region"):
-        """Show the statistics of a region's pixels ``roi``, under what
-        says where it is (``place``), and in short as those of ``name``."""
-        self._roi_values = roi  # (for the histogram: an ellipse's pixels, not its box's)
-        found, measured = statistics(roi)
-        count = pixel_count(np.size(roi), measured) + pixels_left_out(self)
-        self.info_label.setText(f"{place} · {count}" if place else count)
-        for row, value in enumerate(found.values()):
-            self.stats_table.item(row, 1).setText(readable_number(value, 6))
-        self.show_flux(self.flux_of(found["Sum"]) if measured else math.nan)
+    def show_roi_stats(self, found, name="Region"):
+        """Show what is ``found`` in the selected region (region_panel.Measured),
+        and in short, as that of ``name``, in the status line."""
+        self.show_region_numbers(found)
         self.stats_table.show()  # (hidden until there are statistics)
-        self.export_region_btn.show()
         for button, tip in self._region_uses.items():
-            button.setEnabled(measured > 0)
-            button.setToolTip(tip if measured else "Every pixel in the region is blank")
-            button.show()
-
+            button.setEnabled(found.values > 0)
+            button.setToolTip(tip if found.values else "Every pixel in the region is blank")
         if self.window():
             own = self.own_label()  # (beside a composite)
+            count = pixel_count(found.pixels, found.values) + pixels_left_out(self)
             says = f"{name} of {own}: {count}" if own else f"{name}: {count}"
-            if measured:
+            if found.values:
                 says += "".join(
-                    f" · {name} {readable_number(found[key])}"
+                    f" · {name} {true_minus(readable_number(found.statistics[key]))}"
                     for name, key in (("mean", "Mean"), ("sum", "Sum"), ("RMS", "RMS"))
                 )
             self.show_status_message(says)
+
+    def region_values(self):
+        """The values of the pixels in the selected region, without the blank ones."""
+        region, data = self.selected_region, self.current_image_data
+        (x1, x2, y1, y2), held = region_pixels(region.shape, region.corners, region.angle, data.shape)
+        values = data[x1:x2, y1:y2][held].astype(float)
+        return values[np.isfinite(values)]  # (a ratio can be inf too)
 
     def _show_roi_histogram(self):
         """The histogram of the pixels in the selected region."""
@@ -697,10 +758,7 @@ class RoiStatsMixin:
             say_region_needed(self)
             return
 
-        # The pixels the statistics are of
-        roi_flat = np.asarray(self._roi_values, dtype=float).ravel()
-        roi_flat = roi_flat[np.isfinite(roi_flat)]  # (a ratio can be inf too)
-
+        roi_flat = self.region_values()
         if roi_flat.size == 0:
             toast(self, "The region has no values", "Every pixel in it is blank.", tone="warning")
             return
@@ -905,9 +963,10 @@ class RoiStatsMixin:
             page.regions_changed()
 
     def _hide_roi_stats(self):
-        for widget in (self.stats_table, self.histogram_btn, self.fit_gaussian_btn,
-                       self.export_region_btn):
-            widget.hide()
+        self.stats_table.hide()
+        for button in self._region_uses:
+            button.setEnabled(False)
+            button.setToolTip("There is no pixel of the image in the region")
         if self.selected_region is not None:
             self.info_label.setText(
                 f"The selected region is {self.selected_region.away['why']}."
@@ -926,9 +985,8 @@ class RoiStatsMixin:
     def _refresh_region_controls(self):
         """The regions, or which is selected, are others."""
         self.refresh_region_list()
-        window = self.settings_windows.get("RMS box")
-        if window is not None:  # (it can take the selected region's box)
-            window.show_region()
+        self.noise_box.show_region()
+        self.mark_peak()
 
     def region_tool_changed(self):
         """Another tool: the regions are drawn (and offered for editing)
@@ -937,6 +995,8 @@ class RoiStatsMixin:
             return  # (still being built)
         self._region_press_at = None
         self._region_layer.preview = self._region_layer.edited = None
+        if self.tool_in_hand() != "move":
+            self.noise_box.stop_moving()
         self._region_layer.refresh()
         self._refresh_region_controls()
         if self.chosen_annotations and not self.annotations_can_be_held():
@@ -975,24 +1035,27 @@ class RoiStatsMixin:
 
     def _grab_at(self, event):
         """What of the selected region the mouse at ``event`` would take:
-        ("turn", None), ("handle", index), ("move", None), or None."""
+        ("turn", None), ("handle", index), ("move", None), or None. The noise
+        box lies over it while that is moved: ("noise", what of it)."""
         region = self.selected_region
         ax = self._nav_axes()
-        if region is None or region.away or ax is None or event.x is None or not self.region_can_be_held():
+        if ax is None or event.x is None or not self.region_can_be_held():
             return None
         dpr = self.canvas.device_pixel_ratio
         fig_h = self.canvas.figure.bbox.height
         mouse = QPointF(event.x / dpr, (fig_h - event.y) / dpr)
+        of_noise = self.noise_box.grab_at(mouse, event.xdata, event.ydata)
+        if of_noise is not None:
+            return ("noise", of_noise)
+        if region is None or region.away:
+            return None
         layer = self._region_layer
         knob, _foot = layer.turn_handle(region.corners, region.angle)
         if math.hypot(knob.x() - mouse.x(), knob.y() - mouse.y()) <= HANDLE_GRAB_PX:
             return ("turn", None)
-        near = [
-            (math.hypot(point.x() - mouse.x(), point.y() - mouse.y()), index)
-            for index, point in layer.shown_handles(region.corners, region.angle)
-        ]
-        if near and min(near)[0] <= HANDLE_GRAB_PX:
-            return ("handle", min(near)[1])
+        handle = nearest_handle(layer.shown_handles(region.corners, region.angle), mouse, HANDLE_GRAB_PX)
+        if handle is not None:
+            return ("handle", handle)
         if self._region_tool():
             held = event.xdata is not None and region.contains(event.xdata, event.ydata)
         else:
@@ -1009,17 +1072,20 @@ class RoiStatsMixin:
         grab = press["grab"] if press is not None else self._grab_at(event)
         if grab is None:
             return None
-        if grab[0] == "move":
+        if "move" in grab:
             return Qt.SizeAllCursor
         if grab[0] == "turn":
             return turn_cursor(self.canvas.device_pixel_ratio)
         # The way the handle pulls on screen: out from the middle along the
         # region's own axes, the corners at 45° (an axis may run backwards)
-        region = self.selected_region
+        corners, angle = (
+            (self.noise_box.corners(self.current_rms_box), 0.0) if grab[0] == "noise"
+            else (self.selected_region.corners, self.selected_region.angle)
+        )
         hx, hy = HANDLES[grab[1]]
         pull = (0 if hx is None else 2 * hx - 1, 0 if hy is None else 2 * hy - 1)
-        ((dx, dy),) = _turned([pull], (0.0, 0.0), region.angle)
-        cx, cy = _centre(region.corners)
+        ((dx, dy),) = _turned([pull], (0.0, 0.0), angle)
+        cx, cy = _centre(corners)
         (px0, py0), (px1, py1) = self._nav_axes().transData.transform([(cx, cy), (cx + dx, cy + dy)])
         way = math.degrees(math.atan2(py1 - py0, px1 - px0)) % 180  # (display y runs up)
         return (Qt.SizeHorCursor, Qt.SizeBDiagCursor, Qt.SizeVerCursor, Qt.SizeFDiagCursor)[int((way + 22.5) // 45) % 4]
@@ -1062,6 +1128,9 @@ class RoiStatsMixin:
                 y = y0 + np.copysign(side, y - y0)
             shape = "rect" if self.region_mode == RegionMode.RECTANGLE else "ellipse"
             layer.preview = (shape, (x0, y0, x, y))
+        elif grab[0] == "noise":
+            self.noise_box.drag(grab[1], (x0, y0), (x, y))
+            return
         else:
             region = self.selected_region
             if region is None:
@@ -1101,12 +1170,14 @@ class RoiStatsMixin:
         preview, layer.preview = layer.preview, None
         edited, layer.edited = layer.edited, None
         self.card_can_come_back()
+        if press["grab"] is not None and press["grab"][0] == "noise":
+            self.noise_box.let_go()
+            return
         if press["dragging"]:
             if preview is not None and self._big_enough(preview[1]):
                 done = self.put_region_tool_away()  # (first: what is said last is what the region holds)
                 self.add_region(*preview)
-                if done:
-                    self.page.show_page("Measure")
+                self.region_drawn(done)
             elif grabbed_nothing(press):
                 pass  # (the picture was dragged)
             elif edited is not None and (press["grab"][0] != "handle" or self._big_enough(edited[1])):
@@ -1131,7 +1202,11 @@ class RoiStatsMixin:
             return
         layer, window = self._region_layer, self.window()
         if event.key == "escape":
-            if layer.preview is not None or layer.edited is not None:
+            if self.noise_box.moving:
+                self._region_press_at = None
+                if not self.noise_box.put_back():
+                    self.noise_box.stop_moving()
+            elif layer.preview is not None or layer.edited is not None:
                 self._region_press_at = layer.preview = layer.edited = None
                 layer.refresh()
             elif self._region_tool():
@@ -1156,16 +1231,12 @@ class RoiStatsMixin:
             self.current_roi = None
             self._hide_roi_stats()
             return
-        (x1, x2, y1, y2), held = found
-        # The box its pixels are in, for the fit and the exports
-        self.current_roi = (x1, x2, y1, y2)
-        name = region.name if go_by_name(self.regions) else "Region"
-        self.show_roi_stats(data[x1:x2, y1:y2][held], self._region_place(region), name)
+        self.current_roi = found[0]  # the box its pixels are in, for the fit and the exports
+        self.show_roi_stats(self.measured(region), region.name if go_by_name(self.regions) else "Region")
 
     def _region_place(self, region):
-        """What the Statistics tab says of where ``region`` is: the middle
-        and the size of what is drawn, on the sky or, without coordinates,
-        in pixels."""
+        """Where ``region`` is, in two lines: the middle and the size of what is
+        drawn, on the sky or, without coordinates, in pixels."""
         x1, y1, x2, y2 = region.corners
         x, y = _centre(region.corners)
         width, height = x2 - x1, y2 - y1

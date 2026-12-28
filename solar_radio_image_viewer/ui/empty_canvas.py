@@ -74,6 +74,7 @@ class Small(NamedTuple):
     start: Optional[Start] = None  # its button
     drop: str = ""  # what can be dropped here
     others: tuple = ()  # (path, tab) of each image open elsewhere, to have here too
+    called: str = "Or an image that is open"  # what these are
     more: str = ""  # what can be said besides the line, where there is room
     links: tuple = ()  # (Start) the other ways, in words under the button
 
@@ -97,7 +98,7 @@ class Recent(NamedTuple):
     folder: str
     picture: Optional[QImage] = None
     icon: str = "image"  # where there is no picture
-    makes: str = ""  # the image to make the missing picture of
+    makes: str = ""  # the file to make the missing picture of
 
 
 def when(stamp):
@@ -128,10 +129,8 @@ def about_file(path):
     """The :class:`Recent` of an image or a dynamic spectrum. Reads its header."""
     facts, name = facts_of(path), os.path.basename(path)
     line = joined(facts.source, facts.date and day_text(facts.date, short=True))
-    spectrum = facts.kind == SPECTRUM
-    return Recent(
-        facts.clock or name, line, folder_text(path), picture_of(path), "spectrum" if spectrum else "image",
-        "" if spectrum else path)
+    icon = "spectrum" if facts.kind == SPECTRUM else "image"
+    return Recent(facts.clock or name, line, folder_text(path), picture_of(path), icon, path)
 
 
 class _Icon(QWidget):
@@ -166,7 +165,7 @@ class Picture(QWidget):
     def show_image(self, image, name=""):
         """Show ``image``, or without one the icon (another one than before: ``name``)."""
         self.image = image
-        if name:
+        if name not in ("", self._name):
             self._name = name
             self._follow(theme_manager.palette)
         self.update()
@@ -275,7 +274,7 @@ class _Tile(_Way):
         """Say of the file what is known of it now."""
         for label, text in zip((self.name, *self.lines), about):
             label.setFullText(text)
-        self.picture.show_image(about.picture)
+        self.picture.show_image(about.picture, about.icon)
 
     def height_for(self, width):
         """How high it is, ``width`` pixels wide."""
@@ -514,10 +513,11 @@ class EmptyCanvas(QWidget):
                 # (as long as the disk is asked: what is known without it)
                 about = abouts.get(path) or before or Recent(os.path.basename(path), "", folder_text(path))
                 run, tip, name = partial(self.pathRequested.emit, path), path, f"Open {path}"
-            if tile is None or before.icon != about.icon:
+            if tile is None:
                 tile = _Tile(run, about, tip, name)
             else:
                 tile.say(about)
+                tile.tell(tip, name)
             self._tiles[path] = tile, about
         self._tell_apart()
         self.recent.show_rows([tile for tile, _ in self._tiles.values()])
@@ -537,6 +537,8 @@ class EmptyCanvas(QWidget):
                 continue
             self._tiles[shown] = tile, now
             tile.say(now)
+            if now.picture is None and now.makes:
+                self._making.start()
         self._tell_apart()
 
     def _tell_apart(self):
@@ -559,8 +561,9 @@ class EmptyCanvas(QWidget):
 
         def make():
             for path in wanted:
-                if make_preview(path):
-                    self._told.tell(path, picture_of(path))
+                picture = picture_of(path) if make_preview(path) else None
+                if picture is not None:
+                    self._told.tell(path, picture)
 
         if wanted:
             threading.Thread(target=make, name="previews", daemon=True).start()
@@ -723,7 +726,7 @@ class SmallForm(QWidget):
         self._layout.setSpacing(0)
         self._parts = QWidget()
         self._layout.addWidget(self._parts)
-        self.button = None
+        self.button, self.links = None, []
 
     def offer(self, small):
         """Show ``small`` from now on."""
@@ -751,8 +754,8 @@ class SmallForm(QWidget):
         line.setAlignment(Qt.AlignHCenter)
         line.setWordWrap(True)
         line.setText(small.line)
-        line.setVisible(bool(small.line))
         head.addWidget(line)
+        line.setVisible(bool(small.line))  # (once it is in there: alone it would be a window)
         column.addWidget(self._head)
         self.button, self.links = None, []
         if small.start is not None:
@@ -784,7 +787,7 @@ class SmallForm(QWidget):
         lines = QVBoxLayout(self._open)
         lines.setContentsMargins(0, SPACE_XL, 0, 0)
         lines.setSpacing(0)
-        word = QLabel("Or an image that is open")
+        word = QLabel(small.called)
         word.setObjectName("Caption")
         word.setContentsMargins(SPACE_S, 0, 0, SPACE_XS)
         lines.addWidget(word)

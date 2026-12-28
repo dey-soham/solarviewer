@@ -1,5 +1,6 @@
 """
-Context lookups for the current image: Solar activity and Helioviewer.
+From the image on screen to what else there is of its time: Solar activity and
+Images of the Sun (Helioviewer).
 """
 
 import logging
@@ -13,11 +14,11 @@ from ..ui.messages import toast
 
 logger = logging.getLogger(__name__)
 
-HELIOVIEWER_SPAN_S = 30 * 60  # the browser opens on this much each side of the image's time
+HELIOVIEWER_SPAN_S = 30 * 60  # Images of the Sun opens on this much each side of the image's time
 
 
 class SolarEventsMixin:
-    """Solar activity and Helioviewer, opened on the current image's time.
+    """Solar activity and Images of the Sun, opened on the current image's time.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
 
@@ -106,13 +107,14 @@ class SolarEventsMixin:
         return min(xs), min(ys), max(xs), max(ys)
 
     def open_helioviewer_with_time(self):
-        """Open the Helioviewer browser on the image's time: its images half
-        an hour each side, the image's field boxed and its time marked. It
-        opens without a network too: it says itself what did not answer, and
-        still plays the OVRO-LWA movies saved before."""
+        """Open Images of the Sun (Helioviewer) on the image's time: the one
+        nearest to it (a movie would be of half an hour each side), the image's
+        field boxed and its time marked. It opens without a network too: it says
+        itself what did not answer, and still plays the OVRO-LWA movies saved
+        before."""
 
         try:
-            with busy("Opening the Helioviewer browser…", self):
+            with busy("Opening Images of the Sun…", self):
                 from ..helioviewer_browser import open_helioviewer
 
                 when = self._observation_datetime()
@@ -121,9 +123,9 @@ class SolarEventsMixin:
                 mark = None
                 if when is not None:
                     mark = ("Radio image", when)
-                    self.show_status_message(f"Opening the Helioviewer browser around {when:%Y-%m-%d %H:%M:%S} UTC")
+                    self.show_status_message(f"Opening Images of the Sun around {when:%Y-%m-%d %H:%M:%S} UTC")
                 else:
-                    self.show_status_message("The image has no observation time: the browser opens on the last range used")
+                    self.show_status_message("The image has no observation time: Images of the Sun asks for one")
                 open_helioviewer(
                     self,
                     at=when,
@@ -133,7 +135,7 @@ class SolarEventsMixin:
                     mark_tip=self.shown_name(),
                 )
         except Exception as e:
-            logger.error("Could not open the Helioviewer browser: %s", e, exc_info=True)
+            logger.error("Could not open Images of the Sun: %s", e, exc_info=True)
             from ..ui.errors import OPEN_FAILED, show_error
 
-            show_error(self, "Could not open the Helioviewer browser", OPEN_FAILED, e)
+            show_error(self, "Could not open Images of the Sun", OPEN_FAILED, e)

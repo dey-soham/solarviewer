@@ -22,7 +22,6 @@ from PyQt5.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButt
 
 from ..processing.example_data import is_made_up
 from .busy import is_busy
-from .command_palette import CommandPalette
 from .controls import Glide, Section
 from .focus_ring import keys_in_use
 from .icons import IconLabel
@@ -104,7 +103,8 @@ class Step:
         return True
 
     def bring_up(self, now):
-        """Have what it is about in sight. Called as the card comes."""
+        """Have what it is about in sight. Called as the card comes, and when the window
+        has another size."""
 
     def place(self, now):
         """Where that is in the window, a QRect."""
@@ -232,8 +232,9 @@ class OnThePicture(Step):
 
     def bring_up(self, now):
         now.page.show_page("Display")
-        section = _section_of(now.pane.show_beam_checkbox)
-        _bring_up(now.pane.display_page, section, section)
+        page, section = now.pane.display_page, _section_of(now.pane.show_beam_checkbox)
+        page.bring(now.pane.show_solar_disk_checkbox)  # (which unfolds it, where the window is low)
+        _bring_up(page, section, section)
 
     def place(self, now):
         return now.place(_section_of(now.pane.show_beam_checkbox))
@@ -376,18 +377,15 @@ class Save(Step):
 
 class FindACommand(Step):
     title = "Find a command"
+    apart = 3  # (it stands in the menu bar)
     goes_on = False
     main = "Done"
 
     def __init__(self):
-        self._found = 0
+        self._found = False
 
     def place(self, now):
-        bar = now.window.menuBar()
-        for action in bar.actions():
-            if action.text().replace("&", "") == "Help" and bar.isVisible():
-                return bar.actionGeometry(action).translated(bar.mapTo(now.window, QPoint(0, 0)))
-        return QRect()
+        return now.place(now.window.find_field)
 
     def says(self, now):
         return (
@@ -399,7 +397,7 @@ class FindACommand(Step):
         return "Press Ctrl+K, and type"
 
     def state(self, now):
-        self._found = self._found or now.window.findChild(CommandPalette) is not None
+        self._found = self._found or now.window.command_palette is not None
         return self._found
 
     def of(self, now):
@@ -641,6 +639,7 @@ class FirstSteps(QObject):
         self._done, self._asked = False, ""  # and what the card asked for till then
         self._made_way = False  # for a dialog
         self._new = False  # the card came just now
+        self._resized = False  # the window was, since the last look
         self.card = StepCard(window)
         self._shade = _Shade(window, self.card)
         self.card.next.clicked.connect(self.go_on)
@@ -743,6 +742,9 @@ class FirstSteps(QObject):
             if not is_busy():
                 self._go_to(self._next_up, now)
             return
+        if self._resized:
+            self._resized = False
+            self.step.bring_up(now)  # (it may have gone out of sight, or be folded away)
         self._see_what_is_done(now)
         self._show(now)
 
@@ -797,5 +799,6 @@ class FirstSteps(QObject):
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.Resize and not sip.isdeleted(self):
+            self._resized = True
             QTimer.singleShot(0, self.look)  # (once what is in the window has its new place)
         return False

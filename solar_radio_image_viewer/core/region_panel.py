@@ -1,24 +1,27 @@
 """
-The regions on the Statistics tab: a table of all of them, once there is more
-than one to choose from, and the numbers of the selected one, to be read,
-typed, copied and saved.
+The regions on the inspector's page Measure: how one is drawn where there is
+none, a table of all of them once there are several to choose from, and the
+selected one: its name, its numbers, where it is and what can be done with it.
 """
 
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import numpy as np
-from PyQt5.QtCore import QEvent, QSize, Qt, QTimer
-from PyQt5.QtGui import QKeySequence
+from PyQt5.QtCore import QEvent, QRectF, QSize, Qt, QTimer
+from PyQt5.QtGui import QColor, QFontMetricsF, QKeySequence, QPainter
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QMenu,
     QPushButton,
     QSizePolicy,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -27,15 +30,24 @@ from ..dialogs.form import readable_number
 from ..processing.image_meta import flux_scale, pixel_scales_deg
 from ..processing.maps import beam_shape, flux_density, is_kelvin, kelvin_by
 from ..processing.regions import STATISTICS, region_pixels, statistics
-from ..tools.roi_stats import NO_REGION_HINT
-from ..ui.widgets import ElidedLabel, link_button
+from ..tools.fitting import SourceFits
+from ..tools.image_stats import FLUX, IN_A_REGION, NUMBERS, PIXELS, flux_unit, names_of, tips_of
+from ..tools.roi_stats import LONGEST_NAME, NO_REGION_HINT, blank_count, pixels_left_out
+from ..ui.controls import Section
+from ..ui.icons import draw_icon, set_icon
+from ..ui.styles import FONT_BODY, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager
+from ..ui.value_rows import ValueRows, true_minus
+from ..ui.widgets import link_button
+from .region_place import RegionPlace
+from .tool_card import keeps_drawing
 
-FLUX = "Flux density"
-ROWS = 4  # of the table at once: it scrolls in itself
-FLUX_TIP = (
-    "The flux density (Jy) of what is in the region: the sum of its pixels over the size of the beam, or "
-    "for an image in K by its frequency"
-)
+SHAPES = {"rect": "region", "ellipse": "region-ellipse"}  # their icons
+GLYPH = 16  # px, of a region's shape beside its name
+BLANK = 2  # px of it before the shape begins: it stands where the words under it do
+CELL = 28  # px, a row of the table
+AT_ONCE = 4  # rows of it: it scrolls in itself
+BAR = 3  # px, at the left of the row that is chosen
+NAME, PEAK, MEAN, FLUXES = range(4)  # its columns
 
 
 class Measured(NamedTuple):
@@ -44,40 +56,102 @@ class Measured(NamedTuple):
     statistics: dict  # by the names of STATISTICS
     pixels: int  # that it holds
     flux: float  # Jy, NaN where it is not known
+    values: int = 0  # how many of the pixels are not blank
+    peak_at: Optional[tuple] = None  # the pixel (x, y) of the highest
 
 
 NOTHING = Measured(dict.fromkeys(STATISTICS, np.nan), 0, np.nan)
 
 
-def _heading(text, *links):
-    """(the row of a block's heading, its label, what its links are in):
-    ``text`` as a heading, shortened if it is long, and ``links`` with dots
-    between them."""
-    row = QHBoxLayout()
-    row.setSpacing(6)
-    label = ElidedLabel(text, "Heading", Qt.ElideRight, least=5)
-    row.addWidget(label, 1)
-    beside = QWidget()
-    keep = beside.sizePolicy()
-    keep.setRetainSizeWhenHidden(True)  # (what is below stays where it is)
-    beside.setSizePolicy(keep)
-    inside = QHBoxLayout(beside)
-    inside.setContentsMargins(0, 0, 0, 0)
-    inside.setSpacing(6)
-    for number, link in enumerate(links):
-        if number:
-            dot = QLabel("·")
-            dot.setObjectName("Meta")
-            inside.addWidget(dot)
-        inside.addWidget(link)
-    row.addWidget(beside)
-    return row, label, beside
+def colour_of(pane, region):
+    """The colour a region has on the picture: that of its curve while the
+    window with the light curves is open, else the accent."""
+    mark = (pane.region_marks or {}).get(region.key)
+    return mark.colour if mark is not None else theme_manager.palette["accent_text"]
 
 
-def _link(text, slot, tip):
-    link = link_button(text, lambda: slot())
-    link.setToolTip(tip)
-    return link
+class _Glyph(QWidget):
+    """The shape of the selected region of ``pane`` in its colour."""
+
+    def __init__(self, pane):
+        super().__init__()
+        self._pane = pane
+        self.setFixedSize(GLYPH, GLYPH)
+
+    def paintEvent(self, _event):
+        region = self._pane.selected_region
+        if region is not None:
+            box = self.rect().translated(-BLANK, 0)
+            draw_icon(QPainter(self), SHAPES[region.shape], box, colour_of(self._pane, region))
+
+
+class _Name(QLineEdit):
+    """The heading of the selected region of ``pane``: a click changes it."""
+
+    def __init__(self, pane):
+        super().__init__()
+        self._pane, self._region = pane, None
+        self.setObjectName("HeadingField")
+        self.setMaxLength(LONGEST_NAME)
+        self.setAccessibleName("Name of the region")
+        self.setToolTip("What it is called on the picture, in tables, sessions and region files. Click to change it")
+        self.editingFinished.connect(self._take)
+        self.returnPressed.connect(lambda: pane.canvas.setFocus())
+
+    def show_name(self, region):
+        self._region = region
+        if region is not None and self.text() != region.name:
+            self.setText(region.name)
+            self.setCursorPosition(0)
+
+    def _take(self):
+        region = self._region
+        if region in self._pane.regions and self.text() != region.name:
+            self.setText(self._pane.rename_region(region, self.text()))  # (another may have this name)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape and self._region is not None:
+            self.setText(self._region.name)
+            self._pane.canvas.setFocus()
+            return
+        super().keyPressEvent(event)
+
+
+class _Cells(QStyledItemDelegate):
+    """Paints the rows of the table: the shape and the name of a region, and
+    its numbers; the one that is chosen on a ground of its own, with a bar."""
+
+    def paint(self, painter, option, index):
+        table, palette = self.parent(), theme_manager.palette
+        box, region = QRectF(option.rect), table.region_of(index.row())
+        if region is None:
+            return
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        chosen, over = index.row() == table.currentRow(), index.row() == table.row_over
+        if chosen or over:
+            painter.fillRect(option.rect, QColor(palette["accent_soft" if chosen else "fill"]))
+        if chosen and index.column() == NAME:
+            painter.fillRect(QRectF(box.left(), box.top(), BAR, box.height()), QColor(palette["accent_text"]))
+        box.adjust(SPACE_S, 0, -SPACE_S, 0)
+        letters = QFontMetricsF(text_font(FONT_BODY))
+        if index.column() == NAME:
+            draw_icon(painter, SHAPES[region.shape], QRectF(box.left() - BLANK, box.top(), GLYPH, box.height()),
+                      colour_of(table.pane, region))
+            box.setLeft(box.left() + GLYPH + SPACE_S)
+        painter.setFont(text_font(FONT_BODY))
+        painter.setPen(QColor(palette["text"]))
+        side = Qt.AlignLeft if index.column() == NAME else Qt.AlignRight
+        text = letters.elidedText(true_minus(index.data() or ""), Qt.ElideRight, box.width())
+        painter.drawText(box, side | Qt.AlignVCenter | Qt.TextSingleLine, text)
+        painter.restore()
+
+    def sizeHint(self, option, index):
+        words = QFontMetricsF(text_font(FONT_BODY)).horizontalAdvance(true_minus(index.data() or ""))
+        return QSize(int(words) + 2 * SPACE_S + 1 + (GLYPH + SPACE_S if index.column() == NAME else 0), CELL)
+
+    def updateEditorGeometry(self, editor, option, index):
+        editor.setGeometry(option.rect.adjusted(GLYPH + SPACE_S, 0, 0, 0))
 
 
 class RegionTable(QTableWidget):
@@ -86,10 +160,12 @@ class RegionTable(QTableWidget):
 
     def __init__(self, pane):
         super().__init__(0, 4)
-        self._pane = pane
+        self.pane = pane
+        self.row_over = -1  # the row under the pointer
         self._late = False  # (what it shows changed while it was out of sight, or a name was typed)
         self.setObjectName("KeyValue")
         self.setAccessibleName("Regions")
+        self.setItemDelegate(_Cells(self))
         self.setHorizontalHeaderLabels(["Name", "Peak", "Mean", "Flux (Jy)"])
         self.verticalHeader().setVisible(False)
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -98,18 +174,18 @@ class RegionTable(QTableWidget):
         self.setShowGrid(False)
         self.setWordWrap(False)
         self.setTabKeyNavigation(False)
+        self.setMouseTracking(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         header = self.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionResizeMode(NAME, QHeaderView.Stretch)
         header.setHighlightSections(False)
         header.setSectionsClickable(False)
-        self.horizontalHeaderItem(0).setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        for column in (1, 2, 3):
-            self.horizontalHeaderItem(column).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.horizontalHeaderItem(0).setToolTip("Double-click a name to change it")
-        self.horizontalHeaderItem(3).setToolTip(FLUX_TIP)
+        for column in range(self.columnCount()):
+            side = Qt.AlignLeft if column == NAME else Qt.AlignRight
+            self.horizontalHeaderItem(column).setTextAlignment(side | Qt.AlignVCenter)
+        self.horizontalHeaderItem(NAME).setToolTip("Double-click a name to change it")
         self._soon = QTimer(self)
         self._soon.setSingleShot(True)
         self._soon.setInterval(0)
@@ -123,36 +199,38 @@ class RegionTable(QTableWidget):
         self._soon.start()
 
     def _fill(self):
-        pane, regions = self._pane, self._pane.regions
+        pane, regions = self.pane, self.pane.regions
         if not self.isVisible() or self.state() == self.EditingState:
             self._late = True
             return
         self._late = False
         numbers = [pane.measured(region) for region in regions]
-        unit = pane.value_unit()
-        for column in (1, 2):
+        unit, (flux, jansky) = pane.value_unit(), flux_unit(*(found.flux for found in numbers))
+        for column in (PEAK, MEAN):
             text = self.horizontalHeaderItem(column).text()
             self.horizontalHeaderItem(column).setToolTip(f"{text} in {unit}" if unit else text)
-        self.setColumnHidden(3, not any(np.isfinite(found.flux) for found in numbers))
+        self.horizontalHeaderItem(FLUXES).setText(f"Flux ({flux})")
+        self.horizontalHeaderItem(FLUXES).setToolTip(NUMBERS[FLUX][1])
+        known = any(np.isfinite(found.flux) for found in numbers)
+        self.setColumnHidden(FLUXES, not known)
+        self.setColumnHidden(MEAN, known)
         self.blockSignals(True)
         self.setRowCount(len(regions))
-        height = self.fontMetrics().height() + 8
         for row, (region, found) in enumerate(zip(regions, numbers)):
             texts = region.name, *(
                 readable_number(value, 5)
-                for value in (found.statistics["Max"], found.statistics["Mean"], found.flux)
+                for value in (found.statistics["Max"], found.statistics["Mean"], found.flux / jansky)
             )
             for column, text in enumerate(texts):
                 item = self.item(row, column)
                 if item is None:
                     item = QTableWidgetItem()
-                    if column:
+                    if column != NAME:
                         item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-                        item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                     self.setItem(row, column, item)
                 item.setText(text)
-            self.item(row, 0).setToolTip(region.name)
-            self.setRowHeight(row, height)
+            self.item(row, NAME).setToolTip(region.name)
+            self.setRowHeight(row, CELL)
         if pane.selected_region in regions:
             row = regions.index(pane.selected_region)
             self.setCurrentCell(row, 0)
@@ -161,7 +239,7 @@ class RegionTable(QTableWidget):
             self.setCurrentCell(-1, -1)
         self.blockSignals(False)
         self.setFixedHeight(
-            height * min(len(regions), ROWS) + self.horizontalHeader().sizeHint().height() + 2 * self.frameWidth()
+            CELL * min(len(regions), AT_ONCE) + self.horizontalHeader().sizeHint().height() + 2 * self.frameWidth()
         )
 
     def showEvent(self, event):
@@ -173,21 +251,35 @@ class RegionTable(QTableWidget):
         if self._late:
             self.refresh()
 
-    def _region(self, row):
+    def region_of(self, row):
         """The region of a ``row`` (they may be others already), or None."""
-        regions = self._pane.regions
+        regions = self.pane.regions
         return regions[row] if 0 <= row < len(regions) else None
 
     def _chosen(self, row, _column, _before, _column_before):
-        region = self._region(row)
-        if region is not None and region is not self._pane.selected_region:
-            self._pane.select_region(region)
+        region = self.region_of(row)
+        if region is not None and region is not self.pane.selected_region:
+            self.pane.select_region(region)
+        self.viewport().update()  # (all of both rows)
 
     def _renamed(self, item):
-        region = self._region(item.row())
-        if region is not None and item.column() == 0:
-            self._pane.rename_region(region, item.text())
+        region = self.region_of(item.row())
+        if region is not None and item.column() == NAME:
+            self.pane.rename_region(region, item.text())
             self.refresh()  # (it may be called otherwise: another has this name)
+
+    def _go_over(self, row):
+        if row != self.row_over:
+            self.row_over = row
+            self.viewport().update()
+
+    def mouseMoveEvent(self, event):
+        self._go_over(self.rowAt(event.pos().y()))
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        self._go_over(-1)
+        super().leaveEvent(event)
 
     def event(self, event):
         if event.type() == QEvent.ShortcutOverride and event.matches(QKeySequence.Copy):
@@ -198,11 +290,11 @@ class RegionTable(QTableWidget):
     def keyPressEvent(self, event):
         row = self.currentRow()
         if event.matches(QKeySequence.Copy):
-            self._pane.window().copy_region_numbers()
-        elif event.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self._region(row) is not None:
-            self._pane.delete_region(self._region(row))
-            if self._pane.regions:  # (the next one, to go on from)
-                self._pane.select_region(self._region(min(row, len(self._pane.regions) - 1)))
+            self.pane.window().copy_region_numbers()
+        elif event.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self.region_of(row) is not None:
+            self.pane.delete_region(self.region_of(row))
+            if self.pane.regions:  # (the next one, to go on from)
+                self.pane.select_region(self.region_of(min(row, len(self.pane.regions) - 1)))
         else:
             super().keyPressEvent(event)
 
@@ -210,99 +302,226 @@ class RegionTable(QTableWidget):
         return QSize(0, 0)
 
 
+def _link(text, slot, tip, name=None):
+    link = link_button(text, lambda: slot(), flush=True)
+    link.setToolTip(tip)
+    link.setAccessibleName(name or text)
+    return link
+
+
+def _button(text, slot, tip):
+    """An action of the region."""
+    button = QPushButton(text)
+    button.setAutoDefault(False)
+    button.setToolTip(tip)
+    button.clicked.connect(lambda: slot())
+    return button
+
+
 class RegionPanelMixin:
-    """The Region blocks of a pane's Statistics tab.
+    """The regions on a pane's page Measure.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
 
     Host attributes/methods used:
 
-    ``clear_regions``, ``current_image_data``, ``current_wcs``,
-    ``delete_region``, ``_downsample``, ``_fit_gaussian``, ``image_frequency``,
-    ``page``, ``psf``, ``regions``, ``selected_region``,
-    ``_show_roi_histogram``, ``value_unit``, ``window``
+    ``call_later``, ``clear_regions``, ``current_image_data``, ``current_roi``, ``current_wcs``,
+    ``delete_region``, ``_downsample``, ``_fit_gaussian``, ``image_frequency``, ``measure_page``,
+    ``page``, ``place_text``, ``psf``, ``rect_action``, ``_region_layer``, ``regions``, ``region_marks``,
+    ``selected_region``, ``series_layers``, ``_show_roi_histogram``, ``value_unit``, ``window``
     """
 
-    def create_region_blocks(self, key_value_table):
-        """The two blocks, for the Statistics tab: of all regions, and of the
-        selected one, whose table ``key_value_table`` (rows) makes."""
+    def create_region_blocks(self, values_at):
+        """What the page Measure has of the regions, from top to bottom. Its
+        values and fields begin ``values_at`` pixels from the left."""
         self._measured_of, self._measured_regions = None, {}  # the plane measured, and what is in its regions
-        window = self.window
-        self.clear_regions_btn = _link("Clear all", self.clear_regions, "Delete every region on this image. Undo brings them back")
-        self.regions_block = QWidget()
-        layout = QVBoxLayout(self.regions_block)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
-        heading, _label, _links = _heading(
-            "Regions",
-            _link("Copy table", lambda: window().copy_regions_table(),
-                  "Copy where all the regions are and their numbers: a spreadsheet takes them as cells"),
-            _link("Save table…", lambda: window().save_regions_table(),
-                  "Save where all the regions are and their numbers, as a CSV file"),
-            self.clear_regions_btn,
-        )
-        layout.addLayout(heading)
-        self.region_table = RegionTable(self)
-        layout.addWidget(self.region_table)
-        self.regions_block.hide()
+        return self._draw_block(), self._regions_section(), self._region_section(values_at)
 
-        block = QWidget()
-        layout = QVBoxLayout(block)
+    # ------------------------------------------------------ none is selected
+    def _draw_block(self):
+        """In the place of a region's numbers: how one is drawn, or why it has
+        none."""
+        self.draw_block = QWidget()
+        layout = QVBoxLayout(self.draw_block)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
-        heading, self.region_heading, self._region_links = _heading(
-            "Region",
-            _link("Edit…", lambda: window().show_region_editor(), "Type its name, where it is, its size and its angle"),
-            _link("Copy", lambda: window().copy_region_numbers(), "Copy where the region is and its numbers, as text"),
-            _link("Delete", self.delete_region, "Delete the selected region (Delete key)"),
-        )
-        layout.addLayout(heading)
+        layout.setSpacing(SPACE_S)
         self.info_label = QLabel(NO_REGION_HINT)
-        self.info_label.setObjectName("Hint")
         self.info_label.setWordWrap(True)
         layout.addWidget(self.info_label)
-        self.stats_table = key_value_table((*STATISTICS, FLUX))
-        self.stats_table.item(len(STATISTICS), 0).setToolTip(FLUX_TIP)
+        row = QHBoxLayout()
+        row.setSpacing(SPACE_L)
+        self.draw_region_btn = _button(
+            "Region", lambda: self.rect_action.trigger(),
+            "Drag a rectangle over the picture, then see its numbers here. E draws an ellipse (B)",
+        )
+        set_icon(self.draw_region_btn, "region")
+        row.addWidget(self.draw_region_btn)
+        self.regions_of_file_btn = _link(
+            "Regions from a file…", lambda: self.window().choose_regions(),
+            "Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image",
+        )
+        row.addWidget(self.regions_of_file_btn)
+        row.addStretch()
+        layout.addLayout(row)
+        return self.draw_block
+
+    # ---------------------------------------------------------- all of them
+    def _regions_section(self):
+        self.regions_block = Section("Regions")
+        self.region_table = RegionTable(self)
+        self.regions_block.body.addWidget(self.region_table)
+        row, window = QHBoxLayout(), self.window
+        row.setSpacing(SPACE_L)
+        self.clear_regions_btn = _link(
+            "Delete all", self.clear_regions, "Delete every region on this image. Undo brings them back"
+        )
+        for link in (
+            _link("From a file…", lambda: window().choose_regions(),
+                  "Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image", "Regions from a file…"),
+            _link("Save…", lambda: window().export_all_regions(),
+                  "Save all the regions in one file: for CASA, for DS9, or as a table with their numbers",
+                  "Save regions…"),
+            _link("Copy", lambda: window().copy_regions_table(),
+                  "Copy where all the regions are and their numbers: a spreadsheet takes them as cells",
+                  "Copy the table"),
+            self.clear_regions_btn,
+        ):
+            row.addWidget(link)
+        row.addStretch()
+        self.regions_block.body.addLayout(row)
+        self.regions_block.hide()
+        return self.regions_block
+
+    # ----------------------------------------------------- the selected one
+    def _region_section(self, values_at):
+        self.region_block = QWidget()
+        layout = QVBoxLayout(self.region_block)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(SPACE_S)
+        head = QHBoxLayout()
+        head.setSpacing(SPACE_XS)
+        self.region_glyph, self.region_heading = _Glyph(self), _Name(self)
+        self.delete_region_btn = QToolButton()
+        self.delete_region_btn.setObjectName("RowButton")
+        self.delete_region_btn.setFixedSize(24, 24)
+        self.delete_region_btn.setToolTip("Delete this region (Delete)")
+        self.delete_region_btn.setAccessibleName("Delete this region")
+        set_icon(self.delete_region_btn, "trash-2")
+        self.delete_region_btn.clicked.connect(lambda: self.delete_region())
+        head.addWidget(self.region_glyph)
+        head.addWidget(self.region_heading, 1)
+        head.addWidget(self.delete_region_btn)
+        layout.addLayout(head)
+
+        self.stats_table = ValueRows(names_of(IN_A_REGION), tips_of(IN_A_REGION), values_at=values_at)
+        self.stats_table.setAccessibleName("Numbers of the region")
+        self.region_peak_link = self.peak_link("region")
+        self.stats_table.add_link("Max", self.region_peak_link)
         self.show_flux(np.nan)
         self.stats_table.hide()
         layout.addWidget(self.stats_table)
-        self.histogram_btn = QPushButton("Histogram")
-        self.histogram_btn.setToolTip("Histogram of the pixel values in the region")
-        self.histogram_btn.clicked.connect(self._show_roi_histogram)
-        self.fit_gaussian_btn = QPushButton("Fit Gaussian")
-        self.fit_gaussian_btn.setToolTip("Fit a 2D Gaussian to the selected region")
-        self.fit_gaussian_btn.clicked.connect(self._fit_gaussian)
+        self.region_place = RegionPlace(self, values_at)
+        layout.addWidget(self.region_place)
+
+        self.fit_gaussian_btn = _button(
+            "Fit a source", self._fit_gaussian,
+            "Find the flux density, the place and the size of the source in this region: a 2D Gaussian (Ctrl+G)",
+        )
+        self.histogram_btn = _button(
+            "Histogram", self._show_roi_histogram, "How often each value is found among the pixels of this region"
+        )
+        self.light_curve_btn = _button(
+            "Light curve", lambda: self.window().show_time_series(),
+            "How this region changes from image to image of the folder (Ctrl+Shift+T)",
+        )
+        self.copy_region_btn = _button(
+            "Copy", lambda: self.window().copy_region_numbers(),
+            "Copy where the region is and its numbers: a spreadsheet takes them as cells",
+        )
         # What needs values in the region, with their tooltips
-        self._region_uses = {
-            button: button.toolTip() for button in (self.histogram_btn, self.fit_gaussian_btn)
-        }
-        # (File > Export region as, under one button)
-        self.export_region_btn = QPushButton("Export")
-        self.export_region_btn.setToolTip("Export the region: as a sub-image, or as a region file for CASA or DS9")
-        menu = QMenu(self.export_region_btn)
+        self._region_uses = {button: button.toolTip() for button in (self.histogram_btn, self.fit_gaussian_btn)}
+        self.export_region_btn = QPushButton("Save…")
+        self.export_region_btn.setAccessibleName("Save the region…")
+        self.export_region_btn.setToolTip("Save the pixels in the region, or the region itself for CASA or DS9")
+        menu, window = QMenu(self.export_region_btn), self.window
         menu.aboutToShow.connect(lambda: self.page.player.stop())  # (it is of the image on screen)
-        menu.addAction("Sub-image…", lambda: window().save_sub_image())
-        menu.addAction("CASA region file…", lambda: window().export_casa_region())
-        menu.addAction("DS9 region file…", lambda: window().export_ds9_region())
+        menu.addAction("Its pixels as an image…", lambda: window().save_sub_image())
+        menu.addAction("The region for CASA…", lambda: window().export_casa_region())
+        menu.addAction("The region for DS9…", lambda: window().export_ds9_region())
         self.export_region_btn.setMenu(menu)
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        for button in (self.histogram_btn, self.fit_gaussian_btn, self.export_region_btn):
-            button.hide()
-            row.addWidget(button)
-        row.addStretch()
-        layout.addLayout(row)
-        return self.regions_block, block
+        actions = QVBoxLayout()
+        actions.setSpacing(SPACE_S)
+        for buttons in (
+            (self.fit_gaussian_btn, self.histogram_btn),
+            (self.light_curve_btn, self.copy_region_btn, self.export_region_btn),
+        ):
+            row = QHBoxLayout()
+            row.setSpacing(SPACE_S)
+            for button in buttons:
+                row.addWidget(button)
+            row.addStretch()
+            actions.addLayout(row)
+        layout.addLayout(actions)
+        self.fits, self.fit_block = SourceFits(self), None  # (most panes never have one)
+        self.fits.changed.connect(self._fits_changed)
+        self._fit_values_at = values_at
+        self.region_block.hide()
+        return self.region_block
+
+    def _fits_changed(self):
+        self.show_fit()
+        self._region_layer.refresh()
+
+    def show_fit(self):
+        """Under the numbers of the selected region is what the fit of a source
+        has found in it, if one was asked for."""
+        region = self.selected_region
+        fit = self.fits.of(region) if self.current_roi is not None else None  # (it can be off the image)
+        if fit is not None and self.fit_block is None:
+            from .fit_block import FitBlock
+
+            self.fit_block = FitBlock(self, self._fit_values_at)
+            self.region_block.layout().addSpacing(SPACE_L)
+            self.region_block.layout().addWidget(self.fit_block)
+        if self.fit_block is not None:
+            self.fit_block.show_fit(region, fit)
+
+    def show_fit_block(self):
+        """The page goes to where that is."""
+        self.call_later(0, lambda: self.measure_page.ensureWidgetVisible(self.fit_block))
 
     def refresh_region_list(self):
         """The regions, which is selected, or the image are others: the
-        table follows, and the heading of the selected one."""
+        page follows."""
         region = self.selected_region
-        self._region_links.setVisible(region is not None)
-        self.region_heading.setFullText(region.name if region else "Region")
+        measured = region is not None and self.current_roi is not None
+        self.draw_block.setVisible(not measured)
+        for control in (self.draw_region_btn, self.regions_of_file_btn):
+            control.setVisible(not self.regions)
+        self.region_block.setVisible(region is not None)
+        self.region_place.setVisible(region is not None and not region.away)
+        self.region_heading.show_name(region)
+        self.region_glyph.update()
+        self.region_place.show_region()
         # (one that is not selected can be, there)
         self.regions_block.setVisible(len(self.regions) > (region is not None))
         self.region_table.refresh()
+        self.fits.follow()
+        self.show_fit()
+
+    def region_drawn(self, done):
+        """One has just been drawn: its numbers are seen, unless more are to
+        come (not ``done``) and the page Display is wanted meanwhile, or another
+        window has asked for it."""
+        tabs = self.page.inspector_tabs
+        goes_on = keeps_drawing() and tabs.tabText(tabs.currentIndex()) != "Display"
+        if done or goes_on and not any(layer.hint for layer in self.series_layers):
+            self.page.show_page("Measure")
+
+    def colours_changed(self):
+        """The regions have other colours on the picture."""
+        self.region_glyph.update()
+        self.region_table.viewport().update()
 
     # ------------------------------------------------------- the numbers
     def measured(self, region):
@@ -321,9 +540,24 @@ class RegionPanelMixin:
                 (x1, x2, y1, y2), inside = held
                 values = self._measured_of[x1:x2, y1:y2][inside]
                 numbers, measured = statistics(values)
-                found = Measured(numbers, values.size, self.flux_of(numbers["Sum"]) if measured else np.nan)
+                peak = None
+                if measured:
+                    # (the values are those of the pixels held in the order of the box's)
+                    where = np.flatnonzero(inside)[int(np.argmax(values == numbers["Max"]))]
+                    peak = tuple(int(at + first) for at, first in zip(np.unravel_index(where, inside.shape), (x1, y1)))
+                flux = self.flux_of(numbers["Sum"]) if measured else np.nan
+                found = Measured(numbers, values.size, flux, measured, peak)
             kept = self._measured_regions[region.key] = place, found
         return kept[1]
+
+    def show_region_numbers(self, found):
+        """The rows of the selected region say what is ``found`` in it (Measured)."""
+        table, unit = self.stats_table, self.value_unit()
+        for key, value in found.statistics.items():
+            table.say(key, readable_number(value, 6), unit, f"{value:.9g}")
+        self.say_peak_place(table, found.peak_at)
+        table.say(PIXELS, f"{found.pixels:,}{blank_count(found.pixels, found.values)}{pixels_left_out(self)}")
+        self.show_flux(found.flux)
 
     def flux_of(self, total):
         """The flux density (Jy) of pixels of the image shown whose values
@@ -344,11 +578,10 @@ class RegionPanelMixin:
         return np.nan if flux is None else flux
 
     def show_flux(self, flux):
-        """The last row of the selected region's numbers, if it is known."""
-        table, row = self.stats_table, len(STATISTICS)
-        known = bool(np.isfinite(flux))
-        table.item(row, 1).setText(f"{readable_number(flux, 6)} Jy" if known else "—")
-        if known == table.isRowHidden(row):
-            table.setRowHidden(row, not known)
-            table.resizeColumnToContents(0)  # (by the rows in sight)
-        table.setFixedHeight(table.rowHeight(0) * (row + known) + 2 * table.frameWidth())
+        """The first row of the selected region's numbers, if it is known (Jy)."""
+        known, (unit, jansky) = bool(np.isfinite(flux)), flux_unit(flux)
+        self.stats_table.say(
+            FLUX, readable_number(flux / jansky, 6), unit, f"{flux / jansky:.9g}",
+            f"{readable_number(flux, 6)} Jy" if known and jansky != 1 else "",
+        )
+        self.stats_table.show_only([key for key in IN_A_REGION if known or key != FLUX])
