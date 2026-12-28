@@ -23,7 +23,7 @@ from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
 
 from . import helioviewer_api as hv
 from .helioviewer_data import FAILED, LOADING, READY
-from .noaa_events.day_axis import EDGE_ARROW, EDGE_INSET, EDGE_TIP, GUTTER, LINK_INSET, DayAxis, flare_size
+from .noaa_events.day_axis import EDGE_ARROW, EDGE_INSET, EDGE_TIP, GUTTER, LINK_INSET, DayAxis, flare_size, paint_tag
 from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
 from .ui.time_ruler import clock, tick_step
 from .ui.widgets import link_button
@@ -726,7 +726,7 @@ class FrameBand(QWidget):
         painter.drawLine(QPointF(x, self.RULER - 2), QPointF(x, self.height()))
         box = self._cursor_box(left, right)
         painter.setFont(text_font(FONT_CAPTION))
-        painter.fillRect(box, QColor(palette["accent_soft"]))
+        paint_tag(painter, palette, box)
         painter.setPen(QColor(palette["text"]))
         painter.drawText(box, Qt.AlignCenter, self._cursor_label())
 
@@ -753,7 +753,7 @@ class FrameBand(QWidget):
 
     def _paint_edge_marker(self, painter, palette, box):
         before = self.axis.cursor < self.axis.start
-        painter.fillRect(box, QColor(palette["accent_soft"]))
+        paint_tag(painter, palette, box)
         tip = box.left() + SPACE_XS if before else box.right() - SPACE_XS
         back = tip + EDGE_ARROW if before else tip - EDGE_ARROW
         middle = box.center().y()

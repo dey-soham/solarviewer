@@ -1383,43 +1383,39 @@ SECTIONS = (
             "opened again; {ds:Clean > Save masks…} and {ds:Clean > Load masks…} carry them to another file.",
         )),
     ), "other"),
-    Section("create-spectra", "Other windows", "Create dynamic spectra", (
-        Para("{Tools > Dynamic spectra from Measurement Sets…} turns Measurement Sets into a dynamic spectrum FITS "
-             "file, on this computer or on an SSH server. The computer that does the work needs "
-             "python-casacore. Large data can take hours: the window says before the run what it "
-             "will read and make, and about how long it takes."),
+    Section("create-spectra", "Other windows", "Dynamic spectra from Measurement Sets", (
+        Para("A Measurement Set holds radio data before images are made of it. {Tools > Dynamic spectra from "
+             "Measurement Sets…} makes a dynamic spectrum of one or many, a FITS file with the brightness "
+             "over time and frequency, on this computer or on a server that has the data. The computer "
+             "that does the work needs python-casacore. Large data can take hours: the window says before "
+             "the run what you will get, and about how long it takes."),
         Steps((
-            Item("**Run on**: **This computer** or **Server**. The main window's server is used by "
-                 "itself when it signs in with a key or the SSH agent. Otherwise choosing **Server** "
-                 "opens **Connect to a server**. Beside the buttons, **Change…** signs in to "
-                 "another server, and **Sign in again…** is there when the connection was lost.",
+            Item("**Run on** says where the data is: **This computer** or **Server**. The main window's "
+                 "server is used by itself when it signs in with a key or the SSH agent; otherwise "
+                 "**Connect…** signs in to one, and **Change…** goes over to another.",
                  "Tools > Dynamic spectra from Measurement Sets…"),
-            "**Data** tab: the folder of Measurement Sets (or one MS). Use **Browse…**, drop it on the "
-            "window, or type or paste the path and press `Enter`. The window reads what the data holds, "
-            "and shows the size of the spectrum your settings make of it and about how long the run takes.",
-            "In the **Data** tab's **Output**, the FITS file to write: a name alone goes into the "
-            "folder of the data. **Also save a plot (PNG)** writes a picture beside it; on a "
-            "server, **Download the result to this computer when done** copies them to the folder "
-            "given (Downloads at first).",
-            "**Spectrum** tab: the **Time bin** (how the data is sampled is told under it: a shorter bin "
-            "leaves blanks), the **Channels** (**Auto** makes one per subband from 16 subbands on; with "
-            "fewer it keeps every channel, averaged to 2,048 at most) and how many to **Average**. Under "
-            "**Range**, a frequency or time range if you want only part of the data; a time of day "
-            "(%%13:20%%) is enough.",
-            "**Visibilities** tab: the polarization product (Stokes I is the usual one for solar "
-            "bursts) and the baselines: a UV range, or the autocorrelations only.",
-            "**Processing** tab: the **CPUs** (processes working at once; **Auto** uses what the "
-            "machine offers) and the **Read block** (the data each one reads at a time, in MB; each "
-            "uses about three times this in memory, so lower it, or the CPUs, if memory runs short). "
-            "On a server, **Run now** or **Slurm job**: the window recommends one for your data, and "
-            "asks Slurm for a time limit that suits it. The container, the partition and the memory "
-            "can stay as they are.",
-            "Press **Create dynamic spectrum**. The log under the tabs follows the run (**Hide log** "
-            "hides it); **Stop** stops it. When it is done, the window says where the file is and "
-            "what it lacks, if anything; **Open in dynamic spectrum viewer** shows it.",
+            "**Data** is the folder of Measurement Sets, or one of them: choose it, drop it on the window, "
+            "or type or paste its path and press `Enter`. The window reads what the data holds, and from "
+            "then on the large part says what you will get with the settings as they are.",
+            "**Time bin** and **Frequency bin** are the steps of the spectrum. The time step of the data is "
+            "told under the first: a shorter bin leaves blanks. **Auto** makes one channel of each subband "
+            "from 16 subbands on; with fewer it keeps every channel, averaged to 2,048 at most.",
+            "**Baselines** are the pairs of stations that count: those of some lengths, all of them, or "
+            "none, which makes the spectrum from the autocorrelations. **Product** is Stokes I, the usual "
+            "one for solar bursts, or one correlation of the data.",
+            "**Save as** is the FITS file to write: a name alone goes into the folder of the data.",
+            "The rest is right for most data. **Range and averaging** takes a part of the frequencies or "
+            "of the times (a time of day, %%13:20%%, is enough). **Files** has the plot beside the FITS file "
+            "and, on a server, whether both are copied to this computer. **How it runs** has the **CPUs** "
+            "and the **Read block**, the data that each of them reads at a time: about three times as much "
+            "memory is used for it, so lower one or the other if memory runs short. On a server, it is also "
+            "the choice between **Run now** and a **Slurm job**, of which the window recommends one.",
+            "Press **Create dynamic spectrum**. The window says how far it is, and **Stop** ends it. When it "
+            "is done, its plot is shown, and **Open it** opens the spectrum in the dynamic spectrum viewer. "
+            "What the run reported is under **Log**.",
         )),
         Tip("A job on a server goes on when the window is closed or the connection is lost: the next "
-            "time, the window says how it stands and offers to **Re-attach** to it."),
+            "time, the window says how it stands, and **Follow it** or **Get the result** goes on with it."),
     ), "other"),
     Section("remote", "Other windows", "Images on a server", (
         Para("SolarViewer can open images that are on another computer, over SSH, as if they were "
@@ -1458,9 +1454,9 @@ SECTIONS = (
             "The copies stay on this computer until you clear them: **Clear…** in the window of the "
             "server's files, or {Edit > Storage…}.",
             "**Save video** can take its images over the same connection. The "
-            "dynamic spectrum viewer's **Open from a server…** and **Create dynamic spectra** connect "
-            "to the same server by themselves when you sign in with a key, or with a password that is "
-            "remembered; otherwise they ask for the password again.",
+            "dynamic spectrum viewer's **Open from a server…** and **Dynamic spectra from Measurement Sets** "
+            "connect to the same server by themselves when you sign in with a key, or with a password that "
+            "is remembered; otherwise they ask for the password again.",
         )),
     )),
     Section("activity", "Other windows", "Solar activity", (
@@ -1511,8 +1507,8 @@ SECTIONS = (
             "the top (or `[` and `]`) go to the picture before and to the next one, and a time typed "
             "there to the one nearest to it.",
             "**Make a movie** (or `Space`) fetches the pictures round that time and plays them; the block "
-            "**Movie** at the right has its span, its step and its speed. The band under the picture shows "
-            "each of them at its time, the flares, and the time of your image.",
+            "**Movie** at the right has its span, which of the images it takes, and its speed. The band under "
+            "the picture shows each of them at its time, the flares, and the time of your image.",
             "At the right are also the **Field** (the whole Sun, as in your image, around your region, or a "
             "box you draw with `G`), what is drawn on the picture (the contours of your image, active "
             "regions, the solar grid), **Difference** (minus the image before, or the first one) and "
@@ -1637,8 +1633,8 @@ SECTIONS = (
             "%%python -m casaconfig --update-all%%.",
             "**A window says a package is missing.** Some parts need packages that are not always "
             "installed: python-casacore for [[calibration-logs|Calibration tables]], "
-            "and for reading Measurement Sets on this computer in **Create dynamic spectra** (a server "
-            "can read them instead); paramiko for servers. The message says what to install. Without "
+            "and for reading Measurement Sets on this computer in [[create-spectra|Dynamic spectra from "
+            "Measurement Sets]] (a server can read them instead); paramiko for servers. The message says what to install. Without "
             "the keyring package, **Remember it on this computer** is greyed (its tooltip says so).",
             "**FITS images show pixels, not coordinates, and CASA images do not open.** CASA does not "
             "load: the message in the status bar, or in the window that needs it, says why and how to "

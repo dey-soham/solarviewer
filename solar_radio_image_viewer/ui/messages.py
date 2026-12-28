@@ -162,7 +162,7 @@ class JobLine(QWidget):
         self._begin("")
 
     def _begin(self, text):
-        self._pace, self._done, self._total = Pace(), 0, 0
+        self._pace, self._done, self._total, self._said = Pace(), 0, 0, None
         self.text.setFullText(text)
         self._say_how_far()
 
@@ -191,9 +191,10 @@ class JobLine(QWidget):
         if self.stop_button.isEnabled():  # (else it is being stopped, and says that)
             self.text.setFullText(text)
 
-    def progress(self, done, total):
-        """It is at ``done`` of ``total``."""
-        self._done, self._total = done, total
+    def progress(self, done, total, said=None):
+        """It is at ``done`` of ``total``; ``said`` is how that is told ("42% · about
+        2 min left") where the numbers would say nothing."""
+        self._done, self._total, self._said = done, total, said
         self._pace.note(done, time.monotonic())
         self._say_how_far()
 
@@ -205,7 +206,8 @@ class JobLine(QWidget):
         self.bar.hide()
 
     def _say_how_far(self):
-        self.far.setText(pill_text("", self._done, self._total, self._pace.left(self._total, time.monotonic())))
+        counted = pill_text("", self._done, self._total, self._pace.left(self._total, time.monotonic()))
+        self.far.setText(counted if self._said is None else self._said)
         self.bar.setVisible(bool(self._total))
         self.bar.setRange(0, self._total or 1)
         self.bar.setValue(self._done)

@@ -10,7 +10,7 @@ from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, pyqtSigna
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
 
-from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
+from ..ui.styles import FONT_CAPTION, RADIUS_S, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
 from .day_events import clock, flare_size
 
 
@@ -150,6 +150,16 @@ EDGE_INSET = 14  # how far it reaches past the column, short of the day map
 PROTON_LOW, PROTON_HIGH = -1, 5  # log10 pfu of the lane: fixed, so that days compare
 S1_PFU = 10.0
 PROTONS_NAME = "Protons ≥10 MeV"
+
+
+def paint_tag(painter, palette, box):
+    """The ground of the time that the cursor has in the ruler."""
+    painter.save()
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor(palette["accent_soft"]))
+    painter.drawRoundedRect(box, RADIUS_S, RADIUS_S)
+    painter.restore()
 
 
 def _tick_step(hours, width):
@@ -680,7 +690,7 @@ class DayBand(QWidget):
         text = self.axis.cursor_text()
         width = painter.fontMetrics().horizontalAdvance(text) + SPACE_S
         box = QRectF(min(max(x - width / 2, left - 20), right + 12 - width), 2, width, 15)
-        painter.fillRect(box, QColor(palette["accent_soft"]))
+        paint_tag(painter, palette, box)
         painter.setPen(QColor(palette["text"]))
         painter.drawText(box, Qt.AlignCenter, text)
 
@@ -697,7 +707,7 @@ class DayBand(QWidget):
 
     def _paint_edge_marker(self, painter, palette, box):
         before = self.axis.cursor < self.axis.start
-        painter.fillRect(box, QColor(palette["accent_soft"]))
+        paint_tag(painter, palette, box)
         tip = box.left() + SPACE_XS if before else box.right() - SPACE_XS
         back = tip + EDGE_ARROW if before else tip - EDGE_ARROW
         middle = box.center().y()
