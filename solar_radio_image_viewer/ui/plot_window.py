@@ -45,6 +45,7 @@ ZOOMS = (
     ("Zoom in", ("+", "="), "zoom-in", "zoom_in"),
     ("Whole plot", ("R", "Home"), "maximize", "show_whole"),
 )
+ZOOM_KEYS = {QKeySequence(key)[0]: does for _name, keys, _icon, does in ZOOMS for key in keys}
 
 
 class MovesOnTop(QObject):
@@ -100,14 +101,14 @@ def zoom_keys(window, moves, but=()):
                 QShortcut(QKeySequence(key), window, lambda does=does: getattr(moves, does)())
 
 
-def add_moves(menu, moves, ax=None, keys=True):
+def add_moves(menu, moves, ax=None, keys=True, whole="Whole plot"):
     """What there is to do with the view, in the ``menu`` of a place on a plot: on
     ``ax`` of Matplotlib its limits, names and curves can be set, too. ``keys``: whether
-    the plot has a window of its own, whose keys they are."""
+    the plot has a window of its own, whose keys they are; ``whole``: what all of it is called."""
     before = menu.addAction("The view before" + "\tBackspace" * keys, moves.go_back)
     before.setEnabled(moves.has_before())
-    whole = menu.addAction("Whole plot" + "\tR" * keys, moves.show_whole)
-    whole.setEnabled(not moves.is_whole())
+    all_of_it = menu.addAction(whole + "\tR" * keys, moves.show_whole)
+    all_of_it.setEnabled(not moves.is_whole())
     if ax is not None:
         menu.addAction("Axes and curves…", lambda: moves.edit(ax))
 

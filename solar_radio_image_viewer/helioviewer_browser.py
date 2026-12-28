@@ -2806,12 +2806,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _escape(self):
         if self.view.reframing:
             self.view.cancel_reframe()
-        elif self.band.cancel_drag():
+        elif self.band.axis.moves.cancel():
             pass
         elif self.list.clear_field():
             pass
         elif self.band.axis.zoomed:
-            self.band.axis.whole_range()
+            self.band.axis.whole_day()
 
     # ------------------------------------------------------------ into the viewer, and to other windows
 

@@ -57,6 +57,7 @@ from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.messages import toast
+from ..ui.painted_plot import paint_part
 from ..ui.saving import ask_save_path, save_image
 from ..ui.styles import (
     CONTROL_HEIGHT,
@@ -156,7 +157,8 @@ NO_BURSTS = "No bursts listed"
 BURSTS_FAILED = "Could not fetch the e-CALLISTO burst list"
 IN_LINE = "Will be tried again when the others are in"
 SPECTRA_EMPTY = "The radio spectra of this day are not fetched"
-LANE_TIP = "Click to mark a time, drag to zoom, double-click or press Enter to open {}. Right-click for more"
+LANE_TIP = "Click to mark a time, {}, scroll to zoom, double-click or press Enter to open {}. Right-click for more"
+TAKES, MOVES = "drag over a part to see only that", "drag to move"  # what a drag does, with all of the day in view or not
 LARGE, AS_DATA = "it large", "it in Dynamic spectrum"
 OPEN_AS_DATA = "Open in Dynamic spectrum"
 DATA_TIP = "The values themselves, not this picture of them: to zoom, clean and measure"
@@ -599,14 +601,17 @@ def _chip(painter, centre_x, centre_y, text, palette):
 
 
 class TimeRow(QWidget):
-    """A row of the stack: a gutter, then the window's time column."""
+    """A row of the stack: a gutter, then the window's time column. ``double``: whether a
+    double-click goes closer there, or is the row's own matter."""
 
     marks_focus = True  # (ui.focus_ring lays no ring round it)
 
-    def __init__(self, axis, parent=None):
+    def __init__(self, axis, parent=None, double=True):
         super().__init__(parent)
         self.axis = axis
-        self._press = self._drag = None  # where a click or a drag to zoom began, and has got to
+        self._pointer = None  # where on it that is, while it is over it
+        self.setMouseTracking(True)
+        axis.shown_on(self, self._time_column, double)
         axis.chosen_changed.connect(self.update)
         themed(self, lambda palette: self.update())
 
@@ -616,6 +621,15 @@ class TimeRow(QWidget):
 
     def column(self):
         return self.axis.x_of(self.axis.start, self), self.axis.x_of(self.axis.end, self)
+
+    def _time_column(self):
+        left, right = self.column()
+        return QRectF(left, 0, right - left, self.height()) if self.has_time() else QRectF()
+
+    def told_at(self, hours):
+        """What stands beside the pointer at ``hours`` (DayAxis.paint_told): the time alone;
+        or None, for nothing."""
+        return hours, "", None
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -632,10 +646,15 @@ class TimeRow(QWidget):
                 self._paint_time(painter, hours, palette["accent_text"], palette, Qt.DashLine)
             if self.axis.cursor is not None:
                 self._paint_time(painter, self.axis.cursor, palette["text_2"], palette)
-        if self._drag is not None:
-            shade = QColor(palette["accent_text"])
-            shade.setAlpha(60)
-            painter.fillRect(QRectF(self._press, 0, self._drag - self._press, self.height()), shade)
+        part, column = self.axis.moves.part_on(self), self._time_column()
+        if part is not None:
+            paint_part(painter, palette, column, *(self.axis.x_of(hours, self) for hours in part))
+        elif self._pointer is not None and column.contains(QPointF(self._pointer)):
+            hours = self.axis.hours_at(self._pointer.x(), self)
+            told = self.told_at(min(max(hours, 0.0), self.axis.LAST_MINUTE))
+            if told is not None:
+                painter.setRenderHint(QPainter.Antialiasing)
+                self.axis.paint_told(self, painter, palette, told, self._pointer, 0, self.height())
         painter.end()
 
     def _paint_time(self, painter, hours, colour, palette, style=Qt.SolidLine):
@@ -650,35 +669,24 @@ class TimeRow(QWidget):
             painter.setPen(pen)
             painter.drawLine(QPointF(x, 0), QPointF(x, self.height()))
 
-    def mousePressEvent(self, event):
-        left, right = self.column()
-        if event.button() == Qt.LeftButton and self.has_time() and left <= event.x() <= right:
-            self._press = event.x()
-        super().mousePressEvent(event)
+    def clicked(self, point):
+        """(DayAxis)"""
+        return self.axis.mark_at(point.x(), self)
+
+    def menu_at(self, point):
+        """(DayAxis)"""
+        if self.has_time():
+            self.axis.show_menu(self, point)
 
     def mouseMoveEvent(self, event):
-        if self._press is not None and abs(event.x() - self._press) >= QApplication.startDragDistance():
-            left, right = self.column()
-            self._drag = max(left, min(right, event.x()))
-            self.update()
         super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event):
-        press, drag = self._press, self._drag
-        self._press = self._drag = None
-        if drag is not None:
-            self.axis.set_window(self.axis.hours_at(press, self), self.axis.hours_at(drag, self))
-            self.update()
-        elif press is not None:
-            self.axis.set_cursor(self.axis.hours_at(press, self))
-        super().mouseReleaseEvent(event)
-
-    def cancel_drag(self):
-        """Forget a drag under way; True if there was one."""
-        dragging = self._drag is not None
-        self._press = self._drag = None
+        self._pointer = event.pos()
         self.update()
-        return dragging
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self._pointer = None
+        self.update()
 
 
 def paint_cursor(painter, x, height, left, right, palette):
@@ -692,7 +700,7 @@ class SpectrumLane(TimeRow):
     """One source on the stack, or the one line that says why it is not."""
 
     def __init__(self, source, tab, parent=None):
-        super().__init__(tab.day_axis, parent)
+        super().__init__(tab.day_axis, parent, double=False)
         self.source = source
         self.tab = tab
         self.state = IDLE
@@ -701,7 +709,8 @@ class SpectrumLane(TimeRow):
         self.original = self.original_registration = None  # what the large view shows
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.CrossCursor)
-        self.setToolTip(self.tip())
+        self._explain()
+        self.axis.moves.changed.connect(self._explain)
         self.activity = ActivityLabel(parent=self)
         self.activity.hide()
 
@@ -723,7 +732,7 @@ class SpectrumLane(TimeRow):
             self.activity.start(message)
         else:
             self.activity.stop()
-        self.setToolTip(self.tip())
+        self._explain()
         self.place_children()
         self.update()
 
@@ -742,6 +751,9 @@ class SpectrumLane(TimeRow):
         return (stated and stated.top or source.top, stated and stated.bottom or source.bottom,
                 stated and stated.scale or source.scale)
 
+    def _explain(self):
+        self.setToolTip(self.tip())
+
     def tip(self):
         """The band and scale, which a narrow gutter cuts short. On a spectrum
         also what a click does and what its plot says of itself; where none
@@ -750,7 +762,8 @@ class SpectrumLane(TimeRow):
         edges = f"{bottom} to {top}" if top and bottom else ""
         lines = [f"{self.source.name}: {', '.join(part for part in (edges, scale) if part)}"]
         if self.has_time():
-            lines += [LANE_TIP.format(AS_DATA if self.tab.has_data(self.source.key) else LARGE), self.registration.note]
+            drag = TAKES if self.axis.moves.is_whole() else MOVES
+            lines += [LANE_TIP.format(drag, AS_DATA if self.tab.has_data(self.source.key) else LARGE), self.registration.note]
         elif self.state == UNREACHABLE and self.message != IN_LINE:
             lines += [f"{self.reason[:1].upper()}{self.reason[1:]}", "Right-click to ask for this one again"]
         return "\n".join(line for line in lines if line)
@@ -783,12 +796,15 @@ class SpectrumLane(TimeRow):
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Return, Qt.Key_Enter):
             self.open()
-        elif not self.axis.arrow_key(event):
+        elif not self.axis.take_key(event):
             super().keyPressEvent(event)
 
-    def contextMenuEvent(self, event):
-        if self.image is not None or self.state == UNREACHABLE:
-            self.tab.spectrum_menu(self.source.key, event.globalPos())
+    def menu_at(self, point):
+        """(DayAxis)"""
+        if self.has_time():
+            self.axis.show_menu(self, point, self.tab.menu_of_spectrum(self.source.key))
+        elif self.image is not None or self.state == UNREACHABLE:
+            self.tab.spectrum_menu(self.source.key, self.mapToGlobal(point))
 
     def paint_row(self, painter, width, height, left, right, start, end, palette):
         body = QRectF(left, 0, right - left, height - LANE_GAP)
@@ -880,6 +896,9 @@ class GroundRule(TimeRow):
     def has_time(self):
         return any(lane.has_time() and not lane.isHidden() for lane in self.lanes)
 
+    def told_at(self, hours):
+        return None  # (there is no room for it)
+
     def paint_row(self, painter, width, height, left, right, start, end, palette):
         painter.setPen(QColor(palette["line"]))
         painter.drawLine(0, height // 2, int(right), height // 2)
@@ -903,7 +922,7 @@ class CallistoLane(TimeRow):
     are a station and a quarter of an hour each, so one is fetched on asking."""
 
     def __init__(self, tab, parent=None):
-        super().__init__(tab.day_axis, parent)
+        super().__init__(tab.day_axis, parent, double=False)
         self.bursts = []  # (start, end, label, stations)
         self.message = NOT_FETCHED  # what the row says with no burst in it
         self.setFixedHeight(THIN_LANE)
@@ -944,12 +963,12 @@ class CallistoLane(TimeRow):
         if burst:
             self.tab.show_callisto_spectrum(burst)
 
-    def contextMenuEvent(self, event):
-        burst = self.burst_at(event.x())
+    def menu_at(self, point):
+        """(DayAxis)"""
+        menu, burst = QMenu(self), self.burst_at(point.x())
         if burst:
-            menu = QMenu(self)
             menu.addAction(f"Show spectrum of the burst at {hhmm(burst[0])}", lambda: self.tab.show_callisto_spectrum(burst))
-            menu.exec_(event.globalPos())
+        self.axis.show_menu(self, point, menu)
 
     def paint_row(self, painter, width, height, left, right, start, end, palette):
         body = QRectF(left, 0, right - left, height - LANE_GAP)
@@ -1305,6 +1324,7 @@ class RadioSpectraTabMixin:
         layout.addLayout(footer)
 
         self.day_axis.window_changed.connect(self._on_spectra_window)
+        self.day_axis.moves.rested.connect(self._arrange_spectra)
         self.day_axis.cursor_changed.connect(self._update_rows)
         self.day_axis.column_changed.connect(self._on_spectra_column)
         self._arrange_spectra()
@@ -1336,7 +1356,8 @@ class RadioSpectraTabMixin:
             row.update()
 
     def _on_spectra_window(self):
-        self._arrange_spectra()
+        if not self.day_axis.moves.moving:  # (while it moves the lanes stay as they are, and take their places as it rests)
+            self._arrange_spectra()
         self._update_rows()
 
     def _on_spectra_column(self):
@@ -1803,14 +1824,17 @@ class RadioSpectraTabMixin:
             show_error(self, "Could not open the spectrum", "Its file could not be written.", detail)
 
     def spectrum_menu(self, source, position):
+        self.menu_of_spectrum(source).exec_(position)
+
+    def menu_of_spectrum(self, source):
+        """What there is to do with the spectrum of a ``source``, or for want of it."""
         info = BY_KEY[source]
         lane = self.spectrum_lanes[source]
         menu = QMenu(self)
         if lane.image is None:
             menu.addAction("Try again", lambda: self.try_spectrum_again(source))
             menu.addAction("Open source page", lambda: QDesktopServices.openUrl(QUrl(info.page)))
-            menu.exec_(position)
-            return
+            return menu
         if self.has_data(source):
             menu.addAction(OPEN_AS_DATA, lambda: self.open_as_data(source))
         menu.addAction("Open large", lambda: self.open_spectrum(source))
@@ -1826,7 +1850,7 @@ class RadioSpectraTabMixin:
             if links.get("fits"):
                 size = file_size(links["fits_bytes"])
                 menu.addAction(f"Save the day's FITS ({size})…", lambda: self.save_lwa_fits(links["fits"], links["fits_bytes"]))
-        menu.exec_(position)
+        return menu
 
     def show_callisto_spectrum(self, burst, day=None):
         """A station's own spectrum of a reported ``burst`` (day_events.station_burst)."""

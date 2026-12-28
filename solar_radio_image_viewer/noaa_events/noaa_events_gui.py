@@ -514,7 +514,7 @@ class NOAAEventsViewer(
         self.plot_goes_btn = link_button("X-ray curve", self.plot_goes_xray)
         self.plot_goes_btn.setToolTip("The GOES X-ray flux of this day in a window of its own, to read off and to save")
         self.whole_day_btn = link_button("Whole day", self.day_axis.whole_day)
-        self.whole_day_btn.setToolTip("Back to the whole day. A double-click on the band does the same")
+        self.whole_day_btn.setToolTip("Back to the whole day (R)")
         self.day_band = DayBand(self.day_axis, self.plot_goes_btn, self.whole_day_btn)
         self.day_band.event_pressed.connect(self.choose)
         self.day_band.image_pressed.connect(self.go_to_image)
@@ -610,9 +610,9 @@ class NOAAEventsViewer(
         self.day_band.setFocus(event.reason())
 
     def keyPressEvent(self, event):
-        """Left and Right that no widget had a use for. A table at the end of
-        its row passes them on, which is not a move of the cursor."""
-        if isinstance(self.focusWidget(), QAbstractItemView) or not self.day_axis.arrow_key(event):
+        """Left and Right, and the keys that zoom, that no widget had a use for. A table at
+        the end of its row passes the first on, which is not a move of the cursor."""
+        if isinstance(self.focusWidget(), QAbstractItemView) or not self.day_axis.take_key(event):
             super().keyPressEvent(event)
 
     def _page_changed(self, name):
@@ -770,7 +770,7 @@ class NOAAEventsViewer(
     def _clear_time(self):
         """Off a drag under way, then the event that is chosen, the time marked
         and the zoom, one after the other."""
-        if any([row.cancel_drag() for row in (self.day_band, *self._rows(), *self.indices.strips)]):
+        if self.day_axis.moves.cancel():
             return
         if self.chosen is not None:
             self.choose(None)
