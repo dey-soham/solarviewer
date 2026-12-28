@@ -473,7 +473,7 @@ class ImagePositionMixin:
             ((float(np.interp(image.time, times, np.arange(count))) + 0.5) / count, image is images[0])
             for image in images if not image.layer and span[0] - half <= image.time <= span[1] + half
         ])
-        away = "" if self.link.connected else "Shows where SolarViewer's image is: open this viewer from its Apps menu"
+        away = "" if self.link.connected else "It is of SolarViewer's image: open this window from its Tools menu"
         set_usable(self.imagePositionAct, away)
         set_usable(
             self.followImageAct, away or ("" if self.imagePositionAct.isChecked() else "Turn on Image position first")

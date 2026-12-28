@@ -12,20 +12,15 @@ import posixpath
 import re
 
 import numpy as np
-import numpy.ma as ma
 from astropy.io import fits
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QFileDialog, QHBoxLayout, QInputDialog, QMessageBox, QWidget
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
-from matplotlib.figure import Figure
+from PyQt5.QtWidgets import QInputDialog, QMessageBox
 
 from ..processing.temp_files import session_folder
 from ..ui.busy import busy
-from ..ui.errors import show_error
-from ..ui.geometry import fit_to_screen
-from ..ui.plot_theme import figure_toolbar, follow_theme
+from ..ui.errors import ask, message_box, show_error, show_warning
+from ..ui.messages import toast
 from ..ui.recent_files import recent_spectra
-from ..ui.widgets import button_bar, dialog_layout
+from ..ui.saving import ask_save_path
 from .spectra_common import file_stem, rebin, utc, write_replacing
 
 logger = logging.getLogger(__name__)
@@ -81,14 +76,10 @@ class SpectraSavingMixin:
     ``canvas``, ``current_filename``, ``hdul``, ``logger``
     """
 
-    _saved_to = ""  # the folder last saved to, where the next save starts
-
-    # --------------------------- Where to save ----------------------------------
-    def _save_folder(self):
-        """Where a save dialog starts: the folder last saved to, else the
-        spectrum's own (for one on a server, that of the last local one)."""
-        if self._saved_to and os.path.isdir(self._saved_to):
-            return self._saved_to
+    # ------------------------------------------------------- where to save
+    def _folder(self):
+        """The spectrum's own folder (for one on a server, that of the last one on
+        this computer): where the first save begins."""
         return self._folder_here() or next((os.path.dirname(path) for path in recent_spectra()), "")
 
     def _shown_stem(self):
@@ -99,59 +90,41 @@ class SpectraSavingMixin:
         return f"{stem}_{image}" if image else stem
 
     def _ask_save_path(self, parent, title, ending, filters, endings=(), stem=None):
-        """The file to save to, or "" if none: suggested beside the spectrum,
-        named after what is shown (or ``stem``) with ``ending``
-        ("_cleaned.fits"). A name typed without one of ``endings`` (that of
-        ``ending`` by default) gets the chosen filter's. Never the file that
-        is open."""
-        own = os.path.splitext(ending)[1]
-        path, chosen = QFileDialog.getSaveFileName(
-            parent, title, os.path.join(self._save_folder(), (stem or self._shown_stem()) + ending), filters
-        )
-        if not path:
-            return ""
-        if not path.lower().endswith(tuple(endings) or (own,)):
-            found = re.search(r"\*(\.\w+)", chosen or "")
-            path += found.group(1) if found else own
-            # (the dialog asked about the name as typed)
-            if os.path.exists(path) and QMessageBox.question(
-                parent, "Replace the file?", f"{os.path.basename(path)} is already there. Replace it?",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-            ) != QMessageBox.Yes:
-                return ""
-        if self._remote is None and self.current_filename and (
+        """The file to save to, or "" if none: named after what is shown (or
+        ``stem``) with ``ending`` ("_cleaned.fits"), in the folder that was saved
+        to last. A name typed without one of ``endings`` (that of ``ending`` by
+        default) gets the chosen filter's. Never the file that is open."""
+        name = os.path.join(self._folder(), (stem or self._shown_stem()) + ending)
+        path, _filter = ask_save_path(parent, title, name, filters, *(endings or (os.path.splitext(ending)[1],)))
+        if path and self._remote is None and self.current_filename and (
             os.path.realpath(path) == os.path.realpath(self.current_filename)
         ):
-            QMessageBox.warning(parent, title, "That is the file that is open. Choose another name.")
+            show_warning(parent, "That is the file that is open", "What is read from it would be gone. Choose another name.")
             return ""
-        self._saved_to = os.path.dirname(path)
         return path
 
     # --------------------------- The cleaned file -------------------------------
     def _ask_save_extent(self):
         """"file" (the whole file, cleaned page by page) or "shown" (the
-        data shown), as the user chooses; None if cancelled, or if that is
-        only the preview of a page yet. Without pages (Full Spectrum) what
-        is shown is the whole file."""
+        data shown), as the user chooses; None for neither, or if that is
+        only the preview of a page yet. Where the whole file is shown there is
+        nothing to choose."""
         if self._nav_mode == "Full" or (self._nav_mode == "Windowed" and self._total_pages <= 1):
             return None if self._only_preview("save it") else "shown"
         part = "range" if self._nav_mode == "Range" else "page"
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Question)
-        box.setWindowTitle("Save cleaned FITS")
-        box.setText(f"Save the whole file, or only this {part}?")
-        box.setInformativeText(
-            "The whole file is cleaned page by page, each as it shows: masks, "
-            "RFI flags, averaging and background."
+        text = (
+            "The whole file is cleaned page by page, each as it shows: masks, interference, averaging and background."
             if part == "page"
-            else "In the whole file, the range is saved as it shows, and the rest is "
-            "cleaned with the same settings."
+            else "In the whole file, the range is saved as it shows, and the rest is cleaned with the same settings."
         )
         if self._averaged_beside():
-            box.setInformativeText(
-                f"{box.informativeText()} Averaging starts at the file's first sample there, "
-                "so the averaged samples can lie up to half a step beside those shown."
+            text += (
+                " Averaging starts at the file's first sample there, so the averaged samples can lie up to half a "
+                "step beside those shown."
             )
+        box = message_box(
+            self, QMessageBox.Question, f"Save the whole file, or only this {part}?", text, buttons=QMessageBox.NoButton
+        )
         # (their roles put them in this order, Cancel first)
         shown = box.addButton(f"This {part}", QMessageBox.AcceptRole)
         whole = box.addButton("Whole file", QMessageBox.YesRole)
@@ -210,12 +183,12 @@ class SpectraSavingMixin:
             self._say_not_saved(e, "Could not save the file", f"Nothing was written to {fileName}.")
             return
         self._mark_cleaning_saved()
-        self.statusBar().showMessage(f"Saved cleaned data to {fileName}", 8000)
+        toast(self, "Cleaned spectrum saved", path=fileName)
 
     def _say_not_saved(self, error, title, message):
         """A save that failed (or that the user stopped) ends here."""
         if type(error).__name__ == "Cancelled":
-            self.statusBar().showMessage("Saving cancelled", 5000)
+            self.statusBar().showMessage("Stopped: nothing was saved", 5000)
         else:
             self.logger.error(f"{title}: {error}")
             show_error(self, title, message, error)
@@ -243,7 +216,7 @@ class SpectraSavingMixin:
         if not picked:
             return
         name, ok = QInputDialog.getText(
-            self, "Save to server", f"File name in {picked[0]}", text=f"{self._shown_stem()}_cleaned.fits"
+            self, "Save cleaned FITS to a server", f"Its name in {picked[0]}", text=f"{self._shown_stem()}_cleaned.fits"
         )
         name = name.strip()
         if not ok or not name:
@@ -252,7 +225,7 @@ class SpectraSavingMixin:
             name += ".fits"
         path = posixpath.join(picked[0], name)
         if self._remote is not None and path == self._remote.path:
-            QMessageBox.warning(self, "Save to server", "That is the file that is open. Choose another name.")
+            show_warning(self, "That is the file that is open", "What is read from it would be gone. Choose another name.")
             return
         failed = ("Could not save to the server", f"{path} was not written.")
         try:
@@ -261,11 +234,7 @@ class SpectraSavingMixin:
             self._say_not_saved(e, *failed)
             return
         if exists:
-            reply = QMessageBox.question(
-                self, "Replace the file?", f"{path} is already on the server. Replace it?",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-            )
-            if reply != QMessageBox.Yes:
+            if not ask(self, "Replace the file?", f"{path} is on the server already.", "Replace it"):
                 return
         try:
             with session_folder("upload") as folder:
@@ -279,7 +248,7 @@ class SpectraSavingMixin:
             self._say_not_saved(e, *failed)
             return
         self._mark_cleaning_saved()
-        self.statusBar().showMessage(f"Saved cleaned data to {files.host}:{path}", 8000)
+        toast(self, "Cleaned spectrum saved", f"{files.host}:{path}")
 
     def _cleaned_header(self, shape, time_axis, freq_axis, settings, part=False):
         """Header of a cleaned file of ``shape`` (time, freq): the original's
@@ -587,6 +556,26 @@ class SpectraSavingMixin:
             name += " above background"
         return f"{name} ({unit})" if unit else name
 
+    def _unit_shown(self):
+        """What the values shown are in, as said beside the range: "times the
+        background", or the file's own unit."""
+        if self._is_bandpass_enabled and self._bandpass_method == "divide":
+            return "times the background"
+        name = self._values_name(original=True)
+        above = "above the background" if self._is_bandpass_enabled else ""
+        unit = self._unit()
+        return ", ".join(filter(None, (unit if name.endswith(f"({unit})") else "", above)))
+
+    def _colorbar_name(self):
+        """What the colorbar beside the plot is of, in words."""
+        name, unit = self._values_name(original=True), self._unit()
+        if not self._is_bandpass_enabled:
+            return name
+        name = name.removesuffix(f" ({unit})")
+        if self._bandpass_method == "divide":
+            return f"{name}, times the background"
+        return f"{name} above the background" + (f" ({unit})" if self._values_name(original=True).endswith(")") and unit else "")
+
     def exportFigure(self):
         """The part of the spectrum in view, as it shows, as a picture or a
         PDF for a paper."""
@@ -621,7 +610,7 @@ class SpectraSavingMixin:
         except Exception as e:
             self._say_not_saved(e, "Could not save the figure", f"Nothing was written to {path}.")
             return
-        self.statusBar().showMessage(f"Saved {path}", 8000)
+        toast(self, "Figure saved", path=path)
 
     def compareOriginalCleaned(self):
         """The part shown as the file has it, beside it as it would be saved,
@@ -654,34 +643,14 @@ class SpectraSavingMixin:
         try:
             original, cleaned, own = self._server_work("Comparing with the original…", work)
         except Exception as e:
-            if type(e).__name__ == "Cancelled":
-                self.statusBar().showMessage("Cancelled", 5000)
-            else:
-                show_error(self, "Could not compare", "The original could not be compared with what is shown.", e)
+            self._could_not("compare with the original", e, self.compareOriginalCleaned)
             return
-        with busy("Drawing the comparison…", self):
-            fig = Figure(figsize=(12, 5), layout="constrained")
-            axes = fig.subplots(1, 2, sharex=True, sharey=True)
-            averaged = ", averaged as set" if self._bin != (1, 1) else ""
-            for ax, title, data, (low, high), name in (
-                (axes[0], f"Original{averaged}", original, own, self._values_name(original=True)),
-                (axes[1], "Cleaned", cleaned, limits, self._values_name()),
-            ):
-                ax.set_title(title)
-                image = picture.draw(ax, ma.masked_invalid(data), picture.norm(low, high))
-                picture.colorbar(fig, image, ax, name)
-            picture.label(axes)
+        from .spectra_comparison import ComparisonWindow
 
-            win = QWidget()
-            win.setWindowTitle(f"{os.path.basename(self.current_filename)} — Original and cleaned")
-            fit_to_screen(win, 1100, 520)
-            layout = dialog_layout(win)
-            canvas = FigureCanvasQTAgg(fig)
-            layout.addWidget(canvas, 1)
-            foot = QHBoxLayout()
-            foot.addWidget(figure_toolbar(canvas, win), 1, Qt.AlignVCenter)
-            box, _ = button_bar(secondary=("Close", win.close))
-            foot.addWidget(box)
-            layout.addLayout(foot)
-            follow_theme(win, fig, canvas)
+        with busy("Drawing the comparison…", self):
+            averaged = ", averaged as it is shown" if self._bin != (1, 1) else ""
+            win = ComparisonWindow(self, picture, (
+                (f"Original{averaged}", original, own, self._values_name(original=True)),
+                ("Cleaned", cleaned, limits, self._values_name()),
+            ))
             self.canvas.show_popup(win)

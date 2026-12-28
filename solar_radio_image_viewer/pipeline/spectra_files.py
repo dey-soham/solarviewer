@@ -9,6 +9,8 @@ import gc
 import json
 import posixpath
 import re
+import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import Future
@@ -16,15 +18,14 @@ from types import SimpleNamespace
 from typing import NamedTuple
 import numpy as np
 from astropy.io import fits
-from PyQt5.QtWidgets import QDialog, QFileDialog, QMessageBox
-from PyQt5 import QtWidgets
+from PyQt5.QtWidgets import QActionGroup, QDialog
 from PyQt5.QtCore import QSettings, QTimer
 
 from ..ui.activity import begin_activity, track_thread
 from ..ui.background import Cancelled, run_in_thread, wait_for
 from ..ui.busy import busy
-from ..ui.errors import show_error
-from ..ui.open_image import SPECTRUM_FILTER
+from ..ui.errors import ask, show_warning
+from ..ui.open_image import choose_image
 from ..ui.recent_files import (
     forget_spectrum,
     in_own_cache,
@@ -33,6 +34,7 @@ from ..ui.recent_files import (
     recent_spectra,
     remember_spectrum,
 )
+from ..utils.own_process import own_environment
 from .spectra_common import _RemoteRead, _local_block_stats, _size_text, read_view
 
 logger = logging.getLogger(__name__)
@@ -361,7 +363,7 @@ class SpectraFilesMixin:
         """View > Data shown: the file's images that can be shown in place of
         the spectrum (``_images``: those of its shape)."""
         self.imageMenu.clear()
-        group = QtWidgets.QActionGroup(self.imageMenu)
+        group = QActionGroup(self.imageMenu)
         for i, name in self._images:
             act = self.imageMenu.addAction(self._image_label(i, name))
             act.setCheckable(True)
@@ -406,10 +408,7 @@ class SpectraFilesMixin:
                 self._show_view(view)
         except Exception as e:
             self._check_shown_image()
-            if type(e).__name__ == "Cancelled":
-                self.statusBar().showMessage("Cancelled", 5000)
-            else:
-                show_error(self, "Could not show the image", f"The file's image {name} could not be read.", e)
+            self._could_not(f"read the file's image {name}", e, lambda: self.showImage(index))
             return
         self.statusBar().showMessage(f"Showing: {shown}", 5000)
 
@@ -451,7 +450,7 @@ class SpectraFilesMixin:
         """Whether the overview is also built from every sample (a burst
         shorter than a block then shows in the strip): always for a local
         file; for one on a server, where it means reading all of it, only
-        if View > Overview from every sample on server files is on."""
+        if that is chosen (View > Strip of the whole file)."""
         return self._remote is None or self.overviewAct.isChecked()
 
     def _show_overview(self, skip, overview):
@@ -460,7 +459,7 @@ class SpectraFilesMixin:
         being read and the file's bandpass; then, in the background, from
         every sample."""
         self._lowres_skip = skip
-        self._full_lowres_data = overview
+        self._full_lowres_data, self._strip_peaks = overview, None
 
         # Minimap makes its own copy internally, so pass view directly
         self.minimap.set_full_data(overview.T, self._full_freq_axis)
@@ -471,9 +470,9 @@ class SpectraFilesMixin:
             self._start_overview_stats()
 
     def onOverviewToggled(self, on):
-        """View > Overview from every sample on server files: remembered;
-        for a file open on a server, started now, or stopped (the strip
-        then shows the every-k-th-sample overview again)."""
+        """View > Strip of the whole file > Every sample of a server's file:
+        remembered; for a file open on a server, started now, or stopped (the
+        strip is then of every few-th sample again)."""
         QSettings("SolarViewer", "DynamicSpectrumViewer").setValue("overview_remote", on)
         if not self.hdul or self._remote is None:
             return
@@ -489,12 +488,10 @@ class SpectraFilesMixin:
                     lambda *_: read_view(image, time_dim, total, False),
                 )
             except Exception as e:
-                if type(e).__name__ == "Cancelled":
-                    self.statusBar().showMessage("Cancelled", 5000)
-                else:
-                    show_error(self, "Could not read the overview", "The server did not send it.", e)
+                self._could_not("read the strip of the whole file", e, lambda: self.onOverviewToggled(False))
                 return
             self._show_overview(skip, overview)
+            self._draw_strip()
             self._updateNavigationStats()
             if self._is_bandpass_enabled and self._bandpass_scope == "file":
                 self._redisplay()
@@ -529,10 +526,7 @@ class SpectraFilesMixin:
             with busy("Showing the image…", self):
                 self._show_view(view)
         except Exception as e:
-            if type(e).__name__ == "Cancelled":
-                self.statusBar().showMessage("Cancelled", 5000)
-            else:
-                show_error(self, "Could not swap the axes", "The image could not be read again.", e)
+            self._could_not("swap time and frequency", e, self.swapTimeAndFrequency)
             return
         self.statusBar().showMessage(
             f"Time is now along the image's {'rows' if self._time_dim == 0 else 'columns'}", 5000
@@ -575,8 +569,10 @@ class SpectraFilesMixin:
             if mean.shape != self._full_lowres_data.shape:
                 return
             self._full_lowres_data = np.ascontiguousarray(mean, dtype=np.float32)
+            self._strip_peaks = np.ascontiguousarray(peak, dtype=np.float32)
             self._cached_bandpass_profile = None
             self.minimap.set_full_data(np.ascontiguousarray(peak.T), self._full_freq_axis)
+            self._draw_strip()
             self._updateNavigationStats()
             if self._is_bandpass_enabled and self._bandpass_scope == "file":
                 self._redisplay()
@@ -715,30 +711,15 @@ class SpectraFilesMixin:
             return seconds
 
     def openFile(self, fileName=None, remote=None):
-        """Open a FITS file; asks with a file dialog if no path is given.
-
-        (When connected to a QAction, Qt passes ``checked`` as the first
-        argument, which is falsy here, so the dialog is still shown.)
-        With ``remote`` (a RemoteFits), the file is on a server and
-        ``fileName`` names it.
-        """
+        """Open a FITS file; asks which if no path is given (False, as a command
+        of a menu gives, is none). With ``remote`` (a RemoteFits), the file is on
+        a server and ``fileName`` names it."""
         if not fileName:
-            fileName, _ = QFileDialog.getOpenFileName(
-                self, "Open dynamic spectrum", self._open_folder(), SPECTRUM_FILTER
-            )
+            fileName = choose_image(self, "Open dynamic spectrum", self._open_folder())
         if not fileName:
             return
-        if remote is None and self.link.connected:
-            # An image belongs in SolarViewer, which shows it in a tab
-            from ..processing.fits_io import IMAGE, fits_kind
-
-            if fits_kind(fileName) == IMAGE:
-                self.link.send({"open_image": fileName})
-                self.statusBar().showMessage(
-                    f"{os.path.basename(fileName)} is an image: opened in SolarViewer",
-                    8000,
-                )
-                return
+        if remote is None and self._is_an_image(fileName):
+            return
 
         # (a read is waited for in a local event loop: _on_link_message waits)
         self._working += 1
@@ -746,6 +727,46 @@ class SpectraFilesMixin:
             self._open(fileName, remote)
         finally:
             self._working -= 1
+
+    def _is_an_image(self, path):
+        """Whether ``path`` is an image of the Sun: that belongs in SolarViewer,
+        which shows it in a tab; run without it, this window offers to start it."""
+        from ..processing.fits_io import IMAGE, fits_kind, is_casa_image
+
+        if not (is_casa_image(path) if os.path.isdir(path) else fits_kind(path) == IMAGE):
+            return False
+        name = os.path.basename(path.rstrip("/"))
+        if self.link.send({"open_image": path}):
+            self.statusBar().showMessage(f"{name} is an image, so SolarViewer shows it", 8000)
+        else:
+            self.banner.say(
+                f"{name} is an image of the Sun, not a dynamic spectrum. SolarViewer's main window shows it.", "info",
+                ("Open it there", lambda: self._start_solarviewer(path)),
+            )
+        return True
+
+    def _start_solarviewer(self, path):
+        """The main window, with the image ``path``."""
+        try:
+            subprocess.Popen(
+                [sys.executable, "-m", "solar_radio_image_viewer.main", path],
+                start_new_session=True, env=own_environment(), cwd=os.path.expanduser("~"),
+            )
+        except OSError as e:
+            self._could_not("start SolarViewer", e, lambda: self._start_solarviewer(path))
+            return
+        self.statusBar().showMessage("SolarViewer is starting", 8000)
+
+    def _could_not(self, what, error, again=None):
+        """Say over the spectrum ``what`` could not be done, and why, until it is
+        closed; ``again`` tries it once more. (Stopped by the user: a word in the
+        status line will do.)"""
+        if type(error).__name__ == "Cancelled":
+            self.statusBar().showMessage("Stopped", 5000)
+            return
+        self.logger.error(f"Could not {what}: {error}")
+        why = str(error).strip().rstrip(".")
+        self.banner.say(f"Could not {what}{f': {why}' if why else ''}.", "error", ("Try again", again) if again else None)
 
     def _folder_here(self):
         """The folder of the spectrum shown, "" for one on a server: also of
@@ -762,7 +783,7 @@ class SpectraFilesMixin:
 
     def _open(self, fileName, remote):
         """Read the file off the GUI thread (a file that can't be read, or
-        Cancel, leaves the one shown, its masks and its undo history as they
+        Stop, leaves the one shown, its masks and its undo history as they
         are), then show it. Raises NotSliceable for one on a server that
         only a whole copy will show."""
         from ..remote.remote_fits import NotSliceable
@@ -788,26 +809,25 @@ class SpectraFilesMixin:
         except NotSliceable:
             raise
         except Exception as e:
+            self._name_window()  # (the path of what is shown again)
             if type(e).__name__ == "Cancelled":
-                self.statusBar().showMessage("Opening cancelled", 5000)
+                self.statusBar().showMessage(f"{shown} was not opened", 5000)
                 return
-            self.logger.error(f"Failed to open FITS file: {e}")
+            self.logger.error(f"Could not open {fileName}: {e}")
             if not opened and remote is None:
                 forget_spectrum(fileName)
-            show_error(
-                self, "Could not open the file", why_not_opened(shown, e),
-                None if isinstance(e, NotASpectrum) else e,
-            )
+                self.emptyCanvas.refresh()
+            self.banner.say(why_not_opened(shown, e), "error", ("Open another…", self.openFile))
             return
 
         try:
             with busy(f"Showing {shown}…", self):
                 self._show_file(fileName, remote, hdul, file)
         except Exception as e:
-            self.logger.exception(f"Failed to open or plot FITS file: {e}")
+            self.logger.exception(f"Could not show {fileName}")
             # (part shown: nothing of it, or of the file before, is kept)
             self._close_file()
-            show_error(self, "Could not show the file", f"{shown} was read, but it could not be shown.", e)
+            self.banner.say(f"{shown} was read, but it could not be shown: {e}", "error", ("Open another…", self.openFile))
 
     def _read_file(self, hdul, progress):
         """All that showing the file ``hdul`` takes from it. Runs off the GUI
@@ -928,6 +948,7 @@ class SpectraFilesMixin:
         self._stop_overview()
         before, self.hdul = self.hdul, hdul
         self.logger.info(f"Opening FITS file: {fileName}")
+        self.banner.hide()
         self.current_filename = fileName
         self._remote = remote
         self._spectrum_index = self._image_index = file.spectrum
@@ -952,8 +973,7 @@ class SpectraFilesMixin:
         self._keeps = []
         self._global_masked_freq_indices.clear()
         self._saved_cleaning = None
-        self.undo_stack.clear()
-        self.redo_stack.clear()
+        self._forget_edits()
         self._select_region(None)
         self._forget_measurements()
         self._update_mask_summary()
@@ -969,21 +989,20 @@ class SpectraFilesMixin:
             self.updateHoverInfo("", "", None)
         self.canvas.graphics_widget.setFocus()  # (for the arrow keys and the letters)
 
-        self.undo_stack.clear()
-        self.redo_stack.clear()
-        self._update_undo_actions()
+        self._forget_edits()  # (the masks kept for the file are no change of it)
         gc.collect()  # Force memory release
-        said = [f"Loaded {os.path.basename(fileName)}", *file.notes, *([restored] if restored else [])]
+        said = [f"{os.path.basename(fileName)} is open", *file.notes, *([restored] if restored else [])]
         self.statusBar().showMessage(" · ".join(said), 5000 if len(said) == 1 else 12000)
         if remote is None:
             remember_spectrum(fileName)
             keep_picture(fileName, self.minimap.drawer())
 
     def _name_window(self):
-        """The window's title names the file shown; the metadata window, if
-        open, shows that file's (none left: it closes)."""
+        """The window's title and its header name the file shown; the metadata
+        window, if open, shows that file's (none left: it closes)."""
         name = os.path.basename(self.current_filename)
         self.setWindowTitle(f"{name} — {self.TITLE}" if name else self.TITLE)
+        self.openField.setText(self.current_filename)
         if self._metadata_dialog is not None:
             if name:
                 self._metadata_dialog.show_file(self.current_filename, self._all_headers)
@@ -1017,10 +1036,11 @@ class SpectraFilesMixin:
             from ..remote import ConnectionDialog, RemoteFileCache
             from ..remote.remote_files import RemoteFiles
         except ImportError as e:
-            QMessageBox.warning(
-                self,
-                "Missing dependency",
-                f"Opening files on a server needs paramiko:\n\npip install paramiko\n\n{e}",
+            from . import install_hint
+
+            show_warning(
+                self, "paramiko is not installed",
+                f"Files on a server need it. Install it and try again:\n{install_hint(['paramiko'])}", e,
             )
             return None
 
@@ -1059,20 +1079,13 @@ class SpectraFilesMixin:
                     f"Checking {posixpath.basename(path)}…", lambda *_: files._stat(path)[1]
                 )
             except Exception as error:
-                if type(error).__name__ == "Cancelled":
-                    self.statusBar().showMessage("Opening cancelled", 5000)
-                else:
-                    show_error(self, "Could not open the file", f"{name} could not be read.", error)
+                self._could_not(f"open {name}", error, lambda: self._open_remote_path(path))
                 return
-            reply = QMessageBox.question(
-                self,
-                "Download file",
-                f"{posixpath.basename(path)} cannot be read in parts ({e}).\n\n"
-                f"Download all of it ({_size_text(size)})?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.Yes,
-            )
-            if reply != QMessageBox.Yes:
+            if not ask(
+                self, "Download all of it?",
+                f"{posixpath.basename(path)} cannot be read in parts: {e}. The whole file is {_size_text(size)}.",
+                "Download it", harmless=True,
+            ):
                 return
             try:
                 local = self._server_work(
@@ -1084,23 +1097,16 @@ class SpectraFilesMixin:
                     )[path],
                 )
             except Exception as e:
-                if type(e).__name__ == "Cancelled":
-                    self.statusBar().showMessage("Opening cancelled", 5000)
-                else:
-                    show_error(self, "Could not download the file", f"{name} could not be copied here.", e)
+                self._could_not(f"download {name}", e, lambda: self._open_remote_path(path))
                 return
             self.openFile(local)
         except Exception as e:
-            if type(e).__name__ == "Cancelled":
-                self.statusBar().showMessage("Opening cancelled", 5000)
-            else:
-                self.logger.exception(f"Failed to open {name}")
-                show_error(self, "Could not open the file", f"{name} could not be read.", e)
+            self._could_not(f"open {name}", e, lambda: self._open_remote_path(path))
 
     def _server_work(self, label, work, parent=None):
         """``work(progress, cancelled)`` on a thread, the window drawing and
         its input held back meanwhile, as ``ui.background``; returns what it
-        returns (raises Cancelled if cancelled, once it has stopped: then no
+        returns (raises Cancelled if stopped, once it has ended: then no
         file it writes is left half done). No Qt or changing of the window's
         state in ``work``.
 
@@ -1124,7 +1130,7 @@ class SpectraFilesMixin:
 
         def progress(done=None, total=None, stage=None):
             if stop.is_set():
-                return  # (it says "Cancelling…" until it has stopped)
+                return  # (it says "Stopping…" until it has ended)
             doing[0] = stage or doing[0]
             sizes = f"  {_size_text(done)} of {_size_text(total)}" if total else ""
             said[0] = doing[0] + sizes
@@ -1150,9 +1156,9 @@ class SpectraFilesMixin:
         except Cancelled:
             stop.set()
             for task in tasks:
-                task.update(label="Cancelling…")
+                task.update(label="Stopping…")
             try:
-                wait_for(parent, "Cancelling…", ended)
+                wait_for(parent, "Stopping…", ended)
             except Cancelled:
                 pass  # (a stalled read: it ends with its timeout, unwatched)
             raise
@@ -1283,15 +1289,14 @@ class SpectraFilesMixin:
         self._all_headers = []
         self._name_window()
         self.canvas.clear_plot()
+        self.levels.set_data(None)
         self.minimap.set_full_data(None)
         self._select_region(None)
         self._masks = []
         self._keeps = []
         self._global_masked_freq_indices = set()
-        self.undo_stack.clear()
-        self.redo_stack.clear()
+        self._forget_edits()
         self._update_mask_summary()
-        self._update_undo_actions()
         self._update_status_summary()  # (the empty canvas again)
 
     # --------------------- View Metadata Dialog ---------------------------------

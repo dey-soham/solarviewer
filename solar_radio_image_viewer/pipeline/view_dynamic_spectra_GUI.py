@@ -4,159 +4,83 @@ frequency) in FITS files, on this computer or on an SSH server, cleans them
 of interference, measures bursts and saves the result. Specially tested with
 LOFAR data.
 
-- The spectrum (PyQtGraph) whole, in pages or between two times; the overview
-  strip of the whole file under it.
-- Cleaning, in the order it is applied: masks drawn by hand, automatic RFI
-  flags (rfi_flagging.py), each channel's median as background.
+- The spectrum (PyQtGraph) whole, in pages or between two times; the strip of
+  the whole file under it.
+- Cleaning, in the order it is applied: masks drawn by hand, interference
+  found by itself (rfi_flagging.py), each channel's median as background.
 - Measuring: light curves and spectra at a point (Profile), drift rates and
   the speeds they mean (Drift).
 - Saving: the cleaned spectrum as FITS, the part in view as a figure, masks
   for other files.
 
-This module holds the window and its controls; opening, navigation, masks and
-saving are mixins (spectra_files, spectra_navigation, spectra_masks,
-spectra_saving), and the plots are in spectrum_canvas.
+This module holds the window: its parts, how the data is drawn, and what is
+undone. The rest are mixins: the commands (spectra_menus), the tools
+(spectra_tools), the panel (spectra_side, spectra_colours, spectra_measured),
+opening, moving through the file, masks and saving (spectra_files,
+spectra_navigation, spectra_masks, spectra_saving). The plots are in
+spectrum_canvas.
 
 Authors: Soham Dey, Deepan Patra (6 February 2025)
 """
 
-import os
 import sys
-import numpy as np
 from typing import NamedTuple
 
-
+import numpy as np
+from PyQt5 import QtWidgets
+from PyQt5.QtCore import QEvent, QSettings, QSize, Qt, QTimer
+from PyQt5.QtGui import QColor, QPainter
 from PyQt5.QtWidgets import (
-    QMainWindow,
-    QWidget,
-    QVBoxLayout,
+    QButtonGroup,
+    QComboBox,
+    QFrame,
     QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
     QSplitter,
     QStackedWidget,
-    QAction,
-    QMenuBar,
-    QLabel,
-    QSlider,
-    QComboBox,
-    QPushButton,
-    QSpinBox,
     QToolButton,
-    QShortcut,
-    QFrame,
-    QLineEdit,
-    QGridLayout,
-    QButtonGroup,
+    QVBoxLayout,
+    QWidget,
 )
-from PyQt5 import QtWidgets
-from PyQt5.QtCore import QEvent, Qt, pyqtSlot, QSettings, QSize, QTimer
-from PyQt5.QtGui import QKeySequence
 
-from ..processing.plasma import drift_rate, speed_text
-from ..ui.app import apply_theme
-from ..ui.busy import busy
-from ..ui.controls import Switch
-from ..ui.styles import (
-    CONTROL_HEIGHT,
-    SPACE_L,
-    SPACE_M,
-    SPACE_S,
-    SPACE_XL,
-    SPACE_XS,
-    palette_for as get_palette,
-    strong,
-    theme_manager,
-    themed,
-)
 from ..dialogs.form import readable_number
-from ..ui.cursor_readout import CursorReadout
+from ..processing.example_data import make_example
+from ..remote.remote_fits import Cancelled
+from ..ui.app import apply_theme
+from ..ui.background import run_in_thread
+from ..ui.busy import busy
 from ..ui.empty_canvas import EmptyCanvas, Start
-from ..ui.histogram import LevelsHistogram
+from ..ui.errors import show_error
+from ..ui.file_viewer import OpenField
+from ..ui.free_dialogs import free_modal_dialogs
 from ..ui.icons import add_icon, set_icon
+from ..ui.messages import toast
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
-from ..ui.widgets import (
-    DecimalSpinBox,
-    ElidedLabel,
-    ScrollPage,
-    StatusBar,
-    as_typed,
-    kicker,
-    kicker_row,
-    quiet_button,
-    segmented,
-    take_comma,
-    vrule,
-)
-from .colormap_strip import colormap_strip
+from ..ui.status_line import StatusLine
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager, themed
+from ..ui.styles import palette_for as get_palette
+from ..ui.widgets import DecimalSpinBox, segmented
+from ..ui.work_window import ViewWindow
+from ..utils.saved_settings import saved
 from .image_position import ImagePositionMixin
-from .spectra_common import (
-    AUTO,
-    PERCENTILES,
-    _channel_medians,
-    clock,
-    digits_apart,
-    folder_apart,
-    limit_texts,
-    listed,
-    rebin,
-    set_tip,
-    set_usable,
-    utc,
-)
+from .spectra_colours import SpectraColoursMixin
+from .spectra_common import _channel_medians, clock, listed, rebin, set_usable, utc
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
+from .spectra_measured import SpectraMeasuredMixin
+from .spectra_menus import SpectraMenusMixin
 from .spectra_navigation import SpectraNavigationMixin
 from .spectra_saving import SpectraSavingMixin
-from .spectrum_canvas import OverviewStrip, PyQtGraphSpectrumCanvas, frequency_text
+from .spectra_side import SpectraSideMixin
+from .spectra_tools import SpectraToolsMixin
+from .spectrum_canvas import OverviewStrip, PyQtGraphSpectrumCanvas
 from .viewer_link import ViewerLink
-from ..ui.free_dialogs import free_modal_dialogs
-from ..ui.geometry import fit_to_screen
-from ..utils.saved_settings import saved
 
-
-class _ControlScroll(ScrollPage):
-    """``blocks`` of controls, one under the other: as wide as they need,
-    ``least`` px at the least. The scroll bar stands in their right margin,
-    so nothing moves when it comes."""
-
-    SIDE = SPACE_L  # px left and right of the blocks
-
-    def __init__(self, blocks, least):
-        self._least = least
-        body = QWidget()
-        layout = QVBoxLayout(body)
-        layout.setContentsMargins(self.SIDE, SPACE_L, self.SIDE, SPACE_L)
-        layout.setSpacing(SPACE_XL)
-        for block in blocks:
-            layout.addWidget(block)
-        layout.addStretch()
-        super().__init__(body)
-        self.verticalScrollBar().rangeChanged.connect(self._make_room)
-
-    def _bar_width(self):
-        return self.verticalScrollBar().sizeHint().width() if self.scrolls() else 0
-
-    def _make_room(self):
-        self.widget().layout().setContentsMargins(self.SIDE, SPACE_L, self.SIDE - self._bar_width(), SPACE_L)
-
-    def eventFilter(self, watched, event):
-        if event.type() == QEvent.LayoutRequest and watched is self.widget():
-            # (the blocks may need another width)
-            self.setMinimumWidth(max(self._least, watched.minimumSizeHint().width() + self._bar_width()))
-        return super().eventFilter(watched, event)
-
-
-class _ImageTimeButton(QPushButton):
-    """"Image at 12:25:00": as wide as any time needs, so that the bar keeps
-    still while the time follows the cursor."""
-
-    def sizeHint(self):
-        def width(text):
-            return self.fontMetrics().size(Qt.TextShowMnemonic, text).width()
-
-        widest = "Image at 00:00:00".replace("0", max("0123456789", key=width))
-        return super().sizeHint() + QSize(max(0, width(widest) - width(self.text())), 0)
-
-    minimumSizeHint = sizeHint
+WHAT_IT_IS = (
+    "A dynamic spectrum shows how bright the Sun is at each radio frequency over time. Bursts are the bright streaks in it."
+)
 
 
 class _FittingBar(QFrame):
@@ -283,8 +207,8 @@ class _FittingBar(QFrame):
 
 
 class Cleaning(NamedTuple):
-    """All that Clean and Average do to the spectrum, as one value: what
-    Revert to original takes off, and what a saved file was made with."""
+    """All that cleaning and averaging do to the spectrum, as one value: what
+    Revert to the original takes off, and what a saved file was made with."""
 
     masks: tuple = ()
     channels: frozenset = frozenset()  # masked at all times
@@ -294,27 +218,48 @@ class Cleaning(NamedTuple):
     averaged: tuple = (1, 1)  # samples in time and in frequency
 
 
+class _Ground(QWidget):
+    """What the plot and the strip under it stand on: that of the main window's picture."""
+
+    def paintEvent(self, event):
+        QPainter(self).fillRect(event.rect(), QColor(theme_manager.palette["canvas"]))
+
+
+class _RecentSpectra:
+    """The spectra opened lately, as an OpenField asks for them; there are some if
+    there is another than the one that is ``open_now()``."""
+
+    paths = staticmethod(recent_spectra)
+    clear = staticmethod(clear_recent_spectra)
+
+    def __init__(self, open_now):
+        self._open_now = open_now
+
+    def __bool__(self):
+        return any(path != self._open_now() for path in recent_spectra())
+
+
 class MainWindow(
     ImagePositionMixin,
+    SpectraMenusMixin,
+    SpectraToolsMixin,
+    SpectraSideMixin,
+    SpectraColoursMixin,
+    SpectraMeasuredMixin,
     SpectraFilesMixin,
     SpectraMasksMixin,
     SpectraNavigationMixin,
     SpectraSavingMixin,
-    QMainWindow,
+    ViewWindow,
 ):
     TITLE = "Dynamic spectrum viewer"
+    least = QSize(880, 540)
 
     def __init__(self, theme="dark"):
-        super(MainWindow, self).__init__()
+        super().__init__(self.TITLE, "spectrum")
         free_modal_dialogs(self)  # (its settings, browsers... move on their own)
-        self.setWindowTitle(self.TITLE)
-        # 1440 x 900 as the screen allows; as small as a laptop's half screen
-        fit_to_screen(self, 1440, 900)
-        self.setMinimumSize(1000, 640)
-
-        # Store theme from parameter (allows external theme override)
-        self._external_theme = theme
-
+        # (given by what started this program)
+        self.current_theme = theme if theme in ("dark", "light") else "dark"
         # To the SolarViewer window that launched this, if one did: it
         # shows images at the times clicked here, and sends spectra to open
         # and where its images are (listened to once this window is made)
@@ -360,7 +305,9 @@ class MainWindow(
         self._unread = None  # what the status bar says of a page that could not be read
         self._full_lowres_data = None  # Downsampled full spectrum in RAM
         # (every k-th sample at first; then the mean of every block of k,
-        # with its maximum for the overview strip: _start_overview_stats)
+        # with its maximum for the strip: _start_overview_stats)
+        self._strip_peaks = None  # (time, frequency): those maxima, once they are known
+        self._strip_kept = None  # (key, the data it is of, what the strip shows of that)
         self._overview_job = None
         self._lowres_skip = 1  # Skip factor for lowres data
 
@@ -368,9 +315,7 @@ class MainWindow(
         # samples and channels (stop excluded), applied to each page shown
         self._masks = []
         self._mask_version = 0
-        self._global_masked_freq_indices = (
-            set()
-        )  # Set of freq indices to be masked globally (Extend Mask)
+        self._global_masked_freq_indices = set()  # channels masked at all times
 
         # Metadata storage (list of (name, header) for all HDUs)
         self._all_headers = []
@@ -381,13 +326,7 @@ class MainWindow(
         # and ("cleaning", (before, after)) of all of Clean
         self.undo_stack = []
         self.redo_stack = []
-
-        # Theme management
-        self.current_theme = (
-            self._external_theme
-            if self._external_theme in ["dark", "light"]
-            else "dark"
-        )
+        self._undo_offered = None  # (the notice with Undo, what it said)
 
         self._is_bandpass_enabled = False  # Persistent bandpass toggle
         self._cached_bandpass_profile = None  # Cached median for bandpass normalization
@@ -407,12 +346,8 @@ class MainWindow(
         self._bin = (1, 1)  # samples averaged (time, frequency) for display
         self._shown_raw = None  # (data, time axis, freq axis) before averaging
         self._saved_cleaning = None  # the Cleaning the file was last saved with
-        # The limits set by hand, for each kind of values, and the kind in use
-        self._limits_set = {}
-        self._limits_of = None
         self._scale_chosen = False  # by hand: a file opened keeps it then
         self._scale_open = False  # to be chosen for the file being shown
-
         self._setupLogger()
         self._createActions()
         self._createMenuBar()
@@ -422,15 +357,9 @@ class MainWindow(
         self._applyStyle()
         themed(self, self._restyle)
         self.setAcceptDrops(True)
-        self._updateNavigationStats()  # Ensure initial navigation state is correct
+        self._updateNavigationStats()  # (the state that it begins in)
         self.link.lost.connect(self._link_lost)
         self.link.listen(self._on_link_message)
-
-        # Gamma debouncer
-        self._gamma_timer = QTimer()
-        self._gamma_timer.setSingleShot(True)
-        self._gamma_timer.timeout.connect(self._apply_gamma_change)
-        self._pending_gamma = 1.0
 
     def _setupLogger(self):
         import logging
@@ -444,242 +373,7 @@ class MainWindow(
             ch.setFormatter(formatter)
             self.logger.addHandler(ch)
 
-    # ------------------------- Actions and Menu -------------------------------
-    def _action(self, text, slot, tip, *keys, checked=None):
-        """A command of a menu: its name, what it does, its tooltip there,
-        and its shortcuts; ``checked``: one that is on or off, and which."""
-        act = QAction(text, self, checkable=checked is not None)
-        act.setShortcuts([QKeySequence(key) for key in keys])
-        act.setToolTip(tip)
-        if checked is None:
-            act.triggered.connect(slot)
-        else:
-            act.setChecked(checked)
-            act.toggled.connect(slot)
-        return act
-
-    def _createActions(self):
-        action = self._action
-        self.openAct = action(
-            "Open FITS…", self.openFile, "A dynamic spectrum on this computer", "Ctrl+O"
-        )
-        self.openRemoteAct = action(
-            "Open from server…", self.openRemote,
-            "A spectrum on an SSH server, read in pieces as they are shown", "Ctrl+Shift+O",
-        )
-        self.saveAct = action(
-            "Save FITS…", self.saveCleanedData,
-            "The spectrum as cleaned here, whole or the part shown, in a new file", "Ctrl+S",
-        )
-        self.saveRemoteAct = action(
-            "Save to server…", self.saveCleanedToServer,
-            "The spectrum as cleaned here, to a folder on an SSH server",
-        )
-        self.exportAct = action(
-            "Export figure…", self.exportFigure,
-            "The part in view with its axes and colorbar, as PNG, PDF or SVG", "Ctrl+E",
-        )
-        self.saveMasksAct = action(
-            "Save masks…", self.saveMasks,
-            "Masks and Keep boxes as times and frequencies, for this file or another",
-        )
-        self.loadMasksAct = action(
-            "Load masks…", self.loadMasks, "Add masks and Keep boxes saved before, from this file or another"
-        )
-        self.exitAct = action("Exit", self.close, "Close the viewer and its windows", "Ctrl+Q")
-
-        self.undoAct = action("Undo", self.undo, "Take back the last mask, Keep box or Revert", "Ctrl+Z")
-        self.redoAct = action("Redo", self.redo, "Make the change taken back again", "Ctrl+Y", "Ctrl+Shift+Z")
-        # Delete the selected mask or Keep region (selected by a click with
-        # the Mask or Keep tool); typing in a box keeps its own Delete
-        self.deleteRegionAct = action(
-            "Delete region", self.deleteSelectedRegion, "Remove the mask or Keep box selected",
-            Qt.Key_Delete, Qt.Key_Backspace,
-        )
-        self.compareAct = action(
-            "Compare original vs cleaned", self.compareOriginalCleaned,
-            "The part shown as the file has it, beside it as it would be saved", "Ctrl+Shift+C",
-        )
-        # (no shortcut: it takes all the work off)
-        self.revertAct = action(
-            "Revert to original", self.revertToOriginal,
-            "Take off all cleaning: masks, Keep boxes, RFI flags, background and averaging",
-        )
-        self.deselectAct = action("Deselect", self.stepBack, "", Qt.Key_Escape)
-        self.addAction(self.deselectAct)
-
-        # As in SolarViewer: + and - zoom, R resets the view; [ and ] go to
-        # the previous and next page (its previous and next file)
-        self.zoomInAct = action(
-            "Zoom in", lambda: self.canvas.zoom_by(0.8), "About the middle of the view", "+", "=", QKeySequence.ZoomIn
-        )
-        self.zoomOutAct = action(
-            "Zoom out", lambda: self.canvas.zoom_by(1.25), "About the middle of the view", "-", QKeySequence.ZoomOut
-        )
-        self.resetViewAct = action(
-            "Reset view", lambda: self.canvas.reset_view(), "All of the page, the range or the file", "R"
-        )
-        self.prevPageAct = action("Previous page", self.onPrevPage, "The page before this one in time", "[")
-        self.nextPageAct = action("Next page", self.onNextPage, "The page after this one in time", "]")
-        self.gotoAct = action(
-            "Go to time…", self.showGoTo, "Type a time (UTC): the view centres on it", "Ctrl+G"
-        )
-        self.rangeAct = action(
-            "Time range…", self.showRangeControls, "Show the data between two times", "Ctrl+T"
-        )
-        self.smoothAct = action(
-            "Average samples when zoomed out", self.canvas_auto_downsample,
-            "Each pixel of the screen shows the mean of its samples, not one of them", checked=True,
-        )
-        self.swapAct = action(
-            "Swap time and frequency", self.swapTimeAndFrequency, "Take the image's other axis as time"
-        )
-        self.overviewAct = action(
-            "Overview from every sample on server files", self.onOverviewToggled,
-            "So that short bursts show in the strip. It reads the whole file on the server; "
-            "off, the strip is made of every few-th sample. Files on this computer always use every sample",
-            checked=QSettings("SolarViewer", "DynamicSpectrumViewer").value("overview_remote", False, type=bool),
-        )
-        self.overviewContrastActs = []  # (action, (low, high)) of the presets
-        self.viewMetaAct = action(
-            "View metadata…", self.viewMetadata, "The headers of all parts of the file", "Ctrl+M"
-        )
-
-    def _createMenuBar(self):
-        menubar = QMenuBar(self)
-        self.setMenuBar(menubar)
-
-        def menu(name, *entries):
-            """A menu of ``entries``: actions, functions that add their own
-            submenu, or None for a line between groups."""
-            made = menubar.addMenu(name)
-            made.setToolTipsVisible(True)
-            for entry in entries:
-                if entry is None:
-                    made.addSeparator()
-                elif isinstance(entry, QAction):
-                    made.addAction(entry)
-                else:
-                    entry(made)
-            return made
-
-        menu(
-            "&File",
-            self.openAct, self.openRemoteAct, self._build_recent_menu, None,
-            self.saveAct, self.saveRemoteAct, self.exportAct, None,
-            self.saveMasksAct, self.loadMasksAct, None,
-            self.exitAct,
-        )
-        menu(
-            "&Edit",
-            self.undoAct, self.redoAct, None,
-            self.deleteRegionAct, None,
-            self.compareAct, self.revertAct,
-        )
-        # Where the view is; how the spectrum is drawn; the strip; the file
-        menu(
-            "&View",
-            self.zoomInAct, self.zoomOutAct, self.resetViewAct, None,
-            self.prevPageAct, self.nextPageAct, self.gotoAct, self.rangeAct, None,
-            self._build_image_menu, self._build_frequency_axis_menu, self.swapAct, self.smoothAct, None,
-            self._build_overview_contrast_menu, self.overviewAct, None,
-            self._build_image_position, None,
-            self.viewMetaAct,
-        )
-
-    @staticmethod
-    def _submenu(menu, name, tip):
-        made = menu.addMenu(name)
-        made.setToolTipsVisible(True)
-        made.menuAction().setToolTip(tip)
-        return made
-
-    def _build_recent_menu(self, fileMenu):
-        self.recentMenu = self._submenu(fileMenu, "Open recent", "The spectra opened lately, the last one first")
-        self.recentMenu.aboutToShow.connect(self._fill_recent_menu)
-
-    def _build_image_menu(self, viewMenu):
-        """View > Data shown: the file's other images of the spectrum's
-        shape (e.g. LOFAR's noise)."""
-        self.imageMenu = self._submenu(
-            viewMenu, "Data shown", "The spectrum, or another image in the file (e.g. its noise, STDDEV)"
-        )
-
-    # View > Frequency axis: (setting, item, what it does)
-    FREQUENCY_AXES = (
-        (
-            "auto", "Automatic",
-            "Logarithmic for a receiver whose channels crowd toward its low frequencies over "
-            "more than a decade (Wind, STEREO, Parker Solar Probe, Solar Orbiter), linear otherwise",
-        ),
-        ("linear", "Linear", "The same height for every MHz"),
-        ("log", "Logarithmic", "The same height for every decade of frequency"),
-    )
-
-    def _frequency_axis_setting(self):
-        mode = QSettings("SolarViewer", "DynamicSpectrumViewer").value("frequency_axis", "auto")
-        return mode if mode in ("auto", "linear", "log") else "auto"
-
-    def _build_frequency_axis_menu(self, viewMenu):
-        """View > Frequency axis: linear, logarithmic, or whichever suits
-        the file opened; kept for the next time."""
-        from PyQt5.QtWidgets import QActionGroup
-
-        menu = self._submenu(viewMenu, "Frequency axis", "Frequencies along a linear or a logarithmic axis")
-        group = QActionGroup(self)
-        current = self._frequency_axis_setting()
-        self.frequencyAxisActs = {}
-        for mode, label, tip in self.FREQUENCY_AXES:
-            act = menu.addAction(label)
-            act.setCheckable(True)
-            act.setChecked(mode == current)
-            act.setToolTip(tip)
-            group.addAction(act)
-            act.triggered.connect(lambda _=False, m=mode: self._set_frequency_axis(m))
-            self.frequencyAxisActs[mode] = act
-
-    def _set_frequency_axis(self, mode):
-        QSettings("SolarViewer", "DynamicSpectrumViewer").setValue("frequency_axis", mode)
-        self.canvas.set_frequency_scale(mode)
-        if self.canvas._data is None:
-            return
-        shown = self.canvas.frequency_scale()
-        if mode == "log" and shown != "log":
-            self.statusBar().showMessage(
-                "A logarithmic axis needs frequencies above zero: this spectrum stays linear", 6000
-            )
-        else:
-            self.statusBar().showMessage(
-                f"Frequency axis: {'logarithmic' if shown == 'log' else 'linear'}", 4000
-            )
-
-    def _fill_recent_menu(self):
-        """File > Open recent: the spectra opened lately, then Clear; those
-        of the same name with the folder that tells them apart."""
-        menu = self.recentMenu
-        menu.clear()
-        paths = recent_spectra()
-        names = [os.path.basename(path) for path in paths]
-        for path, name in zip(paths, names):
-            shown = name if len(name) <= 60 else f"{name[:28]}…{name[-28:]}"
-            if names.count(name) > 1:
-                alike = [other for other in paths if other != path and os.path.basename(other) == name]
-                shown += f"  ·  {folder_apart(path, alike)}"
-            action = menu.addAction(shown.replace("&", "&&"))
-            action.setToolTip(as_typed(path))
-            action.triggered.connect(lambda _=False, p=path: self.openFile(p))
-        if not paths:
-            menu.addAction("No recent spectra").setEnabled(False)
-            return
-        menu.addSeparator()
-        menu.addAction("Clear recent", self._clear_recent)
-
-    def _clear_recent(self):
-        clear_recent_spectra()
-        if self.hdul is None:
-            self.emptyCanvas.refresh()
-
-    # A spectrum dropped on the window opens (the first local file)
+    # ------------------------------------------------------ files dropped on it
     def dragEnterEvent(self, event):
         if any(url.isLocalFile() for url in event.mimeData().urls()):
             event.acceptProposedAction()
@@ -700,84 +394,62 @@ class MainWindow(
             said = self.statusBar().currentMessage()
             self.statusBar().showMessage(f"{said} · the first of the {len(paths)} files dropped", 8000)
 
-    # -------------------------- Central Widgets ---------------------------------
-    # The window, as in the Nocturne handoff (docs: DYNAMIC_SPECTRA.md): the
-    # canvas column (plot, time bar, overview, tool toolbar) and the side
-    # panel (Display, Clean, the cursor pinned at its foot)
-    PANEL_WIDTH = 320  # at first; dragged wider or narrower, remembered
-    PANEL_LIMITS = (280, 560)
+    # ----------------------------------------------------------- the window
+    # Under the menu bar the header; under that the tools, the column with the
+    # plot, the strip of the whole file and the time bar, and the panel. While no
+    # spectrum is open there is the page to start from instead of all that.
+    PANEL_WIDTH = 336  # at first; dragged wider or narrower, remembered
+    PANEL_LIMITS = (300, 560)
 
     def _createMainWidgets(self):
         self.current_filename = ""
-        palette = get_palette(self.current_theme)
-        self._palette = palette
-        self._image_time = None  # (t, f) the Image button asks SolarViewer for
+        self._palette = get_palette(self.current_theme)
+        self._image_time = None  # (t, f) pointed at last, or clicked
         self._image_time_pinned = False  # by a click on the spectrum
 
-        # The canvas column and the side panel, the panel's width dragged
-        # as the screen needs (remembered)
-        self.mainSplitter = QSplitter(Qt.Horizontal)
-        self.mainSplitter.setChildrenCollapsible(False)
-        self.setCentralWidget(self.mainSplitter)
-
-        column = QWidget()
-        outerLayout = QVBoxLayout(column)
-        outerLayout.setContentsMargins(0, 0, 0, 0)
-        outerLayout.setSpacing(0)
-
-        # No spectrum: how to open one, with those opened lately; else the
-        # plot, the time bar and the overview
-        starts = [
-            Start("folder-open", "Open…", "A dynamic spectrum on this computer",
-                  lambda: self.openFile(), "Ctrl+O"),
-            Start("server", "From a server…", "Only the part shown is fetched",
-                  self.openRemote, "Ctrl+Shift+O"),
-        ]
         self.emptyCanvas = EmptyCanvas(
-            lambda: starts, "Or drop a file anywhere", title="Dynamic spectra",
-            sentence="See how bright the Sun was at each frequency and time, and measure how fast a burst drifts.",
-            recent=recent_spectra,
+            self._starts, "Or drop a file anywhere", title=self.TITLE, sentence=WHAT_IT_IS, recent=recent_spectra,
         )
         self.emptyCanvas.pathRequested.connect(self.openFile)
         self.emptyCanvas.allRecentRequested.connect(lambda: self.emptyCanvas.open_menu(self.recentMenu))
-        dataView = QWidget()
-        columnLayout = QVBoxLayout(dataView)
-        columnLayout.setContentsMargins(0, 0, 0, 0)
-        columnLayout.setSpacing(0)
+        page = QWidget()
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
         self.viewStack = QStackedWidget()
         self.viewStack.addWidget(self.emptyCanvas)
-        self.viewStack.addWidget(dataView)
-        outerLayout.addWidget(self.viewStack, 1)
+        self.viewStack.addWidget(page)
+        self.set_view(self.viewStack)
+        self._furnish_head()
 
-        # The plot (its frequency axis 52px wide: the time bar and the
-        # overview start where the image does)
+        # The plot, as wide as that the strip of the whole file, and the time bar
         self.canvas = PyQtGraphSpectrumCanvas(self)
         self.canvas.set_frequency_scale(self._frequency_axis_setting())
-        plotWrap = QWidget()
-        plotLayout = QVBoxLayout(plotWrap)
-        plotLayout.setContentsMargins(SPACE_S, SPACE_S, SPACE_L, 0)
-        plotLayout.addWidget(self.canvas)
-        columnLayout.addWidget(plotWrap, 1)
-        inset = SPACE_S + PyQtGraphSpectrumCanvas.AXIS_WIDTH
-
-        columnLayout.addWidget(self._time_bar(inset))
-
-        # The overview of the whole file
+        ground = _Ground()
+        plot = QVBoxLayout(ground)
+        plot.setContentsMargins(SPACE_S, SPACE_S, SPACE_M, SPACE_M)
+        plot.setSpacing(SPACE_S)
+        plot.addWidget(self.canvas, 1)
         self.minimap = OverviewStrip(self)
-        self.minimap.setFixedHeight(64)
-        self.minimap.set_percentiles(*self._overview_percentiles())
+        self.minimap.setFixedHeight(56)
         self.minimap.seekRequested.connect(self.onMinimapSeek)
         self.minimap.resizeRequested.connect(self.onMinimapResize)
-        self.overviewWrap = QWidget()
-        overviewLayout = QHBoxLayout(self.overviewWrap)
-        overviewLayout.setContentsMargins(inset, 0, SPACE_L, 0)
-        overviewLayout.addWidget(self.minimap)
-        columnLayout.addWidget(self.overviewWrap)
-        columnLayout.addSpacing(SPACE_S)
+        strip = QHBoxLayout()
+        strip.addWidget(self.minimap)
+        plot.addLayout(strip)
+        self.canvas.plotPlaced.connect(lambda left, right: strip.setContentsMargins(left, 0, right, 0))
+        column = QWidget()
+        parts = QVBoxLayout(column)
+        parts.setContentsMargins(0, 0, 0, 0)
+        parts.setSpacing(0)
+        parts.addWidget(ground, 1)
+        parts.addWidget(self._time_bar())
 
-        self.toolBar = self._tool_toolbar()
-        outerLayout.addWidget(self.toolBar)
         panel = self._side_panel()
+        panel.setMinimumWidth(self.PANEL_LIMITS[0])
+        panel.setMaximumWidth(self.PANEL_LIMITS[1])
+        self.mainSplitter = QSplitter(Qt.Horizontal)
+        self.mainSplitter.setChildrenCollapsible(False)
         self.mainSplitter.addWidget(column)
         self.mainSplitter.addWidget(panel)
         self.mainSplitter.setStretchFactor(0, 1)
@@ -790,28 +462,78 @@ class MainWindow(
                 "panel/width", self.mainSplitter.sizes()[1]
             )
         )
+        row.addWidget(self._tool_rail())
+        row.addWidget(self.mainSplitter, 1)
+        self._make_card()
 
-        # Connect canvas hover signal
+        self.canvas.limitsFound.connect(self._show_range)
         self.canvas.hoverChanged.connect(self.updateHoverInfo)
         self.canvas.cursorSample.connect(self._on_cursor_sample)
         self.canvas.samplePicked.connect(self._pin_image_time)
         self.canvas.driftMeasured.connect(self.onDriftMeasured)
+        self.canvas.profileTaken.connect(self.onProfileTaken)
         self.canvas.regionClicked.connect(self._select_region_at)
         self.canvas.why_blank = self._why_blank
         self.canvas.timesInView.connect(self._on_view_moved)
         self._build_image_marks()
+        self._show_steps()
 
-    def _time_bar(self, inset):
-        """All | Pages | Range, the page length and the pager (or, in Range,
-        the two times), the span shown, and Go to time at the right."""
+    def _starts(self):
+        """The ways to a spectrum, on the page that is there without one."""
+        return [
+            Start("folder-open", "Open…", "A dynamic spectrum on this computer", lambda: self.openFile(), "Ctrl+O"),
+            Start("server", "From a server…", "Only the part shown is fetched", self.openRemote, "Ctrl+Shift+O"),
+            Start("cloud-download", "Download radio spectra…", "From RSTN, e-CALLISTO, Wind and others",
+                  self.downloadSpectra),
+            Start("spectrum", "Create from Measurement Sets…", "Out of the raw data of a telescope", self.createSpectra),
+            Start("images", "Try an example", "A type III burst, made up", self.openExample),
+        ]
+
+    def openExample(self):
+        """The spectrum of a made-up burst; it is made the first time."""
+        try:
+            example = run_in_thread(self, "Making the example…", make_example)
+        except Cancelled:
+            return
+        except OSError as e:
+            show_error(self, "No example", "It is made the first time, and could not be written.", e)
+            return
+        self.openFile(str(example.spectrum))
+
+    def _furnish_head(self):
+        """What is open, and the next steps."""
+        self.openField = OpenField("a dynamic spectrum", _RecentSpectra(lambda: self.current_filename))
+        self.openField.opened.connect(self.openFile)
+        self.openField.asked.connect(lambda: self.openFile())
+        self.openField.left.connect(lambda: self.canvas.graphics_widget.setFocus())
+        self.head.add_lead(self.openField)
+        self.head.layout().setStretchFactor(self.openField, 100)
+        self.saveBtn = self.add_step("Save cleaned FITS…", self.saveCleanedData)
+        self.saveBtn.setToolTip("The spectrum as it is cleaned here, in a new file (Ctrl+S)")
+        self.exportBtn = self.add_step("Export figure…", self.exportFigure, main=True)
+        self.exportBtn.setToolTip("The part in view with its axes and colorbar, as PNG, PDF or SVG (Ctrl+E)")
+        self.moreBtn = QToolButton()
+        self.moreBtn.setObjectName("IconOnlyNBGButton")
+        set_icon(self.moreBtn, "ellipsis")
+        self.moreBtn.setAccessibleName("More")
+        self.moreBtn.setToolTip("More: compare with the original, masks files, metadata")
+        self.moreBtn.setPopupMode(QToolButton.InstantPopup)
+        self.moreBtn.setMenu(self._more_menu())
+        self.add_step(self.moreBtn)
+        self.head.hide()
+
+    def _time_bar(self):
+        """Whole file | Pages | Time range, the page length and the pager (or the
+        two times of the range), the span shown, and Go to time at the right."""
         bar = _FittingBar()
+        bar.setObjectName("CanvasBar")
         bar.setFixedHeight(44)
         layout = bar.layout()
-        layout.setContentsMargins(inset, 0, SPACE_L, 0)
+        layout.setContentsMargins(SPACE_M, 0, SPACE_M, 0)
         # (the time bar is always there: navGroup is it, for the mixins)
         self.navGroup = bar
 
-        # The mode as a switch; navModeCombo (hidden) holds it for the code
+        # The part shown, as a switch; navModeCombo (hidden) holds it for the code
         self.navModeCombo = QComboBox(bar)
         self.navModeCombo.addItems(["Full Spectrum", "Windowed", "Time Range"])
         self.navModeCombo.currentTextChanged.connect(self.onNavModeChanged)
@@ -819,9 +541,9 @@ class MainWindow(
         self._modeButtons = {}
         group = QButtonGroup(bar)
         for text, value, tip in (
-            ("All", "Full Spectrum", "The whole file at once"),
-            ("Pages", "Windowed", "A page of a set length at a time, [ and ] turning them"),
-            ("Range", "Time Range", "The data between two times (Ctrl+T)"),
+            ("Whole file", "Full Spectrum", "All of it at once"),
+            ("Pages", "Windowed", "One part after the other, all of one length. The keys [ and ] turn them"),
+            ("Time range", "Time Range", "What is between two times (Ctrl+T)"),
         ):
             button = QPushButton(text)
             button.setCheckable(True)
@@ -855,7 +577,7 @@ class MainWindow(
         pagesLayout.addWidget(perPage)
         left.addWidget(self.pagesWidget)
 
-        # Range: the data between two times
+        # The two times of a range
         self.rangeWidget = QWidget()
         self.rangeWidget.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
         rangeLayout = QHBoxLayout(self.rangeWidget)
@@ -865,13 +587,13 @@ class MainWindow(
         self.rangeToEdit = QLineEdit()
         for edit, end in ((self.rangeFromEdit, "Start"), (self.rangeToEdit, "End")):
             edit.setPlaceholderText("HH:MM:SS")
-            edit.setToolTip(f"{end} of the range (UTC), e.g. 07:45:30 or 2024-02-28 07:45:30")
+            edit.setToolTip(f"{end} of the range in UTC, as 07:45:30 or 2024-02-28 07:45:30")
             edit.returnPressed.connect(self.onShowRange)
         dash = QLabel("–")
         dash.setObjectName("Meta")
         dash.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
         self.rangeShowBtn = QPushButton("Show")
-        self.rangeShowBtn.setToolTip("Show the data between these times")
+        self.rangeShowBtn.setToolTip("Show what is between these times")
         self.rangeShowBtn.clicked.connect(self.onShowRange)
         for widget in (self.rangeFromEdit, dash, self.rangeToEdit, self.rangeShowBtn):
             rangeLayout.addWidget(widget)
@@ -894,15 +616,15 @@ class MainWindow(
         self.gotoEdit = QLineEdit()
         self.gotoEdit.setPlaceholderText("Go to time…")
         self.gotoEdit.setToolTip(
-            "Type a time and press Enter: the view centres on it (Ctrl+G)\n"
-            "07:45, 07:45:30 or 2024-02-28 07:45:30, UTC"
+            "Type a time in UTC and press Enter: it comes to the middle of the view (Ctrl+G)\n"
+            "As 07:45, 07:45:30 or 2024-02-28 07:45:30"
         )
         self.gotoEdit.setMinimumWidth(120)
         self.gotoEdit.setMaximumWidth(180)
         add_icon(self.gotoEdit, "clock", "Go to time")
         self.gotoEdit.returnPressed.connect(self.onGoToTime)
         layout.addWidget(self.gotoEdit)
-        # (the times shown are in the status bar too, and Enter does what Show does)
+        # (the times shown are along the axis too, and Enter does what Show does)
         bar.add_spare(perPage, (self.firstBtn, self.lastBtn), self.pageSpanLabel, self.rangeShowBtn)
         return bar
 
@@ -946,781 +668,110 @@ class MainWindow(
         muted = self._palette["text_3"]
         self.pageLabel.setText(f'&nbsp;{page} <span style="color:{muted}">/ {pages}</span>&nbsp;')
 
-    def _tool_button(self, icon_name, text, tip, key="", checkable=True, kind=QPushButton):
-        """A button of the tool bar; without a ``text``, read out as the
-        first words of its tooltip. ``key``: its shortcut, a letter."""
-        button = kind(text)
-        button.setCheckable(checkable)
-        button.setToolTip(tip)
-        if not text:
-            button.setAccessibleName(tip.split(" (")[0])
-        if key:
-            # (a button's own shortcut acts a tenth of a second late: a drag
-            # begun meanwhile would go to the tool before)
-            QShortcut(QKeySequence(key), self, button.click)
-        set_icon(button, icon_name)
-        return button
-
-    def _tool_toolbar(self):
-        """Under the overview: the mouse tools (Edit: Pan, Mask, Keep;
-        Measure: Profile, Drift; one at a time), Image at <time>, and zoom."""
-        bar = _FittingBar()
-        bar.setObjectName("CanvasBar")
-        bar.setFixedHeight(44)
-        layout = bar.layout()
-        layout.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
-
-        self.panBtn = self._tool_button(
-            "hand", "Pan",
-            "Drag to move, scroll to zoom: over an axis, along it only. "
-            "The middle button moves the spectrum with any tool (Esc)",
-        )
-        self.roiButton = self._tool_button(
-            "region-blank", "Mask", "Drag a box over what to blank; click one and press Delete to remove it (M)", "M"
-        )
-        self.keepBtn = self._tool_button(
-            "region-keep", "Keep",
-            "Drag a box over what the RFI flagging must leave alone; click one and press Delete to remove it (K)", "K",
-        )
-        self.crossBtn = self._tool_button(
-            "profile", "Profile", "Click a point for its light curve and its spectrum (P)", "P"
-        )
-        self.driftBtn = self._tool_button(
-            "drift", "Drift", "Click a burst's start, then its end, for its drift rate and speed (D)", "D"
-        )
-        labels = []
-        self._tool_groups = []  # (greyed without a spectrum)
-        for name, buttons in (
-            ("Edit", [self.panBtn, self.roiButton, self.keepBtn]),
-            ("Measure", [self.crossBtn, self.driftBtn]),
-        ):
-            group = QHBoxLayout()
-            group.setSpacing(SPACE_S)
-            label = QLabel(name)
-            label.setObjectName("Meta")
-            labels.append(label)
-            group.addWidget(label)
-            tools = segmented(buttons)
-            tools.setFixedHeight(CONTROL_HEIGHT)
-            self._tool_groups.append(tools)
-            group.addWidget(tools)
-            layout.addLayout(group)
-        self.panBtn.setChecked(True)
-        self.panBtn.clicked.connect(self._choose_pan)
-        for name, button in self._tools().items():
-            button.toggled.connect(lambda on, n=name: self._choose_tool(n, on))
-            button.toggled.connect(lambda _: self._update_tool_hint())
-
-        layout.addWidget(vrule())
-
-        # A command, not a mode: SolarViewer's image at the cursor's time
-        # (or the time last clicked)
-        self.imageAtTimeBtn = self._tool_button(
-            "image", "Image at cursor", "", checkable=False, kind=_ImageTimeButton
-        )
-        self.imageAtTimeBtn.clicked.connect(self.onImageAtTime)
-        layout.addWidget(self.imageAtTimeBtn)
-        layout.addStretch()
-
-        zoomIn = self._tool_button("zoom-in", "", "Zoom in (+)", checkable=False)
-        zoomIn.clicked.connect(lambda: self.canvas.zoom_by(0.8))
-        zoomOut = self._tool_button("zoom-out", "", "Zoom out (-)", checkable=False)
-        zoomOut.clicked.connect(lambda: self.canvas.zoom_by(1.25))
-        reset = self._tool_button("maximize", "", "Reset view (R)", checkable=False)
-        reset.clicked.connect(self.canvas.reset_view)
-        zoom = segmented([zoomIn, zoomOut, reset])
-        zoom.setFixedHeight(CONTROL_HEIGHT)
-        layout.addWidget(zoom)
-        self._tool_groups.append(zoom)
-        bar.add_spare(*labels)
-        return bar
-
-    def _side_panel(self):
-        """Display and Clean (scrolling), the drift and the cursor pinned
-        at the foot."""
-        panel = QFrame()
-        panel.setObjectName("Inspector")
-        panel.setMaximumWidth(self.PANEL_LIMITS[1])
-        panelLayout = QVBoxLayout(panel)
-        panelLayout.setContentsMargins(0, 0, 0, 0)
-        panelLayout.setSpacing(0)
-
-        self.displayBlock, self.cleanBlock = self._display_block(), self._clean_block()
-        self.controlScroll = _ControlScroll([self.displayBlock, self.cleanBlock], self.PANEL_LIMITS[0])
-        panelLayout.addWidget(self.controlScroll, 1)
-
-        # The drift measured (Drift tool), over the cursor
-        self.driftPanel = QFrame()
-        self.driftPanel.setObjectName("Pinned")
-        # (rows of a name and a value, as the cursor's under it)
-        driftLayout = QGridLayout(self.driftPanel)
-        driftLayout.setContentsMargins(SPACE_L, SPACE_S, SPACE_L, SPACE_M)
-        driftLayout.setHorizontalSpacing(SPACE_M)
-        driftLayout.setVerticalSpacing(SPACE_XS)
-        header, _aside = kicker_row("Drift", "Newkirk model")
-        copy = quiet_button("Copy", self._copy_drift)
-        copy.setToolTip("Copy the measurement as text, with its dates")
-        header.layout().addWidget(copy)
-        driftLayout.addWidget(header, 0, 0, 1, 2)
-        self.driftValues = {}
-        self._drift_text = ""  # what Copy copies
-        tips = {
-            "Fundamental": "The source's radial speed if this is emission at the plasma frequency, "
-                           "in Newkirk's density model",
-            "Harmonic": "The source's radial speed if this is emission at twice the plasma frequency, "
-                        "in Newkirk's density model",
-        }
-        for row, name in enumerate(("Start", "End", "Δt", "Δf", "Drift", "Fundamental", "Harmonic"), start=1):
-            label = QLabel(name)
-            label.setObjectName("Label")
-            label.setMinimumWidth(label.fontMetrics().horizontalAdvance("Solar XY"))
-            value = QLabel()
-            value.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            for part in (label, value):
-                part.setToolTip(tips.get(name, ""))
-            driftLayout.addWidget(label, row, 0)
-            driftLayout.addWidget(value, row, 1)
-            self.driftValues[name] = value
-        driftLayout.setColumnStretch(1, 1)
-        self.driftPanel.hide()
-        panelLayout.addWidget(self.driftPanel)
-
-        self.cursorReadout = CursorReadout(rows=("Time", "Frequency", "Intensity"), state="no spectrum")
-        panelLayout.addWidget(self.cursorReadout)
-        return panel
-
-    def _field_label(self, text):
-        label = QLabel(text)
-        label.setObjectName("Label")
-        label.setFixedWidth(66)
-        return label
-
-    def _display_block(self):
-        """Colormap, Scale (and γ for Gamma), Limits (and min/max for
-        Custom), Average."""
-        block = QWidget()
-        layout = QVBoxLayout(block)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(SPACE_M)
-        layout.addWidget(kicker("Display"))
-        grid = QGridLayout()
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(SPACE_M)
-        grid.setVerticalSpacing(SPACE_S)
-        grid.setColumnStretch(1, 1)
-        layout.addLayout(grid)
-
-        def addRow(label, field):
-            row = grid.rowCount()
-            if isinstance(label, str):
-                label = self._field_label(label)
-            grid.addWidget(label, row, 0)
-            grid.addWidget(field, row, 1)
-
-        self.cmapCombo = QComboBox()
-        self.cmapCombo.setIconSize(QSize(36, 8))
-        for name in (
-            "inferno", "viridis", "plasma", "magma", "cividis", "turbo", "jet",
-            "gray", "gray_r", "bone", "afmhot", "cubehelix", "Greens", "gist_heat",
-        ):
-            self.cmapCombo.addItem(colormap_strip(name), name)
-        self.cmapCombo.setCurrentText("inferno")
-        self.cmapCombo.setToolTip("The colours of the spectrum, from its low values to its high ones")
-        self.cmapCombo.currentTextChanged.connect(self.onCmapChanged)
-        addRow("Colormap", self.cmapCombo)
-
-        self._scaleButtons = {}
-        group = QButtonGroup(block)
-        for mode, tip in (
-            ("Linear", "Colours in proportion to the values"),
-            ("Log", "Equal ratios of the values in equal steps of colour: brings out faint emission the most"),
-            ("Sqrt", "Brings out faint emission"),
-            ("Gamma", "The values to a power you set: below 1 brings out faint emission, above 1 the bright"),
-        ):
-            button = QPushButton(mode)
-            button.setCheckable(True)
-            button.setToolTip(tip)
-            button.clicked.connect(lambda _=False, m=mode: self.onScaleModeChanged(m))
-            group.addButton(button)
-            self._scaleButtons[mode] = button
-        self._scaleButtons["Linear"].setChecked(True)
-        addRow("Scale", segmented(list(self._scaleButtons.values()), stretch=True))
-
-        # γ, indented under Scale (Gamma only)
-        self.gammaLabel = QLabel("γ")
-        self.gammaLabel.setObjectName("Label")
-        self.gammaLabel.setContentsMargins(SPACE_S, 0, 0, 0)
-        self.gammaSlider = QSlider(Qt.Horizontal)
-        self.gammaSlider.setRange(1, 300)
-        self.gammaSlider.setValue(100)
-        self.gammaSlider.setToolTip("The power: below 1 brings out faint emission, above 1 the bright")
-        self.gammaSlider.valueChanged.connect(self.onGammaChanged)
-        self.gammaSlider.sliderReleased.connect(self._apply_gamma_change)
-        self.gammaValue = QLabel("1.00")
-        self.gammaValue.setFixedWidth(36)
-        self.gammaValue.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.gammaRow = QWidget()
-        gammaLayout = QHBoxLayout(self.gammaRow)
-        gammaLayout.setContentsMargins(0, 0, 0, 0)
-        gammaLayout.setSpacing(SPACE_S)
-        gammaLayout.addWidget(self.gammaSlider, 1)
-        gammaLayout.addWidget(self.gammaValue)
-        addRow(self.gammaLabel, self.gammaRow)
-
-        # Limits: Auto, a percentile range (click it again for the others)
-        # or Custom
-        self._percentile = "0.5-99.5%"
-        self._limitsButtons = {}
-        group = QButtonGroup(block)
-        for key, text, tip in (
-            ("auto", "Auto", "Colours over the values of the channels without interference, so that bursts show"),
-            ("pct", "", "Colours between these percentiles of the values. Click again for others"),
-            ("custom", "Custom", "Colours between the two values you set, from the limits in use"),
-        ):
-            button = QPushButton(text)
-            button.setCheckable(True)
-            button.setToolTip(tip)
-            button.clicked.connect(lambda _=False, k=key: self._choose_limits(k))
-            group.addButton(button)
-            self._limitsButtons[key] = button
-        self._percentMenu = QtWidgets.QMenu(self)
-        self._percentActs = {}
-        group = QtWidgets.QActionGroup(self._percentMenu)
-        for option in list(PERCENTILES)[1:]:  # (the first is Auto)
-            act = self._percentMenu.addAction(
-                self._dash(option), lambda o=option: self._choose_percentile(o)
-            )
-            act.setCheckable(True)
-            act.setChecked(option == self._percentile)
-            group.addAction(act)
-            self._percentActs[option] = act
-        self._limits_choice = "auto"
-        self._limitsButtons["pct"].setText(self._dash(self._percentile))
-        self._limitsButtons["auto"].setChecked(True)
-        addRow("Limits", segmented(list(self._limitsButtons.values()), stretch=True))
-
-        # The values' histogram with the range on it, its markers dragged
-        # to set the range by eye (as in SolarViewer's inspector); the
-        # spectrum follows a drag every so often, and in full on release
-        self.levels = LevelsHistogram()
-        self.levels.setToolTip(
-            "Drag the markers to set the limits.\nDouble-click for the range that shows the bursts (Auto)."
-        )
-        self.levels.rangeEdited.connect(self._on_levels_dragged)
-        self.levels.rangeChanged.connect(self._on_levels_set)
-        self.levels.fitRequested.connect(lambda: self._limitsButtons["auto"].click())
-        self._levels_range = None
-        self._levels_timer = QTimer(self)
-        self._levels_timer.setSingleShot(True)
-        self._levels_timer.setInterval(60)
-        self._levels_timer.timeout.connect(self._apply_levels)
-        grid.addWidget(self.levels, grid.rowCount(), 0, 1, 2)
-
-        self.vminEntry = QLineEdit()
-        self.vminEntry.setMinimumWidth(50)
-        self.vminEntry.setPlaceholderText("Min")
-        self.vminEntry.setToolTip("The value where the colours begin; Enter applies it")
-        self.vminEntry.editingFinished.connect(self.onManualRangeChanged)
-        self.vmaxEntry = QLineEdit()
-        take_comma(self.vminEntry, self.vmaxEntry)
-        self.vmaxEntry.setMinimumWidth(50)
-        self.vmaxEntry.setPlaceholderText("Max")
-        self.vmaxEntry.setToolTip("The value where the colours end; Enter applies it")
-        self.vmaxEntry.editingFinished.connect(self.onManualRangeChanged)
-        self.manualLimitsWidget = QWidget()
-        manualLayout = QHBoxLayout(self.manualLimitsWidget)
-        manualLayout.setContentsMargins(0, 0, 0, 0)
-        manualLayout.setSpacing(SPACE_S)
-        manualLayout.addWidget(self.vminEntry)
-        dash = QLabel("–")
-        dash.setObjectName("Meta")
-        manualLayout.addWidget(dash)
-        manualLayout.addWidget(self.vmaxEntry)
-        self.manualLimitsLabel = self._field_label("")
-        addRow(self.manualLimitsLabel, self.manualLimitsWidget)
-        self._show_row(self.gammaLabel, self.gammaRow, False)
-        self._show_row(self.manualLimitsLabel, self.manualLimitsWidget, False)
-
-        # Averaging: the resolution shown (and saved; flags and masks are
-        # applied before it, the background after)
-        self.timeBinSpin = QSpinBox()
-        self.timeBinSpin.setRange(1, 10000)
-        self.timeBinSpin.setPrefix("t  ×")
-        self.timeBinSpin.setToolTip("Mean of every so many samples in time (in saved files too)")
-        self.timeBinSpin.setAccessibleName("Average in time")
-        self.freqBinSpin = QSpinBox()
-        self.freqBinSpin.setRange(1, 4096)
-        self.freqBinSpin.setPrefix("ν  ×")
-        self.freqBinSpin.setToolTip("Mean of every so many channels (in saved files too)")
-        self.freqBinSpin.setAccessibleName("Average in frequency")
-        self._bin_timer = QTimer(self)
-        self._bin_timer.setSingleShot(True)
-        self._bin_timer.timeout.connect(self._apply_binning)
-        for spin in (self.timeBinSpin, self.freqBinSpin):
-            spin.valueChanged.connect(lambda _: self._bin_timer.start(400))
-        averageWidget = QWidget()
-        averageRow = QHBoxLayout(averageWidget)
-        averageRow.setContentsMargins(0, 0, 0, 0)
-        averageRow.setSpacing(SPACE_S)
-        averageRow.addWidget(self.timeBinSpin, 1)
-        averageRow.addWidget(self.freqBinSpin, 1)
-        addRow("Average", averageWidget)
-        return block
-
-    @staticmethod
-    def _dash(option):
-        """"0.5-99.5%" as shown: "0.5–99.5%"."""
-        return option.replace("-", "–")
-
-    def _step_card(self, number, title):
-        """A numbered step of Clean: (card, header layout, body layout)."""
-        card = QFrame()
-        card.setObjectName("Card")
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(SPACE_M, SPACE_M, SPACE_M, SPACE_M)
-        layout.setSpacing(SPACE_S)
-        header = QHBoxLayout()
-        header.setSpacing(SPACE_S)
-        dot = QLabel(str(number))
-        dot.setObjectName("StepNumber")
-        dot.setProperty("small", "true")
-        dot.setAlignment(Qt.AlignCenter)
-        card.dot = dot
-        name = QLabel(title)
-        name.setObjectName("Strong")
-        header.addWidget(dot)
-        header.addWidget(name)
-        header.addStretch()
-        layout.addLayout(header)
-        bodyLayout = QVBoxLayout()
-        bodyLayout.setContentsMargins(28, 0, 0, 0)
-        bodyLayout.setSpacing(SPACE_S)
-        layout.addLayout(bodyLayout)
-        return card, header, bodyLayout
-
-    @staticmethod
-    def _set_on(card, on):
-        """A step that is on has its number filled."""
-        card.dot.setProperty("on", "true" if on else "false")
-        card.dot.style().unpolish(card.dot)
-        card.dot.style().polish(card.dot)
-
-    def _clean_block(self):
-        """Changes to the data, kept for the whole file and saved with it,
-        in the order they are applied: masks, RFI flags, background."""
-        block = QWidget()
-        layout = QVBoxLayout(block)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(SPACE_M)
-        layout.addWidget(kicker("Clean"))
-
-        # 1. Masks
-        card, head, body = self._step_card(1, "Masks")
-        self.maskSummary = ElidedLabel(role="Meta", mode=Qt.ElideRight)
-        self.maskSummary.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        head.addWidget(self.maskSummary, 1)
-        hint = QLabel(
-            f"Draw with {strong('Mask')} in the toolbar to blank time or frequency ranges"
-        )
-        hint.setToolTip("Masks hold for the whole file, and come back when it is opened again")
-        hint.setObjectName("Hint")
-        hint.setWordWrap(True)
-        body.addWidget(hint)
-        # Extend: the selected mask's channels, or those of all masks shown
-        self.extendSelectedAct = QAction("Extend the selected mask", self)
-        self.extendSelectedAct.setToolTip("Mask its channels at all times of the file")
-        self.extendSelectedAct.triggered.connect(self.onExtendSelectedMask)
-        self.extendAllAct = QAction("Extend all masks shown", self)
-        self.extendAllAct.setToolTip("Mask the channels of every mask shown at all times of the file")
-        self.extendAllAct.triggered.connect(self.onExtendMask)
-        extendMenu = QtWidgets.QMenu(self)
-        extendMenu.setToolTipsVisible(True)
-        extendMenu.addAction(self.extendSelectedAct)
-        extendMenu.addAction(self.extendAllAct)
-        self.extendMaskBtn = QToolButton()
-        self.extendMaskBtn.setPopupMode(QToolButton.MenuButtonPopup)
-        self.extendMaskBtn.setMenu(extendMenu)
-        self.extendMaskBtn.setToolButtonStyle(Qt.ToolButtonTextOnly)
-        self.extendMaskBtn.setFixedHeight(CONTROL_HEIGHT)
-        self.extendMaskBtn.clicked.connect(self.onExtendDefault)
-        self.clearMaskBtn = QPushButton("Clear")
-        self.clearMaskBtn.setObjectName("GhostButton")
-        self.clearMaskBtn.setToolTip("Remove all masks and Keep boxes (Undo brings them back)")
-        self.clearMaskBtn.clicked.connect(self.onClearMasks)
-        buttons = QHBoxLayout()
-        buttons.setSpacing(SPACE_XS)
-        buttons.addWidget(self.extendMaskBtn)
-        buttons.addWidget(self.clearMaskBtn)
-        buttons.addStretch()
-        body.addLayout(buttons)
-        layout.addWidget(card)
-
-        # 2. RFI flagging (automatic: rfi_flagging.py), on or off for all
-        # that is shown, and for the file saved
-        self.rfiCard, head, body = self._step_card(2, "RFI flagging")
-        self.rfiSettingsBtn = quiet_button("Settings…", self.openRfiSettings)
-        self.rfiSettingsBtn.setToolTip("What counts as RFI, what flagged pixels become and how they show")
-        head.addWidget(self.rfiSettingsBtn)
-        self.rfiBtn = Switch()
-        self.rfiBtn.setAccessibleName("RFI flagging")
-        self.rfiBtn.setToolTip(
-            "Flag interference by itself (spikes, narrow lines, sharp edges), in all that is shown and saved"
-        )
-        self.rfiBtn.toggled.connect(self.onRfiToggled)
-        self.rfiBtn.toggled.connect(lambda on: self._set_on(self.rfiCard, on))
-        head.addWidget(self.rfiBtn)
-        self.rfiSlider = QSlider(Qt.Horizontal)
-        self.rfiSlider.setRange(0, 100)
-        self.rfiSlider.setValue(50)
-        self.rfiSlider.setToolTip("How weak an outlier is flagged: strong flags more. The middle is the default")
-        self.rfiSlider.setAccessibleName("Flagging, from gentle to strong")
-        self._rfi_timer = QTimer(self)
-        self._rfi_timer.setSingleShot(True)
-        self._rfi_timer.timeout.connect(self._rfi_settings_changed)
-        self.rfiSlider.valueChanged.connect(lambda _: self._rfi_timer.start(300))
-        sensitivity = QHBoxLayout()
-        sensitivity.setSpacing(SPACE_S)
-        for text in ("gentle", None, "strong"):
-            if text is None:
-                sensitivity.addWidget(self.rfiSlider, 1)
-            else:
-                end = QLabel(text)
-                end.setObjectName("Meta")
-                sensitivity.addWidget(end)
-        body.addLayout(sensitivity)
-        # How much of what is shown it flags, and what it leaves out
-        self.rfiNote = QLabel()
-        self.rfiNote.setObjectName("Meta")
-        self.rfiNote.setWordWrap(True)
-        body.addWidget(self.rfiNote)
-        layout.addWidget(self.rfiCard)
-
-        # 3. Background: each channel's median over time, divided out or
-        # subtracted (the switch replaces the old Normalise button)
-        self.bgCard, head, body = self._step_card(3, "Background")
-        self.normBtn = Switch()
-        self.normBtn.setAccessibleName("Background")
-        self.normBtn.setToolTip("Take out each channel's median over time: the receiver's response and the quiet Sun")
-        self.normBtn.toggled.connect(self.onBandpassNorm)
-        head.addWidget(self.normBtn)
-        self.bandpassScopeCombo = QComboBox()
-        self.bandpassScopeCombo.addItem("Whole file", "file")
-        self.bandpassScopeCombo.addItem("Page", "page")
-        self.bandpassScopeCombo.setCurrentIndex(self.bandpassScopeCombo.findData(self._bandpass_scope))
-        self.bandpassScopeCombo.setToolTip("The times the median is taken over")
-        self.bandpassScopeCombo.currentIndexChanged.connect(self.onBandpassScopeChanged)
-        self.bandpassMethodCombo = QComboBox()
-        self.bandpassMethodCombo.addItem("Divide", "divide")
-        self.bandpassMethodCombo.addItem("Subtract", "subtract")
-        self.bandpassMethodCombo.setToolTip(
-            "Divide: how many times the background. Subtract: how much above it, in the file's unit"
-        )
-        self.bandpassMethodCombo.setAccessibleName("Divide or subtract")
-        self.bandpassMethodCombo.currentIndexChanged.connect(self.onBandpassMethodChanged)
-        combos = QHBoxLayout()
-        combos.setSpacing(SPACE_S)
-        combos.addWidget(self.bandpassScopeCombo, 1)
-        combos.addWidget(self.bandpassMethodCombo, 1)
-        body.addLayout(combos)
-        self.bandpassDescription = QLabel()
-        self.bandpassDescription.setObjectName("Meta")
-        self.bandpassDescription.setWordWrap(True)
-        body.addWidget(self.bandpassDescription)
-        self._describe_background()
-        layout.addWidget(self.bgCard)
-        for card in (self.rfiCard, self.bgCard):
-            self._set_on(card, False)
-
-        self._update_mask_summary()
-        return block
-
-    def _describe_background(self):
-        """The Background step's choice of times, named after the time bar's
-        mode, and what the step does as set."""
-        page = self.bandpassScopeCombo.findData("page")
-        self.bandpassScopeCombo.setItemText(
-            page, {"Windowed": "Page", "Range": "Range"}.get(self._nav_mode, "Whole file")
-        )
-        over = {"Windowed": "each page", "Range": "the range"}.get(self._nav_mode, "the whole file")
-        if self._bandpass_scope == "file":
-            over = "the whole file"
-        does = "Divides each channel by its" if self._bandpass_method == "divide" else "Subtracts each channel's"
-        blank = self._undivided_text()
-        self.bandpassDescription.setText(f"{does} median over {over}" + (f"\n{blank}" if blank else ""))
-
-    def _undivided_text(self):
-        """How many of the channels shown Divide leaves blank, and why ("" if
-        none)."""
-        if not self._undivided or self._original_data is None:
-            return ""
-        count = self._original_data.shape[1]
-        return f"{self._undivided:,} of {count:,} channels blank: only Subtract works with a median of zero or below"
-
-    @staticmethod
-    def _show_row(label, field, visible):
-        label.setVisible(visible)
-        field.setVisible(visible)
-
-    # ------------------------------- Tools --------------------------------------
-    _TOOL_HINTS = {
-        "pan": "Drag to move, scroll to zoom (over an axis: that axis alone); R shows it all",
-        "roi": "Drag a box over what to blank. Click a mask and press Delete to remove it",
-        "keep": "Drag a box over what the RFI flagging must leave alone. Click one and press Delete to remove it",
-        "cross": "Click a point for its light curve and its spectrum",
-        "drift": "Click the start of a burst, then its end",
-    }
-    _TOOL_NAMES = {"pan": "Pan", "roi": "Mask", "keep": "Keep", "cross": "Profile", "drift": "Drift"}
-
-    def _tools(self):
-        """The tools' buttons, by name; Pan is on when none of them is."""
-        return {
-            "roi": self.roiButton, "keep": self.keepBtn, "cross": self.crossBtn, "drift": self.driftBtn,
-        }
-
-    def _choose_pan(self):
-        for button in self._tools().values():
-            button.setChecked(False)
-        self.panBtn.setChecked(True)
-
-    def _choose_tool(self, name, on):
-        """The tool ``name`` switched on, the one before it off, or itself
-        off again; without a spectrum none is on."""
-        buttons = self._tools()
-        if on and self._original_data is None:
-            buttons[name].setChecked(False)
-            return
-        if on:
-            for other, button in buttons.items():
-                if other != name and button.isChecked():
-                    button.setChecked(False)
-        if name in ("roi", "keep"):
-            self.canvas.enable_roi_selector(on, self._mask_roi_values if name == "roi" else self._keep_roi_values)
-            self._show_keep_boxes()
-        elif name == "cross":
-            self.canvas.enable_cross_section(on)
-        else:
-            self.canvas.enable_drift(on)
-            self._clear_drift_panel()
-
-    def _update_tool_hint(self):
-        """Pan is on when no other tool is; the status bar says how to use
-        the tool chosen. (Changing tools deselects.)"""
-        if getattr(self, "_selected_region", None) is not None:
-            self._select_region(None)
-        active = next((name for name, b in self._tools().items() if b.isChecked()), "pan")
-        changed = active != getattr(self, "_active_tool", "pan")
-        self._active_tool = active
-        self.panBtn.setChecked(active == "pan")
-        if changed:
-            hint = self._TOOL_HINTS[active]
-            if active == "keep" and not self._rfi_enabled:
-                hint += ". It counts once RFI flagging is on"
-            self.statusBar().showMessage(hint, 8000)
-        if hasattr(self, "driftPanel"):
-            self.driftPanel.setVisible(active == "drift" and bool(self.driftValues["Drift"].text()))
-        self._update_status_summary()
-
-    def stepBack(self):
-        """Escape, one thing at a time: a time being typed, half a drift
-        measurement, the region selected, the time held for the Image
-        button (or marked), and last the tool."""
-        typed = QtWidgets.QApplication.focusWidget()
-        if isinstance(typed, QLineEdit):
-            if typed is self.gotoEdit:
-                typed.clear()
-            elif typed in (self.rangeFromEdit, self.rangeToEdit) and self._range is not None:
-                self._set_range_edits(*self._range)
-            self.canvas.graphics_widget.setFocus()
-        elif self.canvas.cancel_drift():
-            self.statusBar().showMessage("Start point dropped: click the start of the burst again", 5000)
-        elif self._selected_region is not None:
-            self._select_region(None)
-        elif self._image_time_pinned or self.canvas.time_marked():
-            self._unpin_image_time()
-        else:
-            self._choose_pan()
-
-    # ------------------------------ The cursor ----------------------------------
-    def updateHoverInfo(self, time_str, freq_str, val):
-        """The pinned readout: the sample under the cursor, or why none."""
-        if not time_str and not freq_str:
-            self.cursorReadout.set_state("off the spectrum" if self._original_data is not None else "no spectrum")
-            return
-        muted = self._palette["text_3"]
-        if val is None or np.isnan(val):
-            why = self._why_blank(*self.canvas.hovered) if self.canvas.hovered else "no data"
-            value = f'none <span style="color:{muted}">· {why}</span>'
-        else:
-            value = readable_number(val)
-            if self._is_bandpass_enabled:
-                how = "× background" if self._bandpass_method == "divide" else "above background"
-                value += f' <span style="color:{muted}">· {how}</span>'
-        when = time_str if self.canvas._time_axis is None else f"{time_str} UTC"
-        self.cursorReadout.show_cursor(when, freq_str, value, state="on spectrum")
-
-    def _why_blank(self, ti, fi):
-        """Why the sample shown at (``ti``, ``fi``) has no value: the file
-        has none there, a mask, the RFI flags, or a median that nothing can
-        be divided by."""
-        if self._shown_raw is None:
-            return "no data"
-        raw, flags = self._shown_raw[0], self._rfi_page_flags
-        time_bin, freq_bin = self._bin
-        block = np.s_[ti * time_bin : (ti + 1) * time_bin, fi * freq_bin : (fi + 1) * freq_bin]
-        if not np.isfinite(raw[block]).any():
-            return "no data"
-        t0, t1, f0, f1 = self._file_ranges(ti, ti, fi, fi)
-        if any(f0 <= channel < f1 for channel in self._global_masked_freq_indices) or any(
-            m[0] < t1 and t0 < m[1] and m[2] < f1 and f0 < m[3] for m in self._masks
-        ):
-            return "masked"
-        if flags is not None and flags[block].any():
-            return "flagged as RFI"
-        return "no background to divide by" if self._undivided else "no data"
-
-    # --------------------- SolarViewer's image at a time ------------------------
-    def _on_cursor_sample(self, t, f):
-        """The Image button follows the cursor (unless a click holds a time)."""
-        if not self._image_time_pinned:
-            self._set_image_time(t, f)
-
-    def _pin_image_time(self, t, f):
-        """A click on the spectrum: the Image button holds that time, marked
-        on the plot, until the next click (or Escape). Not without
-        SolarViewer to show an image, nor for a click that measures a drift."""
-        if not self.link.connected or self.driftBtn.isChecked():
-            return
-        self._image_time_pinned = True
-        self.canvas.mark_time(t)
-        self._set_image_time(t, f)
-        self.statusBar().showMessage(
-            f"Image at {clock(t, 0)} is held: click elsewhere for another time, Esc to let go", 6000
-        )
-
-    def _set_image_time(self, t, f):
-        self._image_time = (t, f)
-        self._show_image_time()
-
-    def _show_image_time(self):
-        """The Image button: the time it asks for, as chosen while it is held."""
-        button, held = self.imageAtTimeBtn, self._image_time_pinned
-        when = clock(self._image_time[0], 0) if self._image_time and self.link.connected else ""
-        button.setText(f"Image at {when}" if when else "Image at cursor")
-        set_tip(
-            button,
-            f"Show SolarViewer's image nearest {when}, the time clicked (Esc: follow the cursor again)"
-            if held
-            else "Show SolarViewer's image nearest the time under the cursor. Click the spectrum to hold a time",
-        )
-        if button.property("held") != held:
-            button.setProperty("held", held)
-            button.style().unpolish(button)
-            button.style().polish(button)
-
-    def _unpin_image_time(self):
-        self._image_time_pinned = False
-        self.canvas.mark_time(None)
-        self._show_image_time()
-
-    def onImageAtTime(self):
-        """Ask SolarViewer for its image at the time on the button."""
-        if self._image_time is None:
-            self.statusBar().showMessage("Point at the spectrum first", 4000)
-            return
-        t, f = self._image_time
-        self.canvas.mark_time(t)
-        self.sendTimeToViewer(t, f)
-
-    # ---------------------------- Status Bar ------------------------------------
+    # --------------------------------------------------- what is said of it
     def _createStatusBar(self):
-        """A summary of the state: the page, the cleaning, the tool."""
-        self.pageStatus = QLabel()
+        """The part shown at the left; at the right end what is taken out of it."""
+        self.status_line = StatusLine()
+        self.setStatusBar(self.status_line)
         self.cleanStatus = QLabel()
-        self.toolStatus = QLabel()
-        # (16px between the items and from the window's edges, of which Qt's
-        # layout has two at the left)
-        self.pageStatus.setContentsMargins(SPACE_L - 2, 0, SPACE_S, 0)
-        self.cleanStatus.setContentsMargins(SPACE_S, 0, 0, 0)
-        self.toolStatus.setContentsMargins(SPACE_S, 0, 0, 0)
-        # The file shown (the plot has no title); a long name leaves room for
-        # what the bar says (resizeEvent)
-        self.fileLabel = ElidedLabel(role="SecondaryText")
-        self.fileLabel.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
-        self.setStatusBar(StatusBar())
-        self.statusBar().addWidget(self.pageStatus)
-        self.statusBar().addWidget(self.cleanStatus)
-        self.statusBar().addPermanentWidget(self.fileLabel)
-        self.statusBar().addPermanentWidget(self.toolStatus)
+        self.cleanStatus.setObjectName("Caption")
+        self.status_line.add(self.cleanStatus)
         self._update_status_summary()
 
     def _part(self):
         """What is shown at a time, in a word: "page", "range" or "file"."""
         return {"Windowed": "page", "Range": "range"}.get(self._nav_mode, "file")
 
-    def _update_status_summary(self):
-        """The file's name, the span shown, the status bar's summary and
-        what can be used (after any change of page, cleaning or tool)."""
-        if not hasattr(self, "toolStatus"):
-            return
-        name = os.path.basename(self.current_filename) if self.current_filename else ""
-        if name and self._image_name():
-            name += f"  ·  {self._image_name()}"
-        if name and self._previewing():
-            name += "  ·  " + ("loading full resolution…" if self._pending_page >= 0 else "preview only")
-        self.fileLabel.setFullText(name)
+    def _subject(self):
+        """What the file is of: "2023-03-11, 13:00 to 13:15 UTC, 20 to 80 MHz"."""
+        times, freqs = self._full_time_axis, self._full_freq_axis
+        brief = times[-1] - times[0] < 600  # (seconds: the minutes alone would say little)
+        first, last = (utc(t, 0) if brief else utc(t + 30, 0) for t in (times[0], times[-1]))
+        clock_text = "%H:%M:%S" if brief else "%H:%M"
+        said = [f"{first:%Y-%m-%d}, {first:{clock_text}} to {last:{clock_text}} UTC"]
+        if first.date() != last.date():
+            said = [f"{first:%Y-%m-%d {clock_text}} to {last:%Y-%m-%d {clock_text}} UTC"]
+        if freqs is None:
+            said.append(f"{self._channel_count():,} channels")
+        else:
+            low, high = float(np.min(freqs)), float(np.max(freqs))
+            factor, unit = (1000.0, "kHz") if high < 1 else (1.0, "MHz")
+            wide = factor * (high - low) / max(1, len(freqs) - 1)
+            places = 0 if wide >= 0.5 else 1 if wide >= 0.05 else 2
+            said.append(f"{low * factor:,.{places}f} to {high * factor:,.{places}f} {unit}")
+        if self._image_name():
+            said.append(self._image_name())
+        return ", ".join(said)
 
+    def _shown_part(self):
+        """How much of the file is on the plot, and in what steps."""
+        start, stop = self._page_bounds(self._current_page)
+        part = {
+            "Windowed": f"Page {self._current_page + 1:,} of {self._total_pages:,}", "Range": "Time range",
+        }.get(self._nav_mode, "Whole file")
+        times, channels = self._bin
+        dt = self._sample_dt() * times
+        step = f"{dt:.3g} s" if dt < 60 else f"{dt / 60:.3g} min"
+        said = f"{part}, {max(1, (stop - start) // times):,} samples of {step}, {self._channel_count() // channels:,} channels"
+        if self._previewing():
+            said += " · loading full resolution…" if self._pending_page >= 0 else " · preview only"
+        return said
+
+    def _cleaning_words(self):
+        """What is taken out of the spectrum shown, in words; "" for nothing."""
+        said = []
+        if self._rfi_enabled:
+            said.append("looking for interference…" if self._rfi_share is None and not self._rfi_refused
+                        else f"{self._rfi_share or 0:.1%} flagged as interference")
+        if self._is_bandpass_enabled:
+            said.append("background divided out" if self._bandpass_method == "divide" else "background subtracted")
+        return " · ".join([*said, *self._mask_words()])
+
+    def _update_status_summary(self):
+        """What the window says of the file, of the part shown and of its cleaning,
+        and what can be used (after any change of them, or of the tool)."""
+        if not hasattr(self, "cleanStatus"):
+            return
+        there = self.hdul is not None
+        self.head.setVisible(there)
+        self.viewStack.setCurrentIndex(1 if there else 0)
         times = self._full_time_axis
         span = ""
         if times is not None and len(times):
+            self.openField.setText(self.current_filename)
+            self.set_subject(self._subject())
             start, stop = self._page_bounds(self._current_page)
             span = self._span_text(start, max(start, stop - 1))
         self.pageSpanLabel.setText(span)
         self.navGroup.set_wanted(self.pageSpanLabel, self._nav_mode != "Range")
         self.pagerWidget.setVisible(self._nav_mode == "Windowed")
-        self.viewStack.setCurrentIndex(0 if self.hdul is None else 1)
-        self.levels.setVisible(self.hdul is not None)
-        if self.hdul is None:
+        if not there:
             self.emptyCanvas.refresh()
-
-        if times is None:
-            page = "No file open"
-        elif self._nav_mode == "Windowed":
-            page = f"Page {self._current_page + 1} of {self._total_pages} · {span}"
-        elif self._nav_mode == "Range":
-            page = f"Range {span}"
-        else:
-            page = f"Whole file · {span}"
-        self.pageStatus.setText(page)
-
-        if self._is_bandpass_enabled:
-            background = "Background ÷" if self._bandpass_method == "divide" else "Background −"
-        else:
-            background = "Background off"
-        masks = len(self._masks)
-        self.cleanStatus.setText(
-            f"{background} · RFI {'on' if self._rfi_enabled else 'off'} · {masks} mask{'s' * (masks != 1)}"
-        )
-        self.toolStatus.setText(self._TOOL_NAMES.get(getattr(self, "_active_tool", "pan"), ""))
+        self.status_line.pointed.show_line(self._shown_part() if there else "")
+        self.cleanStatus.setText(self._cleaning_words() if there else "")
+        self.cleanStatus.setVisible(bool(self.cleanStatus.text()))
+        self.rangeSection.set_aside(self._unit_shown() if there else "")
         self._describe_background()
         self._note_rfi()
+        self._sum_up_steps()
+        self._sum_up_averaging()
+        self._refresh_card()
         self._update_usable()
 
     def _update_usable(self):
-        """What there is nothing for, greyed, its tooltip saying why."""
+        """What there is nothing for is greyed, and its tooltip says why."""
         none = "" if self.hdul is not None else "Open a spectrum first"
-        for control in (self.displayBlock, self.cleanBlock, *self._tool_groups, self.imageAtTimeBtn):
-            set_usable(control, none)
         for act in (
-            self.saveAct, self.saveRemoteAct, self.exportAct, self.loadMasksAct, self.viewMetaAct,
-            self.zoomInAct, self.zoomOutAct, self.resetViewAct, self.gotoAct, self.rangeAct,
+            self.saveAct, self.saveRemoteAct, self.exportAct, self.loadMasksAct, self.viewMetaAct, self.zoomInAct,
+            self.zoomOutAct, self.resetViewAct, self.gotoAct, self.rangeAct, self.cleanAct, self.interferenceAct,
+            self.backgroundAct, self.activityThenAct, self.helioviewerThenAct, *self.toolActs.values(),
         ):
             set_usable(act, none)
-        if not none and not self.link.connected:
-            set_usable(
-                self.imageAtTimeBtn, "Shows the image at a time in SolarViewer: open this viewer from its Apps menu"
-            )
+        alone = none or ("" if self.link.connected else "It is shown in SolarViewer: open this window from its Tools menu")
+        for control in (self.imageAtTimeBtn, self.imageThenAct):
+            set_usable(control, alone)
         set_usable(
-            self.driftBtn,
+            self.toolActs["drift"],
             none or ("" if self._full_freq_axis is not None else "This spectrum gives no frequencies to measure a drift in"),
         )
 
@@ -1744,27 +795,75 @@ class MainWindow(
         )
 
         # Cleaning
-        drawn = bool(self._masks or self._global_masked_freq_indices or self._keeps)
-        set_usable(self.saveMasksAct, none or ("" if drawn else "There are no masks or Keep boxes"))
-        set_usable(self.clearMaskBtn, none or ("" if drawn else "There are no masks or Keep boxes"))
+        drawn = none or ("" if self._mask_words() else "There are no masks or Keep boxes")
+        for control in (self.saveMasksAct, self.clearMasksAct, self.clearMaskBtn):
+            set_usable(control, drawn)
         self._update_extend_button()
-        set_usable(self.extendMaskBtn, none or ("" if self._masks else "Draw a mask first"))
+        for control in (self.extendMaskBtn, self.extendAllAct):
+            set_usable(control, none or ("" if self._masks else "Draw a mask first"))
         cleaning = Cleaning() if none else self._cleaning()
         set_usable(self.revertAct, none or ("" if cleaning != Cleaning() else "The spectrum is as the file has it"))
-        set_usable(
-            self.compareAct,
-            none or ("" if cleaning._replace(averaged=(1, 1), keeps=()) != Cleaning() else "Nothing is cleaned yet"),
-        )
+        cleaned = cleaning._replace(averaged=(1, 1), keeps=()) != Cleaning()
+        set_usable(self.compareAct, none or ("" if cleaned else "Nothing is cleaned yet"))
+        self.saveBtn.setVisible(cleaning._replace(keeps=()) != Cleaning())
         set_usable(
             self.bandpassScopeCombo,
             none or ("" if self._nav_mode != "Full" else "The whole file is shown: its median is the only one"),
         )
+        for act, on in (
+            (self.cleanAct, self.cleanSwitch.isChecked()), (self.interferenceAct, self._rfi_enabled),
+            (self.backgroundAct, self._is_bandpass_enabled),
+        ):
+            act.blockSignals(True)
+            act.setChecked(on)
+            act.blockSignals(False)
         self._update_undo_actions()
         set_usable(
             self.deleteRegionAct,
-            none or ("" if self._selected_region else "With the Mask or Keep tool, click a mask or Keep box first"),
+            none or ("" if self._selected_region else "With the tool Mask or Keep, click a box first"),
         )
+        for act in (self.copyMeasuredAct, self.saveMeasuredAct):
+            set_usable(act, none or ("" if self._measured else "Nothing is measured yet"))
 
+    # --------------------------------------------------------- the pointer
+    def updateHoverInfo(self, time_str, freq_str, val):
+        """What is under the pointer, or why there is nothing."""
+        if not time_str and not freq_str:
+            self.cursorReadout.show_cursor("", "", "")
+            return
+        muted = self._palette["text_3"]
+        if val is None or np.isnan(val):
+            why = self._why_blank(*self.canvas.hovered) if self.canvas.hovered else "no data"
+            value = f'none <span style="color:{muted}">· {why}</span>'
+        else:
+            value = readable_number(val)
+            if self._is_bandpass_enabled:
+                how = "× background" if self._bandpass_method == "divide" else "above background"
+                value += f' <span style="color:{muted}">· {how}</span>'
+        when = time_str if self.canvas._time_axis is None else f"{time_str} UTC"
+        self.cursorReadout.show_cursor(when, freq_str, value)
+
+    def _why_blank(self, ti, fi):
+        """Why the sample shown at (``ti``, ``fi``) has no value: the file
+        has none there, a mask, the RFI flags, or a median that nothing can
+        be divided by."""
+        if self._shown_raw is None:
+            return "no data"
+        raw, flags = self._shown_raw[0], self._rfi_page_flags
+        time_bin, freq_bin = self._bin
+        block = np.s_[ti * time_bin : (ti + 1) * time_bin, fi * freq_bin : (fi + 1) * freq_bin]
+        if not np.isfinite(raw[block]).any():
+            return "no data"
+        t0, t1, f0, f1 = self._file_ranges(ti, ti, fi, fi)
+        if any(f0 <= channel < f1 for channel in self._global_masked_freq_indices) or any(
+            m[0] < t1 and t0 < m[1] and m[2] < f1 and f0 < m[3] for m in self._masks
+        ):
+            return "masked"
+        if flags is not None and flags[block].any():
+            return "flagged as interference"
+        return "no background to divide by" if self._undivided else "no data"
+
+    # ------------------------------------------------------------ its look
     def _applyStyle(self):
         """Apply the global application theme."""
         theme_manager.set_theme(self.current_theme)
@@ -1780,13 +879,9 @@ class MainWindow(
         self.minimap.update()
 
     def activity_area(self):
-        """Where a pill says what is going on (ui.activity): over the spectrum."""
-        return getattr(self, "canvas", None)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if hasattr(self, "fileLabel"):
-            self.fileLabel.setMaximumWidth(self.width() * 2 // 5)
+        """Where it is said what is going on (ui.activity): over the spectrum."""
+        canvas = getattr(self, "canvas", None)
+        return canvas if canvas is not None and self.hdul is not None else super().activity_area()
 
     def closeEvent(self, event):
         if self._working:
@@ -1805,69 +900,53 @@ class MainWindow(
             self._remote_files.connection.disconnect()
         super().closeEvent(event)
 
-    OVERVIEW_PRESETS = ((0.0, 100.0), (0.1, 99.9), (1.0, 99.0), (2.0, 98.0), (5.0, 95.0))
+    # ------------------------------------------------- the strip of the file
+    STRIP_COLUMNS = 2000
 
-    def _overview_percentiles(self):
-        """The overview strip's percentile limits, as remembered."""
-        settings = QSettings("SolarViewer", "DynamicSpectrumViewer")
-        try:
-            low = float(settings.value("overview_low", 1.0))
-            high = float(settings.value("overview_high", 99.0))
-        except (TypeError, ValueError):
-            return 1.0, 99.0
-        return (low, high) if 0.0 <= low < high <= 100.0 else (1.0, 99.0)
-
-    def _build_overview_contrast_menu(self, viewMenu):
-        """View > Overview contrast: the percentiles of the strip's values
-        its colours run between."""
-        from PyQt5.QtWidgets import QActionGroup
-
-        menu = self._submenu(
-            viewMenu, "Overview contrast", "The percentiles of its values between which the overview strip's colours run"
-        )
-        group = QActionGroup(self)
-        current = self._overview_percentiles()
-        for low, high in self.OVERVIEW_PRESETS:
-            label = "Minimum to maximum" if (low, high) == (0.0, 100.0) else f"{low:g}–{high:g}%"
-            act = menu.addAction(label)
-            act.setCheckable(True)
-            act.setChecked((low, high) == current)
-            group.addAction(act)
-            act.triggered.connect(lambda _=False, lh=(low, high): self._set_overview_percentiles(*lh))
-            self.overviewContrastActs.append((act, (low, high)))
-        self.overviewCustomAct = menu.addAction("Custom…")
-        self.overviewCustomAct.setCheckable(True)
-        self.overviewCustomAct.setChecked(current not in self.OVERVIEW_PRESETS)
-        group.addAction(self.overviewCustomAct)
-        self.overviewCustomAct.triggered.connect(self._ask_overview_percentiles)
-
-    def _set_overview_percentiles(self, low, high):
-        settings = QSettings("SolarViewer", "DynamicSpectrumViewer")
-        settings.setValue("overview_low", low)
-        settings.setValue("overview_high", high)
-        self.minimap.set_percentiles(low, high)
-
-    def _ask_overview_percentiles(self):
-        from PyQt5.QtWidgets import QInputDialog
-
-        low, high = self._overview_percentiles()
-        text, ok = QInputDialog.getText(
-            self, "Overview contrast", "The lowest and the highest percentile", text=f"{low:g}, {high:g}"
-        )
-        try:
-            values = [float(v) for v in text.replace("%", "").replace("–", ",").replace(";", ",").split(",")]
-            valid = ok and len(values) == 2 and 0.0 <= values[0] < values[1] <= 100.0
-        except ValueError:
-            valid = False
-        if valid:
-            self._set_overview_percentiles(*values)
+    def _draw_strip(self):
+        """The strip of the whole file, drawn as the spectrum over it is; or, if
+        that was chosen (View), in colours of its own."""
+        own = self._strip_percentiles()
+        if own is not None:
+            self.minimap.set_percentiles(*own)
+        data = self._strip_data() if own is None else None
+        if data is None:
+            self.minimap.show_as()
         else:
-            if ok:
-                self.statusBar().showMessage("Type two numbers from 0 to 100, the lower one first: 1, 99", 5000)
-            for act, lh in self.overviewContrastActs:  # (back to what is set)
-                act.setChecked(lh == self._overview_percentiles())
-            self.overviewCustomAct.setChecked(self._overview_percentiles() not in self.OVERVIEW_PRESETS)
+            self.minimap.show_as(self.canvas.picture_of(data), self.canvas.ground())
 
+    def _strip_data(self):
+        """The whole file as it is cleaned, in no more columns than STRIP_COLUMNS,
+        each with the brightest of its samples, so that short bursts stay: what is
+        shown if that is the whole file, else the overview of it (in which there is
+        no telling interference from bursts); None before there is one."""
+        if self.canvas._data is None:
+            return None
+        if self._nav_mode == "Full" and not self._previewing():
+            source = self._original_data
+            key = (id(source), "shown")
+        else:
+            source = self._full_lowres_data if self._strip_peaks is None else self._strip_peaks
+            key = (id(source), self._mask_version, self._is_bandpass_enabled, self._bandpass_method, self._bin[1])
+        if source is None:
+            return None
+        kept = getattr(self, "_strip_kept", None)
+        if kept is not None and kept[0] == key and kept[1] is source:
+            return kept[2]
+        data = source
+        if key[1] != "shown":
+            times = self._full_time_axis[:: self._lowres_skip][: len(data)]
+            data = rebin(self._apply_masks(data, times), self._bin[1], 1)
+            if self._is_bandpass_enabled:
+                data = self._over_background(data, _channel_medians(data))[0]
+        if len(data) > self.STRIP_COLUMNS:
+            begins = np.arange(0, len(data), -(-len(data) // self.STRIP_COLUMNS))
+            with np.errstate(invalid="ignore"):
+                data = np.fmax.reduceat(data, begins, axis=0)
+        self._strip_kept = (key, source, data)
+        return data
+
+    # ------------------------------------------------------ the data as drawn
     def _bandpass_profile(self, data):
         """The median over time of each channel: of ``data`` (the page), or
         with the "file" scope of the whole file (from its overview, so the
@@ -1894,7 +973,9 @@ class MainWindow(
         """(``data`` with _bandpass_profile divided out or subtracted, how
         many channels that leaves blank: those whose median is zero or below
         cannot be divided by it)."""
-        profile = self._bandpass_profile(data)
+        return self._over_background(data, self._bandpass_profile(data))
+
+    def _over_background(self, data, profile):
         if self._bandpass_method == "subtract":
             return data - np.where(np.isfinite(profile), profile, 0.0).astype(data.dtype), 0
         blank = profile <= 0
@@ -1927,18 +1008,20 @@ class MainWindow(
 
         self._time_axis = time_axis
         self._freq_axis = freq_axis
-        self._suit_limits()
+        self._suit_range()
         self._show_rfi_extras(time_axis, freq_axis)
 
+        self.canvas.values_name = self._colorbar_name()
         self.canvas.set_data(
             self._original_data, self._time_axis, self._freq_axis, filename=self.current_filename
         )
         if self._scale_open:
             self._suit_scale()
         self.canvas.draw_spectrum(fast=fast)
-        self.levels.set_data(self._original_data, self.canvas._vmin, self.canvas._vmax)
+        self._show_colours()
         if not fast:
             self.canvas.renew_profiles()
+            self._renew_point()
         self._updateNavigationStats()
         if self._goto_time is not None and not fast:
             target, self._goto_time = self._goto_time, None
@@ -1967,7 +1050,7 @@ class MainWindow(
         if self._shown_raw is not None:
             self._display_data(*self._shown_raw)
 
-    # ----------------------- Undo/Redo Functionality ----------------------------
+    # ------------------------------------------------------- undo and redo
     def _cleaning(self):
         """All that changes the data shown and saved, as it is now."""
         rfi = None
@@ -1991,8 +1074,6 @@ class MainWindow(
         self._is_bandpass_enabled = state.background is not None
         self._bin = state.averaged
         controls = [
-            (self.rfiBtn.setChecked, self.rfiBtn, self._rfi_enabled),
-            (self.normBtn.setChecked, self.normBtn, self._is_bandpass_enabled),
             (self.timeBinSpin.setValue, self.timeBinSpin, self._bin[0]),
             (self.freqBinSpin.setValue, self.freqBinSpin, self._bin[1]),
         ]
@@ -2010,8 +1091,7 @@ class MainWindow(
             widget.blockSignals(True)
             set_value(value)
             widget.blockSignals(False)
-        for card, on in ((self.rfiCard, self._rfi_enabled), (self.bgCard, self._is_bandpass_enabled)):
-            self._set_on(card, on)
+        self._show_steps()
 
     def _mark_cleaning_saved(self):
         """The file was saved as it is cleaned now: taking that off again
@@ -2060,6 +1140,7 @@ class MainWindow(
 
     def _do(self, edit):
         """Make an edit (undoable) and show the page with it."""
+        self._withdraw_undo()
         self._apply_edit(edit)
         self._update_mask_summary()
         self._autosave_masks()
@@ -2067,6 +1148,24 @@ class MainWindow(
         self.redo_stack.clear()
         self._update_undo_actions()
         self._redisplay()
+
+    def _offer_undo(self, text, *notes):
+        """What was done to the whole file at once, over the foot of the plot, with
+        Undo; until another change is made, which that would take back then."""
+        self._undo_offered = toast(self, text, *notes, link=("Undo", self.undo)), text
+
+    def _withdraw_undo(self):
+        if self._undo_offered is not None:
+            (notice, said), self._undo_offered = self._undo_offered, None
+            if notice.accessibleName().startswith(said):  # (it may say something else by now)
+                notice.hide()
+
+    def _forget_edits(self):
+        """Another file, or none: there is nothing to take back."""
+        self._withdraw_undo()
+        self.undo_stack.clear()
+        self.redo_stack.clear()
+        self._update_undo_actions()
 
     def _update_undo_actions(self):
         """Undo and Redo, greyed out when there is nothing to undo or redo."""
@@ -2084,6 +1183,7 @@ class MainWindow(
         back or made again, for the ``other`` to do the reverse."""
         if not taken:
             return
+        self._withdraw_undo()
         undo = taken is self.undo_stack
         edit = taken.pop()
         self._select_region(None)
@@ -2096,17 +1196,17 @@ class MainWindow(
         now = listed(self._mask_words()) or "no masks"
         self.statusBar().showMessage(f"{'Undone' if undo else 'Redone'}: {now} now", 5000)
 
+    # -------------------------------------------- the background, averaging
     def onBandpassNorm(self, checked):
         """The Background switch: each channel's median taken out, on this
         page and every other, or left in."""
         self._redisplay_bandpass(checked, self._bandpass_scope)
-        self._set_on(self.bgCard, checked)
         self._say_background()
 
     def _say_background(self):
-        done = "divided out" if self._bandpass_method == "divide" else "subtracted"
-        text = f"Background {done}" if self._is_bandpass_enabled else "Background left in"
-        self.statusBar().showMessage(self._undivided_text() or text, 6000)
+        """(What is taken out stands in the status line for as long as it is.)"""
+        said = self._undivided_text() if self._is_bandpass_enabled else "The background is in the spectrum again"
+        self.statusBar().showMessage(said, 6000)
 
     def canvas_auto_downsample(self, enabled):
         self.canvas.set_auto_downsample(enabled)
@@ -2129,6 +1229,14 @@ class MainWindow(
             self._describe_background()
             self._update_status_summary()
 
+    def _undivided_text(self):
+        """How many of the channels shown Divide leaves blank, and why ("" if
+        none)."""
+        if not self._undivided or self._original_data is None:
+            return ""
+        count = self._original_data.shape[1]
+        return f"{self._undivided:,} of {count:,} channels blank: only Subtract works with a median of zero or below"
+
     def _apply_binning(self):
         """Show the page again averaged as the spin boxes say."""
         binning = (self.timeBinSpin.value(), self.freqBinSpin.value())
@@ -2150,13 +1258,13 @@ class MainWindow(
                 apply()
 
     def _redisplay_bandpass(self, enabled, scope, method=None):
-        """Show the page with bandpass normalisation ``enabled`` (the median
-        over ``scope``, divided or subtracted by ``method``)."""
+        """Show the page with its background taken out (``enabled``): the median
+        over ``scope``, divided out or subtracted (``method``)."""
         self._is_bandpass_enabled = enabled
         self._bandpass_scope = scope
         if method is not None:
             self._bandpass_method = method
-        self._describe_background()
+        self._show_steps()
         self._update_status_summary()
         # The page caches hold the data as read: redrawing is enough (a page
         # still loading is normalised when shown)
@@ -2167,155 +1275,7 @@ class MainWindow(
         samples) while the full page loads."""
         return self._shown_raw is not None and bool(self._shown_raw[3])
 
-    # ----------------------- Scale / Colormap Controls --------------------------
-    @pyqtSlot(str)
-    def onScaleModeChanged(self, mode):
-        """The scale chosen by hand, which the files opened next keep."""
-        self._scale_chosen = True
-        self._scaleButtons[mode].setChecked(True)
-        self.canvas.set_scale_mode(mode)
-        self._show_row(self.gammaLabel, self.gammaRow, mode == "Gamma")
-
-    def _suit_scale(self):
-        """The file just opened is drawn in the Log scale if the Linear one
-        would leave it black."""
-        self._scale_open = False
-        mode = self.canvas.suited_scale()
-        self._scaleButtons[mode].setChecked(True)
-        self.canvas._scale_mode = mode
-
-    @pyqtSlot(int)
-    def onGammaChanged(self, sliderValue):
-        """Update gamma value - continuous label, deferred plot update on drag."""
-        self._pending_gamma = sliderValue / 100.0
-
-        # Immediate UI feedback for the label
-        self.gammaValue.setText(f"{self._pending_gamma:.2f}")
-
-        # Only update the plot immediately if NOT dragging (e.g. keyboard or track click)
-        # If dragging, we wait for sliderReleased
-        if not self.gammaSlider.isSliderDown():
-            # Still use a tiny debounce for keyboard "repeat" events
-            self._gamma_timer.start(30)
-
-    def _apply_gamma_change(self):
-        """Actually apply the gamma change to the canvas."""
-        self.canvas.set_gamma(self._pending_gamma)
-
-    @pyqtSlot(str)
-    def onCmapChanged(self, cmap_name):
-        self.canvas.set_cmap(cmap_name)
-
-    def _choose_limits(self, key):
-        """Auto (without the channels that have interference), the percentile
-        range (a second click offers the others) or Custom (Manual: the min
-        and max boxes)."""
-        again = key == "pct" and self._limits_choice == "pct"
-        self._limits_choice = key
-        if again:
-            button = self._limitsButtons["pct"]
-            self._percentMenu.popup(button.mapToGlobal(button.rect().bottomLeft()))
-            return
-        if key == "custom":
-            # From those last set for such values, else from those in use
-            kept = self._limits_set.get(self._values_kind())
-            self.canvas.set_manual_range(*(kept or (self.canvas._vmin, self.canvas._vmax)))
-            self._limits_of = self._values_kind()
-        option = {"auto": AUTO, "pct": self._percentile, "custom": "Manual"}[key]
-        self.onScaleRangeChanged(option)
-
-    def _choose_percentile(self, option):
-        self._percentile = option
-        self._limitsButtons["pct"].setText(self._dash(option))
-        self._limitsButtons["pct"].setChecked(True)
-        self._percentActs[option].setChecked(True)
-        self._limits_choice = "pct"
-        self.onScaleRangeChanged(option)
-
-    def _values_kind(self):
-        """What the values shown are: which image, and how its background is
-        taken out. Limits set for one kind mean nothing for another."""
-        return self._image_index, self._bandpass_method if self._is_bandpass_enabled else ""
-
-    def _suit_limits(self):
-        """Custom limits set for other values than those about to be drawn
-        (the background now divided out, another image) give way to those
-        last set for these, or to Auto."""
-        kind = self._values_kind()
-        if self._limits_choice != "custom" or kind == self._limits_of:
-            return
-        if kind in self._limits_set:
-            self._limits_of = kind
-            self.canvas._vmin_manual, self.canvas._vmax_manual = self._limits_set[kind]
-            return
-        self._limits_choice = "auto"
-        self._limitsButtons["auto"].setChecked(True)
-        self._show_row(self.manualLimitsLabel, self.manualLimitsWidget, False)
-        self.canvas._smart_scale = AUTO
-
-    def _set_limits(self, vmin, vmax):
-        """Draw between two values set by hand (Limits: Custom)."""
-        self._limits_of = self._values_kind()
-        self._limits_set[self._limits_of] = (vmin, vmax)
-        self.canvas.set_manual_range(vmin, vmax)  # (draws if already Custom)
-        if self._limits_choice != "custom":
-            self._limits_choice = "custom"
-            self._limitsButtons["custom"].setChecked(True)
-            self.onScaleRangeChanged("Manual")
-
-    @pyqtSlot(str)
-    def onScaleRangeChanged(self, scale_option):
-        """The limits' choice: percentiles ("0.5-99.5%") or "Manual"."""
-        self._show_row(self.manualLimitsLabel, self.manualLimitsWidget, scale_option == "Manual")
-        self.canvas.set_smart_scale(scale_option)
-
-    def _on_levels_dragged(self, vmin, vmax):
-        """A histogram marker dragged: the Min and Max fields follow at
-        once, the spectrum shortly after."""
-        self._levels_range = (vmin, vmax)
-        for entry, text in zip((self.vminEntry, self.vmaxEntry), limit_texts(vmin, vmax)):
-            entry.setText(text)
-        if not self._levels_timer.isActive():
-            self._levels_timer.start()
-
-    def _on_levels_set(self, vmin, vmax):
-        """The marker let go: the spectrum takes the range now."""
-        self._levels_timer.stop()
-        self._levels_range = (vmin, vmax)
-        self._apply_levels()
-        self._levels_range = None
-
-    def _apply_levels(self):
-        """Draw the spectrum with the range dragged to (Limits: Custom)."""
-        if self._levels_range is None or self._original_data is None:
-            return
-        vmin, vmax = self._levels_range
-        if vmax > vmin:
-            self._set_limits(vmin, vmax)
-
-    @pyqtSlot()
-    def onManualRangeChanged(self):
-        """The Min and Max typed; what are no limits go back to those in use."""
-        if self._original_data is None:
-            return
-        in_use = self.canvas._vmin, self.canvas._vmax
-        shown = limit_texts(*in_use)
-        typed = [self.vminEntry.text().strip(), self.vmaxEntry.text().strip()]
-        if typed == shown:
-            return
-        try:
-            # (one that was left is what it stands for, not the few digits of it that are shown)
-            vmin, vmax = (limit if text == as_shown else float(text) for text, as_shown, limit in zip(typed, shown, in_use))
-        except ValueError:
-            vmin = vmax = np.nan
-        if vmin < vmax and np.isfinite([vmin, vmax]).all():
-            self._set_limits(vmin, vmax)
-            return
-        self.vminEntry.setText(shown[0])
-        self.vmaxEntry.setText(shown[1])
-        self.statusBar().showMessage("Limits are two numbers, the lower one first", 5000)
-
-    # ------------------------------- SolarViewer --------------------------------
+    # -------------------------------------------- SolarViewer, other windows
     def sendTimeToViewer(self, t, f=float("nan")):
         """Ask SolarViewer (which launched this) for its image nearest time
         ``t`` (MJD seconds) and, of those, frequency ``f`` (MHz)."""
@@ -2357,53 +1317,21 @@ class MainWindow(
         if message.get("close"):
             self.close()
 
-    # -------------------------------- The drift ---------------------------------
-    def onDriftMeasured(self, t1, f1, t2, f2):
-        """A burst's start and end clicked: its drift, and the speeds of its
-        source in Newkirk's model, in the panel (and as text, to copy)."""
-        if t2 < t1:  # (clicked the other way round)
-            t1, f1, t2, f2 = t2, f2, t1, f1
-        d = drift_rate(t1, f1, t2, f2)
-        # (in kHz where MHz would read as zero: the low-frequency receivers)
-        df, rate = d["df"], d["rate"]
-        span = f"{df * 1000:.3g} kHz" if abs(df) < 0.1 else f"{df:.2f} MHz"
-        drift = f"{rate * 1000:.3g} kHz/s" if abs(rate) < 0.01 else f"{rate:.3f} MHz/s"
-        digits, places = digits_apart(self._time_axis), digits_apart(self._freq_axis)
-        shown = {
-            "Start": f"{clock(t1, digits)}  {frequency_text(f1, places)}",
-            "End": f"{clock(t2, digits)}  {frequency_text(f2, places)}",
-            "Δt": f"{d['dt']:.{digits}f} s", "Δf": span, "Drift": drift,
-            "Fundamental": speed_text(d["v_f"]), "Harmonic": speed_text(d["v_h"]),
-        }
-        for name, text in shown.items():
-            self.driftValues[name].setText(text)
-        self._drift_text = "\n".join((
-            f"Drift rate in {os.path.basename(self.current_filename)}",
-            f"Start\t{utc(t1, 3).isoformat(timespec='milliseconds')} UTC\t{frequency_text(f1)}",
-            f"End\t{utc(t2, 3).isoformat(timespec='milliseconds')} UTC\t{frequency_text(f2)}",
-            f"Drift\t{drift}",
-            f"Speed, fundamental (Newkirk)\t{speed_text(d['v_f'])}",
-            f"Speed, harmonic (Newkirk)\t{speed_text(d['v_h'])}",
-        ))
-        self._update_tool_hint()
-        self.statusBar().showMessage(f"Drift: {drift}", 10000)
+    def _middle_of_view(self):
+        """The time in the middle of the view, for the windows opened from here;
+        None without a spectrum."""
+        if self.canvas._data is None or self._time_axis is None:
+            return None
+        low, high = self.canvas.plot_item.vb.viewRange()[0]
+        return utc((low + high) / 2, 0)
 
-    def _clear_drift_panel(self):
-        for value in self.driftValues.values():
-            value.setText("")
-        self.driftPanel.hide()
+    # What the window that downloads spectra asks the one that it belongs to for
+    def open_spectrum(self, path):
+        """Show the dynamic spectrum ``path``. True if it is shown now."""
+        self.openFile(path)
+        return self.current_filename == path
 
-    def _forget_measurements(self):
-        """Another spectrum is coming: nothing measured, and no time held."""
-        self.canvas.forget_drift()
-        self.canvas.forget_profiles()
-        self._clear_drift_panel()
-        self._image_time = None
-        self._unpin_image_time()
-
-    def _copy_drift(self):
-        QtWidgets.QApplication.clipboard().setText(self._drift_text)
-        self.statusBar().showMessage("Measurement copied", 3000)
+    open_path = open_spectrum
 
 
 ###############################################################################

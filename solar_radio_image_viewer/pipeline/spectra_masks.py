@@ -1,6 +1,6 @@
 """
-Masks and RFI flags in the dynamic spectrum viewer: drawing, keeping and
-extending masks, saving them with the file, and automatic RFI flagging.
+Masks and interference in the dynamic spectrum viewer: masks drawn, extended and
+kept with the file, the Keep boxes, and what is found by itself (rfi_flagging.py).
 """
 
 import contextlib
@@ -9,42 +9,32 @@ import os
 import json
 import numpy as np
 from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import (
-    QVBoxLayout,
-    QFileDialog,
-    QMessageBox,
-    QLabel,
-    QComboBox,
-    QFormLayout,
-    QSpinBox,
-    QCheckBox,
-    QGroupBox,
-    QDialog,
-)
+from PyQt5.QtWidgets import QFileDialog
 
 from ..ui.activity import track_thread
 from ..ui.errors import show_error
-from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout
+from ..ui.messages import toast
+from ..ui.saving import save_folder
 from .rfi_flagging import FILL_METHODS, channels_alone, why_no_edges
 from .spectra_common import _RemoteRead, file_stem, listed, set_tip, set_usable, write_replacing
+from .spectra_interference import RFI_DEFAULTS, InterferenceCard
+from .spectra_side import WHAT_IT_REMOVES
+
 logger = logging.getLogger(__name__)
 
-# What automatic RFI flagging does besides the sensitivity (the Settings
-# dialog): rfi_flagging.RfiSettings' fields, and how flags show ("tint": over
-# the data, else blanked) and what flagged pixels become: "blank", or filled
-# from the good pixels around them ("median" of them, or a "gaussian"-weighted
-# mean) within ``reach`` pixels (farther ones stay blank). ``edges``: None as
-# suits the file's channels, else as the user chose.
-RFI_DEFAULTS = {
-    "convrfi": True, "edges": None, "sumthreshold": False, "noise": True,
-    "fill_gaps": 0.2, "channel_limit": 0.5, "time_limit": 1.0,
-    "tint": False, "share": False,
-    "fill": "blank", "reach": 4,
-}
+
+
+def _first_upper(text):
+    return text[:1].upper() + text[1:]
+
+
+def _counted(count, thing):
+    """"1 channel", "1,200 channels"."""
+    return f"{count:,} {thing}{'s' * (count != 1)}"
 
 
 class SpectraMasksMixin:
-    """Masks, keep regions and RFI flags.
+    """Masks, Keep boxes and the interference that is found by itself.
 
     Mixed into :class:`MainWindow`; relies on its attributes via ``self``.
 
@@ -135,7 +125,7 @@ class SpectraMasksMixin:
         self._global_masked_freq_indices = channels
         self._mask_version += 1
         self._update_mask_summary()
-        return f"with the masks from last time ({listed(self._mask_words())}; Clear removes them)"
+        return f"with what was masked the last time ({listed(self._mask_words())})"
 
     def _region_saved(self, region):
         """A region of the file as times and frequencies, for a masks file."""
@@ -195,14 +185,14 @@ class SpectraMasksMixin:
         except OSError as e:
             show_error(self, "Could not save the masks", f"{fileName} could not be written.", e)
             return
-        self.statusBar().showMessage(f"Saved {listed(self._mask_words())} to {fileName}", 8000)
+        toast(self, f"{_first_upper(listed(self._mask_words()))} saved", path=fileName)
 
     def loadMasks(self):
         """Add the masks and Keep boxes of a file saved with Save masks
         (matched by time and frequency)."""
         if self._full_time_axis is None:
             return
-        fileName, _ = QFileDialog.getOpenFileName(self, "Load masks", self._save_folder(), "Masks (*.json)")
+        fileName, _ = QFileDialog.getOpenFileName(self, "Load masks", save_folder(self._folder()), "Masks (*.json)")
         if not fileName:
             return
         name = os.path.basename(fileName)
@@ -261,10 +251,10 @@ class SpectraMasksMixin:
         self.maskSummary.setFullText(" · ".join(self._mask_words()) or "none yet")
         self._update_status_summary()
 
-    # ------------------------------ RFI flags -----------------------------------
+    # ----------------------------------------------------- the interference
     @staticmethod
     def _kept_rfi_options():
-        """The choices of the Settings dialog, as last applied."""
+        """The choices of its card, as they were left."""
         kept = {}
         with contextlib.suppress(TypeError, ValueError):
             kept = json.loads(QSettings("SolarViewer", "DynamicSpectrumViewer").value("rfi_options", "{}"))
@@ -381,29 +371,28 @@ class SpectraMasksMixin:
         return data
 
     def _note_rfi(self):
-        """The RFI step's note: the share flagged of what is shown, or why
-        nothing is, and what is not looked for, and why."""
+        """What stands under the switch: what it does; and once interference is
+        looked for how much is found, or why nothing is, and what is not looked for."""
         part, said = {"file": "the file"}.get(self._part(), f"this {self._part()}"), []
         o = self._rfi_options
         if self._rfi_enabled and self._shown_raw is not None:
             if not (o["convrfi"] or o["sumthreshold"] or (o["noise"] and self._noise_image() is not None)):
-                said.append("Nothing flagged: no detector is chosen in Settings")
+                said.append("Nothing flagged: all that is looked for is switched off in Settings")
             elif self._rfi_refused:
                 said.append("Nothing flagged: it needs power above zero, and these values go below")
             elif self._rfi_share is None:
-                said.append("Flagging…")
+                said.append("Looking for interference…")
             else:
-                said.append(f"{self._rfi_share:.1%} of {part} flagged")
+                said.append(f"{self._rfi_share:.1%} of {part} flagged as interference")
                 if self._rfi_share > self.MOST_FLAGGED:
-                    said[-1] += ", most of it. A gentler sensitivity or other Settings flag less"
+                    said[-1] += ", most of it. Nearer to gentle, or with other settings, it is less"
         looked = self._rfi_enabled and o["convrfi"] and not self._rfi_refused
         why, alone = self._why_no_edges() if looked else "", channels_alone(self._full_freq_axis)
         if why and alone and len(alone) == self._channel_count():
             said.append("Narrow lines and sharp edges are not looked for: the channels are too far apart to compare")
         elif why:
             said.append(f"Sharp edges are not looked for: with {why}, bursts have them too")
-        self.rfiNote.setText("\n".join(said))
-        self.rfiNote.setVisible(bool(said))
+        self.rfiNote.setText(".\n".join(said) + "." if said and not said[-1].endswith("…") else "\n".join(said) or WHAT_IT_REMOVES)
 
     def _masked(self, shape, time_axis):
         """Where the masks are on a page of ``shape`` at times ``time_axis``."""
@@ -432,7 +421,7 @@ class SpectraMasksMixin:
         method, reach = o["fill"], o["reach"]
         job = _RemoteRead(lambda: fill_flagged(data, fill, method, reach, alone=settings.alone), self)
         job.key = key
-        job.task = track_thread(job, "Filling the flagged pixels…", self)
+        job.task = track_thread(job, "Filling the gaps…", self)
         self._fill_job = job
 
         def done(filled):
@@ -441,12 +430,12 @@ class SpectraMasksMixin:
             self._fill_cache = (key, raw, filled)
             if self._shown_raw is not None and self._shown_raw[0] is raw:
                 self._redisplay()
-                self.statusBar().showMessage("Flagged pixels filled", 4000)
+                self.statusBar().showMessage("What was flagged is filled from its neighbours", 4000)
 
         def failed(message):
             if self._fill_job is job:
                 self._fill_job = None
-            self.statusBar().showMessage(f"Filling failed: {message}", 8000)
+            self._could_not("fill what was flagged", message)
 
         job.done.connect(done)
         job.failed.connect(failed)
@@ -491,179 +480,24 @@ class SpectraMasksMixin:
         self.canvas.set_boxes(boxes, color)
 
     def openRfiSettings(self):
-        """What automatic RFI flagging does: detectors, filling, display."""
-        dialog = QDialog(self)
-        dialog.setWindowTitle("RFI flagging")
-        layout = dialog_layout(dialog)
-        detectors = QGroupBox("Detectors")
-        dl = QVBoxLayout(detectors)
-        dl.setContentsMargins(0, 0, 0, 0)
-        convrfi = QCheckBox("Spikes and narrow lines (ConvRFI)")
-        convrfi.setToolTip(
-            "Brighter than their neighbours for one sample at many channels, or in one channel for many samples"
+        """The card with all that the slider does not say: what is looked for,
+        what comes in its place, and how it is shown. It acts at once."""
+        noise = next(
+            (name for i, name in self._images if i != self._spectrum_index and str(name).upper() in self._NOISE_NAMES), None
         )
-        edges = QCheckBox("Sharp edges too (ConvRFI)")
-        edges.setToolTip("Steps in brightness from one sample or channel to the next few")
-        convrfi.toggled.connect(edges.setEnabled)
-        # (off by itself for some files: the reason stands beside it until
-        # the user chooses)
-        edges_note = QLabel()
-        edges_note.setObjectName("Hint")
-        edges_note.setWordWrap(True)
-        edges_note.setContentsMargins(24, 0, 0, 0)
-        sumthr = QCheckBox("Faint lasting narrowband RFI (SumThreshold)")
-        sumthr.setToolTip("AOFlagger's method. It also flags the fine structure of bursts")
-        noise_name = None
-        for i, name in self._images:
-            if i != self._spectrum_index and str(name).upper() in self._NOISE_NAMES:
-                noise_name = name
-        noise = QCheckBox(
-            f"Noise not proportional to power ({noise_name} image)" if noise_name
-            else "Noise not proportional to power"
-        )
-        # (off while there is nothing for it to read; the choice is kept
-        # for a file with a noise image)
-        noise.setEnabled(noise_name is not None)
-        noise.setToolTip(
-            "Each pixel's standard deviation over its mean, against nearby channels'" if noise_name
-            else "The file has no image of its noise (STDDEV)"
-        )
-        for w in (convrfi, edges, edges_note, sumthr, noise):
-            dl.addWidget(w)
-        layout.addWidget(detectors)
+        why = why_no_edges(self._full_freq_axis, self._channel_count()) if self._full_time_axis is not None else ""
+        self.rfiSettingsCard = card = InterferenceCard(self, self._rfi_options, noise, why)
+        card.changed.connect(self._set_rfi_options)
+        beside = self.rfiSettingsBtn if self.rfiSettingsBtn.isVisible() else self.cleanSwitch
+        card.open_at(beside, "left")
 
-        # The two forms' fields in one column: names as wide as the longest
-        names = {
-            text: QLabel(text)
-            for text in ("Fill gaps between flags", "Whole channel if flagged over",
-                         "Whole time if flagged over", "Fill", "Reach")
-        }
-        for label in names.values():
-            label.ensurePolished()  # (in the stylesheet's font, to be measured)
-        name_width = max(label.sizeHint().width() for label in names.values())
-
-        def named(text):
-            names[text].setMinimumWidth(name_width)
-            return names[text]
-
-        after = QGroupBox("Extend the flags")
-        al = QFormLayout(after)
-        al.setContentsMargins(0, 0, 0, 0)
-        gaps = DecimalSpinBox()
-        gaps.setRange(0.0, 0.5)
-        gaps.setSingleStep(0.05)
-        gaps.setSpecialValueText("off")
-        gaps.setToolTip(
-            "Flag what lies between flags too: the share of a stretch that may be "
-            "without them (eta of the scale-invariant rank operator; 0 turns it off)"
-        )
-        al.addRow(named("Fill gaps between flags"), gaps)
-        channels = QSpinBox()
-        channels.setRange(10, 100)
-        channels.setSuffix("%")
-        channels.setToolTip("A channel flagged for more than this share of the time is flagged whole (100: never)")
-        al.addRow(named("Whole channel if flagged over"), channels)
-        times = QSpinBox()
-        times.setRange(10, 100)
-        times.setSuffix("%")
-        times.setToolTip(
-            "A time flagged in more than this share of the channels is flagged whole "
-            "(100: never, as a burst can fill most channels at once)"
-        )
-        al.addRow(named("Whole time if flagged over"), times)
-        layout.addWidget(after)
-
-        pixels = QGroupBox("Flagged pixels")
-        pl = QFormLayout(pixels)
-        pl.setContentsMargins(0, 0, 0, 0)
-        fillCombo = QComboBox()
-        for text, value in (
-            ("Blank", "blank"),
-            ("Median of good neighbours", "median"),
-            ("Gaussian-weighted mean", "gaussian"),
-        ):
-            fillCombo.addItem(text, value)
-        fillCombo.setToolTip("What flagged pixels become: nothing, or a value from the good pixels around them")
-        pl.addRow(named("Fill"), fillCombo)
-        maxGap = QSpinBox()
-        maxGap.setRange(1, 50)
-        maxGap.setSuffix(" pixels")
-        maxGap.setToolTip("Pixels farther than this from any good one stay blank")
-        pl.addRow(named("Reach"), maxGap)
-        fillCombo.currentIndexChanged.connect(lambda _: reach_matters())
-        mask_note = QLabel("Masks you draw always stay blank")
-        mask_note.setObjectName("Hint")
-        pl.addRow(mask_note)
-        layout.addWidget(pixels)
-
-        show = QGroupBox("Show")
-        sl = QVBoxLayout(show)
-        sl.setContentsMargins(0, 0, 0, 0)
-        tint = QCheckBox("Flags as a tint over the data")
-        tint.setToolTip("See what is flagged. Off, flagged pixels are blank or filled, as they are saved")
-        share = QCheckBox("Each channel's flagged share, beside the spectrum")
-        share.setToolTip("How much of what is shown is flagged in each channel")
-        sl.addWidget(tint)
-        sl.addWidget(share)
-        note = QLabel("Saved files have no tint: what is flagged is blank or filled")
-        note.setObjectName("Hint")
-        sl.addWidget(note)
-        layout.addWidget(show)
-
-        # The edges' choice (None while the file's channels decide), and the
-        # noise's, which its box does not have without a noise image
-        chosen = {}
-
-        def reach_matters():
-            for part in (names["Reach"], maxGap):
-                part.setEnabled(fillCombo.currentData() != "blank")
-
-        def show_options(o):
-            convrfi.setChecked(o["convrfi"])
-            chosen.update(edges=o["edges"], noise=o["noise"])
-            why = why_no_edges(self._full_freq_axis, self._channel_count()) if self._full_time_axis is not None else ""
-            edges.setChecked(not why if o["edges"] is None else o["edges"])
-            edges_note.setText(f"Off for this file: with {why}, bursts have them too")
-            edges_note.setVisible(bool(why) and o["edges"] is None)
-            edges.setEnabled(o["convrfi"])
-            sumthr.setChecked(o["sumthreshold"])
-            noise.setChecked(o["noise"] and noise_name is not None)
-            gaps.setValue(o["fill_gaps"])
-            channels.setValue(int(round(o["channel_limit"] * 100)))
-            times.setValue(int(round(o["time_limit"] * 100)))
-            fillCombo.setCurrentIndex(max(0, fillCombo.findData(o["fill"])))
-            maxGap.setValue(int(o["reach"]))
-            reach_matters()
-            tint.setChecked(o["tint"])
-            share.setChecked(o["share"])
-
-        def choose_edges(on):
-            chosen["edges"] = on
-            edges_note.hide()
-
-        show_options(self._rfi_options)
-        edges.clicked.connect(choose_edges)
-        box, buttons = button_bar(
-            primary=("Apply", dialog.accept), secondary=("Cancel", dialog.reject),
-            extras=[("Defaults", lambda: show_options(RFI_DEFAULTS))],
-        )
-        buttons["Defaults"].setToolTip("Every choice here as it was at first")
-        layout.addWidget(box)
-        if dialog.exec_() != QDialog.Accepted:
-            return
-        self._rfi_options.update(
-            convrfi=convrfi.isChecked(), edges=chosen["edges"],
-            sumthreshold=sumthr.isChecked(),
-            noise=noise.isChecked() if noise.isEnabled() else chosen["noise"],
-            fill_gaps=round(gaps.value(), 2),
-            channel_limit=channels.value() / 100.0, time_limit=times.value() / 100.0,
-            tint=tint.isChecked(), share=share.isChecked(),
-            fill=fillCombo.currentData(), reach=maxGap.value(),
-        )
+    def _set_rfi_options(self, options):
+        """Those are another now: kept for the next time, and what is shown follows
+        (in a moment: more may come, as a number is typed)."""
+        self._rfi_options.update(options)
         QSettings("SolarViewer", "DynamicSpectrumViewer").setValue("rfi_options", json.dumps(self._rfi_options))
-        self._update_status_summary()
-        if self._rfi_enabled:
-            self._redisplay()
+        self._note_rfi()
+        self._rfi_timer.start(150)
 
     def _flag_in_background(self, data, time_axis, key, settings, noise):
         if self._rfi_job is not None and self._rfi_job.key == key:
@@ -682,7 +516,7 @@ class SpectraMasksMixin:
 
         job = _RemoteRead(work, self)
         job.key = key
-        job.task = track_thread(job, "Flagging RFI…", self)
+        job.task = track_thread(job, "Looking for interference…", self)
         self._rfi_job = job
 
         def done(flags):
@@ -693,15 +527,12 @@ class SpectraMasksMixin:
             self._rfi_cache[key] = (data, flags)
             # Show it, if that page is still the one shown
             if self._rfi_enabled and self._shown_raw is not None and self._shown_raw[0] is data:
-                self._redisplay()
-                # (the panel's note keeps saying so)
-                part = {"file": "the file"}.get(self._part(), f"this {self._part()}")
-                self.statusBar().showMessage(f"RFI flagged: {self._rfi_share or 0:.1%} of {part}", 5000)
+                self._redisplay()  # (which says how much it is, in the panel and in the status line)
 
         def failed(message):
             if self._rfi_job is job:
                 self._rfi_job = None
-            self.statusBar().showMessage(f"RFI flagging failed: {message}", 8000)
+            self._could_not("look for interference", message)
 
         job.done.connect(done)
         job.failed.connect(failed)
@@ -719,11 +550,10 @@ class SpectraMasksMixin:
             regions = self._keeps if self.keepBtn.isChecked() else self._masks
             hits = [r for r in regions if r[0] < t1 and t0 < r[1] and r[2] < f1 and f0 < r[3]]
         self._select_region(("keep" if self.keepBtn.isChecked() else "mask", hits[-1]) if hits else None)
-        if hits:
-            self.statusBar().showMessage("Selected: Delete removes it, Esc lets it go", 5000)
 
     def _select_region(self, selection):
-        """Select (kind, region), or nothing (None)."""
+        """Select (kind, region), or nothing (None). (The card over the plot says
+        what can be done with it.)"""
         self._selected_region = selection
         self.canvas.set_selected_box(self._view_box(selection[1]) if selection else None)
         self._update_status_summary()
@@ -744,7 +574,7 @@ class SpectraMasksMixin:
         self._select_region(None)
         self._do(("set", (before, after)))
         self.statusBar().showMessage(
-            f"Removed the {'Keep box' if kind == 'keep' else 'mask'} (Undo brings it back)", 4000
+            f"{'Keep box' if kind == 'keep' else 'Mask'} removed. Undo (Ctrl+Z) brings it back", 5000
         )
 
     def _keep_roi_values(self, ixmin, ixmax, iymin, iymax):
@@ -756,15 +586,16 @@ class SpectraMasksMixin:
         region = self._file_ranges(ixmin, ixmax, iymin, iymax)
         self._do(("keep", region))
         self.statusBar().showMessage(
-            "Left alone by the RFI flagging" + ("" if self._rfi_enabled else ", once it is on"), 4000
+            "Nothing in it is taken for interference" + ("" if self._rfi_enabled else ", once that is removed"), 5000
         )
 
     def onRfiToggled(self, checked):
         self._rfi_enabled = checked
-        self._redisplay()
+        self._show_steps()
         self._update_status_summary()
+        self._redisplay()
         if not checked:
-            self.statusBar().showMessage("RFI flags off", 3000)
+            self.statusBar().showMessage("Interference is in the spectrum again", 4000)
 
     def _rfi_settings_changed(self):
         if self._rfi_enabled:
@@ -801,7 +632,7 @@ class SpectraMasksMixin:
         mask = self._file_ranges(ixmin, ixmax, iymin, iymax)
         self._do(("add", mask))
         self.statusBar().showMessage(
-            f"Masked {mask[1] - mask[0]} time samples × {mask[3] - mask[2]} channels", 5000
+            f"Hidden: {_counted(mask[1] - mask[0], 'time')} × {_counted(mask[3] - mask[2], 'channel')}", 5000
         )
 
     def _selected_mask(self):
@@ -811,15 +642,13 @@ class SpectraMasksMixin:
         return None
 
     def _update_extend_button(self):
-        """The Extend button does the mask selected, or all masks shown."""
+        """Its button does it for the mask selected, or for all masks shown."""
         selected = self._selected_mask() is not None
-        self.extendMaskBtn.setText("Extend selected" if selected else "Extend to all times")
         set_tip(
             self.extendMaskBtn,
-            "Mask the channels of the mask selected at all times of the file" if selected
-            else "Mask the channels of every mask shown at all times of the file",
+            f"Hide the channels of {'the selected mask' if selected else 'all masks shown'} at all times of the file",
         )
-        set_usable(self.extendSelectedAct, "" if selected else "Click a mask with the Mask tool first")
+        set_usable(self.extendSelectedAct, "" if selected else "With the tool Mask, click a mask first")
 
     def onExtendDefault(self):
         if self._selected_mask() is not None:
@@ -834,15 +663,15 @@ class SpectraMasksMixin:
             return
         added = frozenset(set(range(region[2], region[3])) - self._global_masked_freq_indices)
         if not added:
-            self.statusBar().showMessage("Those channels are masked at all times already", 5000)
+            self.statusBar().showMessage("Those channels are hidden at all times already", 5000)
             return
         self._do(("extend", added))
         self._say_extended(added)
 
     def _say_extended(self, added):
-        count = len(added)
         self.statusBar().showMessage(
-            f"{count:,} channel{'s' * (count != 1)} masked at all times (Undo brings them back)", 5000
+            f"{_counted(len(added), 'channel')} hidden at all times. Undo (Ctrl+Z) brings "
+            f"{'them' if len(added) > 1 else 'it'} back", 6000
         )
 
     def onExtendMask(self):
@@ -858,7 +687,7 @@ class SpectraMasksMixin:
         added = frozenset(channels - self._global_masked_freq_indices)
         if not added:
             self.statusBar().showMessage(
-                "Those channels are masked at all times already" if channels
+                "Those channels are hidden at all times already" if channels
                 else f"There is no mask on this {self._part()}", 5000
             )
             return
@@ -866,48 +695,29 @@ class SpectraMasksMixin:
         self._say_extended(added)
 
     def onClearMasks(self):
-        """Clear all masks, drawn and extended, and the Keep boxes (Undo
-        brings them back)."""
-        if self._agreed(
-            "Clear masks", f"Clear {listed(self._mask_words())}?",
-            "They are taken off the whole file. Undo brings them back while it is open.", "Clear",
-        ):
-            self._select_region(None)
-            self._do(("clear", (list(self._masks), set(self._global_masked_freq_indices), list(self._keeps))))
-            self.statusBar().showMessage("Masks cleared (Undo brings them back)", 5000)
+        """All masks, drawn and extended, and the Keep boxes away, until Undo."""
+        words = listed(self._mask_words())
+        if not words:
+            return
+        self._select_region(None)
+        self._do(("clear", (list(self._masks), set(self._global_masked_freq_indices), list(self._keeps))))
+        self._offer_undo(f"{_first_upper(words)} removed")
 
-    def _agreed(self, title, question, text, verb):
-        """Whether the user answers a question about work that would be taken
-        off with ``verb`` (its button), not Cancel."""
-        box = QMessageBox(QMessageBox.Question, title, question, parent=self)
-        box.setInformativeText(text)
-        yes = box.addButton(verb, QMessageBox.AcceptRole)
-        box.setDefaultButton(box.addButton(QMessageBox.Cancel))
-        box.exec_()
-        return box.clickedButton() is yes
-
-    # --------------------------- All of the cleaning ----------------------------
+    # ------------------------------------------------- all of the cleaning
     def revertToOriginal(self):
-        """Edit > Revert to original: all cleaning off, in one step that Undo
-        takes back; asks first when a file was not saved with it."""
+        """The spectrum as the file has it: all cleaning off, in one step that Undo
+        takes back."""
         now, original = self._cleaning(), type(self._cleaning())()
         if now == original:
             return
         masks = self._mask_words()
         steps = {
-            f"the masks ({' · '.join(masks)})": masks,
-            "the RFI flags": now.rfi,
+            listed(masks): masks,
+            "the search for interference": now.rfi,
             "the background step": now.background,
             "the averaging": now.averaged != original.averaged,
         }
-        gone = [name for name, on in steps.items() if on]
-        if now != self._saved_cleaning and not self._agreed(
-            "Revert to original", "Revert to the original?",
-            f"This takes off {listed(gone)}. No file was saved with the spectrum as it is now. "
-            "Undo brings everything back while this file is open.",
-            "Revert",
-        ):
-            return
+        gone = listed([name for name, on in steps.items() if on])
         self._select_region(None)
         self._do(("cleaning", (now, original)))
-        self.statusBar().showMessage("Shown as the file has it (Undo brings the cleaning back)", 8000)
+        self._offer_undo("The spectrum is as the file has it", f"Taken off: {gone}")
