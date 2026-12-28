@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 CACHE_MAX_AGE_DAYS = 30
 CACHE_MAX_BYTES = 2 * 1024**3
 
+SOCKET_FOLDER = 70  # characters: the longest path of a folder that sockets fit in
+
 # Session files with names from before process ids were in them
 OLD_SESSION_FILES_AGE_HOURS = 24
 
@@ -69,6 +71,17 @@ def private_folder(name):
     this user can look into it: /tmp is everybody's, and an image need not be."""
     folder = os.path.join(tempfile.gettempdir(), name)
     os.makedirs(folder, mode=0o700, exist_ok=True)
+    return folder
+
+
+def socket_folder():
+    """The folder for the sockets through which the processes of SolarViewer talk
+    to each other: that of the other temporary files, or /tmp where its path is too
+    long. Of a socket's it takes 107 characters at most (103 on macOS), and the name
+    in it can have 32: a job on a cluster often has a TMPDIR of more than that."""
+    folder = tempfile.gettempdir()
+    if len(os.fsencode(folder)) > SOCKET_FOLDER and os.access("/tmp", os.W_OK | os.X_OK):
+        return "/tmp"
     return folder
 
 

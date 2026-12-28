@@ -15,6 +15,7 @@ import os
 import re
 import signal
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -61,6 +62,26 @@ def start_fork_server():
         logger.info("The process for the workers could not be started ahead: %s", e)
 
 
+def _find_room_for_sockets():
+    """multiprocessing makes one folder under TMPDIR for all its sockets. Where their
+    paths would be too long in it (see socket_folder) no worker could start: have it
+    make that folder where they fit."""
+    from multiprocessing import util
+
+    from .temp_files import socket_folder
+
+    folder, before = socket_folder(), tempfile.tempdir
+    if folder == before or multiprocessing.current_process()._config.get("tempdir"):
+        return
+    tempfile.tempdir = folder
+    try:
+        util.get_temp_dir()  # (it is kept, and removed at the end)
+    except OSError as e:  # (what is started then says that it could not be)
+        logger.info("There is no folder for the sockets of the workers: %s", e)
+    finally:
+        tempfile.tempdir = before
+
+
 def process_context(preload=()):
     """Multiprocessing context to use for worker pools.
 
@@ -69,6 +90,7 @@ def process_context(preload=()):
     """
     leave_removed_folder()  # (they go where this process is)
     if sys.platform.startswith("linux"):
+        _find_room_for_sockets()
         context = multiprocessing.get_context("forkserver")
         if preload:
             context.set_forkserver_preload(list(preload))
