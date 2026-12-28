@@ -22,7 +22,6 @@ from .spectra_common import (
     AUTO,
     PERCENTILES,
     log_steepness,
-    on_one_day,
     rebin,
     round_times,
     time_axis_name,
@@ -174,18 +173,20 @@ class _Times(Locator):
     """Round times along an axis, as many as there is room for, as the viewer
     chooses them."""
 
-    # Points from one to the next, at least: "13:05:00", "13:05", and "02-25 13:05" or "13:05:00.25"
-    ROOM, ROOM_OF_MINUTES, ROOM_OF_MORE = 60, 48, 76
+    ROOM, ROOM_OF_MINUTES = 60, 48  # points from one to the next, at least: "13:05:00", "13:05"
 
     def __call__(self):
         ends = sorted(self.axis.get_view_interval())
         low, high = ((x - DAY0) * 86400 for x in ends)
         points = max(self.axis.axes.get_window_extent().width * 72 / self.axis.axes.figure.dpi, 1)
-        step = time_step(low, high, points / self.ROOM, points / self.ROOM_OF_MINUTES)
-        if step < 1 or not on_one_day(round_times(low, high, step)):
-            step = time_step(low, high, points / self.ROOM_OF_MORE, points / self.ROOM_OF_MINUTES)
+        step = time_step(low, high, points, self.ROOM, self.ROOM_OF_MINUTES, self._room_of)
         # (Matplotlib drops one that is the last digit of a number outside)
         return (DAY0 + round_times(low, high, step) / 86400).clip(*ends)
+
+    @staticmethod
+    def _room_of(text):
+        """And that a longer one needs: "02-25 13:05", "13:05:00.25"."""
+        return max(76, 5.6 * len(text) + 14) if len(text) > len("13:05:00") else 0
 
 
 class _TimeNames(Formatter):
@@ -244,11 +245,16 @@ class Values(Formatter):
         return value_texts([value])[0]
 
 
+def _just_above(low):
+    """By enough to tell apart, however large it is."""
+    return low + max(1e-9, abs(low) * 1e-9)
+
+
 def norm_of(mode, gamma, low, high):
     """The values' colours between two limits, scaled as the viewer's ``mode``
     (Linear, Log, Sqrt or Gamma, then by ``gamma``) says."""
-    if not high > low:  # (by enough to tell apart, however large)
-        high = low + max(1e-9, abs(low) * 1e-9)
+    if not high > low:
+        high = _just_above(low)
     if mode == "Log":
         span, steep = high - low, log_steepness(low, high)
         top = np.log1p(steep)
@@ -328,6 +334,11 @@ class SpectrumPicture:
         for ax in axes:
             if self.timed:
                 name_times(ax)
+                # (the days are those of the samples: one at midnight begins on the day before)
+                times, (low, high) = self.layouts[0].centers, sorted(map(self.along, ax.get_xlim()))
+                times = times[(times >= low) & (times <= high)]
+                if len(times):
+                    ax.set_xlabel(time_axis_name(times.min(), times.max()))
             else:
                 ax.set_xlabel("Sample")
         if self.freq_unit == "Channel":
@@ -341,7 +352,9 @@ class SpectrumPicture:
     def colorbar(self, fig, image, ax, label=""):
         """A colorbar of ``image`` beside ``ax``."""
         bar = fig.colorbar(image, ax=ax, pad=0.02)
-        if self.mode != "Linear":
+        if image.norm.vmax <= _just_above(image.norm.vmin):  # (all values are the same: that one)
+            bar.ax.yaxis.set_major_locator(FixedLocator([image.norm.vmin]))
+        elif self.mode != "Linear":
             bar.ax.yaxis.set_major_locator(FixedLocator(_round_values(image.norm)))
         bar.ax.yaxis.set_major_formatter(Values())
         bar.ax.yaxis.set_minor_formatter(NullFormatter())

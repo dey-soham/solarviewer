@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 from PyQt5.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
     QActionGroup,
     QFrame,
@@ -46,7 +46,7 @@ from .styles import (
     themed,
 )
 from .time_ruler import LABEL_ROOM, TICK_STEPS, clock, tick_step
-from .widgets import with_widest_digits
+from .widgets import paint_picture, with_widest_digits
 
 EPOCH = datetime(1970, 1, 1)
 # Between the labels of the ruler, in hours: from a second to years
@@ -844,17 +844,7 @@ class Bubble(QWidget):
         y = card.top() + SPACE_S
         if self._pictured:
             well = QRectF((self.width() - self.PICTURE) / 2, y, self.PICTURE, self.PICTURE)
-            inside = QPainterPath()
-            inside.addRoundedRect(well, RADIUS_S, RADIUS_S)
-            painter.save()
-            painter.setClipPath(inside)
-            painter.fillRect(well, QColor(palette["canvas"]))
-            if self._image is not None:
-                size = QSize(self._image.size()).scaled(self.PICTURE, self.PICTURE, Qt.KeepAspectRatio)
-                box = QRectF(0, 0, size.width(), size.height())
-                box.moveCenter(well.center())
-                painter.drawImage(box, self._image)
-            painter.restore()
+            paint_picture(painter, well, self._image)
             y = well.bottom() + SPACE_XS
         for at, line in enumerate(self._lines):
             painter.setFont(self._font(at))

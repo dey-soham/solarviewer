@@ -12,6 +12,7 @@ from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
 
 from ..dialogs.form import readable_number
+from ..processing.figure_names import is_low, names_over
 from ..ui.painted_plot import ROW, PaintedPlot, paint_pointer, paint_reading
 from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS, palette_for, text_font, theme_manager
 
@@ -364,11 +365,14 @@ def _polygon(x, y):
 def draw_profile(figure, profile, found, kept=None, view=ALL, dark=False, title=True, grid=True, legend=True):
     """The plot on the empty ``figure``, in the look (processing.figure_colours.look) that is
     set, with a title and what its marks are."""
+    from matplotlib import rcParams
     from matplotlib.ticker import ScalarFormatter
 
     from ..processing.plot_style import scaled_unit_of
 
-    ax, palette = figure.add_subplot(111), palette_for("dark" if dark else "light")
+    # (it begins low, for the layout: Matplotlib breaks a title after every word that is over
+    # the edge of the page, as the scale on top puts it in a low figure, which had no room then)
+    ax, palette = figure.add_subplot(figure.add_gridspec(top=0.5)[0]), palette_for("dark" if dark else "light")
     colour, ink, second = palette["curve"], palette["text_2"], palette["curve_colors"][1]
     distances, values = profile.distances, profile.values
     kept = kept if kept is not None and kept.goes_with(profile) else None
@@ -399,7 +403,10 @@ def draw_profile(figure, profile, found, kept=None, view=ALL, dark=False, title=
         width = readable_number(found.gaussian.width[0])
         ax.plot(at, found.gaussian.at(at), "--", color=second, label=f"Gaussian, FWHM {width} {profile.unit}")
     if legend and ax.get_legend_handles_labels()[0]:
-        ax.legend(loc="best")
+        if is_low(figure, rcParams["font.size"]):
+            names_over(figure)
+        else:
+            ax.legend(loc="best")
     ax.set_xlim(first, last)
     ax.set_ylim(low, high)
     scale = sky_scale(profile, view)

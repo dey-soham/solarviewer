@@ -91,13 +91,26 @@ def on_one_day(times):
     return not len(times) or times[0] // 86400 == _within_the_day(times[0], times[-1]) // 86400
 
 
-def time_step(first, last, room, room_of_minutes):
+def time_step(first, last, size, room, room_of_minutes, wide):
     """Seconds between the round times that name an axis from ``first`` to ``last``
-    (MJD seconds), which has ``room`` for so many of them, and for so many
-    (``room_of_minutes``) where they are as short as "13:05"."""
-    least = (last - first) / room
+    (MJD seconds), which is ``size`` long. Each has ``room``, or ``room_of_minutes``
+    where they are as short as "13:05", and always as much as the longest of them needs:
+    ``wide`` says that of a text."""
+    step = _step_apart(first, last, size / room, size / room_of_minutes)
+    for _turn in range(3):  # (with fewer of them they may be shorter)
+        names = time_texts(round_times(first, last, step), step)
+        needed = max(map(wide, names), default=0)
+        if len(names) < 2 or needed <= size * step / (last - first):
+            break
+        step = _step_apart(first, last, size / needed, size / room_of_minutes)
+    return step
+
+
+def _step_apart(first, last, many, many_minutes):
+    """The step for at most so ``many`` times, and so ``many_minutes`` as "13:05" is."""
+    least = (last - first) / many
     if TIME_STEPS[0] <= least <= TIME_STEPS[-1]:
-        closer = min(least, max((last - first) / room_of_minutes, 60))
+        closer = min(least, max((last - first) / many_minutes, 60))
         step = next(step for step in TIME_STEPS if step >= closer)
         if on_one_day(round_times(first, last, step)):
             return step

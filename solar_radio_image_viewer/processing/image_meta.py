@@ -155,10 +155,14 @@ def file_signature(path):
     For a CASA image (a directory) this covers every file inside it, so
     rewriting the pixels or the header changes the signature.
     """
+
+    def unread(error):  # (else a directory that may not be read is one without files)
+        raise error
+
     try:
         if os.path.isdir(path):
             entries = []
-            for root, _dirs, files in os.walk(path):
+            for root, _dirs, files in os.walk(path, onerror=unread):
                 for name in files:
                     full = os.path.join(root, name)
                     stat = os.stat(full)
