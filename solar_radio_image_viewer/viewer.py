@@ -252,6 +252,7 @@ class SolarRadioImageTab(
 
         # Initialize RMS box values
         self.current_rms_box = [0, 200, 0, 130]
+        self._boxes_in_full = {}  # {(downsample factor, a box in its pixels): what it was made of, in all pixels}
 
         # File navigation state
         self._file_list = []  # List of file paths in current directory

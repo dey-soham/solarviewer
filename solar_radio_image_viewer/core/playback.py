@@ -44,12 +44,13 @@ from ..processing.differences import saved_difference
 from ..processing.fits_io import IMAGE
 from ..processing.pictures import Look, Picture, Reading, image_picture, pixel_box
 from ..processing.series_frames import why
-from ..processing.series_pool import WORKERS, give_memory_back, series_pool
+from ..processing.series_pool import WORKERS, series_pool
 from ..ui.activity import begin_activity
 from ..ui.busy import is_busy
 from ..ui.errors import SERIES_NEEDED
 from ..ui.looks import DIFFERENCE_RANGE, usual_look
 from ..ui.qt_exit import before_qt_exit
+from ..utils.memory import give_memory_back
 from ..utils.saved_settings import saved
 from .presets import detect_instrument, get_preset, resolve_cmap
 

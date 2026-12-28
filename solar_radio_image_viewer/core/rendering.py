@@ -177,7 +177,7 @@ class RenderingMixin(ScreenPlotMixin):
     ``show_beam_checkbox``, ``disk_is_drawn``, ``edge_on_composites``,
     ``show_status_message``, ``shown_composite``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``solar_disk_style``, ``source_path``,
-    ``sun_on_image``, ``take_range``, ``text_annotations``, ``usual_range``, ``_view_target``
+    ``sun_on_image``, ``take_range``, ``tell_contour_settings``, ``text_annotations``, ``usual_range``, ``_view_target``
     """
 
     # What stands round the image of a plot that is not compact (a figure that
@@ -691,6 +691,7 @@ class RenderingMixin(ScreenPlotMixin):
         window = self.settings_windows.get("plot style")
         if window is not None:
             window.show_image()
+        self.tell_contour_settings()
 
     def draw_plot(self, norm, cmap, stretch, vmin, vmax, limits=None, interpolation="nearest"):
         """Draw what the pane shows on its figure, which is empty: the image,

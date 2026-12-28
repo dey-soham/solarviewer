@@ -188,6 +188,17 @@ def unit_factor(imagename, header, unit, cube=None):
     return factor * (flux or 1) if kelvin else 1 / factor
 
 
+def why_not_in(imagename, header, unit):
+    """Why the values of the image ``imagename`` cannot be given in ``unit``,
+    "K" or "Jy/beam", in words for the user; "" if they can. ``header`` is its
+    FITS header (None: it is a CASA image)."""
+    try:
+        unit_factor(imagename, header or _header_of(imagename), unit)
+    except ValueError as e:
+        return str(e)
+    return ""
+
+
 def _header_of(cube):
     """What the header of the image ``cube`` says that its factor needs."""
     return fits_header(cube) if is_fits(cube) else {"FREQ": plane_frequency(None, casa_info(cube).csys_record)}

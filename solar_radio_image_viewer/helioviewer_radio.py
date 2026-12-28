@@ -95,10 +95,14 @@ def _region_of(pane, place):
 
 
 def _own_layer(pane):
-    """The settings that the pane draws contours of its own image with."""
+    """(the settings that the pane draws contours of its own image with, the values it
+    has them of): what it has read for them, which is the image itself while a
+    difference is shown, or another Stokes product; else the image shown."""
     from .processing.contour_layers import new_contour_layer
 
-    return next((layer for layer in pane.contour_layers if layer.get("source") == "same"), None) or new_contour_layer()
+    layer = next((layer for layer in pane.contour_layers if layer.get("source") == "same"), None) or new_contour_layer()
+    read = layer.get("contour_data")
+    return layer, pane.current_image_data if read is None else read
 
 
 def _contours_of(pane, place):
@@ -106,14 +110,15 @@ def _contours_of(pane, place):
     the pane has for them."""
     from contourpy import contour_generator
 
-    from .processing.contour_layers import contour_levels
+    from .processing.contour_layers import box_rms, contour_levels, rms_box_of
 
-    data, layer = pane.current_image_data, _own_layer(pane)
+    layer, data = _own_layer(pane)
+    noise = box_rms(data, rms_box_of(layer, pane.current_rms_box)) if layer["level_type"] == "sigma" else None
     every = max(1, math.ceil(max(data.shape) / MOST_PIXELS))
     seen = np.ma.masked_invalid(data[::every, ::every]).T  # (the pane has its images as [x, y])
     draw = contour_generator(z=seen)
     lines = []
-    for levels, sign in zip(contour_levels(layer, data), ("pos", "neg")):
+    for levels, sign in zip(contour_levels(layer, data, rms=noise), ("pos", "neg")):
         colour, dashed = layer[f"{sign}_color"], layer[f"{sign}_linestyle"] != "-"
         for level in levels:
             for line in draw.lines(level):
@@ -137,12 +142,17 @@ def time_of(pane):
 def state_of(pane):
     """What the answer of :func:`look_at` depends on: while it is the same, so
     is that."""
-    data, layer = pane.current_image_data, _own_layer(pane)
-    look = [layer.get(key) for key in ("level_type", "pos_levels", "neg_levels", "pos_color", "neg_color", "pos_linestyle", "neg_linestyle", "rms_box")]
+    layer, data = _own_layer(pane)
+    look = [layer.get(key) for key in (
+        "level_type", "pos_levels", "neg_levels", "pos_color", "neg_color", "pos_linestyle", "neg_linestyle", "use_default_rms_region",
+        "rms_box",
+    )]  # fmt: skip
+    if layer["level_type"] == "sigma":
+        look.append(tuple(pane.current_rms_box))
     region = getattr(pane, "selected_region", None) or next(iter(getattr(pane, "regions", ())), None)
     axes = pane.image_plot.axes if getattr(pane, "image_plot", None) is not None else None
     view = axes and (axes.get_xlim(), axes.get_ylim())
-    return id(data), pane.imagename, repr(look), region and (tuple(region.corners), region.away), view
+    return id(pane.current_image_data), id(data), pane.imagename, repr(look), region and (tuple(region.corners), region.away), view
 
 
 def name_of(pane) -> OpenImage:

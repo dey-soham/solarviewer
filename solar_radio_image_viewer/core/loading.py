@@ -109,8 +109,8 @@ class LoadingMixin:
     ``_against``, ``all_contour_sets``, ``_cached_imagename``,
     ``go_over_to_look``, ``_is_already_hpc``,
     ``current_roi``, ``downsample_toggle``, ``empty_canvas``, ``give_up_measuring``,
-    ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``measured_points``,
-    ``noaa_events_btn``, ``open_image_path``, ``open_path``, ``open_server_place``, ``_plane_to_read``,
+    ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``lacks``, ``measured_points``,
+    ``noaa_events_btn``, ``note_what_it_lacks``, ``open_image_path``, ``open_path``, ``open_server_place``, ``_plane_to_read``,
     ``schedule_plot``, ``session_waiting``,
     ``show_beam_checkbox``, ``show_image_stats``, ``show_status_message``,
     ``source_path``, ``stokes_combo``, ``stokes_picker``,
@@ -226,17 +226,27 @@ class LoadingMixin:
             for item, values in marks:
                 item.update(values)
 
+        def there(box):
+            """The RMS box ``box`` in the pixels to come: whole ones, so that back in all
+            of them it is what it was there, not a pixel off."""
+            other = tuple(round(v * ratio) for v in box)
+            if after == 1:
+                return self._boxes_in_full.get((before, tuple(box)), other)
+            self._boxes_in_full[after, other] = tuple(box)
+            return other
+
         if ratio != 1:
             self.forget_annotation_history()  # (in the pixels there were)
             self.give_up_measuring()
-            self.current_rms_box = [round(v * ratio) for v in rms_box]
+            usual = rms_box == default_rms_box(self.current_image_data.shape)
+            self.current_rms_box = default_rms_box([-(-n // after) for n in full]) if usual else list(there(rms_box))
             if disk is not None:
                 self.solar_disk_center = tuple(v * ratio for v in disk)
             for region, box in corners:
                 region.corners = tuple(v * ratio for v in box)
             for layer, box in layers:
                 if box is not None and layer["source"] == "same":
-                    layer["rms_box"] = tuple(round(v * ratio) for v in box)
+                    layer["rms_box"] = there(box)
             for item, names in keys:
                 item.update({name: item[name] * ratio for name in names if name in item})
         return after, restore
@@ -435,16 +445,20 @@ class LoadingMixin:
     def _offer_conversions(self, path, stokes):
         """What the ``stokes`` product of the image ``path`` can be converted to, in
         the two switches of the header: nothing where the file does not say in which
-        unit or coordinates it is, and no unit of a ratio or an angle."""
+        unit or coordinates it is, and no unit of a ratio or an angle. What the image
+        lacks for the other unit or coordinates is said there."""
         frame, self.file_unit = own_view(path)
+        self.note_what_it_lacks(path, (frame, self.file_unit))
         unit = None if uses_rms(stokes) else self.file_unit
         self.tb_btn.setEnabled(unit is not None)
         if unit is not None:
             self.tb_btn.setText("FLUX" if unit == "k" else "TB")
+            self.tb_btn.offer(self.lacks[1])
         frame = frame if self.current_wcs is not None else None
         self.hpc_btn.setEnabled(frame is not None)
         if frame is not None:
             self.hpc_btn.setText("RA/DEC" if frame == "solar" else "HPC")
+            self.hpc_btn.offer(self.lacks[0])
 
     def on_stokes_changed(self, stokes):
         if not self.imagename:

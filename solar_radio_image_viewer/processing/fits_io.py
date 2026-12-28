@@ -31,6 +31,9 @@ from .temp_files import session_folder, session_id
 logger = logging.getLogger(__name__)
 
 FITS_SUFFIXES = (".fits", ".fts", ".fit", ".fits.fz", ".fz", ".fits.gz", ".fts.gz", ".fit.gz")
+# How astropy writes the header of another file: what it could read it can write, also a
+# card that the standard does not allow (LASCO's history has tabs)
+AS_IT_IS = "ignore"
 
 
 def _own_cache():
@@ -303,7 +306,7 @@ def write_with_beams(hdul, path, data, header, polarization=None):
             beams.data["POL"] = 0
             beams.header["NPOL"] = 1
         hdus.append(beams)
-    fits.HDUList(hdus).writeto(path, overwrite=True)
+    fits.HDUList(hdus).writeto(path, overwrite=True, output_verify=AS_IT_IS)
 
 
 def write_scaled(hdul, path, header, factor):
@@ -339,7 +342,7 @@ def _write_anew(path, copy):
     with fits.open(path, do_not_scale_image_data=True) as hdul:
         mend_header(hdul[0].header)
         use_standard_axes(hdul[0].header)
-        hdul.writeto(copy, overwrite=True, output_verify="ignore")
+        hdul.writeto(copy, overwrite=True, output_verify=AS_IT_IS)
 
 
 def _keep_to_size(cached):
@@ -425,9 +428,9 @@ def named_as_casa_image(name):
 
 
 def is_fits(path):
-    """Whether ``path`` is a FITS file by its name, there or yet to be written, or by its
-    contents. A CASA image (a folder) is not, even so named. The one rule for choosing
-    between FITS and CASA readers."""
+    """Whether ``path`` is a FITS file by its name or by its contents. A CASA image (a
+    folder) is not, even so named. The one rule for choosing between FITS and CASA
+    readers. (What a file to write is goes by its name alone: ``named_as_fits``.)"""
     return (named_as_fits(path) or begins_as_fits(path)) and not is_casa_image(path)
 
 

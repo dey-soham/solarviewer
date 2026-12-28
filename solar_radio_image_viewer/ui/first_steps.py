@@ -199,10 +199,10 @@ class WhatYouSee(Step):
 
     def asks(self, now):
         pane = now.pane
-        # (what the image does not say enough for ends in a message)
-        if pane.tb_btn.current_label() == "Jy/beam" and pane.psf and pane.image_frequency():
+        # (what the image does not say enough for is greyed)
+        if pane.tb_btn.current_label() == "Jy/beam" and not pane.why_not_in("k"):
             return "Press K: the values are temperatures then"
-        if pane.hpc_btn.current_label() == "RA/Dec" and pane.says_enough_for_solar_xy():
+        if pane.hpc_btn.current_label() == "RA/Dec" and not pane.why_not_in("solar"):
             return "Press Solar XY: the Sun's middle is at 0"
         return ""
 
