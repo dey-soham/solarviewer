@@ -89,6 +89,7 @@ def button_bar(primary=None, secondary=None, extras=(), parent=None):
     their text, for enabling, hiding or renaming later.
     """
     box = QDialogButtonBox(parent)
+    box.layout().setSpacing(SPACE_S)
     buttons = {}
 
     def add(text, slot, place, role):
