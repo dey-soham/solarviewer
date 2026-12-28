@@ -290,10 +290,11 @@ class SpectrumPage(Page):
         if not self._law:
             return [("", "")] * len(self._entries)
         texts, count = [], int(np.count_nonzero(self._in_band)) if self._entries else 0
+        none = NO_LAW + (" from {:g} to {:g} MHz".format(*self.band) if self.band else "")
         for key, *_rest in self._entries:
             law = self._laws_shown.get(key)
             if law is None:
-                texts.append((NO_LAW, LAW + ABOVE_ZERO) if self.model.all_there else ("", ""))
+                texts.append((none, LAW + ABOVE_ZERO) if self.model.all_there else ("", ""))
                 continue
             some = f", from {law.count:,} of {count:,} points" if law.count < count else ""
             texts.append((f"index {index_text(law)}{some}", LAW + (ABOVE_ZERO if some else "")))
