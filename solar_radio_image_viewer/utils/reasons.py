@@ -34,6 +34,8 @@ NO_WAY = "it cannot be reached from this network"
 NOT_SECURE = "there is no secure connection to it"
 # Those of the way to a server
 OF_THE_WAY = OFFLINE, NO_ANSWER, BROKE_OFF, NO_CONNECTIONS, NO_WAY, NOT_SECURE
+# These say all there is to say: the details of the error tell nobody more
+_ENOUGH = re.compile("|".join((" is not there any more", NO_READING, NO_WRITING, NO_FOLDER, FULL, *OF_THE_WAY)))
 
 _BY_NUMBER = {
     errno.ENOENT: GONE,
@@ -86,6 +88,7 @@ _WORDS = re.compile(
 
 
 _PACKAGES = {"casacore": "python-casacore"}  # modules whose package has another name
+_COMMAND = re.compile(r"\b(pip|conda) install [^()]+$")
 
 
 def install_hint(missing, platform=None) -> str:
@@ -131,6 +134,18 @@ def sentence(text):
     return ended(capital(text))
 
 
+def gone(name):
+    """What is said, as the end of a sentence, of the file ``name`` that an image or a
+    spectrum on the screen was read from."""
+    return f"{name} is not there any more. It was moved or deleted after it was opened"
+
+
+def says_enough(text):
+    """Whether nobody needs the details of a fault of which ``text`` is said: a file that
+    is gone, say."""
+    return bool(_ENOUGH.search(text))
+
+
 def because(what, why=""):
     """``what`` did not work ("The curve could not be fetched"), and ``why``, the end of
     a sentence: the two as one sentence, or as two where the reason has a colon of its
@@ -141,8 +156,10 @@ def because(what, why=""):
 
 
 def ended(text):
-    """``text`` with a full stop, unless it has an end."""
-    return text if not text or text.endswith((".", "…", "?")) else f"{text}."
+    """``text`` with a full stop, unless it has an end, or its end is a command to copy."""
+    if not text or text.endswith((".", "…", "?")) or _COMMAND.search(text):
+        return text
+    return f"{text}."
 
 
 def in_plain_words(said):

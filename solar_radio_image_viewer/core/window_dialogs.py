@@ -4,6 +4,7 @@ Save video, Solar activity, image information and the log.
 """
 
 import logging
+import os
 import traceback
 
 from PyQt5.QtCore import Qt
@@ -16,6 +17,7 @@ from ..ui.errors import say_image_needed
 from ..ui.messages import THE_IMAGE, fault, not_opened
 from ..ui.geometry import bring_forward
 from ..ui.recent_files import in_own_cache
+from ..utils.reasons import GONE
 from .info_page import VIEWS
 from .places import menu_path
 
@@ -115,7 +117,8 @@ class WindowDialogsMixin:
             self.statusBar().showMessage("Stopped: the header was not read")
         except Exception as e:
             what = f"The header of {current_tab.shown_name()} could not be read"
-            fault(self, what, reason(e), detail=traceback.format_exc(), about=THE_IMAGE)
+            why = reason(e) if os.path.exists(current_tab.source_path()) else GONE
+            fault(self, what, why, detail=traceback.format_exc(), about=THE_IMAGE)
 
     def plane_on_screen(self):
         """The Plane (processing/planes.py) of the image in the current tab that is shown."""

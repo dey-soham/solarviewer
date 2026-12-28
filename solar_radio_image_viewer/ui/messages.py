@@ -38,7 +38,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..utils.reasons import because, clause, ended, sentence, why_failed
+from ..utils.reasons import because, clause, ended, says_enough, sentence, why_failed
 from .activity import Spinner
 from .icons import IconLabel, set_icon
 from .indicator import STOP, Pace, pill_text
@@ -88,13 +88,13 @@ def fault(widget, what, why="", link=None, advice="", detail=None, about="", sta
     ``what`` ("sun.png could not be saved") and ``why`` ("the disk is full", or the
     error) make a sentence, and ``advice`` is what to do about it, unless that is
     the ``link``, (a verb, what it does). Without one, ``detail``, the traceback
-    that a report of it needs, is behind "Show details…". ``about`` is what, done
-    after all, takes this away (``clear_fault``): SAVING, say, or THE_IMAGE that is
-    shown (FaultsOf: another one does, too). What is said ``stays`` beside what the link
-    shows, such as a log."""
+    that a report of it needs, is behind "Show details…", unless what is said leaves
+    nothing to report (the disk is full). ``about`` is what, done after all, takes this
+    away (``clear_fault``): SAVING, say, or THE_IMAGE that is shown (FaultsOf: another
+    one does, too). What is said ``stays`` beside what the link shows, such as a log."""
     why = why_failed(why) if isinstance(why, BaseException) else clause(why)
     text = ended(because(what, why))
-    if detail and link is None:
+    if detail and link is None and (stays or not says_enough(text)):
         link = "Show details…", lambda: _show_details(widget.window(), text, advice, detail)
     status = widget.window().findChild(QStatusBar, options=Qt.FindDirectChildrenOnly)
     if status is not None and status.currentMessage().endswith("…"):

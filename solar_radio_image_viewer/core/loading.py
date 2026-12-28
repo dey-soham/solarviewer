@@ -43,7 +43,7 @@ from ..tools.converted_view import what_it_lacks
 from ..ui.messages import THE_IMAGE, fault, toast
 from ..ui.product_names import product_words
 from ..ui.stokes_picker import offer_products
-from ..utils.reasons import because, ended, why_failed
+from ..utils.reasons import because, clause, ended, why_failed
 from .places import menu_path
 
 logger = logging.getLogger(__name__)
@@ -68,7 +68,7 @@ def why_not_shown(name, error):
     """(what to say of ``name``, an image or a Stokes of one, that ``error``
     kept from the screen, what to do about it), in sentences."""
     if isinstance(error, ImageNotShown):
-        return f"{name} cannot be shown. {error}", error.advice
+        return ended(because(f"{name} cannot be shown", clause(str(error)))), error.advice
     if isinstance(error, ImageUnreadable):
         return f"{name} could not be read.", (
             "Check that it is a FITS file or a CASA image, and that it is "
@@ -76,7 +76,7 @@ def why_not_shown(name, error):
         )
     if isinstance(error, CasaMissing):
         return f"{name} could not be read. {error}", ""
-    return f"{ended(because(f'{name} could not be shown', why_failed(error)))}", f"The log says more: {menu_path('messages')}."
+    return ended(because(f"{name} could not be shown", why_failed(error))), f"The log says more: {menu_path('messages')}."
 
 
 def why_in_short(name, error):

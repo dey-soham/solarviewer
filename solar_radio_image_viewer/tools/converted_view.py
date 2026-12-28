@@ -29,7 +29,7 @@ from ..ui.background import Cancelled, load_ahead, run_in_background
 from ..ui.busy import busy
 from ..ui.messages import AS_BEFORE, THE_IMAGE, fault
 from ..ui.recent_files import in_own_cache, last_image_folder
-from ..utils.reasons import because, clause, ended
+from ..utils.reasons import because, clause, ended, gone
 from ..utils.words import told_path
 
 logger = logging.getLogger(__name__)
@@ -235,7 +235,7 @@ class ConvertedViewMixin:
             except Cancelled:
                 return None
             except Exception as e:
-                self._conversion_failed(f"{self.shown_name(path)}: {FAILED[to]}", e, quiet=False)
+                self._conversion_failed(FAILED[to].replace("The image", self.shown_name(path)), e, quiet=False)
                 return False
             finally:
                 self._arriving = None
@@ -443,7 +443,8 @@ class ConvertedViewMixin:
     def _conversion_failed(self, text, error, quiet):
         """Say that a conversion failed (``text``), and why."""
         logger.error(text, exc_info=error)
-        self._say_it_cannot(text, reason(error), quiet, "".join(traceback.format_exception(error)))
+        why = reason(error) if os.path.exists(self.source_path()) else gone(self.shown_name())
+        self._say_it_cannot(text, why, quiet, "".join(traceback.format_exception(error)))
 
     def _say_it_cannot(self, text, why, quiet, detail=""):
         if quiet:
