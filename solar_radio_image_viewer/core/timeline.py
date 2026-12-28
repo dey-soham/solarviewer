@@ -50,6 +50,7 @@ from .finding import find
 from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of, standing_out
 from .marks import before_it_left
+from .places import menu_path
 from .playback import APART, SPEEDS, hands_off, pictures
 
 logger = logging.getLogger(__name__)
@@ -1538,7 +1539,7 @@ class PaneTimeline(QObject):
         )
         menu.addSeparator()
         hide = menu.addAction("Hide timeline")
-        hide.setToolTip("View > Timeline shows it again")
+        hide.setToolTip(f"{menu_path('timeline')} shows it again")
         hide.triggered.connect(lambda _on: self._pane.window().switches[TIMELINE].setChecked(False))
         menu.aboutToShow.connect(self.refresh_choices)
         return menu
@@ -1555,7 +1556,7 @@ class PaneTimeline(QObject):
     def why_not_follow(self):
         """Why the folder cannot be followed, "" where it can."""
         if self.along_planes:
-            return "These are the planes of a cube: a folder of images can be followed"
+            return "These are the channels of a cube: a folder of images can be followed"
         if not self._pane._can_look_again():
             return (
                 "These images are on a server, whose folder is not watched: "

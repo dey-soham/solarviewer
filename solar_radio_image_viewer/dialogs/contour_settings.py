@@ -17,11 +17,10 @@ import math
 import os
 import re
 
-from PyQt5.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer
+from PyQt5.QtCore import QEvent, QPoint, QRectF, QSize, Qt
 from PyQt5.QtGui import QColor, QFontMetrics, QPainter
 from PyQt5.QtWidgets import (
     QAbstractItemView,
-    QAbstractSpinBox,
     QButtonGroup,
     QComboBox,
     QFileDialog,
@@ -53,11 +52,11 @@ from ..processing.contour_layers import (
 from ..processing.image_data import default_rms_box
 from ..processing.planes import Planes, plane_to_show
 from ..processing.stokes import get_available_stokes, missing_planes, uses_rms
-from ..ui.busy import busy, is_busy
+from ..ui.busy import busy
 from ..ui.controls import Switch
-from ..ui.errors import ask
 from ..ui.file_facts import facts_of
 from ..ui.item_delegates import MARK, ListRows
+from ..ui.live_window import LiveWindow
 from ..ui.open_image import choose_image
 from ..ui.recent_files import in_own_cache
 from ..ui.stokes_picker import PRODUCTS, ProductCombo, offer_correlations, offer_products
@@ -73,7 +72,6 @@ from ..ui.styles import (
     theme_manager,
 )
 from ..ui.widgets import DecimalSpinBox, ElidedLabel, PathEdit, as_typed, link_button, segmented
-from ..ui.work_window import WorkWindow
 from .form import (
     BOX_NOTE,
     box_problem,
@@ -110,7 +108,6 @@ CORNERS = (
     ("Lower left", "lower left"),
     ("Where there is room", "best"),
 )
-TYPED_MS = 350  # after the last key, what was typed is drawn
 OF_THE_IMAGE = "The picture is a difference: these contours are of the image itself."
 
 
@@ -301,7 +298,7 @@ def _line(*widgets):
     return line
 
 
-class ContourSettingsDialog(WorkWindow):
+class ContourSettingsDialog(LiveWindow):
     """The sets of contours ``layers`` (up to MAX_CONTOUR_LAYERS) with the ``options`` they
     share. ``take(layers, options)`` draws them on the image of the tab ``parent``: it is
     called with every change. Without it they are those of a video."""
@@ -309,7 +306,7 @@ class ContourSettingsDialog(WorkWindow):
     least = QSize(560, 380)
 
     def __init__(self, parent=None, layers=None, options=None, take=None, series_folder_picker=None):
-        super().__init__(parent, "Contours", "Done", remembers="contours", size=(620, 640))
+        super().__init__(parent, "Contours", "The contours", remembers="contours", size=(620, 640), live=take is not None)
         self._draw_them = take
         self.for_video = take is None
         # Choosing the folder of a series some other way (on a server):
@@ -320,11 +317,7 @@ class ContourSettingsDialog(WorkWindow):
         self._before = [dict(layer) for layer in self.layers], dict(self.options), self._switched_on()
         self._row = next((at for at, layer in enumerate(self.layers) if layer.get("enabled", True)), 0)
         self._others = {}  # (a set's id, a kind of numbers) -> the levels it had in it
-        self._loading = True  # (until its fields are there to be read)
-        self._typed = QTimer(self)
-        self._typed.setSingleShot(True)
-        self._typed.setInterval(TYPED_MS)
-        self._typed.timeout.connect(self._take_typed)
+        self.filling = True  # (until its fields are there to be read)
 
         self.set_result(self._list_of_sets())
         self._rows_of_a_set()
@@ -335,8 +328,6 @@ class ContourSettingsDialog(WorkWindow):
         self.add_action("Reset", self._reset_to_defaults).setToolTip("Give the set that is chosen the look and the levels of a new one")
         if self.for_video:
             self.set_subject("On each frame of the video")
-        else:
-            self.cancel_button.setToolTip("The contours as they were before this window was opened")
         self._load(self.layers[self._row])
         self.show_image()
         set_hand_cursor(self)
@@ -430,7 +421,7 @@ class ContourSettingsDialog(WorkWindow):
             button.setCheckable(True)
             button.setAutoDefault(False)
             self._sources.addButton(button)
-        self.same_image_radio.clicked.connect(self._changed)
+        self.same_image_radio.clicked.connect(self.changed)
         self.external_image_radio.clicked.connect(self._of_another)
         self.series_radio.clicked.connect(self._of_a_folder)
         offered = (self.same_image_radio, self.external_image_radio, *([self.series_radio] if self.for_video else []))
@@ -449,7 +440,7 @@ class ContourSettingsDialog(WorkWindow):
         self.plane_combo = QComboBox()
         self.plane_combo.setMaxVisibleItems(18)
         self.plane_combo.setToolTip("Which plane of the cube to draw contours of. Type its number to go to it")
-        self.plane_combo.currentIndexChanged.connect(self._changed)
+        self.plane_combo.currentIndexChanged.connect(self.changed)
         self.plane_label = self.add_row("Channel", self.plane_combo)
         self.follow_switch = self._switch(
             "The nearest in time follows",
@@ -460,14 +451,14 @@ class ContourSettingsDialog(WorkWindow):
         # (a series, of a video: its folder and which of its files)
         self.series_dir_edit = PathEdit()
         self.series_dir_edit.setPlaceholderText("Folder of the images")
-        self.series_dir_edit.editingFinished.connect(self._changed)
+        self.series_dir_edit.editingFinished.connect(self.changed)
         folder = link_button("Change…", self._of_a_folder)
         folder.setAutoDefault(False)
         folder.setToolTip("Choose another folder")
         self._folder_row = self.add_row("Folder", _line(self.series_dir_edit, folder))
         self.series_pattern_edit = QLineEdit()
         self.series_pattern_edit.setToolTip("Which files of the folder: * stands for any characters, as in *I-image.fits")
-        self.series_pattern_edit.editingFinished.connect(self._changed)
+        self.series_pattern_edit.editingFinished.connect(self.changed)
         self._pattern_row = self.add_row("Files", self.series_pattern_edit)
 
         self.stokes_combo = ProductCombo()
@@ -481,7 +472,7 @@ class ContourSettingsDialog(WorkWindow):
         self.threshold_spin.setSuffix(" × noise")
         self.threshold_spin.setKeyboardTracking(False)
         self.threshold_spin.setToolTip("Where the image is weaker than this there are no contours of a ratio, nor of the angle")
-        self.threshold_spin.valueChanged.connect(self._changed)
+        self.threshold_spin.valueChanged.connect(self.changed)
         self._threshold_row = self.add_row("Blank below", self.threshold_spin)
 
         self.pos_levels_edit = self._levels_field("Levels above zero", "The levels, with commas between. Empty: none")
@@ -507,7 +498,7 @@ class ContourSettingsDialog(WorkWindow):
         switch = Switch(text)
         switch.setToolTip(tip)
         switch.setFixedHeight(CONTROL_HEIGHT)
-        switch.toggled.connect(self._changed)
+        switch.toggled.connect(self.changed)
         return switch
 
     def _levels_field(self, name, tip):
@@ -515,8 +506,8 @@ class ContourSettingsDialog(WorkWindow):
         field.setAccessibleName(name)
         field.setToolTip(tip)
         field.setPlaceholderText("None")
-        field.textEdited.connect(self._on_typed)
-        field.editingFinished.connect(self._take_typed)
+        field.textEdited.connect(self.typing)
+        field.editingFinished.connect(self.take_typed)
         return field
 
     def _line_fields(self):
@@ -527,9 +518,9 @@ class ContourSettingsDialog(WorkWindow):
         width.setSuffix(" pt")
         width.setToolTip("How wide the lines are")
         style = line_style_combo(of="Of the lines")
-        color.currentIndexChanged.connect(self._changed)
-        width.valueChanged.connect(self._changed)
-        style.currentIndexChanged.connect(self._changed)
+        color.currentIndexChanged.connect(self.changed)
+        width.valueChanged.connect(self.changed)
+        style.currentIndexChanged.connect(self.changed)
         return color, width, style
 
     # -------------------------------------------- what few people set of it
@@ -553,7 +544,7 @@ class ContourSettingsDialog(WorkWindow):
         )
         block.add_row("", self.use_default_rms_box)
         self.use_default_rms_box.toggled.connect(self._noise_box_chosen)
-        self.rms_fields = box_spins(self._changed)
+        self.rms_fields = box_spins(self.changed)
         self._box_rows = [
             block.add_row(name, _line(*fields))
             for name, fields in (("X, from and to", self.rms_fields[:2]), ("Y, from and to", self.rms_fields[2:]))
@@ -568,18 +559,18 @@ class ContourSettingsDialog(WorkWindow):
         block.add_row("", self.show_legend_switch)
         self.layer_label_edit = QLineEdit()
         self.layer_label_edit.setToolTip("What this set is called in the key. Empty: after what it is of")
-        self.layer_label_edit.textEdited.connect(lambda _text: self._typed.start())
-        self.layer_label_edit.editingFinished.connect(self._take_typed)
+        self.layer_label_edit.textEdited.connect(self.typing)
+        self.layer_label_edit.editingFinished.connect(self.take_typed)
         self.legend_loc_combo = QComboBox()
         for text, value in CORNERS:
             self.legend_loc_combo.addItem(text, value)
         self.legend_loc_combo.setToolTip("Where on the picture the key stands")
-        self.legend_loc_combo.currentIndexChanged.connect(self._changed)
+        self.legend_loc_combo.currentIndexChanged.connect(self.changed)
         self.legend_fontsize_spin = QSpinBox()
         self.legend_fontsize_spin.setRange(5, 24)
         self.legend_fontsize_spin.setSuffix(" pt")
         self.legend_fontsize_spin.setToolTip("Size of its text")
-        self.legend_fontsize_spin.valueChanged.connect(self._changed)
+        self.legend_fontsize_spin.valueChanged.connect(self.changed)
         self.legend_levels_switch = self._switch("With the levels", "The key says which levels are drawn, and of what they are parts")
         self.legend_negative_switch = self._switch("Those below zero too", "The lines below zero have a line of their own in the key")
         self._in_key = [
@@ -647,7 +638,7 @@ class ContourSettingsDialog(WorkWindow):
     def show_image(self):
         """What the picture has of them now, after a change or on another image: which
         image follows, what the levels are parts of, what is not drawn, and why."""
-        if self.for_video or self._loading:  # (as a file is read, this window may come to the front)
+        if self.for_video or self.filling:  # (as a file is read, this window may come to the front)
             return
         viewer = self.parent()
         self.set_subject(f"On {image_words(viewer.source_path())[0]}")
@@ -744,26 +735,14 @@ class ContourSettingsDialog(WorkWindow):
         return size, default_rms_box(size)
 
     # ----------------------------------------------------------- a change
-    def _changed(self, *_):
-        """A field was set: the set that is chosen is as the fields say, and is
-        drawn so."""
-        if self._loading:
-            return
-        self._typed.stop()
+    def draw(self):
+        """The set that is chosen is as the fields say, and is drawn so."""
         self._store()
         self._draw()
 
-    def _on_typed(self, *_):
-        """Levels are being typed: drawn once no key was pressed for a moment."""
+    def typing(self, *_):
+        super().typing()
         self._say_what_is_drawn()
-        self._typed.start()
-
-    def _take_typed(self):
-        if self._typed.isActive() or self.sender() is self._typed:
-            if is_busy():  # (a reading waits: after it)
-                self._typed.start()
-                return
-            self._changed()
 
     def _store(self):
         layer = self._from_fields(self.layers[self._row])
@@ -787,7 +766,7 @@ class ContourSettingsDialog(WorkWindow):
         starts with, as those that stand there mean something else now."""
         layer, kind = self.layers[self._row], self.level_type_combo.currentData()
         before = layer["level_type"]
-        if self._loading or kind == before:
+        if self.filling or kind == before:
             return
         self._others[layer["id"], before] = layer["pos_levels"], layer["neg_levels"]
         first = FIRST_LEVELS[kind] or (100, 500, 1000, 5000, 10000)
@@ -796,22 +775,22 @@ class ContourSettingsDialog(WorkWindow):
         above, below = self._others.get((layer["id"], kind), (first, first if layer["neg_levels"] else ()))
         self._write(self.pos_levels_edit, above, kind)
         self._write(self.neg_levels_edit, below, kind)
-        self._changed()
+        self.changed()
 
     @staticmethod
     def _write(field, levels, kind):
         field.setText(write_levels([in_numbers(level, kind) for level in levels]))
 
     def _stokes_chosen(self, *_):
-        if not self._loading:
-            self._changed()
+        if not self.filling:
+            self.changed()
 
     def _noise_box_chosen(self, default):
         """A box of the set's own starts as the one it had."""
-        box = None if default or self._loading else self._noise_image(self.layers[self._row])[1]
+        box = None if default or self.filling else self._noise_image(self.layers[self._row])[1]
         if box:
             self._show_box(box)
-            self._changed()
+            self.changed()
 
     def _show_box(self, box):
         for field, value in zip(self.rms_fields, box):
@@ -899,7 +878,7 @@ class ContourSettingsDialog(WorkWindow):
     # ---------------------------------------------------------------- the sets
     def _show_all_sets(self):
         """The list and the fields are of ``layers`` as they are now."""
-        self._loading = True
+        self.filling = True
         self.layer_list.clear()
         for layer in self.layers:
             self.layer_list.addItem(self._new_item(layer))
@@ -951,14 +930,14 @@ class ContourSettingsDialog(WorkWindow):
         self._draw()
 
     def _on_set_chosen(self, row):
-        if self._loading or not 0 <= row < len(self.layers):
+        if self.filling or not 0 <= row < len(self.layers):
             return
         self._row = row
         self._load(self.layers[row])
 
     def _on_tick(self, item):
         row = self.layer_list.row(item)
-        if not self._loading and 0 <= row < len(self.layers):
+        if not self.filling and 0 <= row < len(self.layers):
             self.layers[row]["enabled"] = item.checkState() == Qt.Checked
             self._draw()
 
@@ -975,7 +954,7 @@ class ContourSettingsDialog(WorkWindow):
         """The fields say what ``layer`` is set to."""
         layer = self.layers[self._row] = {**contour_layer_settings(new_contour_layer()), **layer}
         self._typed.stop()
-        self._loading = True
+        self.filling = True
         try:
             # (contours called Vfrac V/I in 1.3, as saved video presets do)
             layer["stokes"] = {"V/I": "Vfrac"}.get(layer["stokes"], layer["stokes"])
@@ -1013,7 +992,7 @@ class ContourSettingsDialog(WorkWindow):
             self.show_full_extent_switch.setChecked(options["show_full_extent"])
             self.downsample_switch.setChecked(options["downsample"])
         finally:
-            self._loading = False
+            self.filling = False
         self._show_what_matters()
         self._say_what_is_drawn()
 
@@ -1072,12 +1051,12 @@ class ContourSettingsDialog(WorkWindow):
 
     def _show_followers(self, settings):
         """What went along with those above zero stands in the fields of those below."""
-        self._loading = True
+        self.filling = True
         self._set_colour(self.neg_color_combo, settings["neg_color"])
         self.neg_linewidth_spin.setValue(settings["neg_linewidth"])
         if "neg_levels" in settings and not self.neg_levels_edit.hasFocus():
             self._write(self.neg_levels_edit, settings["neg_levels"], settings["level_type"])
-        self._loading = False
+        self.filling = False
 
     def _options_from_fields(self):
         return {
@@ -1101,39 +1080,8 @@ class ContourSettingsDialog(WorkWindow):
         return dict(self.options)
 
     # -------------------------------------------------------------- to leave it
-    def go(self):
-        """Done: they stay as they are."""
-        self._take_typed()
-        self.accept()
-
-    def closeEvent(self, event):
-        """The window's X puts the window away and nothing else: what it did is in the
-        picture. (Of a video nothing is done before "Done".)"""
-        if self.for_video:
-            super().closeEvent(event)
-        else:
-            self.go()
-
-    def reject(self):
-        """Cancel, and Esc: they are as they were before."""
-        self._typed.stop()
-        if not self.for_video and self._is_changed():
-            self._draw_them(*self._before)
-        super().reject()
-
-    def _is_changed(self):
+    def is_changed(self):
         return (self.get_layers(), self.get_options()) != self._before[:2]
 
-    def keyPressEvent(self, event):
-        """Enter in a field takes what is typed there and does not close the window. Esc
-        asks first where something was changed: it is pressed by accident too."""
-        if event.key() in (Qt.Key_Return, Qt.Key_Enter) and isinstance(self.focusWidget(), (QLineEdit, QAbstractSpinBox)):
-            return
-        if event.key() == Qt.Key_Escape and not self.for_video and self._is_changed():
-            if not ask(
-                self, "Take the changes back?", "The contours will be as they were before this window was opened.",
-                "Take them back", "Keep them",
-            ):  # fmt: skip
-                self.go()
-                return
-        super().keyPressEvent(event)
+    def take_back(self):
+        self._draw_them(*self._before)

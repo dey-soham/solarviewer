@@ -155,7 +155,7 @@ class DisplayTabMixin:
         for text, kind in DIFFERENCES:
             self.difference_combo.addItem(text, kind)
         self.difference_combo.setToolTip(
-            "Show what changes, as Image > Difference does in the main window: each\n"
+            "Show what changes, as the menu Combine does in the main window: each\n"
             "image less another of its frequency, laid on it by the Sun. Auto ranges\n"
             "reach as far to both sides of no change. The base is no frame, nor is an\n"
             "image with none before it. Contours and the line plot stay those of the\n"

@@ -1,5 +1,5 @@
 """
-View > Log console: what SolarViewer, its libraries and the programs it runs
+Help > Messages of SolarViewer: what SolarViewer, its libraries and the programs it runs
 print and log, as it comes. The log file has all of it too (app_logging.py).
 """
 
