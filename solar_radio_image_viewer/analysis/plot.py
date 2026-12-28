@@ -20,6 +20,7 @@ from ..pipeline.spectrum_canvas import FrequencyAxisItem, TimeAxisItem, log_tick
 from ..ui.plot_theme import name_style, style_plot
 from ..ui.styles import FONT_CAPTION, RADIUS, SPACE_S, SPACE_XS, text_font, theme_manager, themed
 from ..ui.value_axis import ValueAxis, raised_html
+from ..ui.value_rows import true_minus
 from .time_map import spans
 
 LINE, THIN = 1.8, 1.4  # px, of a curve; of the whole image's, which stands back
@@ -182,7 +183,8 @@ class Values(_Upright, ValueAxis):
             return [""] * len(values)
         if self.logarithmic:
             return [readable_number(10.0**value, 6) for value in values]
-        return even_texts([value / 10.0**self.power for value in values], spacing / 10.0**self.power)
+        texts = even_texts([value / 10.0**self.power for value in values], spacing / 10.0**self.power)
+        return list(map(true_minus, texts))
 
 
 class _Labelled:
