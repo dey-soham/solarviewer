@@ -1078,7 +1078,8 @@ def calculate_global_stats(files, options):
         return None
     if "global_range" not in options:
         results = _scan_frames(files, options, {"range"})
-        options["global_range"] = _global_range(results, bool(options.get("range_rule")))
+        broken = _broken(files, results, options, options.get("beside_files"))
+        options["global_range"] = _global_range(results, broken)
     return options["global_range"]
 
 
@@ -1091,26 +1092,55 @@ class RangeOfAll(NamedTuple):
     vanish: bool = False  # what is no burst cannot be seen in it, on a linear scale
 
 
-def _global_range(results, by_rule=False):
-    """The RangeOfAll that holds those of the frames, None without any. Found
-    ``by_rule`` it is as in the main window (core/image_range.py): broken images,
-    whose peak stands out of those before and after them, do not count."""
+def _global_range(results, broken=None):
+    """The RangeOfAll that holds those of the frames, None without any. One found
+    by a rule is as in the main window (core/image_range.py): the frames ``broken``
+    do not count for it (None: it is found without a rule)."""
     # (a frame of NaNs has no range, and would blank every other frame)
-    there = [r for r in results if r.get("range") and np.all(np.isfinite(r["range"]))]
+    there = [
+        r for place, r in enumerate(results)
+        if r.get("range") and np.all(np.isfinite(r["range"])) and place not in (broken or ())
+    ]
     if not there:
         return None
-    left_out, vanish = (), False
-    if by_rule:
+    low, high, vanish = min(r["range"][0] for r in there), max(r["range"][1] for r in there), False
+    if broken is not None:
         from ..core.image_range import VANISHES
-        from ..core.light_curve import standing_out
 
-        most = np.array([r["most"] for r in there])
-        left_out = standing_out(most, np.ones(len(there), bool))
-        there = [r for place, r in enumerate(there) if place not in left_out]
-    low, high = min(r["range"][0] for r in there), max(r["range"][1] for r in there)
-    if by_rule:
         vanish = len(there) > 2 and high > VANISHES * max(0.0, float(np.median([r["peak"] for r in there])))
-    return RangeOfAll(low, high, len(left_out), vanish)
+    return RangeOfAll(low, high, len(broken or ()), vanish)
+
+
+def _broken(files, results, options, beside=None, executor=None, progress=None):
+    """The places of the frames whose image is broken, as its peak stands out of those of
+    the images before and after it (light_curve.standing_out); None where no rule of the
+    main window finds the range. Of a few images of a folder those that seem broken are
+    compared with the two ``beside`` them there, {path: (before, after)}, which are read
+    for it: from one of the few to the next a burst can well come and go."""
+    if not options.get("range_rule"):
+        return None
+    from ..core.light_curve import standing_out
+    from ..ui.timeline import EPOCH
+
+    def peaks(results):
+        return [result.get("most", np.nan) for result in results]
+
+    def seconds(times):
+        return [np.nan if when is None else (when - EPOCH).total_seconds() for when in times]
+
+    most, taken = np.full((2, len(files), 3), np.nan)  # of each the image before it, its own, and that after it
+    most[:, 1] = peaks(results)
+    taken[:, 1] = seconds(options.get("frame_times") or file_times(files))
+    seem = standing_out(most[:, 1], np.ones(len(files), bool)) if beside else ()
+    if seem:
+        paths, at = [path for place in seem for path in beside[files[place]]], np.ix_(seem, (0, 2))
+        others = options.get("difference_files")
+        if others:  # (they are compared with the image that it is)
+            options = dict(options, difference_files=[others[place] for place in seem for _path in range(2)])
+        read = _scan_frames(paths, options, {"range"}, executor, progress)
+        most[at], taken[at] = (np.reshape(of, (-1, 2)) for of in (peaks(read), seconds(file_times(paths))))
+    found = standing_out(most.ravel(), np.ones(most.size, bool), taken.ravel())
+    return [place // 3 for place in found if place % 3 == 1]
 
 
 class _Cancelled(Exception):
@@ -1621,6 +1651,7 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
     """
     _layers_from_contour_mode(options)
     options["total_frames"] = len(files)
+    neighbours = options.pop("beside_files", None)  # (for _broken: they need not go to the workers with each frame)
     first = _first_frame(files, options)
     header = first[-1]
     shape = header["NAXIS2"], header["NAXIS1"]
@@ -1675,7 +1706,8 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
         logger.info(f"Reading all {len(files)} frames for: {', '.join(sorted(needs))}")
         results = _scan_frames(files, options, needs, executor, scan_progress)
         if "range" in needs:
-            options["global_range"] = _global_range(results, bool(options.get("range_rule")))
+            broken = _broken(files, results, options, neighbours, executor, scan_progress)
+            options["global_range"] = _global_range(results, broken)
         if "levels" in needs:
             options["contour_level_scales"] = _steady_level_scales(
                 options.get("contour_layers") or [], results, options["contour_level_mode"]
@@ -1890,6 +1922,8 @@ def create_video(
         - range_rule : for these in place of the percentiles, a rule of the main
           window ("minmax", "p1_99"...), found from the whole image; mode 2 then
           leaves out broken images, as that does
+        - beside_files : of a few images of a folder, {path: (the one before it there,
+          the one after it)}, which tell whether it is broken
         - region_enabled, x_min, x_max, y_min, y_max : only these pixels
           (inclusive) of the images
         - region_image : the image, a frame or not, whose pixels these are
