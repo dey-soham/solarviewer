@@ -137,9 +137,10 @@ ROLES = {
     "SmallLink": "the same in small type (\"Clear cache\")",
     "IconOnlyNBGButton": "a quiet button that is an icon",
     "RowButton": "a small one, in a row of a list",
+    "AloneButton": "an icon by itself in the main window's header (on=\"true\": part of the button that says how "
+    "images are combined, tinted as that)",
     "NavButton": "a quiet button in a bar (opens=\"true\": a menu, with an arrow after its text; "
     "opens=\"bare\": without one, \"…\")",
-    "LauncherButton": "a quiet icon button that opens a window",
     "PlayButton": "the round button that plays a series (playing=\"true\": while it does)",
     "StripButton": "a quiet button of the strip under the picture: words, or two lines of them",
     "StripArrow": "a QToolButton, a small icon there",
@@ -180,7 +181,6 @@ ROLES = {
     "Pinned": "a QFrame at the foot of a panel (a line above)",
     "Sidebar": "a QFrame column at a window's left (a line on its right)",
     "Inspector": "the main window's right column (a line on its left)",
-    "InspectorHeader": "the row at its top",
     "InspectorTabs": "the QTabWidget under it, whose tabs start where its blocks do",
     "SidePanel": "a QFrame column at a window's right, on the surface: what one will get",
     "WindowHead": "the first line of a window that works on one thing (ui/work_window.py; bar=\"true\": "
@@ -463,7 +463,7 @@ def get_stylesheet(palette):
     """The application stylesheet for ``palette``."""
     parts = (
         _grounds, _words, _buttons, _choices, _fields, _ticks, _sliders, _tabs, _lists, _rows, _start_page, _panes,
-        _browser, _popups, _bars_of_progress, _scroll_bars, _qt_dialogs,
+        _browser, _popups, _bars_of_progress, _scroll_bars, _qt_dialogs, _header,
     )
     return "\n".join(part(palette) for part in parts)
 
@@ -510,7 +510,7 @@ def _grounds(p):
 
     /* Bars and columns: the window's ground, and one line towards what is beside them */
     QFrame#TopBar, QFrame#TabRow, QFrame#CanvasBar, QFrame#Timeline, QFrame#Pinned,
-    QFrame#Rail, QFrame#Sidebar, QFrame#Inspector, QFrame#InspectorHeader, QFrame#WindowHead, QFrame#WorkFoot {{
+    QFrame#Rail, QFrame#Sidebar, QFrame#Inspector, QFrame#WindowHead, QFrame#WorkFoot {{
         background-color: {p['window']};
         border: none;
     }}
@@ -525,10 +525,6 @@ def _grounds(p):
     }}
     QFrame#Inspector {{
         border-left: 1px solid {p['line']};
-    }}
-    QFrame#InspectorHeader {{
-        min-height: 40px;
-        max-height: 40px;
     }}
     QFrame#SidePanel {{
         background-color: {p['surface']};
@@ -727,7 +723,7 @@ def _words(p):
 # Buttons that have no ground until the pointer is on them
 _QUIET = (
     "QToolButton, QPushButton#GhostButton, QPushButton#NavButton, QPushButton#IconOnlyNBGButton, "
-    "QPushButton#LauncherButton, QPushButton#PickerTitle, QPushButton#PickerArrow, QPushButton#StatusButton, "
+    "QPushButton#PickerTitle, QPushButton#PickerArrow, QPushButton#StatusButton, "
     "QPushButton#StripButton, "
     "QPushButton#SplitQuiet, QToolButton#SplitQuietArrow, QPushButton#PathSegment"
 )
@@ -894,7 +890,7 @@ def _buttons(p):
         width: 0px;
     }}
     /* (a push button gives its icon 4 px more: 28 by 28 round one of 16) */
-    QPushButton#IconOnlyNBGButton, QPushButton#LauncherButton {{
+    QPushButton#IconOnlyNBGButton {{
         padding: 6px 4px;
         min-width: 20px;
         min-height: 16px;
@@ -1040,6 +1036,9 @@ def _buttons(p):
         padding: 0px 10px 0px {SPACE_M}px;
         border-top-right-radius: 0px;
         border-bottom-right-radius: 0px;
+    }}
+    QPushButton#SplitMain[bare="true"] {{
+        padding: 0px {SPACE_XS}px;
     }}
     QToolButton#SplitArrow {{
         padding: 0px;
@@ -1563,27 +1562,28 @@ def _tabs(p):
         image: {arrow('chevron-right', 'text_off')};
     }}
 
-    /* The images: what is open stands on a ground of its own */
+    /* The images: what is open stands on a ground of its own (it is dragged over the others) */
     QTabBar#DocumentTabs::tab {{
-        padding: 0px {SPACE_S + 2}px;
-        margin: 0px 2px;
+        padding: 0px {SPACE_S}px 0px {SPACE_M}px;
+        margin: 0px;
         min-height: 24px;
+        max-height: 24px;
         border: none;
         border-radius: {RADIUS}px;
     }}
     QTabBar#DocumentTabs::tab:hover {{
-        background-color: {p['surface']};
+        background-color: {p['fill']};
     }}
     QTabBar#DocumentTabs::tab:selected {{
-        background-color: {p['fill']};  /* (it is dragged over the others) */
+        background-color: {p['fill_hover']};
     }}
     QTabBar#DocumentTabs::close-button {{
         image: url({icon_url('x', p['text_2'], 14)});
         subcontrol-position: right;
         subcontrol-origin: padding;
         margin-left: 2px;
-        width: 14px;
-        height: 14px;
+        width: 16px;
+        height: 16px;
     }}
     QTabBar#DocumentTabs::close-button:hover {{
         background-color: {p['fill_press']};
@@ -2056,6 +2056,40 @@ def _qt_dialogs(p):
         filedialog-detailedview-icon: {icon('table')};
         directory-icon: {icon('folder')};
         file-icon: {icon('file')};
+    }}
+"""
+
+
+def _header(p):
+    """The row over the image: while images are combined, the button that says
+    how, its arrow and the way back are one."""
+    alone, on = "QToolButton#AloneButton", '[on="true"]'
+    return f"""
+    /* ===== The main window's header (core/header.py) ===== */
+    {alone} {{
+        padding: 0px;
+        min-width: {CONTROL_HEIGHT}px;
+        max-width: {CONTROL_HEIGHT}px;
+        min-height: {CONTROL_HEIGHT}px;
+        max-height: {CONTROL_HEIGHT}px;
+    }}
+    QPushButton#SplitQuiet{on} {{
+        border-top-right-radius: 0px;
+        border-bottom-right-radius: 0px;
+    }}
+    QToolButton#SplitQuietArrow{on}, {alone}{on} {{
+        background-color: {p['accent_soft']};
+        border-radius: 0px;
+        min-width: 24px;
+        max-width: 24px;
+    }}
+    {alone}{on} {{
+        border-top-right-radius: {RADIUS}px;
+        border-bottom-right-radius: {RADIUS}px;
+    }}
+    QPushButton#SplitQuiet{on}:hover, {_of("QToolButton#SplitQuietArrow" + on, ":hover")},
+    QToolButton#SplitQuietArrow{on}:open, {alone}{on}:hover {{
+        background-color: {p['accent_soft_over']};
     }}
 """
 

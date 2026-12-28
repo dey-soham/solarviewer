@@ -605,7 +605,7 @@ class DisplayPageMixin:
         draws them; a row's button opens its settings."""
         self.plot_style_btn = _quiet_button(
             "Title and labels…", self.show_plot_customization_dialog,
-            "The title, the names of the axes, the size of the text, and the ground of the picture",
+            "The title, the names of the axes and of the colorbar, the size of the text, and the ground of the picture",
         )
         section = Section("On the picture", action=self.plot_style_btn)
         self._overlay_rows = []

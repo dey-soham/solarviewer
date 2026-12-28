@@ -1,13 +1,9 @@
 """
-A bar that gives way in steps where it is too narrow for all it holds, and the
-one under the image: the layout of the page.
+A bar that gives way in steps where it is too narrow for all it holds.
 """
 
 from PyQt5.QtCore import QEvent
-from PyQt5.QtWidgets import QAbstractButton, QApplication, QFrame, QHBoxLayout, QWidget
-
-from ..ui.styles import SPACE_S
-from .playback import ENDS_MOVIE
+from PyQt5.QtWidgets import QAbstractButton, QApplication, QFrame, QWidget
 
 
 def _least_width(layout):
@@ -40,12 +36,10 @@ def _least_width(layout):
 
 
 class _CanvasBar(QFrame):
-    """The bar under the image, and the one above it. Too narrow for all it
-    holds (a small window, a compare page's controls beside the rest), it
-    gives way in steps rather than squeeze its buttons to slivers: first the
-    grouped buttons stand closer (the ``tight`` look), then the ``optional``
-    widgets go, a group at a time: those with a key, or a neighbour, that
-    does or says the same. Wider again, they come back."""
+    """Too narrow for all it holds, it gives way in steps rather than squeeze
+    its buttons to slivers: first the grouped buttons stand closer (the ``tight``
+    look), then the ``optional`` widgets go, a group at a time: those with a key,
+    or a neighbour, that does or says the same. Wider again, they come back."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -121,31 +115,3 @@ class _CanvasBar(QFrame):
         if event.type() == QEvent.LayoutRequest:
             self.fit()
         return done
-
-
-class FigureToolbarMixin:
-    """Builds the bar under the image.
-
-    Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
-    """
-
-    def setup_figure_toolbar(self):
-        """Returns the widget."""
-        bar = _CanvasBar()
-        bar.setProperty(ENDS_MOVIE, True)
-        layout = QHBoxLayout(bar)
-        layout.setContentsMargins(12, 6, 12, 6)
-        layout.setSpacing(SPACE_S)
-        # Room for the page's controls (see core.compare.ImagePage, which
-        # moves them into the active pane's bar)
-        self.page_tools_slot, self.page_controls_slot = QHBoxLayout(), QHBoxLayout()
-        for slot in (self.page_tools_slot, self.page_controls_slot):
-            slot.setContentsMargins(0, 0, 0, 0)
-            slot.setSpacing(SPACE_S)
-        layout.addLayout(self.page_tools_slot)
-        layout.addStretch()
-        layout.addLayout(self.page_controls_slot)
-        composite = self.setup_composite_button()
-        layout.addWidget(composite)
-        bar.optional = [[composite]]  # (what goes in a narrow window: the key C does the same)
-        return bar
