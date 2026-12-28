@@ -819,6 +819,10 @@ def _buttons(p):
     QPushButton#GhostButton {{
         padding: 0px 10px;
     }}
+    /* (beside a heading: ui.controls.Section) */
+    QPushButton#GhostButton[dense="true"] {{
+        min-height: {CONTROL_SMALL}px;
+    }}
     QPushButton#NavButton {{
         padding: 0px {SPACE_S}px;
         min-width: 0px;
@@ -999,7 +1003,7 @@ def _buttons(p):
     QToolButton#FoldHeading {{
         border-radius: {RADIUS_S}px;
         padding: 0px {SPACE_XS}px 0px 0px;
-        min-height: 24px;
+        min-height: {CONTROL_SMALL - 3}px;
         color: {p['text']};
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};

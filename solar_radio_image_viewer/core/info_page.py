@@ -9,11 +9,11 @@ from PyQt5 import sip
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QPushButton
 
+from ..ui.controls import Section
 from ..ui.icons import add_icon, set_icon
 from ..ui.open_image import path_from_text
 from ..ui.widgets import PathEdit, link_button
 from .header import clock_text
-from .panels import titled_block
 
 
 class InfoPageMixin:
@@ -31,7 +31,7 @@ class InfoPageMixin:
 
     def _file_block(self):
         """The file: typed or pasted and entered, or chosen with the icon."""
-        block, layout, _ = titled_block("File")
+        block = Section("File")
         self.dir_entry = PathEdit()
         self.dir_entry.setPlaceholderText("FITS file or CASA image")
         self.dir_entry.setAccessibleName("Image shown")
@@ -46,16 +46,16 @@ class InfoPageMixin:
         self.browse_action = add_icon(self.dir_entry, "folder-open", "Open an image")
         self.browse_action.setToolTip("Open a FITS file or CASA image (Ctrl+O)")
         self.browse_action.triggered.connect(self.select_file_or_directory)
-        layout.addWidget(self.dir_entry)
-        header = link_button("All header entries…", lambda: self.window().show_metadata())
+        block.body.addWidget(self.dir_entry)
+        header = link_button("All header entries…", lambda: self.window().show_metadata(), flush=True)
         header.setToolTip("The header of the file, and what is worked out of it (Ctrl+M)")
-        layout.addWidget(header, 0, Qt.AlignLeft)
+        block.body.addWidget(header, 0, Qt.AlignLeft)
         return block
 
     def _time_block(self):
         """What there is elsewhere of the time of the image, in windows of its
         own."""
-        block, layout, _ = titled_block("The Sun at this time")
+        block = Section("The Sun at this time")
         self.noaa_events_btn = QPushButton("Solar activity…")
         self.helioviewer_btn = QPushButton("Images of the Sun…")
         for button, icon, slot in (
@@ -65,7 +65,7 @@ class InfoPageMixin:
             set_icon(button, icon)
             button.setEnabled(False)  # until an image is loaded
             button.clicked.connect(slot)
-            layout.addWidget(button, 0, Qt.AlignLeft)
+            block.body.addWidget(button, 0, Qt.AlignLeft)
         return block
 
     def show_info_context(self, time):
