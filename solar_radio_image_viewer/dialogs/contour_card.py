@@ -7,6 +7,7 @@ import logging
 
 from PyQt5.QtWidgets import QButtonGroup, QComboBox, QHBoxLayout, QPushButton
 
+from ..core.contours import set_words
 from ..processing.contour_layers import contour_layer_settings, new_contour_layer
 from ..processing.stokes import get_available_stokes
 from ..ui.level_chips import LevelChips
@@ -23,7 +24,6 @@ from .contour_settings import (
     level_text,
     of_another_image,
     offer_open_images,
-    set_words,
 )
 from .overlay_cards import OverlayCard, _set_colour
 

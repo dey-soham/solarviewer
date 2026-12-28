@@ -11,7 +11,7 @@ import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QFontMetricsF
-from PyQt5.QtWidgets import QLineEdit
+from PyQt5.QtWidgets import QLineEdit, QSizePolicy
 
 from ..core.spectrum import heights
 from ..ui.icons import as_search_field
@@ -62,6 +62,7 @@ class SpectrumList(RowList):
         self._going = False
         self.when, self.unit, self.in_powers = "", "", False  # what the values are of
         self.setAccessibleName(spectrum.kind)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)  # (its section took what room was left on the page)
         self._rests = QTimer(self, singleShot=True, interval=REST_MS)
         self._rests.timeout.connect(lambda: self._go(self.chosen()))
         if not card:

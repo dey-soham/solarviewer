@@ -27,6 +27,7 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import QByteArray, QEventLoop, QSettings, QSize, Qt, QThread, QTimer, pyqtSignal
 
 from .ui.styles import (
+    SPACE_M,
     SPACE_S,
     theme_manager,
     set_hand_cursor,
@@ -110,6 +111,7 @@ from .processing.series_pool import series_pool
 from .processing.image_meta import disk_asked_once, flux_scale
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
 from .ui.errors import ask, say_image_needed, show_error
+from .ui.messages import Banner
 from .ui.product_names import product_words
 from .ui.tab_order import ReadingOrder
 from .processing.plot_style import (
@@ -1233,27 +1235,34 @@ class SolarRadioImageViewerApp(
     def _place_tab_strip(self):
         """The tab strip at the right end of the menu bar; on macOS, where
         the menus are in the system's bar at the top of the screen and the
-        window's own bar is empty, in a row of its own above the pages."""
+        window's own bar is empty, in a row of its own above the pages. Between
+        them stands what is wrong for all the pages (``banner``), if something is."""
         from PyQt5.QtWidgets import QFrame
 
         native_menu_bar = sys.platform == "darwin" and not QApplication.testAttribute(
             Qt.AA_DontUseNativeMenuBar
         )
-        if not native_menu_bar:
-            self.menuBar().setCornerWidget(self.tab_widget.strip, Qt.TopRightCorner)
-            self.setCentralWidget(self.tab_widget)
-            return
-        row = QFrame()
-        row.setObjectName("TabRow")
-        row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(SPACE_S, 2, 0, 2)
-        row_layout.addStretch()
-        row_layout.addWidget(self.tab_widget.strip)
         central = QWidget()
         layout = QVBoxLayout(central)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(row)
+        if not native_menu_bar:
+            self.menuBar().setCornerWidget(self.tab_widget.strip, Qt.TopRightCorner)
+        else:
+            row = QFrame()
+            row.setObjectName("TabRow")
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(SPACE_S, 2, 0, 2)
+            row_layout.addStretch()
+            row_layout.addWidget(self.tab_widget.strip)
+            layout.addWidget(row)
+        self.banner = Banner()
+        self.banner.setProperty("under", "line")
+        self.banner.close_button.clicked.connect(self._loss_was_read)
+        above = QVBoxLayout()
+        above.setContentsMargins(SPACE_M, 0, SPACE_M, 0)
+        above.addWidget(self.banner)
+        layout.addLayout(above)
         layout.addWidget(self.tab_widget, 1)
         self.setCentralWidget(central)
 
