@@ -42,6 +42,7 @@ from ..processing.sky_view import suns_middle
 from ..processing.stokes import uses_rms
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import is_busy
+from ..ui.errors import SELECTION_NEEDED
 from ..ui.timeline import EPOCH, Bubble, TimelineStrip
 from .compare_sync import frame_kind, to_pixel
 from .composite_following import CompositeFollowing
@@ -55,10 +56,11 @@ from .playback import APART, SPEEDS, hands_off, pictures
 
 logger = logging.getLogger(__name__)
 
-TIMELINE = "view/timeline"  # the setting of View > Timeline
+TIMELINE = "view/timeline"  # the setting of View > Strip under the picture
 # What the curve shows, whether of the selected region, and how: the settings,
 # and their first values
 CURVE, OF_REGION, SCALING = ("timeline/curve", "max"), ("timeline/curve_of_region", True), ("timeline/scale", "auto")
+OF_REGION_TIP = "The curve is of the region selected on the picture, and of the whole image while there is none"
 MEASURE_MS = 600  # the images are measured once nothing has moved for this long
 MANY = 200  # images: of so many it is said that their times are being read
 NAMES_AT_ONCE = 1000  # files whose names are read before their folder is shown, in some 20 ms: more are on a thread
@@ -82,7 +84,7 @@ SCALINGS = (
 
 
 def timeline_shown():
-    """Whether View > Timeline is on."""
+    """Whether View > Strip under the picture is on."""
     return QSettings("SolarViewer", "SolarViewer").value(TIMELINE, True, type=bool)
 
 
@@ -219,7 +221,8 @@ class PaneTimeline(QObject):
         self._with_composite = False  # whether the pane had a composite on screen then
         self._cube = None  # the cube whose planes are on the track: (its file, how many it has)
         self._on_track = []  # the steps the strip was given
-        self._beside = self._looking = None  # what is being found out for make_room, and the thread at it
+        self._beside = None  # [whether there are images beside the one just read], till its folder is listed
+        self._looking = None  # the thread that finds that out while it is read, and its list
         self._folders, self._folders_asked = [], None  # [(MHz, folder)] of other frequencies, beside the images' own
         self._elsewhere = {}  # image of one of those -> when it was taken, in seconds
         self._player = None
@@ -467,10 +470,10 @@ class PaneTimeline(QObject):
     def look_beside(self, path):
         """The pane is to open ``path``: whether there are more images beside
         it is found out meanwhile, on a thread. None: it did not open."""
-        self._beside, self._looking = [], None
+        self._beside = self._looking = None
         if path is None:
             return
-        beside = self._beside
+        beside = []
 
         def look():
             try:
@@ -478,15 +481,22 @@ class PaneTimeline(QObject):
             except OSError:
                 pass  # (listing the folder will tell)
 
-        self._looking = threading.Thread(target=look, name="look-beside", daemon=True)
-        self._looking.start()
+        thread = threading.Thread(target=look, name="look-beside", daemon=True)
+        self._looking = thread, beside
+        thread.start()
 
     def make_room(self):
-        """The image to open is read, and drawn next: in the room the strip
-        will leave it once its folder is listed, so that it is drawn once."""
+        """The image to open is read, its planes with it, and drawn next: in the
+        room the strip will leave it once its folder is listed, so that it is
+        drawn once."""
         if self._looking is not None:
-            self._looking.join(BESIDE_S)
-            self._looking = None
+            # (from here on it counts: till now there was the image before)
+            (thread, self._beside), self._looking = self._looking, None
+            thread.join(BESIDE_S)
+        if self._find_cube():
+            self._arrange()
+        elif self.along_planes:
+            self.show_place()  # (each channel has a line of its own)
         if self._beside and self._player is not None:
             self._pane.page.refresh_timelines()
 
@@ -506,6 +516,8 @@ class PaneTimeline(QObject):
             self._arrange()  # (it is at another frequency)
         self.strip.set_current(self.place_on_screen())
         self._show_base()
+        if not self.strip.playing:  # (as long as images play they stay as they were when that began)
+            pane.refresh_step_buttons()
         self.changed.emit()
 
     def _show_base(self):
@@ -526,10 +538,7 @@ class PaneTimeline(QObject):
                 self._signed[signature[0]] = signature
                 self._found.update(path for path in self._files if os.path.abspath(path) == signature[0])
                 self._look_in(0)  # (others were too, perhaps)
-        if self._find_cube():
-            self._arrange()
-        elif self.along_planes:
-            self.show_place()  # (each channel has a line of its own)
+        self.make_room()
 
     def _find_cube(self):
         """Whether the planes of the cube shown are gone through, or the
@@ -1227,6 +1236,8 @@ class PaneTimeline(QObject):
         self._show_curve()
 
     def _choose_region(self, on):
+        if not on and self._pane.selected_region is None:
+            return  # (it is of the whole image as it is: nothing is said of the regions to come)
         self._by_region = on
         QSettings("SolarViewer", "SolarViewer").setValue(OF_REGION[0], on)
         self.renew_curve()
@@ -1288,7 +1299,9 @@ class PaneTimeline(QObject):
         if playing and not strip.playing:
             strip.track.look_away()  # (the bubble would be in front of the movie)
             self._look_at_files()
-        strip.set_playing(playing)
+        if playing != strip.playing:
+            strip.set_playing(playing)
+            self._pane.refresh_step_buttons()
         strip.set_playable(player.why_not(self._pane))
         strip.set_fps(player.fps)
         strip.track.set_part(self.places_of(player.part))
@@ -1525,20 +1538,20 @@ class PaneTimeline(QObject):
         """What the strip's curve shows, a choice of one in each group."""
         menu = QMenu(self.strip)
         menu.setToolTipsVisible(True)
-        self.curves = _choice(
-            menu, "Curve", [(name, QUANTITIES[name].label, None, tip) for name, tip in CURVES.items()], self._choose_curve
-        )
+        short = {"tb": "Peak temperature"}
+        self.curves = _choice(menu, "Curve", [
+            (name, QUANTITIES[name].label, short.get(name), tip) for name, tip in CURVES.items()
+        ], self._choose_curve)
         self.measured_in = _choice(menu, "Measured", [
             (False, "Of the whole image", "Whole image", "The curve is of all of each image"),
-            (True, "Of the selected region", "Region",
-             "The curve is of the region selected on the image, and of the whole image while there is none"),
+            (True, "Of the selected region", "Region", OF_REGION_TIP),
         ], self._choose_region)
         self.scalings = _choice(
             menu, "Scale", [(name, text, "Log" if name == "log" else None, tip) for name, text, tip in SCALINGS],
             self._choose_scaling
         )
         menu.addSeparator()
-        hide = menu.addAction("Hide timeline")
+        hide = menu.addAction("Hide the strip")
         hide.setToolTip(f"{menu_path('timeline')} shows it again")
         hide.triggered.connect(lambda _on: self._pane.window().switches[TIMELINE].setChecked(False))
         menu.aboutToShow.connect(self.refresh_choices)
@@ -1549,9 +1562,12 @@ class PaneTimeline(QObject):
         self.curves[self.quantity].setChecked(True)
         self.scalings[self._scaling].setChecked(True)
         name, of_it = self._name_among_regions(), self.measured_in[True]
+        there = self._pane.selected_region is not None
         of_it.setText(f"Of {name}" if name else "Of the selected region")
         of_it.setIconText(name if 0 < len(name) <= SHORT_NAME else "Region")
-        self.measured_in[self._by_region].setChecked(True)
+        of_it.setEnabled(there)
+        of_it.setToolTip(OF_REGION_TIP if there else SELECTION_NEEDED)
+        self.measured_in[self._by_region and there].setChecked(True)
 
     def why_not_follow(self):
         """Why the folder cannot be followed, "" where it can."""
