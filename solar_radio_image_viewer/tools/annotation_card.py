@@ -3,20 +3,16 @@ What an annotation can be set to, on a card beside it: what it says, how it
 looks, and where it is, in the coordinates of the image's axes.
 """
 
-import math
-
-from PyQt5.QtCore import QRect, Qt, pyqtSignal
+from PyQt5.QtCore import QRect, Qt
 from PyQt5.QtGui import QPolygonF
 from PyQt5.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QSpinBox, QWidget
 
 from ..dialogs.form import color_combo, line_style_combo, swatch_icon, width_spin
-from ..processing.region_files import degrees_text, hours_text
-from ..processing.sky_view import in_degrees, pixel_scales, unit_scales, wcs_kind
 from ..ui.card import Card
 from ..ui.controls import Switch
+from ..ui.slider_field import SliderField
 from ..ui.styles import SPACE_S, set_tone, theme_manager
-from ..ui.typed_position import angle_in, both_in, number_in
-from ..ui.widgets import DecimalSpinBox, inline_unit, segmented
+from ..ui.widgets import DecimalSpinBox, segmented
 from .annotation_model import (
     ARROW,
     CASING_TIP,
@@ -30,19 +26,9 @@ from .annotation_model import (
     casing_name,
     describe,
 )
+from .place_fields import PlaceFields
 
 WIDTH = 340
-# The names of the two coordinates of a place, by the frame of the axes, and how
-# each is written
-NAMES = {
-    "radec": ("RA", "Dec"), "solar": ("Solar X", "Solar Y"), "degrees": ("Longitude", "Latitude"), "pixels": ("X", "Y"),
-}
-WRITTEN = {
-    "radec": ("written as 23:19:49.6, or in degrees", "written as -4:08:42.7, or in degrees"),
-    "solar": ("a number, in arcsec",) * 2,
-    "degrees": ("a number, in degrees",) * 2,
-    "pixels": ("a number, in pixels of the image, counted from 0",) * 2,
-}
 
 
 def _choose(combo, value):
@@ -51,93 +37,6 @@ def _choose(combo, value):
     if combo.findData(value) < 0:
         combo.addItem(swatch_icon(value, theme_manager.palette["text_3"]), str(value).capitalize(), value)
     combo.setCurrentIndex(combo.findData(value))
-
-
-class PlaceFields(QWidget):
-    """A place on the image of ``pane`` in two fields, in the coordinates of its
-    axes; in pixels where it has none. What is pasted into one may be both of
-    them. ``of`` says whose place it is ("the first letter")."""
-
-    placed = pyqtSignal(float, float)  # in pixels of the image
-    refused = pyqtSignal(str)  # what is wrong with what was typed; "" once nothing is
-
-    def __init__(self, pane, of):
-        super().__init__()
-        self._wcs = getattr(pane._nav_axes(), "wcs", None)
-        self.kind = "pixels" if self._wcs is None else wcs_kind(self._wcs) or "degrees"
-        unit = {"degrees": "°", "pixels": "px", "solar": "″"}.get(self.kind)
-        if self.kind == "solar" and in_degrees(self._wcs):
-            unit = "°"
-        self._in_a_degree = 3600.0 if unit == "″" else 1.0  # (of what the fields have)
-        pixel = 1.0
-        if self._wcs is not None:
-            pixel = min(pixel_scales(self._wcs)) * (3600.0 if self.kind == "radec" else self._in_a_degree)
-        self._decimals = max(0, math.ceil(-math.log10(pixel / 10))) if pixel > 0 else 0  # (to a tenth of a pixel)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(SPACE_S)
-        self.fields = []
-        for name, how in zip(NAMES[self.kind], WRITTEN[self.kind]):
-            field = QLineEdit()
-            field.setAccessibleName(f"{name} of {of}")
-            field.setToolTip(f"{name} of {of}: {how}")
-            field.editingFinished.connect(self._typed)
-            if unit is not None:
-                inline_unit(field, unit)
-            layout.addWidget(field, 1)
-            self.fields.append(field)
-        self._place, self._texts = (0.0, 0.0), ["", ""]  # (what the fields say, and how they say it)
-
-    def show_place(self, x, y):
-        """The fields say where the pixel (x, y) is."""
-        place = (x, y)
-        if self._wcs is not None:
-            degrees = zip(self._wcs.pixel_to_world_values(x, y), unit_scales(self._wcs))
-            lon, lat = (float(value) * scale for value, scale in degrees)
-            place = (lon + 180) % 360 - 180 if self.kind == "solar" else lon % 360, lat
-        if self.kind == "radec":
-            texts = hours_text(place[0], self._decimals, "::"), degrees_text(place[1], self._decimals, "::")
-        else:
-            texts = (f"{value * self._in_a_degree:.{self._decimals}f}" for value in place)
-        self._place, self._texts = place, [text.replace("-", "−").removeprefix("+") for text in texts]
-        for field, text in zip(self.fields, self._texts):
-            field.setText(text)
-            field.setCursorPosition(0)
-            set_tone(field, None)
-
-    def _typed(self):
-        texts = [field.text().strip() for field in self.fields]
-        if texts == self._texts:
-            return
-        pasted = next((both_in(text) for text, was in zip(texts, self._texts) if text != was and both_in(text)), None)
-        place = []
-        for index, text in enumerate(pasted or texts):
-            try:
-                place.append(self._read(index, text))
-            except Exception:  # (astropy has many of its own)
-                set_tone(self.fields[index], "error")
-                self.refused.emit(f"{NAMES[self.kind][index]} is {WRITTEN[self.kind][index]}")
-                return
-        if self._wcs is not None:
-            world = (value / scale for value, scale in zip(place, unit_scales(self._wcs)))
-            place = [float(value) for value in self._wcs.world_to_pixel_values(*world)]
-        if not all(map(math.isfinite, place)):
-            self.refused.emit("The image does not reach there")
-            return
-        self.refused.emit("")
-        self.placed.emit(*place)
-        self.show_place(*place)
-
-    def _read(self, index, text):
-        """What the ``text`` of a field says, in degrees or in pixels. (One that
-        was left alone says what it did, which has more digits.)"""
-        if text == self._texts[index]:
-            return self._place[index]
-        text = text.replace("−", "-")
-        value = angle_in(text, hours=index == 0) if self.kind == "radec" else number_in(text) / self._in_a_degree
-        if index and self._wcs is not None and abs(value) > 90:
-            raise ValueError(text)
-        return value
 
 
 class AnnotationCard(Card):
@@ -203,10 +102,11 @@ class AnnotationCard(Card):
         self._row("Line", self.line_combo, self.width_box)
         self.fill_combo = self._colours("facecolor", "Within its line", none="None")
         self.add_row("Fill", self.fill_combo)
-        self.opacity_box = self._number(
-            QSpinBox(), "alpha", 5, 100, "%", "How solid it is over the picture", times=100, step=10
-        )
-        self.add_row("Opacity", self.opacity_box)
+        self.alpha_slider = SliderField(5, 100, 5, "%", "Opacity")
+        self.alpha_slider.setToolTip("How solid it is over the picture")
+        self.alpha_slider.changed.connect(lambda value: self._take(alpha=value / 100))
+        self._fills.append(lambda: self.alpha_slider.set_value(100 * self.annotation.get("alpha", DEFAULTS[SHAPE]["alpha"])))
+        self.add_row("Opacity", self.alpha_slider)
         self.label_edit = self._words("label", "Written beside its middle")
         self.label_edit.setPlaceholderText("None")
         self.add_row("Label", self.label_edit)
@@ -281,7 +181,7 @@ class AnnotationCard(Card):
         self._fills.append(fill)
         return combo
 
-    def _number(self, box, key, least, most, suffix, tip, times=1, step=None):
+    def _number(self, box, key, least, most, suffix, tip, step=None):
         box.setRange(least, most)
         box.setSuffix(suffix)
         box.setToolTip(tip)
@@ -289,10 +189,10 @@ class AnnotationCard(Card):
         if step is not None:
             box.setSingleStep(step)
         usual, whole = DEFAULTS[self.kind][key], isinstance(box, QSpinBox)
-        box.valueChanged.connect(lambda value: self._take(**{key: value / times if times != 1 else value}))
+        box.valueChanged.connect(lambda value: self._take(**{key: value}))
 
         def fill():
-            value = self.annotation.get(key, usual) * times
+            value = self.annotation.get(key, usual)
             box.setValue(round(value) if whole else value)
 
         self._fills.append(fill)

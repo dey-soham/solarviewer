@@ -303,6 +303,11 @@ class AnnotationsMixin:
         del self._annot_undo[:-HISTORY]
         self._annot_redo.clear()
 
+    def forget_change(self, kept):
+        """The change that ``kept`` was remembered for has been taken back."""
+        if self._annot_undo and self._annot_undo[-1].kept is kept:
+            self._annot_undo.pop()
+
     def say_undoable(self, text, *notes):
         """What was done, over the foot of the picture, with Undo: the last
         change there is. ``notes`` are lines under it."""
@@ -571,8 +576,9 @@ class AnnotationsMixin:
 
     def take_back_annotation(self, by):
         """What the card ``by`` has changed is as it was: Esc on it."""
-        self._annot_restore(self._annot_undo.pop().kept)
-        self._annot_changed(by=by)
+        if self._annot_undo:  # (a film that went on may have led to another view, which has none)
+            self._annot_restore(self._annot_undo.pop().kept)
+            self._annot_changed(by=by)
 
     def annotation_card_gone(self, card):
         if self._annot_card is card:
