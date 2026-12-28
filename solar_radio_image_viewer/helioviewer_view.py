@@ -1014,13 +1014,6 @@ class FrameView(ImageZoomView):
         if result is not None:
             self.limb_checked.emit(*result)
 
-    def zoom_percent(self) -> float:
-        return self.transform().m11() * 100
-
-    def zoom_text(self) -> str:
-        """``100%``, ``36%``: image pixels to screen pixels."""
-        return f"{self.zoom_percent():.0f}%"
-
     # -- the pointer
 
     def pointer_at(self, scene_pos: QPointF) -> Optional[Pointer]:
@@ -1029,6 +1022,10 @@ class FrameView(ImageZoomView):
             return None
         x, y = g.true_of_pixel(scene_pos.x(), scene_pos.y())
         return Pointer(x, y, g.rsun_of_pixel(scene_pos.x(), scene_pos.y()))
+
+    def mouseDoubleClickEvent(self, event):
+        if not self.reframing:  # (then a click has to do with its box)
+            super().mouseDoubleClickEvent(event)
 
     def mouseMoveEvent(self, event):
         where = self.mapToScene(event.pos())

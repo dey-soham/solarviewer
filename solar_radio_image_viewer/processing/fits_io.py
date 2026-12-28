@@ -399,6 +399,16 @@ def is_fits(path):
     return named_as_fits(path) and not is_casa_image(path)
 
 
+def begins_as_fits(path):
+    """Whether the file ``path`` is a FITS file by its contents, whatever it is called:
+    archives and pipelines name some efz20110607.131234, or sun.fits.old."""
+    try:
+        with open(path, "rb") as contents:
+            return contents.read(9) == b"SIMPLE  ="
+    except OSError:
+        return False
+
+
 def image_stem(path):
     """The name of the image ``path`` without its extension: "sun" for
     sun.fits, sun.fits.gz and sun.image. The dots of a name such as
@@ -425,7 +435,7 @@ def fits_kind(path):
     """
     if is_casa_image(path):
         return IMAGE
-    if not is_fits(path) or not os.path.isfile(path):
+    if not os.path.isfile(path) or not (named_as_fits(path) or begins_as_fits(path)):
         return None
     from astropy.io import fits
 

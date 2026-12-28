@@ -7,7 +7,7 @@ import re
 
 from PyQt5.QtCore import QEvent, QRegExp, Qt, pyqtSignal
 from PyQt5.QtGui import QRegExpValidator
-from PyQt5.QtWidgets import QLineEdit, QPushButton, QWidget
+from PyQt5.QtWidgets import QApplication, QLineEdit, QPushButton, QWidget
 
 from .icons import set_icon
 from .styles import CONTROL_HEIGHT, SPACE_XS
@@ -108,26 +108,38 @@ class LevelChips(QWidget):
         if typed - set(levels):
             self._show(typed.union(levels), usual | typed)
             self.changed.emit()
-        self._add.setFocus()
 
     def _put_field_away(self):
+        """The "+" is there again, and has the keys if no other control has taken them."""
+        had = self.window().focusWidget() is self._field
         self._field.hide()
         self._add.show()
+        if had:
+            self._add.setFocus()
         self._place()
         self.updateGeometry()
 
-    def eventFilter(self, field, event):
+    def eventFilter(self, watched, event):
         """Esc in the field leaves the field, not the card it is in; so does going
-        elsewhere, with what was typed in it."""
-        if event.type() == QEvent.ShortcutOverride and event.key() == Qt.Key_Escape:
+        elsewhere, with what was typed in it. After a click elsewhere that counts
+        just before the click does: as the mouse is pressed, the levels would make
+        room for the new one, and what is clicked be gone from under it."""
+        if watched is not self._field:
+            if event.type() == QEvent.MouseButtonRelease and isinstance(watched, QWidget):
+                QApplication.instance().removeEventFilter(self)
+                if not self._field.isHidden():
+                    self._take()
+        elif event.type() == QEvent.ShortcutOverride and event.key() == Qt.Key_Escape:
             event.accept()
         elif event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape:
             self._put_field_away()
-            self._add.setFocus()
             return True
-        elif event.type() == QEvent.FocusOut and field.isVisible() and event.reason() != Qt.PopupFocusReason:
-            self._take()
-        return super().eventFilter(field, event)
+        elif event.type() == QEvent.FocusOut and watched.isVisible() and event.reason() != Qt.PopupFocusReason:
+            if QApplication.mouseButtons() == Qt.NoButton:
+                self._take()
+            else:
+                QApplication.instance().installEventFilter(self)
+        return super().eventFilter(watched, event)
 
     # ------------------------------------------------------- where they stand
     def _cells(self, width):

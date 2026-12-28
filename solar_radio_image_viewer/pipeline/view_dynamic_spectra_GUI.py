@@ -1404,9 +1404,11 @@ class MainWindow(
 
 def main():
     """The command viewds."""
+    from ..crash_handler import look_after
     from ..ui.app import create_app
     from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command
+    from .launch import NAMES
 
     parser = command("Dynamic spectrum viewer: flag, clean, measure and save dynamic spectra")
     parser.add_argument("file", nargs="?", help="A dynamic spectrum to open")
@@ -1415,6 +1417,7 @@ def main():
     app = create_app(args.theme)
     w = MainWindow(theme=theme_manager.current_theme)
     w.show()
+    look_after(w, NAMES["dynamic_spectrum_viewer"])
     close_on_interrupt(w)
     if args.file:
         QTimer.singleShot(0, lambda: w.openFile(args.file))

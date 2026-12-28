@@ -27,6 +27,7 @@ from .ui.styles import (
     text_font,
     theme_manager,
 )
+from .ui.widgets import joined
 
 FRAME_S = 0.03  # between two frames of what moves
 WAIT_SHOWN_S = 2.0  # a wait that has lasted this long shows its time and its hint
@@ -181,17 +182,11 @@ class ModernSplashScreen(QSplashScreen):
         for size in (FONT_CAPTION, FONT_CAPTION - 1):
             font = text_font(size)
             needed = QFontMetricsF(font).boundingRect(
-                QRectF(0, 0, room.width(), 1000), Qt.TextWordWrap, self._whole_paths(self._wait_hint)
+                QRectF(0, 0, room.width(), 1000), Qt.TextWordWrap, joined(self._wait_hint, at="/")
             )
             if needed.height() <= room.height():
                 return font, room, True
         return font, room, False
-
-    @staticmethod
-    def _whole_paths(text):
-        """``text`` to draw wrapped, with no line ending inside a path (after one of its
-        slashes)."""
-        return text.replace("/", "/\u2060")
 
     # ------------------------------------------------------------------- how it looks
     def paintEvent(self, _event):
@@ -221,7 +216,8 @@ class ModernSplashScreen(QSplashScreen):
         self._paint_bar(painter)
 
     def _paint_hint(self, painter):
-        """Why the start waits and what can be done about it, small and wrapped."""
+        """Why the start waits and what can be done about it, small and wrapped, with no
+        line ending inside a path."""
         hint = self.hint_text()
         if not hint:
             return
@@ -230,7 +226,7 @@ class ModernSplashScreen(QSplashScreen):
         painter.setClipRect(room)
         painter.setFont(font)
         painter.setPen(QColor(theme_manager.palette["text_3"]))
-        painter.drawText(room, Qt.TextWordWrap | (Qt.AlignBottom if fits else Qt.AlignTop), self._whole_paths(hint))
+        painter.drawText(room, Qt.TextWordWrap | (Qt.AlignBottom if fits else Qt.AlignTop), joined(hint, at="/"))
         painter.restore()
 
     def _paint_bar(self, painter):

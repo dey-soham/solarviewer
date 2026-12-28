@@ -68,6 +68,16 @@ class Registration(NamedTuple):
                 return left + (hours - start) / (end - start) * (right - left)
         return None
 
+    def hours_at(self, x, y):
+        """The time at a place of the image, ``None`` beside its plots."""
+        for part, top, bottom in self.panels or ((self, None, None),):
+            if top is not None and not top <= y <= bottom:
+                continue
+            for left, right, upper, lower, start, end in reversed(part.slices):
+                if left <= x <= right and upper <= y <= lower:
+                    return start + (x - left) / (right - left) * (end - start)
+        return None
+
     def marks(self, hours):
         """The lines of a cursor at ``hours``: ``[(column, top row, bottom row)]``
         with ``None`` rows for the whole image, and only where it is true."""
