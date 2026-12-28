@@ -117,10 +117,11 @@ class SettingsGroup(QWidget):
 
 
 class SettingsPage(ScrollPage):
-    """A page with its ``title``, a sentence on what is ``said`` of all of it, and
-    groups."""
+    """A page with its ``title``, a sentence on what it ``says`` of all of it, and
+    groups. (Given its ``parent`` at once it opens sooner: put there when it is
+    filled, all that is on it is dressed a second time.)"""
 
-    def __init__(self, title, says=""):
+    def __init__(self, title, says="", parent=None):
         body = QWidget()
         body.setMaximumWidth(WIDEST + 2 * SPACE_XL)
         self.column = QVBoxLayout(body)
@@ -136,7 +137,7 @@ class SettingsPage(ScrollPage):
         head.addWidget(self.says)
         self.column.addLayout(head)
         self.column.addStretch(1)
-        super().__init__(body, fades=True)
+        super().__init__(body, fades=True, parent=parent)
 
     def add(self, widget):
         """``widget`` under all that is on the page. Returns it."""

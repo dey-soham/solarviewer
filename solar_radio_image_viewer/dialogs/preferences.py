@@ -269,7 +269,7 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
     # ------------------------------------------------------------------- Look
 
     def _look_page(self):
-        page = SettingsPage("Look")
+        page = SettingsPage("Look", parent=self.stack)
         group = page.add_group()
 
         track = segmented([name for name, _theme in THEMES])
@@ -350,7 +350,7 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
 
     def _images_page(self):
         page = SettingsPage(
-            "Images", "How the first image of a tab opens. Those after it keep the look that the tab has.",
+            "Images", "How the first image of a tab opens. Those after it keep the look that the tab has.", self.stack,
         )
         self.rows["How images open"] = page.add_group().add(self._usual_look())
 
@@ -470,7 +470,7 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
     # --------------------------------------------------------------- Starting
 
     def _starting_page(self):
-        page = SettingsPage("Starting")
+        page = SettingsPage("Starting", parent=self.stack)
         group = page.add_group()
         track = segmented(["An empty window", "The last session"])
         self.start_choices = track.findChildren(QPushButton)
@@ -509,7 +509,7 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
     # ------------------------------------------------------------------- Work
 
     def _work_page(self):
-        page = SettingsPage("Work")
+        page = SettingsPage("Work", parent=self.stack)
         group = page.add_group()
         cores = multiprocessing.cpu_count()
         most = min(max(saved(PROCESSES, 0), 0), cores)
@@ -593,7 +593,7 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
 
     def _storage_page(self):
         window = self.parent()
-        self.storage = StoragePage(window._format_size, self.measure_space)
+        self.storage = StoragePage(window._format_size, self.measure_space, self.stack)
         self.storage.clearRequested.connect(lambda keys: window.clear_caches(keys, self))
         return self.storage
 
@@ -608,7 +608,7 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
 
     def _advanced_page(self):
         """Wayland or X11, for the next start."""
-        page = SettingsPage("Advanced")
+        page = SettingsPage("Advanced", parent=self.stack)
         group = page.add_group()
         self.window_system = segmented([name for name, _value in WINDOW_SYSTEMS])
         chosen = [value for _name, value in WINDOW_SYSTEMS].index(saved_window_system())
