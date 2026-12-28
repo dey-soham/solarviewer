@@ -47,6 +47,7 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import ask
 from ..ui.icons import add_icon, set_icon
 from ..ui.messages import toast
+from ..ui.saving import not_written
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, WrappedLabel, discard, link_button, quiet_button
 from ..ui.work_window import WorkWindow, YouWillGet
@@ -66,6 +67,7 @@ from .connection_parts import (
 )
 from .ssh_config import hops, host_names, look_up, read_config
 from .ssh_manager import (
+    KNOWN_HOSTS_FILE,
     ConnectionProfile,
     HostKeyChanged,
     SSHConnection,
@@ -428,9 +430,6 @@ class ConnectionDialog(WorkWindow):
         self.port_edit.setFixedWidth(72)
         self.more.add_row("Port", _beside(self.port_edit, stretch=1))
         self.gateway_label = ElidedLabel(role="Label")
-        above = (CONTROL_HEIGHT - self.gateway_label.sizeHint().height()) // 2  # (in line with its name, as
-        self.gateway_label.setContentsMargins(0, above, 0, 0)  # what is in a field, and the note close under it)
-        self.gateway_label.setFixedHeight(CONTROL_HEIGHT - above)
         self.more.add_row("Gateway", self.gateway_label, note=WrappedLabel(
             "A server on the way to this one. Name it in ~/.ssh/config, as ProxyJump",
             "Hint",
@@ -1564,7 +1563,7 @@ class ConnectionDialog(WorkWindow):
                 try:
                     trust_host_key(error.hostname, error.key)
                 except OSError as e:
-                    self.fail(f"The key of the server could not be saved: {why_failed(e, writing=True)}.")
+                    self.fail(f"The key of the server could not be saved. {not_written(KNOWN_HOSTS_FILE, e)}")
                     return
                 self._start(thread.test, thread.params)
                 return

@@ -56,10 +56,6 @@ def caltable_missing_text(platform=None) -> str:
     return text
 
 
-# Log files just need PyQt5 which is always available
-LOG_VIEWER_AVAILABLE = True
-
-
 def launch_dynamic_spectrum_viewer(parent=None, fits_file=None):
     """
     Launch the dynamic spectrum viewer's window.

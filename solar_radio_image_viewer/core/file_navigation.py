@@ -41,6 +41,7 @@ from ..ui.recent_files import forget_image, keep_picture, remember_image
 from ..ui.saving import told_path
 from ..ui.widgets import as_typed
 from ..utils.reasons import clause, why_failed
+from ..utils.words import counted
 from .finding import OR, how_chosen, lets_through
 from .places import menu_path
 from .region_commands import REGIONS, is_region_file
@@ -1469,7 +1470,7 @@ class FileNavigationMixin:
             self.show_status_message(f"The strip, its keys and Play go through these {found:,} images alone")
             return
         self.show_status_message(
-            f"{f'{found:,}' if found else 'No'} file{'' if found == 1 else 's'} in {self._folder_name()} "
+            f"{counted(found, 'file') if found else 'No files'} in {self._folder_name()} "
             f"match{'es' if found == 1 else ''} {self._file_filter_pattern}"
         )
 

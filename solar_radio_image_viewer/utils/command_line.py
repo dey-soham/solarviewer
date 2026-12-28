@@ -5,9 +5,9 @@ options all of them have, and a time typed after one. No Qt here.
 """
 
 import argparse
-from datetime import date, datetime, timezone
 
 from ..version import __version__
+from .typed_times import typed_time
 
 
 def command(does, examples=""):
@@ -33,13 +33,8 @@ def utc(text):
     also with a space or a time zone), or the date if that is all there is.
     The ``type`` of an argument: what is no time ends the command with a word
     on how to type one."""
-    typed = text.strip()
-    try:
-        return date.fromisoformat(typed)
-    except ValueError:
-        pass
-    try:
-        when = datetime.fromisoformat(typed[:-1] + "+00:00" if typed[-1:] in "Zz" else typed)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"{text!r} is not a time like 2023-03-10 or 2023-03-10T13:25") from None
-    return when if when.tzinfo is None else when.astimezone(timezone.utc).replace(tzinfo=None)
+    typed = typed_time(text)
+    when = typed and typed.on()
+    if when is None:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a time like 2023-03-10 or 2023-03-10T13:25")
+    return typed.day if typed.clock is None else when

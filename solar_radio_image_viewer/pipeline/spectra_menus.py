@@ -41,7 +41,7 @@ ALSO = {
     "Profile": "light curve spectrum cross section cut plot", "Move": "pan drag hand tool",
     "Show all": "reset view whole home fit", "Compare with the original": "before after cleaned raw vs versus",
     "Revert to the original": "reset undo all clean",
-    "Create from Measurement Sets…": "make ms dynspec casa", "Download radio spectra…": "fetch callisto rstn wind stereo",
+    "Create from Measurement Sets…": "make ms dynspec casa", "Download dynamic spectra…": "fetch callisto rstn wind stereo",
     "Previous page": "pages", "Next page": "pages", "Remove the selected box": "delete region mask keep",
     "Hide the selected mask's channels at all times": "extend mask to all pages",
     "Hide all masks' channels at all times": "extend masks to all pages",
@@ -157,7 +157,7 @@ class SpectraMenusMixin:
             "A spectrum on an SSH server, read in pieces as they are shown", "Ctrl+Shift+O",
         )
         self.downloadAct = action(
-            "Download radio spectra…", self.downloadSpectra,
+            "Download dynamic spectra…", self.downloadSpectra,
             "RSTN, e-CALLISTO, Wind, STEREO, Parker Solar Probe and others: a day or an hour of it",
         )
         self.createAct = action(

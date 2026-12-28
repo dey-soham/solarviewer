@@ -10,6 +10,7 @@ import math
 from typing import NamedTuple
 
 from ..coordinates.sun_globe import AU_M, R_SUN_M, sun_distance, sun_radius
+from ..utils.typed_times import typed_time
 from .plasma import LIGHT_KM_S
 
 ARCSEC = math.radians(1 / 3600)
@@ -50,8 +51,11 @@ def sun_on(when):
 
 
 def seconds_of(text):
-    """The seconds a time says, "13:25:10.5" (of the day), "25:10.5" or a
-    number of them; None for what is no time."""
+    """The seconds a time says, "13:25:10.5" (of the day, also with the day before
+    it), "25:10.5" or a number of them; None for what is no time."""
+    typed = typed_time(text)
+    if typed is not None and typed.clock is not None and (typed.day is not None or text.count(":") == 2):
+        return typed.clock.total_seconds()
     parts = text.strip().split(":")
     try:
         numbers = [float(part) for part in parts]

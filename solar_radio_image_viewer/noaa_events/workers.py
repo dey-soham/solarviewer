@@ -22,6 +22,7 @@ from . import noaa_events as ne
 
 from ..processing.temp_files import session_folder
 from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
+from ..ui.saving import why_not_written
 from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience, plain_reason, refused
 from ..utils.reasons import BROKE_OFF, why_failed
 from .cache import _noaa_cache, keep
@@ -1282,7 +1283,9 @@ class DHSpectraWorker(StoppableThread):
             self.progress.emit(err_msg)
             errors.append(err_msg)
             logger.info("No spectrum of %s for %s: %s", name, self.event_datetime.date(), e)
-            self.source_failed.emit(source, _failure_kind(e), plain_reason(e))
+            kind = _failure_kind(e)
+            why = why_not_written(e, _noaa_cache.cache_dir / source) if kind == "no_room" else plain_reason(e)
+            self.source_failed.emit(source, kind, why)
 
     @staticmethod
     def _refuse_bad_file(source, data):

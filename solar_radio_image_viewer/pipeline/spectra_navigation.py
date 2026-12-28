@@ -13,18 +13,12 @@ from ..remote.browser_parts import size_text
 from ..ui.errors import ask
 from ..ui.messages import THE_PAGE, clear_fault
 from ..ui.styles import set_tone
+from ..utils.typed_times import TYPE_A_TIME, typed_time
 from .spectra_common import clock, read_rows, set_usable, utc
 
 logger = logging.getLogger(__name__)
 
-# A time as typed: "07:45", "07:45:30.5", "2024-02-28 07:45", "02-28 07:45",
-# "2024-02-28T07:45:30Z", "2024-02-28"
-_TYPED_TIME = re.compile(
-    r"^(?:(?:(?P<year>\d{4})[-/])?(?P<month>\d{1,2})[-/](?P<day>\d{1,2}))?[T\s]*"
-    r"(?:(?P<hour>\d{1,2}):(?P<minute>\d{2})(?::(?P<second>\d{2}(?:\.\d*)?))?)?\s*(?:UTC?|Z)?$",
-    re.IGNORECASE,
-)
-TIME_FORMATS = "07:45, 07:45:30 or 2024-02-28 07:45:30, in UTC"
+_NO_YEAR = re.compile(r"^\s*(\d\d?)([-/])(?=\d\d?(?:[T\s]|$))")  # "02-28 07:45", as the times of several days are written here
 
 
 class SpectraNavigationMixin:
@@ -417,20 +411,16 @@ class SpectraNavigationMixin:
         time alone is taken on the day of the data it falls on, that nearest
         ``near`` (the middle of the view) in a file of several. ValueError,
         for the user, when it is no time."""
-        found = _TYPED_TIME.match(text.strip())
-        parts = found.groupdict() if found else {}
-        hour, minute, second = int(parts.get("hour") or 0), int(parts.get("minute") or 0), float(parts.get("second") or 0)
-        if not found or not (parts["day"] or parts["hour"]) or hour > 23 or minute > 59 or second >= 61:
-            raise ValueError(f"Type a time as {TIME_FORMATS}")
         start, end = float(self._full_time_axis[0]), float(self._full_time_axis[-1])
-        of_day = hour * 3600 + minute * 60 + second
-        if parts["day"]:
-            year = int(parts["year"] or utc(start).year)
-            try:
-                day = np.datetime64(f"{year:04d}-{int(parts['month']):02d}-{int(parts['day']):02d}")
-            except ValueError:
-                raise ValueError(f"There is no such date: {text.strip()}") from None
-            return float((day - np.datetime64("1858-11-17")) / np.timedelta64(1, "s")) + of_day
+        typed = typed_time(_NO_YEAR.sub(rf"{utc(start).year}\2\1\2", text, count=1))
+        if typed is None:
+            raise ValueError(TYPE_A_TIME)
+        if typed.day is not None:
+            when = typed.on()
+            if when is None:
+                raise ValueError(TYPE_A_TIME)
+            return (when - utc(0)).total_seconds()
+        of_day = typed.clock.total_seconds()
         days = np.arange(start // 86400, end // 86400 + 1) * 86400.0 + of_day
         inside = days[(days >= start - self._sample_dt()) & (days <= end + self._sample_dt())]
         if near is None:
@@ -467,7 +457,7 @@ class SpectraNavigationMixin:
         except ValueError as e:
             self._refuse_times(str(e), field)
             return
-        if t1 < t0 and t1 + 86400 <= times[-1] and not re.search("[-/]", self.rangeToEdit.text()):
+        if t1 < t0 and t1 + 86400 <= times[-1] and typed_time(self.rangeToEdit.text()).day is None:
             t1 += 86400  # (from 23:00 to 01:00: of the next day)
         t0, t1 = sorted((t0, t1))
         slack = 0.1 * self._sample_dt()  # (the boxes' times are rounded)

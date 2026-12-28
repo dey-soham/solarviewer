@@ -313,7 +313,7 @@ class SpectraFilesMixin:
     ``_page_origin``, ``_page_read``, ``_pending_page``, ``_previewing``,
     ``_range``, ``_range_agreed``, ``_redisplay``, ``_remote``,
     ``_remote_files``, ``_remote_reads``, ``_restore_masks``, ``_rfi_job``,
-    ``_saved_cleaning``, ``_scale_chosen``, ``_scale_open``, ``_select_region``,
+    ``_scale_chosen``, ``_scale_open``, ``_select_region``,
     ``_shown_raw``, ``_spectrum_index``, ``_strip_peaks``, ``_strip_times``,
     ``_time_dim``, ``_total_pages``, ``_updateNavigationStats``,
     ``_update_mask_summary``, ``_update_status_summary``, ``_working``,
@@ -1004,7 +1004,6 @@ class SpectraFilesMixin:
         self._masks = []
         self._keeps = []
         self._global_masked_freq_indices.clear()
-        self._saved_cleaning = None
         self._forget_edits()
         self._select_region(None)
         self._forget_measurements()
@@ -1182,7 +1181,7 @@ class SpectraFilesMixin:
         finally:
             self._working -= 1
 
-    def _read_page(self, page_idx, show=True):
+    def _read_page(self, page_idx):
         """Read page ``page_idx`` (from the file or the server) in the
         background; shown when read if it is still the current page, else
         kept for later."""

@@ -25,6 +25,7 @@ from typing import Callable, NamedTuple, Optional
 
 from ..ui.saving import no_writing_in, told_path
 from ..utils.reasons import NO_WRITING, capital, ended, why_failed
+from ..utils.words import counted
 
 logger = logging.getLogger(__name__)
 
@@ -292,7 +293,7 @@ def images_in(session):
 def summary(session):
     """What ``session`` holds, in words: "3 images in 2 tabs"."""
     images, tabs = len(images_in(session)), len(session.get("tabs", []))
-    words = f"{images} image{'' if images == 1 else 's'}"
+    words = counted(images, "image")
     return words if tabs < 2 else f"{words} in {tabs} tabs"
 
 

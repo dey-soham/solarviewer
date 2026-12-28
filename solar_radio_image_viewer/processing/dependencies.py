@@ -1,8 +1,9 @@
 """
 Optional heavy dependencies (CASA, astropy) and their availability flags.
 
-Import ``IA``, ``CASA_AVAILABLE``, ``u`` and ``ASTROPY_AVAILABLE`` from here
-rather than importing casatools directly, so CASA logging is configured once.
+Import ``IA`` and ``CASA_AVAILABLE`` from here rather than importing casatools
+directly, so CASA logging is configured once. (Whoever does loads CASA, which
+takes a second: in a program that can do without it, only where it is needed.)
 ``CASA_ERROR`` is why there is no CASA, if there is none: calling ``IA`` then
 raises CasaMissing (casa_tasks), which says so. ``NO_CASA`` is that in words
 to go after "CASA" or "CASA, which": "is not installed" or "does not load".
@@ -73,10 +74,9 @@ NO_COORDINATES = (
 )
 
 try:
-    import astropy.units as u
+    import astropy  # noqa: F401
 
     ASTROPY_AVAILABLE = True
 except ImportError as e:
     logger.warning(f"astropy is not installed or does not load ({e}): FITS files cannot be read")
     ASTROPY_AVAILABLE = False
-    u = None

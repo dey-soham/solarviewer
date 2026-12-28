@@ -36,7 +36,6 @@ class WorkDialog(QDialog):
         self.status.label.setWordWrap(True)
         layout.addWidget(self.status)
         self.bar = QProgressBar(self)
-        self.bar.setObjectName("ThinProgress")
         self.bar.setTextVisible(False)
         self.bar.setRange(0, 0)
         layout.addWidget(self.bar)

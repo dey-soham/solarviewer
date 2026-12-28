@@ -15,7 +15,6 @@ from typing import NamedTuple, Optional
 
 from PyQt5 import sip
 from PyQt5.QtCore import QObject, QSettings, Qt, pyqtSignal
-from PyQt5.QtWidgets import QFileDialog
 
 from ..processing.combine_choices import (
     BESIDE,
@@ -40,7 +39,7 @@ from ..processing.planes import plane_to_show
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import say_image_needed
 from ..ui.messages import THE_IMAGE, fault
-from ..ui.open_image import choose_image, choose_images
+from ..ui.open_image import choose_folder, choose_image, choose_images
 from ..utils.saved_settings import saved
 from .compare import MAX_PANES
 from .composite import NO_COMPOSITE
@@ -245,7 +244,7 @@ class CombineMixin:
             return
         start = files.path.dirname(path)
         if files is HERE:
-            folder = QFileDialog.getExistingDirectory(self, "Folder with the images of the other frequencies", start)
+            folder = choose_folder(self, "Choose the folder with the images of the other frequencies", start)
         else:
             folder = self._folder_on_server(files.files, start)
         if folder:
@@ -650,7 +649,7 @@ class CombineCommandsMixin:
                         new.await_image(image.path, at_once=True)
                 for number, (image, new) in enumerate(others, 1):
                     came.append(new)
-                    if not self._open_pane(page, new, state_of(image, state, files), files, refused, work, (number, len(others))):
+                    if not self._open_pane(new, state_of(image, state, files), files, refused, work, (number, len(others))):
                         break
                     if not image.like:
                         strange.append(new)

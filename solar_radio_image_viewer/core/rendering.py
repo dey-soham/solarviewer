@@ -36,6 +36,7 @@ from ..processing.sky_view import label_sky_axes, wcs_kind
 from ..processing.fits_io import is_fits, readable_image_path
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
+from ..ui.controls import show_state
 from ..ui.styles import theme_manager
 from .screen_plot import BAR_GAP, BAR_WIDTH, STRIP_GAP, STRIP_HEIGHT, ScreenPlotMixin, as_in_window
 
@@ -467,9 +468,7 @@ class RenderingMixin(ScreenPlotMixin):
         self._subtract_background = on
         box = getattr(self, "background_checkbox", None)
         if box is not None:
-            box.blockSignals(True)
-            box.setChecked(on)
-            box.blockSignals(False)
+            show_state(box, on)
         label = getattr(self, "range_unit_label", None)
         if label is not None and self.current_image_data is not None:
             label.setText(self.display_unit())
@@ -677,7 +676,7 @@ class RenderingMixin(ScreenPlotMixin):
         self._last_norm_params = (vmin_val, vmax_val, stretch, gamma)  # (the layout asks for them, too)
         ax = self.draw_plot(norm, cmap, stretch, vmin_val, vmax_val, limits, interpolation)
 
-        self.init_region_editor(ax)
+        self.init_region_editor()
         self._init_box_zoom(ax)
 
         # Draw now rather than when idle, so it happens under the wait cursor

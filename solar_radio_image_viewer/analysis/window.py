@@ -30,7 +30,6 @@ from ..ui.messages import NOT_SAVED, SAVING, JobLine, clear_fault, copy_picture,
 from ..ui.plot_window import MovesOnTop, add_files, add_moves, zoom_buttons, zoom_keys
 from ..ui.saving import could_not_save
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
-from ..ui.tab_order import ReadingOrder
 from ..ui.widgets import ElidedLabel, keeps_its_room, segmented
 from ..ui.work_window import ViewWindow
 from .dynamic_spectrum import DynamicSpectrumPage
@@ -108,7 +107,7 @@ class _Foot(QFrame):
         self.setVisible(bool(text))
 
 
-class TimeSeriesWindow(ReadingOrder, ViewWindow):
+class TimeSeriesWindow(ViewWindow):
     """The one window of the main window ``viewer``."""
 
     def __init__(self, viewer):
@@ -149,9 +148,9 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
         self.head.subject.setMode(Qt.ElideRight)
         self.card = MeasuredCard(self, self.model, lambda: self.page.open_image(), lambda: self.page.draw_region())
         # Each with the name of what a page says of it
-        self.copy_button = self.add_step("Copy", self.copy)
-        self.save_button = self.add_step("Save numbers…", self.save_data)
-        self.figure_button = self.add_step("Save figure…", self.export_figure, main=True)
+        self.copy_button = self.add_step("Copy", self.copy, icon="copy")
+        self.save_button = self.add_step("Save numbers…", self.save_data, icon="table")
+        self.figure_button = self.add_step("Save figure…", self.export_figure, icon="save")
         self.taking = {self.copy_button: "copies", self.save_button: "saves", self.figure_button: "exports"}
 
     def _build_choice(self):

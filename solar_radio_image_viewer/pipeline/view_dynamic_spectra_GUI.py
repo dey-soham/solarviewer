@@ -61,18 +61,17 @@ from ..ui.icons import add_icon, set_icon
 from ..ui.messages import fault, toast
 from ..ui.open_image import copied_paths
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
-from ..ui.saving import told_path
-from ..ui.status_line import StatusLine
+from ..ui.saving import not_written
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager, themed
 from ..ui.styles import palette_for as get_palette
 from ..ui.widgets import segmented
 from ..ui.work_window import ViewWindow
-from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
+from ..utils.words import counted
 from .image_position import ImagePositionMixin
 from .spectra_colours import SpectraColoursMixin
 from .spectra_common import (
-    ShortSpinBox, _channel_medians, clock, counted, listed, rebin, set_usable, times_text, utc, value_text,
+    ShortSpinBox, _channel_medians, clock, listed, rebin, set_usable, times_text, utc, value_text,
 )
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
@@ -355,7 +354,6 @@ class MainWindow(
         self._rfi_job = None
         self._bin = (1, 1)  # samples averaged (time, frequency) for display
         self._shown_raw = None  # (data, time axis, freq axis) before averaging
-        self._saved_cleaning = None  # the Cleaning the file was last saved with
         self._scale_chosen = False  # by hand: a file opened keeps it then
         self._scale_open = False  # to be chosen for the file being shown
         self._createActions()
@@ -504,7 +502,7 @@ class MainWindow(
         return [
             Start("folder-open", "Open…", "A dynamic spectrum on this computer", lambda: self.openFile(), "Ctrl+O"),
             Start("server", "From a server…", "Only the part shown is fetched", self.openRemote, "Ctrl+Shift+O"),
-            Start("cloud-download", "Download radio spectra…", "From RSTN, e-CALLISTO, Wind and others",
+            Start("cloud-download", "Download dynamic spectra…", "From RSTN, e-CALLISTO, Wind and others",
                   self.downloadSpectra),
             Start("images", "Try an example", "A type III burst, made up", self.openExample),
         ]
@@ -523,8 +521,7 @@ class MainWindow(
         except Cancelled:
             return
         except OSError as e:
-            where = told_path(e.filename or example_folder())
-            fault(self, f"The example is made the first time, and {where} could not be written", why_failed(e, writing=True))
+            fault(self, f"The example is made the first time. {not_written(e.filename or example_folder(), e)}")
             return
         self.openFile(str(example.spectrum))
 
@@ -536,9 +533,9 @@ class MainWindow(
         self.openField.left.connect(lambda: self.canvas.graphics_widget.setFocus())
         self.head.add_lead(self.openField)
         self.head.layout().setStretchFactor(self.openField, 100)
-        self.saveBtn = self.add_step("Save cleaned FITS…", self.saveCleanedData)
+        self.saveBtn = self.add_step("Save cleaned FITS…", self.saveCleanedData, icon="spectrum")
         self.saveBtn.setToolTip("The spectrum as it is cleaned here, in a new file (Ctrl+S)")
-        self.exportBtn = self.add_step("Save figure…", self.exportFigure, main=True)
+        self.exportBtn = self.add_step("Save figure…", self.exportFigure, icon="save")
         self.exportBtn.setToolTip("The part in view, for a paper, a slide or the web (Ctrl+E)")
         self.moreBtn = QToolButton()
         self.moreBtn.setObjectName("IconOnlyNBGButton")
@@ -601,7 +598,7 @@ class MainWindow(
         self.navDurationSpin.valueChanged.connect(self.onNavDurationChanged)
         pagesLayout.addWidget(self.navDurationSpin)
         perPage = QLabel("per page")
-        perPage.setObjectName("Meta")
+        perPage.setObjectName("Caption")
         pagesLayout.addWidget(perPage)
         left.addWidget(self.pagesWidget)
 
@@ -617,7 +614,7 @@ class MainWindow(
             edit.setToolTip(f"{end} of the range in UTC, as 07:45:30 or 2024-02-28 07:45:30")
             edit.returnPressed.connect(self.onShowRange)
         dash = QLabel("–")
-        dash.setObjectName("Meta")
+        dash.setObjectName("Caption")
         dash.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
         self.rangeShowBtn = QPushButton("Show")
         self.rangeShowBtn.setToolTip("Show what is between these times")
@@ -707,8 +704,7 @@ class MainWindow(
     # --------------------------------------------------- what is said of it
     def _createStatusBar(self):
         """The part shown at the left; at the right end what is taken out of it."""
-        self.status_line = StatusLine()
-        self.setStatusBar(self.status_line)
+        self.add_status_line()
         self.cleanStatus = QLabel()
         self.cleanStatus.setObjectName("Caption")
         self.status_line.add(self.cleanStatus)
@@ -1075,7 +1071,7 @@ class MainWindow(
         )
         if self._scale_open:
             self._suit_scale()
-        self.canvas.draw_spectrum(fast=fast)
+        self.canvas.draw_spectrum()
         self._show_colours()
         if not fast:
             self.canvas.renew_profiles()
@@ -1152,11 +1148,6 @@ class MainWindow(
             set_value(value)
             widget.blockSignals(False)
         self._show_steps()
-
-    def _mark_cleaning_saved(self):
-        """The file was saved as it is cleaned now: taking that off again
-        loses nothing."""
-        self._saved_cleaning = self._cleaning()
 
     def _apply_edit(self, edit, undo=False):
         self._mask_version += 1  # (the whole-file median is computed again)

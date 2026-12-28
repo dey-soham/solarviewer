@@ -171,7 +171,7 @@ class HostKeyChanged(LoginRefused):
         super().__init__(
             f"The key of {hostname} is not the one it had when it was trusted. Somebody "
             "may be posing as the server: ask its administrators before you connect.\n\n"
-            "If the server was really set up anew, remove its old key with "
+            "If they confirm that it was set up again, remove its old key with "
             f"{'these commands' if len(commands) > 1 else 'this command'}, then connect again:\n"
             + "\n".join(commands)
         )
@@ -1037,7 +1037,7 @@ class SSHConnection:
         def fetch(partial, progress):
             self._waiting_on(self._shared_sftp()).get(remote_path, partial, callback=progress)
 
-        return self._download(remote_path, local_path, progress_callback, fetch)
+        return self._download(local_path, progress_callback, fetch)
 
     def download_directory(
         self,
@@ -1072,9 +1072,9 @@ class SSHConnection:
                 files = self._get_files_recursive_with_sizes(remote_path, phase=phase)
                 self._download_files(files, partial, progress)
 
-        return self._download(remote_path, local_path, progress_callback, fetch)
+        return self._download(local_path, progress_callback, fetch)
 
-    def _download(self, remote_path, local_path, progress_callback, fetch):
+    def _download(self, local_path, progress_callback, fetch):
         """One download at a time: ``fetch(path, progress)`` into a path
         beside ``local_path``, which it is moved to once whole. One that
         fails or is stopped leaves nothing, and what was there before."""

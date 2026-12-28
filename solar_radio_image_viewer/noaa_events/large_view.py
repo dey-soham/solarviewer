@@ -27,9 +27,8 @@ from ..ui.app_keys import show_keys_of
 from ..ui.download_parts import abandon
 from ..ui.messages import copy_picture, not_saved, toast
 from ..ui.saving import ask_save_path
-from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, set_hand_cursor
+from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS
 from ..ui.widgets import link_button
-from ..ui.tab_order import ReadingOrder
 from ..ui.work_window import ViewWindow
 from ..utils.whole_files import whole_file
 from .widgets import ImageZoomView, ZoomRow, image_problem, megabytes_text
@@ -41,7 +40,7 @@ NO_PICTURE = "The full image could not be found"
 UNREADABLE = "The image could not be read"
 
 
-class OwnWindow(ReadingOrder, ViewWindow):
+class OwnWindow(ViewWindow):
     """A window beside Solar activity, for ``thing`` of its day. ``closed`` is
     sent when it is, ``came_forward`` when it is the one in front again. Esc
     closes it: what it shows is one click away again. Before that it gives up what
@@ -120,7 +119,6 @@ class LargeView(OwnWindow):
         ):
             QShortcut(QKeySequence(keys), self, slot)
         picture.menuRequested.connect(self._show_menu)
-        set_hand_cursor(self)
         self.none_came("", again=False)
 
     def _make_bar(self, picture):

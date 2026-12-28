@@ -194,11 +194,6 @@ class SpectraColoursMixin:
         self.canvas.draw_spectrum()
         self._show_colours()
 
-    def onScaleModeChanged(self, mode):
-        """The stretch chosen by hand, which the files opened next keep: a mode
-        of the canvas."""
-        self.stretchCombo.setCurrentText(next(key for key, one in MODES.items() if one == mode))
-
     def chooseStretch(self, stretch):
         """One of MODES chosen from outside the panel."""
         self.stretchCombo.setCurrentText(stretch)

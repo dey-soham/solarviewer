@@ -24,8 +24,10 @@ from ..tools.roi_stats import go_by_name, pixel_count
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import REGIONS_NEEDED, SELECTION_NEEDED, say_image_needed
 from ..ui.messages import THE_IMAGE, fault, toast
+from ..ui.product_names import product_words
 from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
+from ..utils.words import counted
 from ..version import __version__
 from .exports import FileKind
 
@@ -74,7 +76,7 @@ def spec_of(region):
 
 def _image_words(pane):
     """What the numbers of a region are of: "sun.fits, Stokes I"."""
-    return f"{pane.shown_title()}, Stokes {pane.stokes_combo.currentText()}"
+    return f"{pane.shown_title()}, {product_words(pane.stokes_combo.currentText())}"
 
 
 def regions_sheet(pane):
@@ -131,13 +133,9 @@ def regions_sheet(pane):
     return Sheet(tuple(filter(None, head)), (*texts, *(one for one, _unit in columns)))
 
 
-def regions(count):
-    return f"{count:,} region{'s' * (count != 1)}"
-
-
 def _left_out_words(left_out):
     """"2 points, 1 polygon": the most of them first."""
-    return ", ".join(f"{count:,} {one if count == 1 else several}" for (one, several), count in left_out.most_common())
+    return ", ".join(counted(count, *kind) for kind, count in left_out.most_common())
 
 
 class RegionCommandsMixin:
@@ -251,10 +249,10 @@ class RegionCommandsMixin:
             what = "It is" if len(specs) == 1 else "They are"
             left_out = len(pane.regions) - len(specs) if suffix == "regions" else 0
             self._saved(
-                "Region" if len(specs) == 1 else regions(len(specs)),
+                "Region" if len(specs) == 1 else counted(len(specs), "region"),
                 path,
                 f"{what} in {'pixels of the image' if frame == 'pixels' else FRAMES[frame]}."
-                + (f" Left out: {regions(left_out)} not on this image." if left_out else ""),
+                + (f" Left out: {counted(left_out, 'region')} not on this image." if left_out else ""),
             )
             return program, frame
         return None
@@ -301,7 +299,7 @@ class RegionCommandsMixin:
             if found.left_out else ""
         )
         if count:
-            pane.say_undoable(f"{regions(count)} from {name}", left_out)
+            pane.say_undoable(f"{counted(count, 'region')} from {name}", left_out)
         elif left_out:
             toast(self, f"No region from {name}", left_out, tone="warning")
         return bool(count)
@@ -335,7 +333,7 @@ class RegionCommandsMixin:
         from ..analysis.output import as_text
 
         QApplication.clipboard().setText(as_text(regions_sheet(pane)))
-        toast(self, f"Table of {regions(len(pane.regions))} copied")
+        toast(self, f"Table of {counted(len(pane.regions), 'region')} copied")
 
     def _save_table(self, pane, path, again):
         """Where all the regions of ``pane`` are and their numbers, as the CSV

@@ -35,6 +35,7 @@ from ..processing.ranges import compute_range
 from ..processing.series_pool import WORKERS
 from ..processing.small_pictures import View, small_picture
 from ..ui.busy import is_busy
+from ..ui.controls import show_state
 from ..ui.styles import SPACE_S
 from ..ui.widgets import link_button
 from ..utils.saved_settings import saved
@@ -542,7 +543,7 @@ class ImageRangeMixin:
         """The switch is as the user left it, and does what it says from here on."""
         self.one_range = OneRange(self)
         self.one_range.changed.connect(self._say_one_range)
-        _set_quietly(self.keep_range_switch, saved(*SAME_RANGE))
+        show_state(self.keep_range_switch, saved(*SAME_RANGE))
         self.keep_range_switch.toggled.connect(self._same_range_turned)
         self.keep_range_switch.clicked.connect(self._on_range_switched)
 
@@ -563,7 +564,7 @@ class ImageRangeMixin:
             page.sync.on["range"] = on
             panes = [pane for pane in page.panes if pane is self or pane.linked]
             for pane in panes:
-                _set_quietly(pane.keep_range_switch, on)
+                show_state(pane.keep_range_switch, on)
             page.refresh_sync()
         for pane in panes:
             pane.one_range.follow()
@@ -574,7 +575,7 @@ class ImageRangeMixin:
         """The switch is as that of the panes this one shares a page with."""
         page = self.page
         if any(pane is not self and pane.linked for pane in page.panes):
-            _set_quietly(self.keep_range_switch, page.sync.on["range"])
+            show_state(self.keep_range_switch, page.sync.on["range"])
         else:
             page.sync.on["range"] = self.range_locked
 
@@ -597,10 +598,3 @@ class ImageRangeMixin:
 
 def _keep_setting(on):
     QSettings("SolarViewer", "SolarViewer").setValue(SAME_RANGE[0], bool(on))
-
-
-def _set_quietly(switch, on):
-    switch.blockSignals(True)
-    switch.setChecked(on)
-    switch.blockSignals(False)
-    switch.update()

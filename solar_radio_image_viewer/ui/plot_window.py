@@ -32,7 +32,7 @@ from PyQt5.QtWidgets import QMenu, QShortcut, QToolButton, QWidget
 from .icons import set_icon
 from .messages import copy_picture
 from .plot_moves import KEY_PAN_FRACTION, place_of
-from .status_line import StatusLine, UnderPointer
+from .status_line import UnderPointer
 from .widgets import segmented
 from .work_window import ViewWindow
 
@@ -139,8 +139,7 @@ class PlotWindow(ViewWindow):
 
     def __init__(self, title, remembers, parent=None, size=(1200, 640)):
         super().__init__(title, remembers, parent, size)
-        self.status_line = StatusLine()
-        self.setStatusBar(self.status_line)
+        self.add_status_line()
         self.pointed = UnderPointer(self.status_line, HOW_TO_MOVE)
         self.canvas = self.moves = None
 
@@ -151,8 +150,8 @@ class PlotWindow(ViewWindow):
         track = self.add_step(zoom_buttons(moves))
         self.head.spare(*track.findChildren(QToolButton)[1:3])  # (out and in: the wheel does that, and the keys)
         if self.numbers_tip:
-            self.add_step("Save numbers…", self.save_numbers).setToolTip(self.numbers_tip)
-        save = self.add_step("Save figure…", self.save_figure, main=True)
+            self.add_step("Save numbers…", self.save_numbers, icon="table").setToolTip(self.numbers_tip)
+        save = self.add_step("Save figure…", self.save_figure, icon="save")
         save.setToolTip(f"Save figure (Ctrl+S): {self.figure_tip}")
         self.set_view(canvas if view is None else view)
         canvas.setFocus()  # (it takes the arrow keys)

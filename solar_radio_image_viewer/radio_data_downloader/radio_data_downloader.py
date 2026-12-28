@@ -213,8 +213,6 @@ RSTN_SITES = {
 
 SITE_NAMES = {site["id"]: name for name, site in RSTN_SITES.items()}
 
-RSTN_FREQ_RANGE = (25.0, 180.0)  # MHz
-RSTN_CADENCE_S = 3.0
 RSTN_FILE_MB = 12.0  # a day's file, unpacked
 
 # Known bad frequency channels (as indices into the sorted 802 channels)

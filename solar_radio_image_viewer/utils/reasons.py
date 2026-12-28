@@ -56,6 +56,11 @@ _BY_NUMBER = {
     errno.ENETUNREACH: OFFLINE,
     errno.ENETDOWN: OFFLINE,
 }
+# What stands where a file, or its folder, was to be made
+_NAME_TAKEN = {
+    errno.ENOTDIR: "there is a file with the name of its folder",
+    errno.EISDIR: "there is a folder with this name",
+}
 # What libraries make of the same faults, which leave out the number
 _IN_WORDS = (
     ("No space left on device|Not enough space on disk|Disk quota exceeded", FULL),
@@ -166,8 +171,8 @@ def why_failed(error, writing=None):
         return NO_WRITING if writing else NO_READING
     if number == errno.ENOENT and (writing or isinstance(path, str) and not os.path.isdir(os.path.dirname(path) or ".")):
         return NO_FOLDER
-    if number == errno.ENOTDIR and writing:
-        return "a file is in its way"
+    if writing and number in _NAME_TAKEN:
+        return _NAME_TAKEN[number]
     if number in _BY_NUMBER:
         return _BY_NUMBER[number]
     if isinstance(error, MemoryError):

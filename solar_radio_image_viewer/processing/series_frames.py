@@ -535,16 +535,6 @@ class Series:
                 found.append(near)
         return found
 
-    def step_time(self, index, n):
-        """The image ``n`` further on in time than ``index`` at its frequency
-        (back for a negative ``n``), or None past either end."""
-        return _step(self._at[self._group[index]], index, n)
-
-    def step_frequency(self, index, n):
-        """The image ``n`` frequencies above ``index`` at its time (below for
-        a negative ``n``), or None past either end of its :meth:`spectrum`."""
-        return _step(self.spectrum(index), index, n)
-
     def cadence(self, frequency=None):
         """The median seconds between the images at ``frequency``, or for
         None between those at one frequency, whichever; None if no two of them
@@ -589,11 +579,6 @@ class Series:
 
 def _median(values):
     return float(np.median(values)) if values else None
-
-
-def _step(indices, index, n):
-    at = indices.index(index) + n
-    return indices[at] if 0 <= at < len(indices) else None
 
 
 def _by_frequency(frames):

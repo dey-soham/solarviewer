@@ -15,7 +15,6 @@ import glob
 import logging
 import os
 import posixpath
-import re
 import threading
 import time
 from collections import deque, namedtuple
@@ -38,6 +37,7 @@ from ...processing.workers import process_pool_executor
 from ...ui.background import Cancelled
 from ...ui.product_names import product_words
 from ...ui.saving import told_path
+from ...utils.typed_times import TYPE_A_TIME, typed_time
 from ..creator import (
     file_times,
     frame_plan,
@@ -156,54 +156,28 @@ def _planes_of_casa(paths):
     return [plane_to_show(path, 0)[0] for path in paths]
 
 
-_TIME = re.compile(
-    r"(?:(\d{4})[-/]?(\d\d)[-/]?(\d\d))?"
-    r"(?:(?:^|T|\s+)(\d\d?):(\d\d)(?::(\d\d)(?:\.(\d{1,6})\d*)?)?)?"
-    r"\s*(Z|UTC?|[+-]\d\d:?\d\d)?",
-    re.IGNORECASE,
-)
-
-
 def parse_time(text, day=None, last=False):
-    """The time ``text`` says, in UTC (None for no text): a date, a date and a
-    time, or a time alone, of the date of ``day`` (a datetime). With ``last``,
-    the end of what it names, that day, minute, second or tenth, so that a To
-    copied from the table of the images keeps the one it was copied from. Raises
-    ValueError."""
-    text = text.strip()
-    if not text:
+    """The time ``text`` says, in UTC (None for no text), one alone of the date of
+    ``day`` (a datetime). With ``last``, the end of what it names, that day, minute,
+    second or tenth, so that a To copied from the table of the images keeps the one
+    it was copied from. Raises ValueError, with what to type instead."""
+    if not text.strip():
         return None
-    match = _TIME.fullmatch(text)
-    year, month, date, hour, minute, second, fraction, zone = match.groups() if match else [None] * 8
-    if not (year or (hour and day)):
-        raise ValueError("no time")
-    if not year:
-        year, month, date = day.year, day.month, day.day
-    when = datetime(
-        int(year), int(month), int(date), int(hour or 0), int(minute or 0), int(second or 0),
-        int((fraction or "0").ljust(6, "0")),
-    )
-    if zone and zone[0] in "+-":
-        ahead = timedelta(hours=int(zone[1:3]), minutes=int(zone[-2:]))
-        when += -ahead if zone[0] == "+" else ahead
-    if last:
-        named = (
-            timedelta(microseconds=10 ** (6 - len(fraction))) if fraction
-            else timedelta(seconds=1) if second
-            else timedelta(minutes=1) if hour
-            else timedelta(days=1)
-        )
-        when += named - timedelta(microseconds=1)
-    return when
+    typed = typed_time(text)
+    when = typed and typed.on(day)
+    if when is None:
+        raise ValueError(TYPE_A_TIME)
+    return when + typed.named - timedelta(microseconds=1) if last else when
 
 
 def is_time(text):
     """Whether ``text`` says a time (parse_time, of some day), or nothing."""
-    try:
-        parse_time(text, datetime.min.replace(year=2000))
-    except (ValueError, OverflowError):
-        return False
-    return True
+    return not text.strip() or typed_time(text) is not None
+
+
+def _without_day(text):
+    typed = typed_time(text)
+    return typed is not None and typed.day is None
 
 
 def _same_place(files, other):
@@ -700,18 +674,16 @@ class FramePlanner(QObject):
         """(from, to) as they were typed, for frames following the files
         ``driver``. Raises ValueError with what to type instead."""
         spec, day = job.spec, None
-        if any(":" in text and not re.match(r"\s*\d{4}", text) for text in (spec.start, spec.end)):
+        if any(map(_without_day, (spec.start, spec.end))):
             day = min((when for when in self._times_of(job, driver) if when), default=None)
         bounds = []
         for text, name, last in ((spec.start, "From", False), (spec.end, "To", True)):
             try:
                 bounds.append(parse_time(text, day, last))
             except (ValueError, OverflowError):
-                raise ValueError(
-                    f"{name}: type a time as 2023-03-10 13:25:00, or 13:25:00 for the day of the first image"
-                ) from None
+                raise ValueError(f"{name}: {TYPE_A_TIME[:1].lower()}{TYPE_A_TIME[1:]}") from None
         start, end = bounds
-        if start and end and end < start and not re.match(r"\s*\d{4}", spec.end):
+        if start and end and end < start and _without_day(spec.end):
             end += timedelta(days=1)  # (past midnight)
         return start, end
 

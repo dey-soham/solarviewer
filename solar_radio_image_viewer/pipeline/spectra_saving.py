@@ -72,7 +72,7 @@ class SpectraSavingMixin:
     ``_freq_axis``, ``_full_freq_axis``, ``_full_time_axis``,
     ``_global_masked_freq_indices``, ``_header_of``, ``_image``,
     ``_image_index``, ``_image_label``, ``_image_name``,
-    ``_is_bandpass_enabled``, ``_keeps``, ``_mark_cleaning_saved``, ``_masked``,
+    ``_is_bandpass_enabled``, ``_keeps``, ``_masked``,
     ``_masks``, ``_nav_mode``, ``_noise_image``, ``_noise_rows``,
     ``_only_preview``, ``_original_data``, ``_page_origin``, ``_range``,
     ``_remote``, ``_rfi_enabled``, ``_rfi_options``, ``_rfi_page_flags``,
@@ -195,7 +195,6 @@ class SpectraSavingMixin:
         except Exception as e:
             self._say_not_saved(e, fileName, self.saveCleanedData)
             return
-        self._mark_cleaning_saved()
         toast(self, "Cleaned spectrum saved", path=fileName)
 
     def _say_not_saved(self, error, path, again, server=""):

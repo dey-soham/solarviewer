@@ -32,9 +32,9 @@ from ..ui.free_dialogs import free_modal_dialogs
 from ..ui.geometry import bring_forward
 from ..ui.messages import toast
 from ..ui.saving import remember_folder, told_path
-from ..ui.styles import set_hand_cursor
 from ..ui.work_window import WorkWindow
 from ..utils.reasons import because, clause, ended
+from ..utils.words import counted
 from .creator import NOT_SHOWN
 from .lightcurve import lightcurve_csv_path, line_plot_options
 from .output import (
@@ -56,7 +56,6 @@ from .ui.helpers import (
     OUTPUT_FORMATS,
     SIZE_PRESETS,
     _format_duration,
-    counted,
     is_image,
     viewer_image,
     viewer_tab,
@@ -204,7 +203,6 @@ class VideoCreationDialog(
         self._coordinate_cache = tempfile.mkdtemp(prefix=f"solarviewer-video-p{os.getpid()}-")
 
         self.setup_ui()
-        set_hand_cursor(self)
         self._defaults = self._settings_state()
         self._start_with_view()
         self._go_on()

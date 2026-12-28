@@ -137,11 +137,6 @@ def _format_duration(seconds):
     return f"{minutes // 60} h {minutes % 60} min"
 
 
-def counted(number, what):
-    """"1 image", "59 images"."""
-    return f"{number:,} {what}{'' if number == 1 else 's'}"
-
-
 # --- images
 
 def is_image(path):

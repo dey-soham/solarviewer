@@ -28,7 +28,7 @@ from ...ui.saving import ask_save_path
 from ...utils.reasons import why_failed
 from ...utils.whole_files import whole_file
 from ..lightcurve import default_line_plot
-from .colours import PER_FRAME, RANGE_MODES
+from .colours import FIXED, PER_FRAME, RANGE_MODES
 from .file import NAME_OF_1_4
 from .helpers import KEPT_AS, index_of_kept, kept_text
 from .overlays import CHANGED, OWN_LOOK
@@ -54,6 +54,7 @@ _ANY_IMAGES = (
 )
 
 
+_SIZE = "width_spinbox", "height_spinbox"
 _SINCE_2_0 = "range_rule", "text_scale", "fitted", "named_by_hand", "edge_on_composites"  # what settings of 1.4 do not have
 _CONTOURS = "contour_layers", "contour_options"
 _REGION = "region_enabled", "x_min_spinbox", "x_max_spinbox", "y_min_spinbox", "y_max_spinbox"
@@ -85,6 +86,19 @@ def _plain(value):
 
 def _as_text(state):
     return json.dumps(state, sort_keys=True, default=_plain)
+
+
+def _as_chosen(state):
+    """The ``state`` as text, less what the window fills in by itself: the range of the
+    frame that is seen, the region while it is off, and the name proposed for the video."""
+    widgets, follows = state["widgets"], []
+    if widgets["range_mode_combo"] != RANGE_MODES[FIXED]:
+        follows += ["vmin_spinbox", "vmax_spinbox"]
+    if not widgets["region_enabled"]:
+        follows += _REGION
+    if not state["named_by_hand"]:
+        follows += ["output_file_edit"]
+    return _as_text({**state, "widgets": {name: value for name, value in widgets.items() if name not in follows}})
 
 
 def _opened(state, of_1_4=False):
@@ -342,18 +356,24 @@ class PresetsMixin:
                 widget.setValue(value)
             else:
                 widget.setText(value)
+        self._unit = self.unit_combo.currentData()
 
     # ---------- From one opening to the next ----------
 
     def _keep_settings(self):
         """Keep the settings for the next opening of the window, unless they
-        are as it opened: what is kept may be of another view."""
+        are as it opened: what is kept may be of another view. The size is, if it is not
+        the one that a new window has: 1.4, which has another, takes it for one that
+        somebody chose."""
         self._take_typed()
         try:
-            settings = _as_text(self._settings_state())
-            if settings == self._went_on_with:
+            state = self._settings_state()
+            if _as_chosen(state) == self._went_on_with:
                 return
-            text = f'{{"opened": {_as_text(self._opened_with)}, "settings": {settings}}}'
+            at_first = self._defaults["widgets"]
+            state["widgets"] = {
+                name: value for name, value in state["widgets"].items() if name not in _SIZE or value != at_first[name]}
+            text = f'{{"opened": {_as_text(self._opened_with)}, "settings": {_as_text(state)}}}'
         except (TypeError, ValueError) as e:
             logger.warning(f"The video settings are not kept: {e}")
             return
@@ -370,7 +390,7 @@ class PresetsMixin:
                 self._take_kept_settings(kept["opened"], kept["settings"])
         except Exception as e:
             logger.warning(f"The video settings of last time could not all be used: {e}")
-        self._went_on_with = _as_text(self._settings_state())
+        self._went_on_with = _as_chosen(self._settings_state())
 
     def _connect_for(self, state):
         """Connect to the server that the images of the settings ``state`` are on,
@@ -381,11 +401,14 @@ class PresetsMixin:
         return connected
 
     def _take_kept_settings(self, opened, settings):
+        of_1_4 = "range_rule" not in settings
+        if not of_1_4:
+            settings["widgets"] = {**self._defaults["widgets"], **settings["widgets"]}
         here, was, left = (one["widgets"] for one in (self._opened_with, opened, settings))
         if left.get("cores_spinbox") == was.get("cores_spinbox"):  # (as the preferences said then)
             left["cores_spinbox"] = here["cores_spinbox"]
         was["cores_spinbox"] = here["cores_spinbox"]
-        server, of_1_4 = settings["images_on"], "range_rule" not in settings
+        server = settings["images_on"]
         same = _opened(opened, of_1_4) == _opened(self._opened_with, of_1_4)
         if not same or (server and not self._connected_to(server)):
             # (those that were left as they were are as this window has them)

@@ -6,6 +6,7 @@ what was saved last; before anything was, in that of the data. Preferences can
 name one folder for it all.
 """
 
+import errno
 import os
 import re
 import shutil
@@ -122,26 +123,35 @@ def save_image(image, path, kind):
 def why_not_written(error, path):
     """Why ``path`` could not be written, in plain words that end a sentence:
     "the disk is full". A program that writes for this one, as an encoder,
-    says only that it has ended: so the disk is looked at as well. Not on the
-    window's thread: a disk of the network can take its time."""
+    says only that it has ended: so the disk is looked at as well (one of the
+    network that does not answer is not waited for)."""
+    path = str(path)
+    return ask_disk(lambda path: _by_the_disk(error, path), [path]).get(path) or why_failed(error, writing=True)
+
+
+def _by_the_disk(error, path):
     folder = os.path.dirname(os.path.abspath(path))
-    if not os.path.isdir(folder):
-        return NO_FOLDER
     number = getattr(error, "errno", None)
-    if number in NO_ROOM or shutil.disk_usage(folder).free < LEAST_FREE:
+    there = os.path.isdir(folder)  # (if not, it may be that one that could not be made)
+    if number in NO_ROOM or there and shutil.disk_usage(folder).free < LEAST_FREE:
         return FULL
-    if number in NOT_ALLOWED or not os.access(folder, os.W_OK):
+    if number in NOT_ALLOWED or there and not os.access(folder, os.W_OK):
         return NO_WRITING
+    if not there and number != errno.ENOTDIR:
+        return NO_FOLDER
     return why_failed(error, writing=True)
 
 
 def could_not_save(path, error):
     """(what is said of a ``path`` that could not be written, why): "sun.png could not
-    be saved", "the disk is full". With it goes a link to ELSEWHERE. (On the window's
-    thread: a disk that does not answer is not waited for.)"""
+    be saved", "the disk is full". With it goes a link to ELSEWHERE."""
     path = path.rstrip("/")
-    why = ask_disk(lambda path: why_not_written(error, path), [path]).get(path) or why_failed(error, writing=True)
-    return f"{os.path.basename(path)} could not be saved", why
+    return f"{os.path.basename(path)} could not be saved", why_not_written(error, path)
+
+
+def not_written(path, error):
+    """That the file ``path`` could not be written, and why, in a sentence."""
+    return f"{told_path(path)} could not be written: {why_not_written(error, path)}."
 
 
 def told_path(path):

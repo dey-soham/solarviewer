@@ -27,7 +27,7 @@ from ..ui.busy import busy
 from ..ui.controls import Glide
 from ..ui.messages import not_opened
 from ..ui.rail import TOOL, ZOOM, Rail, SmallTool, rail_tool
-from ..ui.styles import SPACE_M, set_hand_cursor
+from ..ui.styles import SPACE_M
 from ..ui.widgets import quiet_button, rule
 from .spectra_common import clock, set_tip, utc
 
@@ -131,7 +131,6 @@ class SpectrumCard(Floating):
         self._fit()
         self.place()
         if taken:
-            set_hand_cursor(self)
             self.show()
             self._rise.go(0.0, 1.0)
         self.raise_()

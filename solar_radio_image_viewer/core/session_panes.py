@@ -37,6 +37,7 @@ from ..processing.sun_artists import ARC, MEGAMETRES, RADII
 from ..tools.annotation_model import LISTS
 from ..tools.converted_view import CONVERTING, Kept
 from ..tools.roi_stats import Region
+from ..ui.controls import show_state
 from ..ui.looks import DIFFERENCE_COLORMAPS
 from ..utils.reasons import GONE
 from .compare import draw_overlay, overlay_box, overlay_is_drawn, overlay_style
@@ -125,12 +126,6 @@ def _with_its_difference(pane):
     """What an image of a server is less is known once its folder is listed."""
     if not sip.isdeleted(pane) and pane.difference is not None and pane.compared is None:
         pane.set_difference(pane.difference)
-
-
-def _set_quietly(box, on):
-    box.blockSignals(True)
-    box.setChecked(bool(on))
-    box.blockSignals(False)
 
 
 # ----------------------------------------------- the image, and how it is read
@@ -316,8 +311,8 @@ def _restore_display(pane, saved, _files):
     pane.set_radial_filter(saved["radial_filter"], redraw=False)
     # (set_background_subtraction asks for the image's header, not read yet)
     pane._subtract_background = bool(saved["less_background"])
-    _set_quietly(pane.background_checkbox, saved["less_background"])
-    _set_quietly(pane.keep_range_switch, bool(saved["keep_for_next"]))
+    show_state(pane.background_checkbox, saved["less_background"])
+    show_state(pane.keep_range_switch, saved["keep_for_next"])
     pane._was_preset_image = bool(saved["by_preset"])
 
 
@@ -433,7 +428,7 @@ def _restore_contours(pane, saved, files):
         layers.append(new_contour_layer(index, **settings))
     pane.contour_layers = layers
     pane.contour_options.update(saved["options"])
-    _set_quietly(pane.show_contours_checkbox, saved["on"])
+    show_state(pane.show_contours_checkbox, saved["on"])
     pane.refresh_overlay_rows()
 
 

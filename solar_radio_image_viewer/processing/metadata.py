@@ -189,7 +189,7 @@ def _sky(axes):
 def _observation(header):
     exposure = exposure_time(header)
     return {
-        "Date/Time": _date_text(header),
+        "Time": _date_text(header),
         "Exposure": f"{exposure:g} s" if exposure else None,
         "Telescope": header.get("TELESCOP"),
         "Instrument": header.get("INSTRUME"),
