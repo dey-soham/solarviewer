@@ -227,6 +227,8 @@ class _FittingBar(QFrame):
         self.layout().setSpacing(SPACE_M if tight else SPACE_L)
         self.setProperty("tight", "true" if tight else "false")
         for button in self.findChildren(QPushButton):
+            if button.text() and not button.icon().isNull():  # (an icon with its distance from the words: set_icon)
+                button.setIconSize(QSize(16 if tight else 20, 16))
             button.style().unpolish(button)
             button.style().polish(button)
             # (it keeps the size it worked out until told its style changed)

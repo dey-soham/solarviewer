@@ -1113,7 +1113,10 @@ def _choices(p):
     }}
     /* (a bar too narrow for all that is in it: pipeline/view_dynamic_spectra_GUI.py) */
     QFrame#CanvasBar[tight="true"] QWidget#Segmented QPushButton {{
-        padding: 0px 6px;
+        padding: 0px 5px;
+    }}
+    QFrame#CanvasBar[tight="true"] > QPushButton {{
+        padding: 0px {SPACE_S}px;
     }}
     QWidget#Segmented QLabel {{
         color: {p['text_3']};
