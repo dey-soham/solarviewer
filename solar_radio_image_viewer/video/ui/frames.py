@@ -322,11 +322,12 @@ class FramesMixin:
 
     # ---------- The table ----------
 
-    def _name_ends(self, times=()):
+    def _name_ends(self, times=(), used=()):
         """From and To say, while empty, which images they stand for: at which
-        of the ``times`` (None for one that is not known), also to show how a
-        time is written: without the date where that is one for all."""
-        known, tenths, one_day = [when for when in times if when is not None], has_tenths(times), of_one_day(times)
+        of the ``times`` (None for one that is not known), or of those ``used``,
+        also to show how a time is written: without the date where that is one
+        for all."""
+        known, tenths, one_day = [when for when in used or times if when is not None], has_tenths(times), of_one_day(times)
         ends = [time_text(at(known), tenths) for at in (min, max)] if known else ["first", "last"]
         self.times_fields.set_long(bool(known) and not one_day)
         for edit, text in zip((self.frame_start_edit, self.frame_end_edit), ends):
@@ -354,7 +355,6 @@ class FramesMixin:
             with busy(f"Listing {len(rows):,} images…", self) if len(rows) > 1000 else nullcontext():
                 self._fill_frames_table(plan, rows)
             self._shown_frame_rows = shown
-            self._name_ends(plan["times"])
         self._show_which_are_in(apart)
 
     @contextmanager
@@ -442,6 +442,8 @@ class FramesMixin:
             for column, delegate in self._name_delegates.items():
                 delegate.tell_apart(table.item(row, column).text() for row in range(table.rowCount()))
         self._rows_in = [row for row in used if row not in apart]
+        times = [when for _driver, _image, when in self._shown_frame_rows[0]]
+        self._name_ends(times, [times[row] for row in used])
         out = len(ticks) - len(used)
         text = f"{len(self._rows_in):,} of {counted(len(ticks), 'image')} in the video"
         what = Counter(apart[row] for row in used if row in apart)
