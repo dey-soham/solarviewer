@@ -4,15 +4,17 @@ distributions that can be compared with them, and both as a table and as a
 figure. (Painted in the window: histogram_plot.py.)
 """
 
+import math
 from functools import cached_property
 from typing import NamedTuple
 
 import numpy as np
 
 from ..dialogs.form import readable_number
-from ..ui.styles import LIGHT_PALETTE
+from ..ui.styles import palette_for
 
 BINS, FEWEST, MOST = 50, 10, 500  # bars, as it opens and at least and at most
+AT_ONCE = 300_000  # so many values are counted between two moves of the mouse
 # The most points the Poisson curve is worked out at
 POISSON_POINTS = 2000
 FLOOR = 0.5  # pixels at the foot of a logarithmic scale: a curve goes on to nothing, a bar has a pixel
@@ -65,6 +67,11 @@ class Histogram:
         self.mean, self.std = np.mean(values), np.std(values)
         self.low, self.high = float(np.min(values)), float(np.max(values))
 
+    @property
+    def whole(self):
+        """From where to where the bars of all the values go (as numpy has them round a single value)."""
+        return (self.low, self.high) if self.high > self.low else (self.low - 0.5, self.high + 0.5)
+
     @cached_property
     def median(self):
         return np.median(self.values)
@@ -81,6 +88,14 @@ class Histogram:
         if span is None:
             return Bars(counts, edges, 0, 0)
         return Bars(counts, edges, *(int(np.count_nonzero(out)) for out in (self.values < span[0], self.values > span[1])))
+
+    def bars_over(self, bars, span):
+        """Those that go on as ``bars`` do, all over a ``span`` that these need not reach, and
+        a little beyond. They are as wide or, where that would be too many, wider."""
+        first, width = float(bars.edges[0]), float(bars.edges[1] - bars.edges[0])
+        width *= max(1, math.ceil((span[1] - span[0]) / (MOST * width)))
+        before, after = math.floor((span[0] - first) / width), math.ceil((span[1] - first) / width)
+        return self.bars(max(after - before, 1), (first + before * width, first + max(after, before + 1) * width))
 
     def _in_unit(self, text):
         return f"{text} {self.unit}" if self.unit else text
@@ -141,6 +156,12 @@ class Histogram:
             ("Mean ± σ", ":", [self.mean - self.std, self.mean + self.std]),
         ]
 
+    def marks_over(self, bars):
+        """Those of them that the ``bars`` reach over."""
+        low, high = bars.edges[0], bars.edges[-1]
+        seen = [(name, style, [at for at in values if low <= at <= high]) for name, style, values in self.marks()]
+        return [mark for mark in seen if mark[2]]
+
     # ------------------------------------------------------------ taken along
     def columns(self, bars):
         """The table: [(its name in a file, its title for a spreadsheet, the numbers)]."""
@@ -150,37 +171,30 @@ class Histogram:
             for name, edges in (("From", bars.edges[:-1]), ("To", bars.edges[1:]))
         ] + [("Pixels", "Pixels", bars.counts)]
 
-    def figure(self, bars, logarithmic=False, marked=False, curves=()):
-        """The plot on white, with a title and what its lines are: a Matplotlib
-        Figure of 8 by 5 inches."""
-        from matplotlib.figure import Figure
-
-        from ..core.pane_figure import look
-
-        ink = dict(color=LIGHT_PALETTE["text_2"], linewidth=1.5)
-        with look(False):
-            # (constrained: the labels stay in the figure)
-            figure = Figure(figsize=(8, 5), layout="constrained")
-            ax = figure.add_subplot(111)
-            ax.bar(
-                bars.edges[:-1], bars.counts, np.diff(bars.edges), align="edge", color=LIGHT_PALETTE["curve"], alpha=0.75,
-                edgecolor=LIGHT_PALETTE["canvas"], linewidth=0.5 if len(bars.counts) <= APART else 0,
-            )
-            for name, style, values in self.marks() if marked else ():
-                for number, value in enumerate(values):
-                    ax.axvline(value, linestyle=style, label=None if number else name, **ink)
-            for curve in curves:
-                if curve.x is not None:
-                    colour = LIGHT_PALETTE["curve_colors"][COLOURS[curve.name]]
-                    ax.plot(curve.x, curve.y, color=colour, linewidth=2, label=curve.name)
-            if logarithmic:
-                ax.set_yscale("log")
-                ax.set_ylim(bottom=FLOOR)
-            ax.set_xlim(bars.edges[0], bars.edges[-1])
+    def draw(self, figure, bars, logarithmic=False, marked=False, curves=(), dark=False, title=True, grid=True, legend=True):
+        """The plot on the empty ``figure``, in the look (processing.figure_colours.look) that is
+        set, with a title and what its lines are."""
+        palette, ax = palette_for("dark" if dark else "light"), figure.add_subplot(111)
+        ink = dict(color=palette["text_2"], linewidth=1.5)
+        ax.bar(
+            bars.edges[:-1], bars.counts, np.diff(bars.edges), align="edge", color=palette["curve"], alpha=0.75,
+            edgecolor=ax.get_facecolor(), linewidth=0.5 if len(bars.counts) <= APART else 0,
+        )
+        for name, style, values in self.marks_over(bars) if marked else ():
+            for number, value in enumerate(values):
+                ax.axvline(value, linestyle=style, label=None if number else name, **ink)
+        for curve in curves:
+            if curve.x is not None:
+                ax.plot(curve.x, curve.y, color=palette["curve_colors"][COLOURS[curve.name]], linewidth=2, label=curve.name)
+        if logarithmic:
+            ax.set_yscale("log")
+            ax.set_ylim(bottom=FLOOR)
+        ax.set_xlim(bars.edges[0], bars.edges[-1])
+        if title:
             ax.set_title(self.short_title, wrap=True)
-            ax.set_xlabel(self.name())
-            ax.set_ylabel("Pixels")
+        ax.set_xlabel(self.name())
+        ax.set_ylabel("Pixels")
+        if grid:
             ax.grid(True, alpha=0.3)
-            if ax.get_legend_handles_labels()[0]:  # (above the axes, where it covers no bars)
-                figure.legend(loc="outside upper center", ncols=5, frameon=False)
-        return figure
+        if legend and ax.get_legend_handles_labels()[0]:  # (above the axes, where it covers no bars)
+            figure.legend(loc="outside upper center", ncols=5, frameon=False)

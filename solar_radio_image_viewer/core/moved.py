@@ -441,5 +441,18 @@ IN_1_3 = tuple(Moved(key, name, place, {one.key: one.now for one in MOVED}[key])
     ("Solar phase center shift…", "Tools", "phase-shift"),
 ))
 
+# What else they were known by, to look for them with: what was in their menus and lists
+# ("131 Å", of AIA), and other words of 1.3 in their tips
+KNOWN_BY = {
+    "preset-aia": "94 Å 131 Å 171 Å 193 Å 211 Å 304 Å 335 Å 1600 Å 1700 Å 4500 Å",
+    "preset-eit": "171 Å 195 Å 284 Å 304 Å",
+    "preset-iris": "1330 Å 1400 Å 2796 Å 2832 Å",
+    "preset-suvi": "94 Å 131 Å 171 Å 195 Å 284 Å 304 Å",
+    "annotate-circles": "1 R☉ 1.5 R☉ 2 R☉ 2.5 R☉ 3 R☉ 5 R☉ 10 R☉",
+    "stokes-more": "derived L Lfrac Vfrac Q/I U/I U/V PANG",
+    "zoom-1deg": "1°×1°",
+    **dict.fromkeys(("previous-file", "next-file"), "directory"),
+}
+
 # All that anything was called, the names of 1.3 after those of 1.4 for the same
 BEFORE = tuple(one for then in MOVED for one in (then, *(older for older in IN_1_3 if older.key == then.key)))

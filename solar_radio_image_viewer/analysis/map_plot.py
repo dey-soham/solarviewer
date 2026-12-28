@@ -213,11 +213,11 @@ class MapPlot(SeriesPlot):
             self._name_colours()
 
     # -------------------------------------------------------- what it shows
-    def show_map(self, map_, levels, colours, whole, view=None, by_logarithm=False):
+    def show_map(self, map_, levels, colours, whole, view, by_logarithm=False):
         """Draw ``map_``, one of time_map (None: there is none), with
         ``colours`` from ``levels[0]`` to ``levels[1]``, over the time ``view``."""
         self.map, self.levels, self.colours, self.by_logarithm = map_, levels, colours, by_logarithm
-        self.whole, self.view = whole, view or whole
+        self.take_axis(whole, view)
         self._draw()
 
     def name_colours(self, name, unit):
@@ -337,10 +337,8 @@ class MapPlot(SeriesPlot):
     def drag(self, ev):
         """A line is drawn from where the mouse went down, or one that is
         there taken along; else as on any plot."""
-        if ev.button() != Qt.LeftButton or self.map is None:
-            return
         if ev.isStart():
-            self._held = self._hold(ev.buttonDownScenePos())
+            self._held = self._hold(ev.buttonDownScenePos()) if ev.button() == Qt.LeftButton and self.map is not None else None
         if self._held is None:
             super().drag(ev)
             return

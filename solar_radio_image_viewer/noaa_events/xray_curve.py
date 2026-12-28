@@ -11,7 +11,7 @@ from ..pipeline.spectra_common import value_text
 from ..pipeline.spectra_figures import name_times
 from ..ui.plot_moves import PlotMoves
 from ..ui.plot_theme import follow_theme, style_figure
-from ..ui.plot_window import PlotWindow, add_moves
+from ..ui.plot_window import PlotWindow
 from ..ui.styles import themed
 from .day_events import flare_class
 from .large_view import OwnWindow
@@ -27,6 +27,7 @@ class XRayCurve(OwnWindow, PlotWindow):
     its values are ("1-minute averages, SWPC")."""
 
     figure_tip = "the part in view, for a paper, a slide or the web"
+    edits = True
 
     def __init__(self, table, day, note=""):
         super().__init__(None, "activity_xrays", f"X-ray curve, {day:%Y-%m-%d}", size=(1200, 640))
@@ -85,10 +86,6 @@ class XRayCurve(OwnWindow, PlotWindow):
             if known and name == CHANNELS[1][2]:
                 words.append(("Class", flare_class(flux[at])))
         return words
-
-    def fill_menu(self, menu, ax):
-        add_moves(menu, self.moves, ax)
-        self.add_files(menu)
 
     def save_figure(self):
         from ..dialogs.figure_window import OfPlot, save_plot  # (it writes PDF: a quarter of a second to load)
