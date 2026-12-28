@@ -318,11 +318,13 @@ class BatchWindow(WorkWindow):
         self._names_label.setText("Name" if one else "Names")
         self.output_pattern_edit.setToolTip(
             "What the new file is called" if one else "What the new files are called: * stands for the name of each image")
-        notes = [] if one else ["* is the name of the image"]
+        note = "" if one else "* is the name of the image"
         if self.stokes() == APART:
-            notes.append(f"{', '.join(f'_{plane}' for plane in self._planes)} follow it")
-        self.names_note.setText("; ".join(notes))
-        self.names_note.setVisible(bool(notes))
+            ends = [f"_{plane}" for plane in self._planes]
+            note = "This name" if one else "* is the image's name"
+            note += f", then {ends[0]} to {ends[-1]}" if len(ends) > 2 else f", then {' or '.join(ends)}"
+        self.names_note.setText(note)
+        self.names_note.setVisible(bool(note))
         folders = {os.path.dirname(path) for path in self.images.files()} or {self.images.folder}
         if len(folders) == 1:  # (else each new file goes into this folder beside its own image)
             folder = os.path.normpath(os.path.join(next(iter(folders)), folder))
