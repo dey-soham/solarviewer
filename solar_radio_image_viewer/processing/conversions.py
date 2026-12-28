@@ -20,6 +20,7 @@ from .maps import in_unit
 from .outputs import complete
 from .planes import header_planes
 from .stokes import get_available_stokes
+from .workers import reason
 
 NO_UNIT = "The image does not say what unit it is in (it has no BUNIT)"
 COPIED, IN_RADEC = "copied", "in RA/Dec"  # what a worker says of a new file
@@ -67,6 +68,8 @@ def kind_of(path):
             channels = next((size for size, name in zip(shape, names) if str(name).lower() == "frequency"), 1)
             return Kind(True, sky_frame(path), brightness_unit(path), tuple(get_available_stokes(path)), channels, tuple(shape[:2]))
         header = image_header(path)
+        if header.get("NAXIS", 0) < 2:
+            raise ValueError("There is no image in it")
         return Kind(
             False, header_frame(header), str(header.get("BUNIT") or "").strip(), tuple(get_available_stokes(path)),
             max(1, len(header_planes(header))), (int(header.get("NAXIS1", 0)), int(header.get("NAXIS2", 0))),
@@ -74,7 +77,7 @@ def kind_of(path):
             "XTENSION" in header or path.lower().endswith((".gz", ".fz")),
         )
     except Exception as e:  # (the header of a file can say anything, or it was cut off)
-        return Kind(is_casa_image(path), trouble=str(e).strip() or type(e).__name__)
+        return Kind(is_casa_image(path), trouble=reason(e, path))
 
 
 def kinds_of(paths):
@@ -119,7 +122,7 @@ def _write(image, part, stokes, wanted):
     if wanted.unit is not None:
         was = brightness_unit(image)
         if not was:
-            raise ValueError(NO_UNIT)
+            raise ValueError(kind_of(image).trouble or NO_UNIT)
         if not in_unit(was, wanted.unit):
             steps.append(lambda source, target: _in_unit(source, target, wanted.unit))
     if wanted.casa:

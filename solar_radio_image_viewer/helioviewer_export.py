@@ -622,15 +622,15 @@ class ExportDialog(QDialog):
         self.difference = self._box(
             "The difference that is shown", no_difference or "Each image minus the one that the window subtracts from it", settings.difference, diff_on
         )
-        self.overlays.setVisible(has_overlays)
-        self.difference.setVisible(diff_on or bool(no_difference))
         with_them = QWidget()
         lines = QGridLayout(with_them)
         lines.setContentsMargins(0, 0, 0, 0)
         lines.setSpacing(0)
-        for line, box in enumerate((self.stamp, self.overlays, self.difference)):
+        there = (self.stamp, True), (self.overlays, has_overlays), (self.difference, diff_on or bool(no_difference))
+        for line, (box, shown) in enumerate(there):
             lines.addWidget(box, line, 0)
-            lines.setRowMinimumHeight(line, 0 if box.isHidden() else CONTROL_HEIGHT)
+            box.setVisible(shown)  # (in its place: before, it is a window of its own for a moment)
+            lines.setRowMinimumHeight(line, CONTROL_HEIGHT if shown else 0)
         label = rows.add("With", with_them)
         label.setMinimumHeight(CONTROL_HEIGHT)
         rows.setAlignment(label, Qt.AlignTop)

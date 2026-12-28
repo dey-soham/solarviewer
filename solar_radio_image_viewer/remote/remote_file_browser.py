@@ -202,12 +202,12 @@ class RemoteFileBrowser(OpenWindow):
     def _build_head(self):
         head = super()._build_head()
         self.switch = segmented(("This computer", ""))
-        self.switch.setVisible(self.pick is None)
         self.computer_button, self.server_button = (self.switch.layout().itemAt(n).widget() for n in range(2))
         self.server_button.setChecked(self.on_server)
         self.switch.chosen.connect(self._go_over)
         row = head.layout()
         row.insertWidget(0, self.switch)
+        self.switch.setVisible(self.pick is None)  # (in its place: before, it is a window of its own for a moment)
         if self.pick is None:
             row.insertSpacing(1, SPACE_S)
         return head
