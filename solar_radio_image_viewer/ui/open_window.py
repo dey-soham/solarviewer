@@ -1058,6 +1058,7 @@ class _Places(QFrame):
             title = kicker(heading)
             title.setContentsMargins(SPACE_S, SPACE_L if self.rows else 0, 0, SPACE_XS)
             column.addWidget(title)
+            title.show()  # (at once, as each row: Qt would do it after the next painting)
             # (where the others are is told by what tells them apart: that home is elsewhere says nothing)
             where_they_are = folder_places(folders) if heading == "Recent" else [("", False), *folder_places(pinned)]
             for path, (where, where_end) in zip(folders, where_they_are):
@@ -1071,6 +1072,7 @@ class _Places(QFrame):
                     row.setContextMenuPolicy(Qt.CustomContextMenu)
                     row.customContextMenuRequested.connect(partial(self._menu, fill, row, path))
                 column.addWidget(row)
+                row.show()
                 self.rows.append(row)
         column.addStretch()
 
@@ -1150,6 +1152,7 @@ class _Details(QFrame):
                 label.setTextFormat(Qt.PlainText)
                 label.setWordWrap(bool(column))
                 self.grid.addWidget(label, row, column, Qt.AlignTop)
+                label.show()  # (at once: Qt would do it after the next painting, which had no numbers)
         self._line.setVisible(bool(said.rows))
         self.header_link.setVisible(bool(said.header))
 

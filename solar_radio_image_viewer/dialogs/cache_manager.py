@@ -83,6 +83,7 @@ class StoragePage(SettingsPage):
                 self._groups.append(group)
                 for one in some:
                     group.add(self._row(one))
+                group.show()  # (at once: Qt would do it after the next painting, and the page was empty in that)
         if at is not None and self.buttons:
             list(self.buttons.values())[min(at, len(self.buttons) - 1)].setFocus(Qt.OtherFocusReason)
 
