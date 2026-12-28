@@ -521,17 +521,17 @@ class CombineMixin:
     def put_on_top(self, path):
         """The image in the file ``path``, or the one of its folder that is nearest in
         time, and that of the pane in one picture. Returns whether that is shown."""
-        was, path = self.composite, self._nearest_in_its_folder(path)
+        was, path = self.composite, self.nearest_in_its_folder(path)
         if path:
             self.composite_with([path])
         return not self._gone() and self.composite is not None and self.composite is not was
 
     def put_beside(self, path):
         """The same in a pane beside this one."""
-        path = self._nearest_in_its_folder(path)
+        path = self.nearest_in_its_folder(path)
         return bool(path) and bool(self.window().open_beside(self, [Placed(path)]))
 
-    def _nearest_in_its_folder(self, path):
+    def nearest_in_its_folder(self, path):
         """The image of the folder of ``path`` that is nearest in time to that of the
         pane; "" if the user cancels."""
         when = self._time_of_image()

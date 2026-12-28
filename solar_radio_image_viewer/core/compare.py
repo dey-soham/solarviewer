@@ -681,7 +681,7 @@ class EmptySlot(QFrame):
         self.badge.setProperty("letter", letter)
         self._form = SmallForm(self)
         self._form.pathRequested.connect(lambda path: self.pathRequested.emit(self.index, path))
-        self._offer()
+        self.offer()
 
     @property
     def add_button(self):
@@ -712,7 +712,7 @@ class EmptySlot(QFrame):
 
     def showEvent(self, event):
         super().showEvent(event)
-        self._offer()  # (others are open, or there is a pane less)
+        self.offer()  # (others are open, or there is a pane less)
 
 
 class ImagePage(QWidget):
@@ -1534,6 +1534,17 @@ class ImagePage(QWidget):
         """The images of the other tabs, for a slot without one."""
         return images_elsewhere(self.window(), self.panes)
 
+    def _open_beside_others(self, slot, path):
+        """The image ``path``, open in another tab, comes into ``slot``: of a folder of
+        which no pane here has an image, the one nearest in time to that of the active
+        pane, as its button says."""
+        active = self._active
+        folders = {os.path.dirname(pane.source_path()) for pane in self.panes if pane.imagename}
+        if active is not None and active.imagename and os.path.dirname(path) not in folders:
+            path = active.nearest_in_its_folder(path)
+        if path:
+            self.open_in_new_pane(path, slot)
+
     @staticmethod
     def _fitting_layout(count):
         """The smallest layout with room for ``count`` panes."""
@@ -1646,7 +1657,7 @@ class ImagePage(QWidget):
             else:
                 slot = EmptySlot(LETTERS[index], index, self._images_elsewhere)
                 slot.addRequested.connect(self.add_image)
-                slot.pathRequested.connect(lambda index, path: self.open_in_new_pane(path, index))
+                slot.pathRequested.connect(self._open_beside_others)
                 self._grid.addWidget(slot, row, column)
                 slot.show()
                 self._slots.append(slot)
@@ -1785,6 +1796,8 @@ class ImagePage(QWidget):
         """``pane`` now shows the image called ``name``: the tab follows."""
         self._pane_names[pane] = name
         self.update_title()
+        for slot in self._slots:
+            slot.offer()  # (of the folder of this one another image is no longer its nearest)
 
     def pane_passes(self, pane):
         """Another image is on the screen of ``pane``, before its own: its
