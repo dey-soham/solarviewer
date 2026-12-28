@@ -840,6 +840,7 @@ class _FootFade(QWidget):
     def __init__(self, page):
         super().__init__(page)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.hide()  # (until there is more below)
 
     def paintEvent(self, event):
         ground = QColor(theme_manager.palette["window"])
@@ -863,7 +864,7 @@ class ScrollPage(QScrollArea):
 
     def __init__(self, body, fades=False, parent=None):
         super().__init__(parent)
-        self._fade = None  # (made when there is something to scroll)
+        self._fade = _FootFade(self) if fades else None
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -899,11 +900,8 @@ class ScrollPage(QScrollArea):
 
     def _fade_out(self, *_):
         bar = self.verticalScrollBar()
-        if self._fade is None and self.scrolls():
-            self._fade = _FootFade(self)
-        if self._fade is not None:
-            self._place_fade()
-            self._fade.setVisible(bar.value() < bar.maximum())
+        self._place_fade()
+        self._fade.setVisible(bar.value() < bar.maximum())
 
     def _place_fade(self):
         seen = self.viewport().geometry()

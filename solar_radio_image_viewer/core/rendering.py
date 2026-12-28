@@ -1185,7 +1185,6 @@ class RenderingMixin(ScreenPlotMixin):
         values), in plain figures."""
         from matplotlib.ticker import FuncFormatter
 
-        self._range_of_strip = vmin_val, vmax_val  # (for the next layout: what was drawn last may be another image)
         ax = self.image_plot.axes
         cb.set_label("")
         cb.ax.xaxis.set_ticks_position("top")
@@ -1201,6 +1200,7 @@ class RenderingMixin(ScreenPlotMixin):
         low, high = min(vmin_val, vmax_val), max(vmin_val, vmax_val)
         for tick, label in zip(ticks, cb.ax.get_xticklabels()):
             label.set_horizontalalignment(_side(_place_along(cb.norm, tick, low, high) if high > low else 0.0))
+        cb.strip_range = vmin_val, vmax_val  # (what its values are spread over again as its room changes)
 
     def _size_of_strip(self):
         """The size of the values over the strip of a compact plot, in points."""
@@ -1582,9 +1582,9 @@ class RenderingMixin(ScreenPlotMixin):
         if self.shown_composite() is not None:
             margins = self.make_room_for_key(margins)
         self.figure.subplots_adjust(**margins)
-        bar = getattr(self, "colorbar", None)
-        if self.on_screen and bar is not None and bar.orientation == "horizontal":  # (the strip over a compact plot)
-            self._style_compact_colorbar(bar, *self._range_of_strip)
+        strip = getattr(getattr(self, "colorbar", None), "strip_range", None)
+        if self.on_screen and self.compact_plot and strip is not None and self.image_plot is not None:
+            self._style_compact_colorbar(self.colorbar, *strip)  # (as many values as there is room for now)
         self.mark_composite()
 
     def _margins_for_fonts(self):

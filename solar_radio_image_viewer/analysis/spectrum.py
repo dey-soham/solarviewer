@@ -55,8 +55,8 @@ class SpectrumPage(Page):
         column.addWidget(when)
         scale, self.scale_buttons = choice(
             (
-                (True, "Logarithmic", LOGARITHMIC),
                 (False, "Linear", "Frequencies and values as they are"),
+                (True, "Logarithmic", LOGARITHMIC),
             ),
             lambda on: self._choose("logarithmic", on),
         )

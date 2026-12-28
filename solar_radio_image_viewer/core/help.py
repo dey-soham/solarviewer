@@ -131,6 +131,8 @@ class HelpMixin:
     def why_no_place(self, one):
         """Why the place of ``one`` cannot be shown now."""
         action = None if isinstance(one.now, Now) else self.commands.get(one.now)
+        if action is not None and action.isVisible() and self.menuBar().isNativeMenuBar():
+            return "It is in the menu bar, at the top of the screen"  # (as on a Mac: nothing can be drawn over that)
         if action is not None and not action.isEnabled() and action.statusTip():
             why = action.statusTip()
             return f"Not in the menu now: {why[:1].lower()}{why[1:]}"

@@ -93,6 +93,11 @@ OFTEN = frozenset((
     "same range", "region", "fit a source", "find an image", "light curves", "composite", "two images", "running difference",
     "spectrum viewer", "first steps", "example", "keyboard shortcuts", "where is it now",
 ))
+# and what one begins with, while there is no image
+AT_START = frozenset((
+    "open", "reopen session", "connect", "download images", "download spectra", "solar activity", "helioviewer",
+    "spectrum viewer", "first steps", "example", "keyboard shortcuts", "where is it now",
+))
 # What a word means before anything else, though something else is called so: 1.4
 # had a tab Statistics, the strip's curve can be the mean, a stretch is Histogram
 FIRST = {
@@ -104,18 +109,18 @@ FIRST = {
 # Menus of which every entry is listed otherwise: as a choice, or a recent file
 OTHERWISE = ("stokes", "stretch", "colormap", "recent files")
 # In the strip's menu or on a page, but the menus of the window have them by other names
-ELSEWHERE = ("Copy", "Hide timeline", "Title and labels…", "Reset the display", "All header entries…", "Solar activity…",
+ELSEWHERE = ("Copy", "Hide the strip", "Title and labels…", "Reset the display", "All header entries…", "Solar activity…",
              "Images of the Sun (Helioviewer)…", "Download images of this time…", "Light curve", "Delete all", "Save regions…",
              "Move the box…")
 PANEL = COMMANDS["inspector"].name  # where the pages are
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py). (The commands
 # of the menus see to it themselves.)
-PAGE_TIME = "Page Time"
-WHILE_IT_PLAYS = ("Timeline", PAGE_TIME, "Open tab", PANEL, *(menu_path(name).split(BETWEEN)[0] for name in ("open", "undo", "timeline",
+PAGE_TIME, STRIP = "Page Time", "The strip under the picture"
+WHILE_IT_PLAYS = (STRIP, PAGE_TIME, "Open tab", PANEL, *(menu_path(name).split(BETWEEN)[0] for name in ("open", "undo", "timeline",
                   "stokes", "move", "play", "composite", "calculator", "about")))
 # Commands about a server, which are there only while there is one
-OF_A_SERVER = ("open from server", "reconnect", "disconnect")
+OF_A_SERVER = ("open from server", "reconnect", "create there", "other server", "disconnect")
 
 
 def _once(one):
@@ -252,6 +257,7 @@ def _of_commands(window):
     """The commands of the menus, in their order, those that a menu does not
     show now too."""
     entries, served = [], window.remote_connection is not None
+    often = AT_START if window.tab_widget.currentWidget().current_image_data is None else OFTEN
     for name, action in window.commands.items():
         command = COMMANDS[name]
         if action.menu() is not None:
@@ -275,7 +281,7 @@ def _of_commands(window):
             text, first = command.full, (*first, command.name.lower().rstrip("…"))
         entry = Entry(
             text, command.place.rpartition(BETWEEN)[0], action.trigger, tip, keys, why_not, state,
-            also=command.also, first=first, name=command.name, often=name in OFTEN)
+            also=command.also, first=first, name=command.name, often=name in often)
         _give_words(entry, name)
         entries.append(entry)
     return entries
@@ -341,7 +347,7 @@ def _of_timeline(page, pane, named):
     # ("Mean" alone does not say of what)
     curves = {QUANTITIES[name].label for name in CURVES} | {"Of the whole image", "Of the selected region"}
     scales = {text for _name, text, _tip in SCALINGS}
-    for entry in _of_menu(strip.more_button.menu(), "Timeline"):
+    for entry in _of_menu(strip.more_button.menu(), STRIP):
         if entry.text in curves:
             entry.place, entry.also = f"{PAGE_TIME}{BETWEEN}Curve in the strip", "light"
         elif entry.text in scales:
