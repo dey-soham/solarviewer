@@ -73,6 +73,7 @@ class Small(NamedTuple):
     start: Start
     drop: str = ""  # what can be dropped here
     others: tuple = ()  # (path, tab) of each image open elsewhere, to have here too
+    called: str = "Or an image that is open"  # what these are
 
 
 class LastSession(NamedTuple):
@@ -761,7 +762,7 @@ class SmallForm(QWidget):
         lines = QVBoxLayout(self._open)
         lines.setContentsMargins(0, SPACE_XL, 0, 0)
         lines.setSpacing(0)
-        word = QLabel("Or an image that is open")
+        word = QLabel(small.called)
         word.setObjectName("Caption")
         word.setContentsMargins(SPACE_S, 0, 0, SPACE_XS)
         lines.addWidget(word)
