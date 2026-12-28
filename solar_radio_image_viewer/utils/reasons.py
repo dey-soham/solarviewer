@@ -140,9 +140,22 @@ def because(what, why=""):
     return f"{what}: {why}" if why else what
 
 
+# A text that ends in what is typed in a terminal
+_TO_TYPE = re.compile(r":\n[^\n]+(?:\n[^\n]+)*$|: (?:pip|conda) install [^\n]+$")
+
+
 def ended(text):
-    """``text`` with a full stop, unless it has an end."""
-    return text if not text or text.endswith((".", "…", "?")) else f"{text}."
+    """``text`` with a full stop, unless it has an end, or ends in a command (which
+    would be copied with it)."""
+    return text if not text or text.endswith((".", "…", "?")) or _TO_TYPE.search(text) else f"{text}."
+
+
+def together(*sentences):
+    """The ``sentences`` one after the other; what follows a command is on a line of its own."""
+    text = ""
+    for sentence in filter(None, sentences):
+        text += ("\n" if _TO_TYPE.search(text) else " " * bool(text)) + sentence
+    return text
 
 
 def in_plain_words(said):

@@ -7,7 +7,6 @@ is greyed and says why; what is about something that this image has not (a
 second channel, a polarization, a composite) is not there at all.
 """
 
-import logging
 import os
 from functools import partial
 
@@ -78,8 +77,6 @@ from .region_commands import REGION_NAMES, REGIONS, is_region_file
 from .session import SESSION
 from .timeline import TIMELINE
 from .zoom_box import zoom_to_next_box
-
-logger = logging.getLogger(__name__)
 
 # The switches of the menus and of Preferences are kept in the settings, under
 # these names

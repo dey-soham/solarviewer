@@ -54,7 +54,6 @@ OVERLAYS = (
     ("scale_bar", "Scale bar", "Draw a scale bar and a compass on every picture"),
 )
 
-
 # Their numbers in the order of the page Measure, but for places: the first four are there without being asked for
 OF_A_REGION = [key for key in IN_A_REGION if key == FLUX or key in STATISTICS]
 OF_AN_IMAGE = [key for key in (*IN_AN_IMAGE, *IN_THE_BOX) if key in IMAGE_STATISTICS]
@@ -87,9 +86,6 @@ class OneOf(QWidget):
             if before is not None:
                 before.parentWidget().hide()
             widget.parentWidget().show()
-
-    def currentWidget(self):
-        return self._current
 
     def removeWidget(self, widget):
         """``widget`` is not shown here any more; as with a QStackedWidget it stays a

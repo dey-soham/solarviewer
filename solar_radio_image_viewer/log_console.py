@@ -22,13 +22,11 @@ from PyQt5.QtGui import (
 from PyQt5.QtWidgets import (
     QApplication,
     QLineEdit,
-    QMenu,
     QPlainTextEdit,
     QPushButton,
     QShortcut,
     QSizePolicy,
     QStackedWidget,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -39,11 +37,11 @@ from .log_listener import MOST_LINES, TIME, listen
 from .ui.app_keys import show_keys_of
 from .ui.empty_canvas import Small, Start
 from .ui.file_viewer import EmptyPage
-from .ui.icons import as_search_field, set_icon
+from .ui.icons import as_search_field
 from .ui.messages import toast
 from .ui.saving import show_in_folder, told_path
 from .ui.styles import SPACE_L, SPACE_M, theme_manager
-from .ui.widgets import ElidedLabel, link_button, linked, segmented
+from .ui.widgets import ElidedLabel, link_button, linked, more_button, segmented
 from .ui.work_window import ViewWindow
 from .utils.words import counted
 
@@ -277,13 +275,8 @@ class LogConsole(ViewWindow):
         self.add_step(self._more())
 
     def _more(self):
-        button = QToolButton()
-        button.setObjectName("IconOnlyNBGButton")
-        set_icon(button, "ellipsis")
-        button.setAccessibleName("More")
-        button.setToolTip("More: go to new messages, wrap long lines, clear, open the log file")
-        button.setPopupMode(QToolButton.InstantPopup)
-        menu = QMenu(button)
+        button = more_button("go to new messages, wrap long lines, clear, open the log file")
+        menu = button.menu()
         menu.setToolTipsVisible(True)
 
         def switch(text, tip, on, slot):
@@ -308,7 +301,6 @@ class LogConsole(ViewWindow):
         menu.addSeparator()
         menu.addAction("Keyboard shortcuts\tF1", lambda: show_keys_of(self))
         menu.aboutToShow.connect(lambda: self.log_action.setVisible(self.open_log is not None))
-        button.setMenu(menu)
         return button
 
     def _foot(self):

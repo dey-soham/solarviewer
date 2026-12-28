@@ -12,6 +12,7 @@ import re
 from datetime import timedelta
 from typing import NamedTuple
 
+from ..utils.words import listed, shortened
 from .composite_rules import ABOVE_NOISE, NO_IMAGE, frequency_text
 from .image_meta import SOON, offset_text
 
@@ -50,7 +51,7 @@ def title(facts, over="", tenths=None):
     what, shown, when = _what(facts), facts.shown, facts.time
     under = [_picture_name(facts.pictures[i]) for i in facts.under] or ([over] if over else [])
     if shown and under:
-        what += f" over {_listed(under)}"
+        what += f" over {listed(under)}"
     if facts.composite.kind == "times":
         days = sorted({str(facts.layers[i].time.date()) for i in shown if facts.layers[i].time})
         return " · ".join([" to ".join(dict.fromkeys(days[:1] + days[-1:])), what] if days else [what])
@@ -77,7 +78,7 @@ def what_it_is(facts):
     """The same in a sentence: "6 frequencies over AIA 171 Å"."""
     what = _what(facts, short=True)
     under = [_picture_name(facts.pictures[i]) for i in facts.under]
-    return f"{what} over {_listed(under)}" if facts.shown and under else what
+    return f"{what} over {listed(under)}" if facts.shown and under else what
 
 
 def in_kelvin(facts, kelvin):
@@ -205,7 +206,7 @@ def layer_row(facts, number, kelvin=False):
     else:
         name = drawn.name or source_name(layer.source)
         if not name and drawn.error:
-            name = _shortened(os.path.basename(layer.path))
+            name = shortened(os.path.basename(layer.path), 26)
         name = name or f"Image {number + 1}"
     if drawn.error:
         return Row(name, "", NONE_THERE if drawn.error == NO_IMAGE else "not drawn", drawn=False)
@@ -217,7 +218,7 @@ def picture_row(facts, number):
     """The :class:`Row` of a picture under the colours, shown or not."""
     picture, drawn = facts.composite.pictures[number], facts.pictures[number]
     if drawn.error:
-        name = drawn.name or source_name(picture.source) or _shortened(os.path.basename(picture.path)) or "Image"
+        name = drawn.name or source_name(picture.source) or shortened(os.path.basename(picture.path), 26) or "Image"
         return Row(name, "", NONE_THERE if drawn.error == NO_IMAGE else "not drawn", drawn=False)
     value, (inner, outer) = "", drawn.ring
     if len(facts.under) > 1 and outer:
@@ -289,11 +290,6 @@ def _instrument(drawn):
     return _picture_name(drawn).removeprefix("LASCO ").partition(" ")[0]
 
 
-def _shortened(name, most=26):
-    """A file's ``name`` with its beginning and its end where it is a long one."""
-    return name if len(name) <= most else f"{name[: most // 2]}…{name[-(most // 2) + 1 :]}"
-
-
 def figure_text(value):
     """A ``value`` to four figures, as the cursor's readout and the Image block
     beside it have it: "0.0123", "141,200", from a million on "5.953 × 10⁶"."""
@@ -340,7 +336,7 @@ def beams_texts(facts, rings, larger):
     unit = " " + names[-1].rpartition(" ")[2]
     if all(name.endswith(unit) for name in names):  # (not "30.5 MHz and 34.8 MHz")
         names[:-1] = [name.removesuffix(unit) for name in names[:-1]]
-    named = (f"{word}, larger at {_listed(names)}",) if len(names) <= 3 else ()
+    named = (f"{word}, larger at {listed(names)}",) if len(names) <= 3 else ()
     return *named, f"{word}, larger at {_number(len(larger))} more", f"{word}, some larger"
 
 
@@ -349,12 +345,12 @@ def _what(facts, short=False):
     kind, shown = facts.composite.kind, facts.shown
     drawn = [facts.layers[i] for i in shown]
     if not drawn:
-        return _listed([_picture_name(facts.pictures[i]) for i in facts.under]) or "No image"
+        return listed([_picture_name(facts.pictures[i]) for i in facts.under]) or "No image"
     names = [layer.name or "an image" for layer in drawn]
     frequencies = sorted({layer.frequency for layer in drawn if layer.frequency})
     one = frequency_text(frequencies[0]) if frequencies else names[0]
     if kind == "polarization":
-        said = [f"Stokes {_listed([facts.composite.layers[i].stokes for i in shown])}"]
+        said = [f"Stokes {listed([facts.composite.layers[i].stokes for i in shown])}"]
         return " · ".join(said if short or not frequencies else [one, *said])
     if kind == "times":
         times = f"{_number(len(drawn))} time{'s' if len(drawn) > 1 else ''}"
@@ -362,8 +358,8 @@ def _what(facts, short=False):
     if kind == "channels":
         words_ = [name.rpartition(" Å")[0].rpartition(" ") for name in names]
         if len({before for before, _, _ in words_}) == 1 and all(wave for _, _, wave in words_):
-            return f"{words_[0][0]} {_listed([wave for _, _, wave in words_])} Å"
-        return _listed(names)
+            return f"{words_[0][0]} {listed([wave for _, _, wave in words_])} Å"
+        return listed(names)
     if len(drawn) == 1:
         return one
     if len(frequencies) < len(drawn):  # (some do not say, or two are of one frequency)
@@ -442,7 +438,7 @@ def _foot_of_frequencies(facts, kelvin):
         parts = [sorted(round(100 * level / drawn.range.high, 1) for level in drawn.levels) for drawn in shown]
         every = sorted(set().union(*parts))
         if every:
-            lines = f"line{'s' if len(every) > 1 else ''} at {_listed([short_number(part) for part in every])}%"
+            lines = f"line{'s' if len(every) > 1 else ''} at {listed([short_number(part) for part in every])}%"
             if len(shown) > 1 and any(part != every for part in parts):
                 lines += " where clear of the noise"
         else:
@@ -489,7 +485,7 @@ def _foot_of_times(facts, kelvin):
     foot = [scale] + (["Grey where nothing changed"] if len(shown) > 1 else [])
     parts = sorted({round(100 * level / drawn.peak, 1) for drawn in shown for level in drawn.levels})
     if parts:
-        foot.append(f"Line{'s' if len(parts) > 1 else ''} at {_listed([short_number(part) for part in parts])}% of each peak")
+        foot.append(f"Line{'s' if len(parts) > 1 else ''} at {listed([short_number(part) for part in parts])}% of each peak")
     return foot, scale.partition(",")[0]
 
 
@@ -509,7 +505,7 @@ def _foot_of_stokes(facts, kelvin):
         short = "Brightness is Stokes I"
     if 1 in facts.shown and facts.layers[1].levels:
         v = facts.layers[1]
-        at = _listed([short_number(level / v.sigma) for level in sorted(v.levels) if level > 0])
+        at = listed([short_number(level / v.sigma) for level in sorted(v.levels) if level > 0])
         foot.append(f"Lines where V reaches {at} σ, dashed where negative")
     return foot, short
 
@@ -566,11 +562,6 @@ def meaning_text(facts):
     if facts.coloured:
         said.append("What is underneath is grey: the colours are those of the images over it. With Contour lines it has a colormap of its own")
     return ". ".join(said)
-
-
-def _listed(names):
-    """"a, b and c"."""
-    return " and ".join(part for part in (", ".join(names[:-1]), *names[-1:]) if part)
 
 
 def _number(count):

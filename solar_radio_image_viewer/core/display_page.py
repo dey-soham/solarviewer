@@ -6,7 +6,6 @@ Its controls are the state of the pane: what draws, compares, exports or keeps
 a pane reads them, by their names here.
 """
 
-import logging
 import math
 
 from PyQt5.QtCore import Qt, QTimer
@@ -42,8 +41,6 @@ from .panels import NO_IMAGE, STATS_TO_COME
 from .places import COMMANDS
 from .presets import AUTO_RANGES, format_gamma
 from .radial_filter import MODES
-
-logger = logging.getLogger(__name__)
 
 # The rules of the range with a button (modes of presets.AUTO_RANGES), and those
 # behind "More", with what the button says of each: ZScale too, which is a stretch

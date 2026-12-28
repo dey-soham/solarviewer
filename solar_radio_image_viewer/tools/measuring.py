@@ -7,7 +7,6 @@ A line is kept in pixels of the image: it goes with the sky under it as the
 regions do (core/marks.py), and stays when the tool is put away.
 """
 
-import logging
 import math
 from contextlib import suppress
 
@@ -19,8 +18,6 @@ from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS_S, text_font
 from .geometry import segment_distance, snap_to_axis, snapped_end
 from .preview import contrast_colors, halo
 from .roi_stats import CASING, CHOSEN, CLICK_PX, GRAB_PX, HANDLE_GRAB_PX, CanvasOverlay, shift_held
-
-logger = logging.getLogger(__name__)
 
 RULER, PROFILE = "ruler", "profile"
 ENDS = ("x1", "y1", "x2", "y2")

@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import QComboBox, QSpinBox
 from ..ui.icons import tile_icon
 from ..ui.styles import themed
 from ..ui.widgets import DecimalSpinBox
+from ..utils.words import superscript
 
 
 def follow_swatches(combo):
@@ -103,7 +104,6 @@ def name_in_title(widget, name, room=450):
     return QFontMetrics(widget.font()).elidedText(name, Qt.ElideMiddle, room)
 
 
-_SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 
 
 def readable_number(value, digits=4, powers=None):
@@ -120,7 +120,7 @@ def readable_number(value, digits=4, powers=None):
         decimals = 0 if size == 0 else max(0, digits - 1 - math.floor(math.log10(size)))
         return sign + _trimmed(f"{float(f'{size:.{digits}g}'):,.{decimals}f}")
     mantissa, exponent = f"{size:.{digits - 1}e}".split("e")
-    return f"{sign}{_trimmed(mantissa)} × 10{str(int(exponent)).translate(_SUPERSCRIPT)}"
+    return f"{sign}{_trimmed(mantissa)} × 10{superscript(int(exponent))}"
 
 
 def _trimmed(number):

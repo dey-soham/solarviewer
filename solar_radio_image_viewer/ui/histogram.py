@@ -19,6 +19,7 @@ from PyQt5.QtCore import QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QCursor, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
 from PyQt5.QtWidgets import QSizePolicy, QWidget
 
+from ..utils.words import superscript
 from .styles import FONT_CAPTION, RADIUS_S, text_font, theme_manager
 
 SAMPLE = 400_000  # values at most in the histogram: enough for its shape
@@ -31,7 +32,6 @@ REACH = 11  # pixels to either side of a limit in which it is taken hold of
 PUSH_STEP = 0.04
 PUSH_MS = 50
 PUSH_EDGE = 6
-_SUPERSCRIPT = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
 
 
 def _short(value):
@@ -41,7 +41,7 @@ def _short(value):
     if power and 1 <= abs(value) < 1e7:
         digits = f"{value:.0f}"
     elif power:
-        digits = f"{digits} × 10{str(int(power)).translate(_SUPERSCRIPT)}"
+        digits = f"{digits} × 10{superscript(int(power))}"
     return digits.replace("-", "\N{MINUS SIGN}")
 
 

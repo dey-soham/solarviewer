@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButt
 
 from ..processing.example_data import is_made_up
 from ..tools.image_stats import FLUX
+from ..utils.words import listed
 from .busy import is_busy
 from .controls import Glide, Section
 from .focus_ring import keys_in_use
@@ -194,8 +195,7 @@ class WhatYouSee(Step):
             first = "Which picture it is, by the name of its file"
         said = (("the unit", pane.tb_btn), ("the coordinates", pane.hpc_btn))
         shown = ["the polarization (Stokes I is all of the light)", *(what for what, control in said if control.isEnabled())]
-        listed = " and ".join(filter(None, (", ".join(shown[:-1]), shown[-1])))
-        return f"{first}. Then what of it is shown: {listed}."
+        return f"{first}. Then what of it is shown: {listed(shown)}."
 
     def asks(self, now):
         pane = now.pane
