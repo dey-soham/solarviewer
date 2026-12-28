@@ -275,6 +275,8 @@ def _offered(control, mouse):
     if isinstance(control, QAbstractItemView):
         index = control.indexAt(control.viewport().mapFromGlobal(mouse))
         return not index.isValid() or bool(index.flags() & Qt.ItemIsEnabled)
+    if isinstance(control, QLabel) and control.buddy() is not None:  # (the name beside a field)
+        control = control.buddy()
     return control is None or control.isEnabled()
 
 
