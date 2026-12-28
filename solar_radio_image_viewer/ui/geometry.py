@@ -8,12 +8,13 @@ the corner of all screens together, which may be on another screen than the one 
 
 import os
 
-from PyQt5.QtCore import QPoint, QSize, Qt
+from PyQt5.QtCore import QEvent, QPoint, QSize, Qt
 from PyQt5.QtWidgets import QApplication, QLayout, QWidget
 
 # Desktops whose window manager (GNOME's, and those built on it) fastens a
 # modal dialog to the window it was opened from
 _FASTENING = ("gnome", "cinnamon", "pantheon")
+LAYOUTS_DEEP = 10  # one in another, from what changed up to the window
 
 
 def available_size(widget=None):
@@ -164,6 +165,14 @@ def needed_height(widget, width):
     for layout in widget.findChildren(QLayout):
         layout.invalidate()  # (and a layout in a layout hears of it last)
     return widget.layout().totalHeightForWidth(width)
+
+
+def lay_out_first():
+    """All that changed in the windows has its place now, before it is painted. (Qt hands
+    the news on from a layout to the one around it with a painting in between each time: a
+    page that comes into sight would move about, and be painted several times.)"""
+    for _ in range(LAYOUTS_DEEP):
+        QApplication.sendPostedEvents(None, QEvent.LayoutRequest)
 
 
 def fit_width_to_text(widget, sample):

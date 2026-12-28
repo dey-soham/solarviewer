@@ -85,7 +85,7 @@ class SourcePositionPage(CurvesPage):
     """Without a region it is the brightest source of the whole image."""
 
     name = "Source position"
-    word = "Position of the source"
+    word, short = "Position of the source", "Position"
     tip = "Where the source in a region is on the Sun, how large and how bright, and how fast it moves"
     quantities = {
         "distance": ("Distance from the Sun's centre", "How far the source is from the Sun's centre, as seen on the sky"),
