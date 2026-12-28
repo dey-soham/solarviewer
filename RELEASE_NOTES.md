@@ -29,7 +29,7 @@
 *   **Start Page**: Open, From a server, Get data or Try an example; under them the files and sessions you opened last, as small pictures with time, frequency and folder.
 *   **Open…** (Ctrl+O) is one window for images, CASA images, dynamic spectra, regions and sessions. It shows time and frequency beside each name, a small picture, and what the header says. A folder of images opens as one, and so does a folder of frequencies.
 *   **Help > Try an example** makes a burst of 72 images at three frequencies and its dynamic spectrum. They are made up, and say so.
-*   **Help > First steps** shows the main things on the window itself, on your own image, in seven cards.
+*   **Help > First steps** shows the main things on the window itself, on your own image, on a few small cards.
 *   **Find a Command** is a field at the right end of the menu bar. It takes everyday words ("brighter", "subtract"), an image's time or number, and settings.
 
 ### How an Image Looks
