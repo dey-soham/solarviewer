@@ -798,10 +798,11 @@ class MainWindow(
             f"It is shown in SolarViewer: open this window from there ({menu_path('spectrum viewer')})"))
         for control in (self.imageAtTimeBtn, self.imageThenAct):
             set_usable(control, alone)
-        set_usable(
-            self.toolActs["drift"],
-            none or ("" if self._full_freq_axis is not None else "This spectrum gives no frequencies to measure a drift in"),
-        )
+        freqs = self._full_freq_axis
+        set_usable(self.toolActs["drift"], none or (
+            "This spectrum gives no frequencies to measure a drift in" if freqs is None
+            else "This spectrum has one channel: a drift goes over several" if len(freqs) == 1 else ""
+        ))
 
         # Pages
         pages = none or ("" if self._nav_mode == "Windowed" else "There are pages with Pages chosen in the time bar")

@@ -150,10 +150,17 @@ class BatchRunner(QThread):
             return
         import psutil
 
-        started = jobs_started(len(self.tasks))  # (which process works on each)
-        pool = process_pool(self.processes, self.preload, started)
-        broken = False
         waiting = set(range(len(self.tasks)))
+        try:
+            started = jobs_started(len(self.tasks))  # (which process works on each)
+            pool = process_pool(self.processes, self.preload, started)
+        except Exception as e:  # (this user has as many as are allowed, there is no memory for one…)
+            for index in sorted(waiting):
+                self.error.emit(index, f"No process could be started to work on it ({reason(e)})")
+                if self.cleanup is not None:
+                    self.cleanup(self.tasks[index])
+            return
+        broken = False
         undone = set()  # (whose process ended)
         suspects = set()
         try:

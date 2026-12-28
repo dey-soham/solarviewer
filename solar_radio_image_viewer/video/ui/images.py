@@ -15,6 +15,7 @@ from ...ui.activity import ActivityLabel
 from ...ui.card import Card
 from ...ui.geometry import fit_width_to_text
 from ...ui.open_image import choose_image
+from ...ui.product_names import product_words
 from ...ui.recent_files import in_own_cache
 from ...ui.stokes_picker import StokesPicker
 from ...ui.widgets import NumberEdit, PathEdit, inline_unit, link_button, segmented
@@ -162,7 +163,7 @@ class ImagesMixin:
             if self._paints_composite():  # (of more than its images' own frequency)
                 facts.append(self.viewer_composite["name"])
             else:
-                facts += [plan.source, f"Stokes {self.stokes_combo.currentText()}"]
+                facts += [plan.source, product_words(self.stokes_combo.currentText())]
             if self.remote is not None:
                 facts.append(f"on {self.remote.label}")
         else:

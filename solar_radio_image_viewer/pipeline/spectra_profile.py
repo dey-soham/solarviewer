@@ -156,7 +156,8 @@ def draw_profile(figure, profile, view, title=True, grid=True, dark=False):
     def place(values):
         return DAY0 + np.asarray(values) / 86400.0 if timed else np.asarray(values)
 
-    ax.plot(place(x), y, color=figure_palette(dark)["curve"] if dark else "#4f46e5", linewidth=1.2)
+    ax.plot(place(x), y, color=figure_palette(dark)["curve"] if dark else "#4f46e5", linewidth=1.2,
+            marker="o" if len(p.values) == 1 else None)
     ax.set_xlim(*place(view))
     ax.set_ylim(*fitted(profile, view))
     if timed:
@@ -255,6 +256,7 @@ class ProfilePlot(pg.PlotWidget):
             bottom.set_scale(p.logarithmic, 1000.0 if p.kilohertz else 1.0)
             bottom.setLabel(f"Frequency ({'kHz' if p.kilohertz else 'MHz'})" if p.has_axis else "Channel")
         self.getAxis("left").setLabel(p.values_name)
+        self.curve.setSymbol("o" if len(x) == 1 else None)  # (there is no line through a single value)
         self.leave()
         box = self.getViewBox()
         box.setLimits(xMin=low, xMax=high, minXRange=min(high - low, 4 * (high - low) / max(1, len(x) - 1)))
@@ -316,6 +318,8 @@ class ProfilePlot(pg.PlotWidget):
         """In the theme, as the spectrum's own axes."""
         style_plot(self, p)
         self.curve.setPen(pg.mkPen(p["curve"], width=1.6))
+        self.curve.setSymbolBrush(pg.mkBrush(p["curve"]))
+        self.curve.setSymbolPen(None)
         self.dot.setBrush(pg.mkBrush(p["curve"]))
         self.dot.setPen(pg.mkPen(p["surface"], width=2))  # (a ring that parts it from the curve)
         line = QColor(p["text"])
@@ -418,6 +422,9 @@ class ProfileWindow(ViewWindow):
         self.setWindowTitle(f"{profiles[0].source} — Profile")
         for plot, profile, part in zip(self.plots, profiles, view):
             plot.show_profile(profile, part)
+        shown = self.stack.currentIndex()
+        if len(profiles[shown].values) == 1 < len(profiles[1 - shown].values):
+            self._turn_to(1 - shown)  # (of one channel, or of one time, there is one curve)
         self._name_place()
 
     def renew(self):
@@ -441,9 +448,13 @@ class ProfileWindow(ViewWindow):
 
     def _show_kind(self, i):
         ProfileWindow._last_kind = i
-        self._plot().leave()
-        self.stack.setCurrentIndex(i)
+        self._turn_to(i)
         self._name_place()
+
+    def _turn_to(self, i):
+        self._plot().leave()
+        self.kindButtons[i].setChecked(True)
+        self.stack.setCurrentIndex(i)
 
     def _name_place(self):
         self.set_subject(f"at {self._plot().profile.place}")

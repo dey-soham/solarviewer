@@ -296,18 +296,19 @@ class SpectraFilesMixin:
 
     Host attributes/methods used:
 
-    ``LARGE_FILE``, ``TITLE``, ``_NOISE_NAMES``, ``_all_headers``,
-    ``_bandpass_scope``, ``_cache_page``, ``_cached_bandpass_profile``,
-    ``_channel_count``, ``_completeLoad``, ``_current_page``, ``_data_cache``,
-    ``_display_data``, ``_draw_strip``, ``_fill_job``, ``_follow_image``,
-    ``_forget_edits``, ``_forget_measurements``, ``_forget_ranges``,
-    ``_full_freq_axis``, ``_full_lowres_data``, ``_full_time_axis``,
-    ``_get_slice_data``, ``_global_masked_freq_indices``, ``_goto_time``,
-    ``_image_index``, ``_images``, ``_is_bandpass_enabled``, ``_is_large_file``,
-    ``_keeps``, ``_lowres_skip``, ``_maps_timer``, ``_masks``,
-    ``_metadata_dialog``, ``_nav_mode``, ``_orders``, ``_original_data``,
-    ``_overview_job``, ``_page_origin``, ``_page_read``, ``_pending_page``,
-    ``_previewing``, ``_range``, ``_range_agreed``, ``_redisplay``, ``_remote``,
+    ``LARGE_FILE``, ``TITLE``, ``_NOISE_NAMES``, ``_active_tool``,
+    ``_all_headers``, ``_bandpass_scope``, ``_cache_page``,
+    ``_cached_bandpass_profile``, ``_channel_count``, ``_choose_pan``,
+    ``_completeLoad``, ``_current_page``, ``_data_cache``, ``_display_data``,
+    ``_draw_strip``, ``_fill_job``, ``_follow_image``, ``_forget_edits``,
+    ``_forget_measurements``, ``_forget_ranges``, ``_full_freq_axis``,
+    ``_full_lowres_data``, ``_full_time_axis``, ``_get_slice_data``,
+    ``_global_masked_freq_indices``, ``_goto_time``, ``_image_index``,
+    ``_images``, ``_is_bandpass_enabled``, ``_is_large_file``, ``_keeps``,
+    ``_lowres_skip``, ``_maps_timer``, ``_masks``, ``_metadata_dialog``,
+    ``_nav_mode``, ``_orders``, ``_original_data``, ``_overview_job``,
+    ``_page_origin``, ``_page_read``, ``_pending_page``, ``_previewing``,
+    ``_range``, ``_range_agreed``, ``_redisplay``, ``_remote``,
     ``_remote_files``, ``_remote_reads``, ``_restore_masks``, ``_rfi_job``,
     ``_saved_cleaning``, ``_scale_chosen``, ``_scale_open``, ``_select_region``,
     ``_shown_raw``, ``_spectrum_index``, ``_strip_peaks``, ``_strip_times``,
@@ -315,7 +316,8 @@ class SpectraFilesMixin:
     ``_update_mask_summary``, ``_update_status_summary``, ``_working``,
     ``canvas``, ``current_filename``, ``emptyCanvas``, ``gotoEdit``, ``hdul``,
     ``imageMenu``, ``levels``, ``link``, ``loadSlice``, ``logger``, ``minimap``,
-    ``navModeCombo``, ``openField``, ``overviewAct``, ``updateHoverInfo``
+    ``navModeCombo``, ``openField``, ``overviewAct``, ``toolActs``,
+    ``updateHoverInfo``
     """
 
     @staticmethod
@@ -1014,7 +1016,9 @@ class SpectraFilesMixin:
         if self.canvas.hovered is None:
             self.updateHoverInfo("", "", None)
         self.canvas.graphics_widget.setFocus()  # (for the arrow keys and the letters)
-        if self._channel_count() == 1:
+        if not self.toolActs[self._active_tool].isEnabled():
+            self._choose_pan()  # (a drift is not to be measured in it)
+        if self._channel_count() == 1 < len(self._full_time_axis):
             self.banner.say(
                 "This file has one channel, so its colours are a single strip. A curve shows more of it.",
                 "info", ("Show the light curve", self._show_light_curve),

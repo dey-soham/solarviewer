@@ -16,7 +16,7 @@ from ..ui.activity import track_thread
 from ..ui.errors import show_error
 from ..ui.messages import toast
 from ..ui.saving import save_folder
-from .rfi_flagging import FILL_METHODS, channels_alone, why_no_edges
+from .rfi_flagging import FILL_METHODS, channels_alone, of_a_front, why_no_edges
 from .spectra_common import _RemoteRead, file_stem, listed, set_tip, set_usable, write_replacing
 from .spectra_interference import RFI_DEFAULTS, InterferenceCard
 from .spectra_side import WHAT_IT_REMOVES
@@ -291,8 +291,15 @@ class SpectraMasksMixin:
 
     def _spares_fronts(self):
         """Whether sharp edges are left in where a burst may rise as steeply as they
-        do: unless they were chosen, or a Keep box says already what is a burst."""
-        return self._rfi_options["edges"] is None and not self._keeps
+        do: unless they were chosen."""
+        return self._rfi_options["edges"] is None
+
+    def _flags_of(self, found, without_edges, patches, time_axis):
+        """(the flags of a page as they hold, out of what rfi_flagging.search has for it,
+        whether part of a burst's front may be among those ``found``): not where the front
+        is in a Keep box, which says already that it is a burst."""
+        front = patches is not None and (not self._keeps or of_a_front(self._apply_keeps(patches, time_axis)))
+        return self._apply_keeps(without_edges if front and self._spares_fronts() else found, time_axis), front
 
     def _why_edges_stay(self):
         """Why sharp edges are left in what is shown as long as nobody chooses, for
@@ -380,9 +387,7 @@ class SpectraMasksMixin:
         if cached is None or cached[0] is not data:
             self._flag_in_background(data, time_axis, key, settings, noise)
             return data
-        found, without_edges = cached[1:]
-        self._rfi_front = without_edges is not None and not self._keeps  # (with Keep somebody has said what is a burst)
-        flags = self._apply_keeps(without_edges if self._rfi_front and self._spares_fronts() else found, time_axis)
+        flags, self._rfi_front = self._flags_of(*cached[1:], time_axis)
         self._rfi_page_flags, self._rfi_share = flags, float(flags.mean())
         if self._rfi_options["tint"] or not flags.any():
             return data
@@ -406,7 +411,7 @@ class SpectraMasksMixin:
                 said.append(f"{self._rfi_share:.1%} of {part} flagged as interference")
                 if self._rfi_share > self.MOST_FLAGGED:
                     said[-1] += ", most of it. Nearer to gentle, or with other settings, it is less"
-                elif self._rfi_front and self._spares_fronts():
+                if self._rfi_front and self._spares_fronts():
                     said.append("Sharp edges are left in: a burst rises as steeply as interference")
                     other_way = "Take them out too"
                 elif self._rfi_front:
@@ -421,8 +426,10 @@ class SpectraMasksMixin:
         self.rfiNote.setText(".\n".join(said) + "." if said and not said[-1].endswith("…") else "\n".join(said) or WHAT_IT_REMOVES)
         self.edgesBtn.setText(other_way)
         self.edgesBtn.setVisible(bool(other_way))
-        if self.rfiSettingsCard is not None and not sip.isdeleted(self.rfiSettingsCard):
-            self.rfiSettingsCard.edges_stay(self._why_edges_stay())
+        card = self.rfiSettingsCard
+        known = not self._rfi_enabled or self._rfi_refused or self._rfi_share is not None and not self._rfi_timer.isActive()
+        if card is not None and not sip.isdeleted(card) and known and o["convrfi"]:  # (till then as it was: it is being used)
+            card.edges_stay(self._why_edges_stay())
 
     def turn_edges(self):
         """Sharp edges the other way from now on: taken out where a burst may rise too, or
@@ -447,7 +454,7 @@ class SpectraMasksMixin:
         if flags is None or o["tint"] or o["fill"] == "blank" or not flags.any():
             return data
         settings = self._rfi_settings()
-        key = (id(raw), settings, o["fill"], o["reach"], self._mask_version)
+        key = (id(raw), settings, self._spares_fronts(), o["fill"], o["reach"], self._mask_version)
         if self._fill_cache is not None and self._fill_cache[0] == key and self._fill_cache[1] is raw:
             return self._fill_cache[2]
         if self._fill_job is not None and self._fill_job.key == key:
@@ -535,8 +542,8 @@ class SpectraMasksMixin:
         (in a moment: more may come, as a number is typed)."""
         self._rfi_options.update(options)
         QSettings("SolarViewer", "DynamicSpectrumViewer").setValue("rfi_options", json.dumps(self._rfi_options))
-        self._note_rfi()
         self._rfi_timer.start(150)
+        self._note_rfi()
 
     def _flag_in_background(self, data, time_axis, key, settings, noise):
         if self._rfi_job is not None and self._rfi_job.key == key:
