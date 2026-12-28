@@ -455,7 +455,7 @@ class VisualizationApp(FileViewer):
         same = before is not None and before.names == table.names and list(before.antennas) == list(table.antennas)
         if not same:
             self.first, self._found = 0, None
-            self._forget_find()
+            self.find_field.clear()
         self._window = self._same_choice(before, "windows", self._window, lambda t, at: t.windows[at].label())
         self._solution = self._same_choice(
             before, "times", self._solution, lambda t, at: t.time_label(at) + t.which(at)
@@ -604,7 +604,7 @@ class VisualizationApp(FileViewer):
         self._finding.stop()
         if self.table is None:
             return
-        text = self.find_field.text()
+        before, text = self._found, self.find_field.text()
         found = self._antennas_called(text)
         at = (found.index(self._found) + step) % len(found) if self._found in found and step else 0
         self._found = found[at] if found else None
@@ -613,7 +613,7 @@ class VisualizationApp(FileViewer):
         if self.way().paged and self._found is not None and self._found // self.on_page() != self.page:
             self.first = self._found
             self.redraw()
-        else:
+        elif self._found != before:
             self._mark()
 
     def _find_next(self, step=1):
@@ -621,12 +621,6 @@ class VisualizationApp(FileViewer):
         self._find(0 if self._finding.isActive() else step)
         if self._found is not None and len(self._antennas_called(self.find_field.text())) == 1:
             self.give_keys_back()
-
-    def _forget_find(self):
-        self.find_field.blockSignals(True)
-        self.find_field.clear()
-        self.find_field.blockSignals(False)
-        self._finding.stop()
 
     def _mark(self):
         alone = self.grid == 1 and self.way().paged  # (it is all there is to see)
@@ -812,7 +806,7 @@ def _press(track, at):
     for number, button in enumerate(buttons):
         button.setChecked(number == at)
     group.setExclusive(True)
-    track.follow()
+    track.follow(at_once=True)  # (the plots are drawn next)
 
 
 def _fill(combo, together, each, chosen, table):
@@ -833,6 +827,8 @@ def _fill(combo, together, each, chosen, table):
 
 def _reason(error, is_table):
     """Why a file could not be read, and what could."""
+    if isinstance(error, PermissionError):
+        return "You have no permission to read it."
     if is_table:
         said = str(error)
         return f"{said}{'' if said.endswith('.') else '.'} {caltables.SHOWN}"

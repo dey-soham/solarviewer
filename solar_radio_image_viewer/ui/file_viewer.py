@@ -255,6 +255,7 @@ class FileViewer(ViewWindow):
         self.path = path
         self._recent.remember(path)
         self.banner.hide()
+        self.say("")  # (what was said last, that it was stopped, was before this)
         self.setWindowTitle(f"{os.path.basename(path)} — {self._name}")
         keys_elsewhere = self.open_field.hasFocus() or self.stack.currentWidget() is not self.body
         self.open_field.setText(path)
