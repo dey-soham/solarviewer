@@ -375,9 +375,12 @@ SECTIONS = (
             "frame copy value copy coordinates",
         places=("Over the picture", "The status line")),
     Section("planes", "Images", "Cubes", (
-        Para("A cube is one file with several images in it: one for each channel, which is a frequency, or one for each "
-             "time. The strip then goes through these, and the curve of the channels is a spectrum."),
+        Para("A cube is one file with several images in it: one for each time, or one for each channel, which is a "
+             "frequency."),
         Bullets((
+            "The strip goes through the times of a cube. It goes through the channels, too, if the file is alone in its "
+            "folder: the curve is a spectrum then.",
+            "Beside other files the strip has those, and the channel stands at its right: a click on it lists them all.",
             "`,` and `.` go to the channel before and after. {Time > Go to a channel…} takes a number, a frequency "
             "(102.3 MHz), a wavelength (1400 Å) or a time (13:25:10).",
             "The page **Time** lists the channels, each with a bar for its value in the curve.",
@@ -1308,9 +1311,9 @@ class MainWindowFigure(QWidget):
             ink = "accent_text" if index == 0 else "text_2"
             plan.icon(icon, self.RAIL / 2, y + 18, 20, ink)
             plan.words(self.RAIL / 2, y + 39, name, ink, 12, at="middle")
-        plan.icon("minus", 16, top + 434)
+        plan.icon("minus", 13, top + 434)
         plan.words(self.RAIL / 2, top + 434, "100%", "text_2", 12, at="middle")
-        plan.icon("plus", self.RAIL - 16, top + 434)
+        plan.icon("plus", self.RAIL - 13, top + 434)
 
     def _draw_picture(self, plan, painter):
         """The Sun at radio wavelengths, with a burst at its edge, and the colorbar."""
