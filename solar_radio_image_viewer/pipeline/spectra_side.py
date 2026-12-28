@@ -106,10 +106,10 @@ class SpectraSideMixin:
     ``_measured_section``, ``_nav_mode``, ``_range_section``, ``_redisplay``,
     ``_rfi_enabled``, ``_rfi_settings_changed``, ``_set_frequency_axis``,
     ``_undivided_text``, ``_update_status_summary``, ``extendAllAct``,
-    ``extendSelectedAct``, ``leave_edges_in``, ``onBandpassMethodChanged``,
-    ``onBandpassNorm``, ``onBandpassScopeChanged``, ``onClearMasks``,
-    ``onExtendDefault``, ``onImageAtTime``, ``onRfiToggled``,
-    ``openRfiSettings``, ``showActivityAtTime``, ``showHelioviewerAtTime``
+    ``extendSelectedAct``, ``onBandpassMethodChanged``, ``onBandpassNorm``,
+    ``onBandpassScopeChanged``, ``onClearMasks``, ``onExtendDefault``,
+    ``onImageAtTime``, ``onRfiToggled``, ``openRfiSettings``,
+    ``showActivityAtTime``, ``showHelioviewerAtTime``, ``turn_edges``
     """
 
     def _side_panel(self):
@@ -167,12 +167,12 @@ class SpectraSideMixin:
         self.rfiNote.setObjectName("Hint")
         self.rfiNote.setWordWrap(True)
         section.body.addWidget(self.rfiNote)
-        # (when part of a burst seems to be among it)
-        self.leaveEdgesBtn = link_button("Leave sharp edges in", self.leave_edges_in, flush=True)
-        self.leaveEdgesBtn.setAutoDefault(False)
-        self.leaveEdgesBtn.setToolTip("Look for spikes and narrow lines alone, in this and in other files")
-        self.leaveEdgesBtn.hide()
-        section.body.addWidget(self.leaveEdgesBtn, 0, Qt.AlignLeft)
+        # (where a burst rises as steeply as interference: the other way with sharp edges)
+        self.edgesBtn = link_button("", self.turn_edges, flush=True)
+        self.edgesBtn.setAutoDefault(False)
+        self.edgesBtn.setToolTip("In this and in other files. Interference settings… has the switch")
+        self.edgesBtn.hide()
+        section.body.addWidget(self.edgesBtn, 0, Qt.AlignLeft)
 
         self.stepsBlock = Block("Steps", "", "spectrum/steps")
         self.stepsBlock.heading.setProperty("small", "true")  # (a part of this section)

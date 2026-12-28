@@ -15,7 +15,7 @@ Every kernel is a time profile times a frequency profile, so each
 convolution is two 1-D passes.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.ndimage import correlate1d, maximum_filter1d, minimum_filter1d
@@ -53,7 +53,7 @@ def why_no_edges(freqs, count):
     80 MHz they flag 9%, in channels 1% of the frequency apart 13%, and 2.6%
     apart 25% (the line kernels: 0.4% in all of them)."""
     if count < FEW_CHANNELS:
-        return f"only {count} channels"
+        return f"only {count} channels" if count != 1 else "one channel only"
     if freqs is None:
         return ""
     freqs = np.sort(np.asarray(freqs, np.float64))
@@ -377,6 +377,15 @@ def flag_page(data, settings=RfiSettings(), stddev=None):  # noqa: B008 (frozen:
         flags |= noise_flags(data, stddev, s)
     flags = fill_gaps(flags, settings.fill_gaps)
     return flag_whole(flags, settings.channel_limit, settings.time_limit) & np.isfinite(data)
+
+
+def search(data, settings=RfiSettings(), stddev=None):  # noqa: B008
+    """(the flags of flag_page, those without its edge kernels: only if the edge
+    kernels may have taken part of a burst's front, else None)."""
+    flags = flag_page(data, settings, stddev)
+    if settings.convrfi and settings.edges and may_take_a_front(flags):
+        return flags, flag_page(data, replace(settings, edges=False), stddev)
+    return flags, None
 
 
 # ---------------------------------------------------------------------------
