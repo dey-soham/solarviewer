@@ -507,7 +507,7 @@ class HeaderMixin:
 
     def create_top_bar(self):
         """Returns the widget."""
-        bar = QWidget()
+        bar = QWidget(self.place_of_page("header"))  # (in its place from the first: see _blank_page)
         row = QHBoxLayout(bar)
         row.setContentsMargins(SPACE_S, 0, 0, 0)
         row.setSpacing(SPACE_L)
@@ -518,7 +518,7 @@ class HeaderMixin:
         stokes.setSpacing(SPACE_S)
         self.stokes_label = QLabel("Stokes")
         self.stokes_label.setObjectName("Label")
-        self.stokes_picker = StokesPicker()
+        self.stokes_picker = StokesPicker(bar)
         self.stokes_combo = self.stokes_picker.combo
         self.stokes_combo.currentTextChanged.connect(self.on_stokes_changed)
         stokes.addWidget(self.stokes_label)

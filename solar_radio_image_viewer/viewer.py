@@ -408,7 +408,7 @@ class SolarRadioImageTab(
         self.top_bar = self.create_top_bar()
 
         on_stage("Building the image canvas…", 87)
-        self._canvas_stack = QStackedWidget()
+        self._canvas_stack = QStackedWidget(self)
         self._canvas_stack.addWidget(self.create_empty_canvas())
         canvas_host = QWidget()
         host_layout = QVBoxLayout(canvas_host)
@@ -1060,6 +1060,7 @@ class SolarRadioImageTab(
             stand_beside(window, self.window())
             return window
 
+        self.close_overview()  # (it is seen on the image as one types)
         self.settings_window("plot style", made)
 
     def call_later(self, msec, function):

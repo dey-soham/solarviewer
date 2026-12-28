@@ -443,7 +443,7 @@ class ToolCardMixin:
     ``annotation_step``, ``_annot_changed``, ``_annot_undo``, ``canvas``,
     ``chosen_annotations``, ``edit_region``,
     ``_grab_at``, ``_measured_line``, ``measure_grab``, ``_nav_axes``,
-    ``nudge_line``, ``page``, ``_profile_cut``, ``_profile_mode``,
+    ``noise_box``, ``nudge_line``, ``page``, ``_profile_cut``, ``_profile_mode``,
     ``profile_panel``, ``profile_step``, ``region_mode``, ``_region_layer``,
     ``_ruler_ends``, ``_ruler_mode``, ``ruler_step``, ``selected_annotation``,
     ``selected_annotation_outline``, ``selected_region``, ``series_layers``,
@@ -461,10 +461,10 @@ class ToolCardMixin:
         return MOVE if self.region_mode == RegionMode.PAN else REGION
 
     def tool_line(self):
-        """What to do now with the tool in the hand, or for the window Light
-        curves, in one line."""
+        """What to do now with the tool in the hand, with the box of the noise, or
+        for the window Light curves, in one line."""
         tool = self.tool_in_hand()
-        asked = next((layer.hint for layer in self.series_layers if layer.hint), "")
+        asked = next((one.hint for one in (self.noise_box, *self.series_layers) if one.hint), "")
         if asked:
             return asked
         if tool == REGION:

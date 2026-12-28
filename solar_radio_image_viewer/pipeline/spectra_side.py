@@ -36,7 +36,7 @@ WHAT_IT_REMOVES = (
 class _SidePage(ScrollPage):
     """The blocks of the panel, one under the other."""
 
-    def __init__(self, blocks):
+    def __init__(self, blocks, parent):
         body = QWidget()
         layout = QVBoxLayout(body)
         layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
@@ -44,7 +44,7 @@ class _SidePage(ScrollPage):
         for block in blocks:
             layout.addWidget(block)
         layout.addStretch()
-        super().__init__(body, fades=True)
+        super().__init__(body, fades=True, parent=parent)
 
     def bring(self, block):
         """``block`` into sight, once it is laid out."""
@@ -113,7 +113,7 @@ class SpectraSideMixin:
     """
 
     def _side_panel(self):
-        panel = QFrame()
+        panel = QFrame(self.mainSplitter)
         panel.setObjectName("Inspector")
         column = QVBoxLayout(panel)
         column.setContentsMargins(0, 0, 0, 0)
@@ -122,7 +122,7 @@ class SpectraSideMixin:
         blocks = (
             self.cleanBlock, self.coloursBlock, self._range_section(), self._averaging_section(), self._measured_section(),
         )
-        self.sideScroll = _SidePage(blocks)
+        self.sideScroll = _SidePage(blocks, panel)
         column.addWidget(self.sideScroll, 1)
         column.addWidget(self._foot())
         return panel

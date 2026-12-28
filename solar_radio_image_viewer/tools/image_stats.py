@@ -74,7 +74,7 @@ class ImageStatsMixin:
     Host attributes/methods used:
 
     ``_cached_csys``, ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
-    ``_cached_summary``, ``centre_view``, ``contour_layers``, ``current_image_data``,
+    ``_cached_summary``, ``centre_view``, ``close_overview``, ``contour_layers``, ``current_image_data``,
     ``current_rms_box``, ``difference_title``, ``_downsample``, ``downsample_status``,
     ``_get_wcs_object``, ``image_info_label``, ``image_kind``, ``image_peak_link``,
     ``image_stats_table``, ``_nav_axes``, ``noise_box``, ``on_visualization_changed``, ``page``,
@@ -206,6 +206,8 @@ class ImageStatsMixin:
         """Mark the highest value of the "region" or the "image" on the picture,
         or no longer. A view that it is not in goes there."""
         self._peak_shown = None if self._peak_shown == whose else whose
+        if self._peak_shown:
+            self.close_overview()  # (All images would lie over it)
         self.mark_peak()
         place, ax = self._region_layer.peak, self._nav_axes()
         if place is not None and ax is not None:
@@ -237,7 +239,6 @@ class ImageStatsMixin:
             self.show_status_message(RADIO_NEEDED)
             return
         self.page.show_page("Measure")
-        self.measure_page.ensureWidgetVisible(self.noise_box)
         self.noise_box.start_moving()
 
     def set_rms_box(self, box):

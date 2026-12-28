@@ -162,8 +162,8 @@ class RegionTable(QTableWidget):
     """The regions of ``pane``, a row each: a click selects one, a double
     click on its name renames it and Delete deletes it."""
 
-    def __init__(self, pane):
-        super().__init__(0, 4)
+    def __init__(self, pane, parent=None):
+        super().__init__(0, 4, parent)
         self.pane = pane
         self.row_over = -1  # the row under the pointer
         self._late = False  # (what it shows changed while it was out of sight, or a name was typed)
@@ -330,11 +330,11 @@ class RegionPanelMixin:
     ``show_status_message``, ``show_words``, ``stokes_combo``, ``value_unit``, ``window``
     """
 
-    def create_region_blocks(self, values_at):
-        """What the page Measure has of the regions, from top to bottom. Its
-        values and fields begin ``values_at`` pixels from the left."""
+    def create_region_blocks(self, values_at, page):
+        """What the page Measure has of the regions, from top to bottom, made on
+        ``page``. Its values and fields begin ``values_at`` pixels from the left."""
         self._measured_of, self._measured_regions = None, {}  # the plane measured, and what is in its regions
-        return self._draw_block(), self._regions_section(), self._region_section(values_at)
+        return self._draw_block(), self._regions_section(page), self._region_section(values_at, page)
 
     # ------------------------------------------------------ none is selected
     def _draw_block(self):
@@ -362,12 +362,12 @@ class RegionPanelMixin:
         return self.draw_block
 
     # ---------------------------------------------------------- all of them
-    def _regions_section(self):
+    def _regions_section(self, page):
         window, from_file = self.window, quiet_button("From a file…", lambda: self.window().choose_regions())
         from_file.setToolTip("Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image")
         from_file.setAccessibleName("Regions from a file…")
-        self.regions_block = Section("Regions", action=from_file)
-        self.region_table = RegionTable(self)
+        self.regions_block = Section("Regions", action=from_file, parent=page)
+        self.region_table = RegionTable(self, self.regions_block.content)
         self.regions_block.body.addWidget(self.region_table)
         row = QHBoxLayout()
         row.setSpacing(SPACE_S)
@@ -388,8 +388,8 @@ class RegionPanelMixin:
         return self.regions_block
 
     # ----------------------------------------------------- the selected one
-    def _region_section(self, values_at):
-        self.region_block = QWidget()
+    def _region_section(self, values_at, page):
+        self.region_block = QWidget(page)
         layout = QVBoxLayout(self.region_block)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
@@ -408,7 +408,7 @@ class RegionPanelMixin:
         head.addWidget(self.delete_region_btn)
         layout.addLayout(head)
 
-        self.stats_table = ValueRows(names_of(IN_A_REGION), tips_of(IN_A_REGION), values_at=values_at)
+        self.stats_table = ValueRows(names_of(IN_A_REGION), tips_of(IN_A_REGION), values_at=values_at, parent=self.region_block)
         self.stats_table.setAccessibleName("Numbers of the region")
         self.region_peak_link = self.peak_link("region")
         self.stats_table.add_link("Max", self.region_peak_link)
