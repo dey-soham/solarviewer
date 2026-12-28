@@ -43,8 +43,8 @@ class AppKeys(QObject):
     keyboard has them. The tab keys are not shortcuts: a desktop matches
     Ctrl+Shift+Tab against both Ctrl+Shift+Tab and Ctrl+Backtab, and a key that
     matches two shortcuts is ambiguous to Qt, which then does nothing. Nor is F1:
-    a window that has a use of its own for it (the main window's menu has it, and
-    the calibration tables) takes it before."""
+    a window that has a use of its own for it (the main window's menu has it) takes
+    it before."""
 
     def __init__(self, app):
         super().__init__(app)

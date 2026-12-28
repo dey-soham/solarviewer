@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import QFrame, QGraphicsOpacityEffect, QGridLayout, QLabel,
 
 from .activity import settle_pills
 from .controls import Glide
+from .geometry import uncovered
 from .icons import icon_pixmap, set_icon
 from .saving import show_in_folder, told_path
 from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
@@ -173,7 +174,7 @@ class Notice(QFrame):
         for part in (self, *parts):
             part.ensurePolished()  # (their fonts are the style sheet's)
         window, place, layout = self.parentWidget(), self._place(), self.layout()
-        over = QRect(place.mapTo(window, QPoint(0, 0)), place.size())
+        over = QRect(place.mapTo(window, QPoint(0, 0)), uncovered(place).size())
         margins, edge = layout.contentsMargins(), self.contentsRect().left()  # (that of its border)
         before = edge + margins.left() + self._icon.width() + SPACE_M
         after = SPACE_S + self.close_button.width() + margins.right() + edge

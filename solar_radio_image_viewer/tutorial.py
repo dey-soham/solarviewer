@@ -156,7 +156,7 @@ _IMAGE_KEYS = (
     ("R", "Reset the view: the whole image"),
     ("1", "Zoom to 1° × 1° about the middle of the view (an image with sky coordinates)"),
     ("C", "Composite of several images; with one, the image alone or the composite again"),
-    (("+", "="), "Zoom in"),
+    ("+", "Zoom in"),
     ("-", "Zoom out"),
     ("Arrow keys", "Move the view"),
     ("H", "Move tool"),
@@ -204,7 +204,7 @@ _MENU_KEYS = (
     ("Ctrl+Shift+A", "{Measure > Arrow}"),
     ("Ctrl+Z", "{Edit > Undo}"),
     (("Ctrl+Shift+Z", "Ctrl+Y"), "{Edit > Redo}"),
-    ("Ctrl+G", "{Measure > Fit a source…}"),
+    ("Ctrl+G", "{Measure > Fit a source}"),
     ("Ctrl+C", "{Edit > Copy picture}"),
     ("Ctrl+Shift+T", "{Time > Light curves and spectra…}"),
     ("Ctrl+P", "{Tools > Move the Sun to its place…}"),
@@ -243,7 +243,7 @@ SECTIONS = (
             "**Previous** and **Next** at the bottom go through the topics in order. The tutorial "
             "opens again where you left it.",
             "Names in **bold** are written as the window shows them; keys look like `Ctrl+O`; and "
-            "{Measure > Fit a source…} means the **Fit 2D Gaussian** item of the **Image** menu.",
+            "{Measure > Fit a source} means the **Fit 2D Gaussian** item of the **Image** menu.",
             "Most controls say what they do when the pointer rests on them, and a greyed command says "
             "what it needs: an image, or a region.",
         )),
@@ -776,7 +776,7 @@ SECTIONS = (
         Keys(_MOUSE[:4], "mouse"),
         Heading("With the keys"),
         Keys((
-            (("+", "="), "Zoom in"),
+            ("+", "Zoom in"),
             ("-", "Zoom out"),
             ("R", "Reset the view: the whole image"),
             ("1", "Zoom to 1° × 1° about the middle of the view (an image with sky coordinates)"),
@@ -828,7 +828,7 @@ SECTIONS = (
         Bullets((
             "**Histogram**: the region's pixel values in a window of their own, with the number of "
             "bins, a log scale, and a Gaussian or Poisson fit.",
-            "**Fit Gaussian**: a 2D Gaussian fitted in the region ([[measuring]]).",
+            "**Fit a source**: a 2D Gaussian fitted in the region ([[measuring]]).",
             "**Export**: the region as a sub-image, or as a region file for CASA or DS9 ([[exporting]]).",
         )),
         Para("Regions stay when you step to the next file (`[`, `]`) and are measured again on it, so "
@@ -849,21 +849,23 @@ SECTIONS = (
         Heading("Fit a 2D Gaussian"),
         Steps((
             "Draw a region round the source, a little larger than it ([[regions]]).",
-            Item("{Measure > Fit a source…|Ctrl+G}, or **Fit Gaussian** in the **Statistics** tab.",
-                 "Measure > Fit a source…"),
-            "Choose **Fit offset** if the source sits on a background that is not zero, else "
-            "**Zero background**.",
-            "**Fit result** gives the fitted component (its position, **Size (FWHM)**, **Position "
-            "angle**, **Flux** and **Peak**) and its size deconvolved from the beam, with their errors; "
-            "**Copy** copies them. The log, in {Help > Messages of SolarViewer|Ctrl+L}, has the pixel position and "
-            "the beam too.",
+            Item("{Measure > Fit a source|Ctrl+G}, or **Fit a source** on the page **Measure**.",
+                 "Measure > Fit a source"),
+            "**Fitted source**, under the region's numbers, gives its flux density, its peak, its place and "
+            "its size, as seen and without the blur of the beam, with their errors. The ellipse on the "
+            "picture is where it is half as high as its peak.",
+            "**Background** is **Fitted**, a constant one under the source, or **Zero**. **Left over** says "
+            "how much of the values the fit does not explain.",
+            "It is fitted anew when the region or the image changes. **Copy** takes the numbers along, with "
+            "the pixel and the beam; **Remove** takes them and the ellipse away.",
         )),
         Para("The fit is CASA's imfit, run on the file's own pixels in the plane shown; a derived "
              "product is fitted as Stokes I. It takes every pixel of an upright box: that around the "
              "region, if this is an ellipse or turned."),
-        Para("The position angle goes from the north through the east, in Solar XY from solar north. "
-             "The flux is in Jy for an image in K too, if it says its frequency; it is left out where "
-             "the image does not say its beam or is in another unit."),
+        Para("**Length** and **Width** are full widths at half maximum (FWHM). The angle goes from the "
+             "north through the east, in Solar XY from solar north. The flux density is there for an "
+             "image in K too, if it says its frequency; it is left out where the image does not say its "
+             "beam or is in another unit."),
         Heading("Measure a distance"),
         Steps((
             "Choose **Ruler** (`L`) beside the picture.",
@@ -1091,7 +1093,7 @@ SECTIONS = (
             "Click a pane to make it the active one: the top bar and the inspector then show and set "
             "its image, and `[` `]` step through its folder.",
         )),
-        Para("The menus work on the active pane too: {Measure > Fit a source…} fits in it, and "
+        Para("The menus work on the active pane too: {Measure > Fit a source} fits in it, and "
              "{Edit > Copy picture} copies it. {File > Save figure…} saves that pane, or all of "
              "them as one figure ([[exporting]])."),
         Heading("What is kept in step"),
@@ -1494,42 +1496,42 @@ SECTIONS = (
         Tip("The window stays open when the tab of the image it was opened from is closed."),
     ), "other"),
     Section("downloads", "Other windows", "Downloading data", (
-        Heading("Solar images"),
+        "**Get data** is one window with two sides, **Images of the Sun** and **Radio spectra** (at its "
+        "top left, or `Ctrl+Tab`). At the right it asks what, when and where to; at the left it says "
+        "what you will get for that, before anything is downloaded.",
+        Heading("Images of the Sun"),
         Steps((
-            Item("{File > Get data > Download solar images…} opens **Download solar data**. Opened with an image "
-                 "showing, its time range is the hour round that image's time.", "File > Get data > Download solar images…"),
-            "Choose the instrument and its channel, the **Time range** (UTC) and the **Cadence**: "
-            "every image, or one a minute, every 5 or 15 minutes, or every hour.",
-            "**Archive**: **VSO** needs no account. **JSOC export** (the only source of some series, "
-            "such as HMI's 720 s and MDI's 96 min ones) needs an e-mail address registered at JSOC, "
-            "and **Download** stays greyed until one is typed.",
-            "**Save to** is the base folder (**Browse…** changes it), %%~/solar_data%% at first: each "
-            "download goes into a folder of its date and, in it, of its instrument and channel, with "
-            "its log (download.log). **Prepare for SolarViewer** brings the files to a level ready to "
-            "view (AIA level 1.5, say).",
-            "**You'll get** says how many images the archive has for it, with their size and their "
-            "times, or why there are none, and what is in the folder already.",
-            "When it is done, the first image opens by itself in a tab of its own while **Opens in "
-            "SolarViewer when done** (at the bottom left, on at first) is on. **Open in SolarViewer** "
-            "opens it again, and `[` `]` step through the others. Files that did not arrive are "
-            "counted, with the reason.",
+            Item("{File > Get data > Download solar images…} opens it. With an image showing it asks for one "
+                 "image, the one taken nearest to that time.", "File > Get data > Download solar images…"),
+            "Choose the instrument and its channel: the list says what each of them shows.",
+            "**A time range** (UTC) brings all that was taken between two times, or, under **How often**, "
+            "one every minute, 5 minutes, 15 minutes or hour.",
+            "The line of time shows when the images were taken. A click on another one takes that "
+            "in place of the nearest.",
+            "**Save in** is the base folder, %%~/solar_data%% at first: each download goes into a folder of "
+            "its date and, in it, of its instrument and channel, with its log (download.log).",
+            "**Prepare for SolarViewer** makes the files ready to view (AIA level 1.5, say). **Archive** "
+            "has the choice between the VSO, which needs no account, and JSOC, the only source of "
+            "some series (HMI's 720 s and MDI's 96 min ones), which asks for an email address that is "
+            "registered there. It opens by itself where that is needed.",
+            "Press **Download**. While **Open when done** is on (it is at first), the image nearest to "
+            "yours then opens in a tab of its own, and `[` `]` step through the others. Files that did "
+            "not arrive are counted, with the reason.",
         )),
         Heading("Radio spectra"),
         Steps((
-            Item("{File > Get data > Download dynamic spectra…} opens **Download radio spectra**.", "File > Get data > Download dynamic spectra…"),
+            Item("{File > Get data > Download dynamic spectra…} opens it on this side.", "File > Get data > Download dynamic spectra…"),
             "Choose the source, on the ground (RSTN, e-CALLISTO, OVRO-LWA) or in space (Wind/WAVES, "
-            "STEREO/WAVES, Parker Solar Probe/FIELDS, Solar Orbiter/RPW), and in the list beside it a "
-            "station, product, receiver or spacecraft.",
-            "Choose **Whole day** or **Time range**, and the folder. A click on a burst in the list "
-            "of the day's bursts sets a time range round it.",
-            "Press **Download**: the spectra are written as FITS files. With **Opens in the dynamic "
-            "spectrum viewer when done** on (as it is at first), the first one opens in the "
-            "[[spectrum-viewer|Dynamic spectrum viewer]]; **Open spectrum** opens it again, and "
-            "**Show folder** shows the folder with all of them.",
+            "STEREO/WAVES, Parker Solar Probe/FIELDS, Solar Orbiter/RPW), and under it a station, a "
+            "receiver or a spacecraft.",
+            "Choose **Around my image**, **Whole day** or **Range**. Under what you will get are the bursts "
+            "that were reported on the day, with their types: press one to have its time.",
+            "Press **Download**: the spectra are written as FITS files, and the first one opens in the "
+            "[[spectrum-viewer|Dynamic spectrum viewer]].",
         )),
-        Tip("**Run in background** (or `Esc`) hides the window and lets the download go on; the "
-            "window comes back when it is done. Closing the window, or SolarViewer's main window, "
-            "ends the download, and asks first."),
+        Tip("**Continue in the background** (or `Esc`) puts the window away and lets the download go on. "
+            "The status line of the main window shows how far it is; a click there brings the window "
+            "back. Closing the window or SolarViewer ends the download, and asks first."),
     ), "other"),
     Section("calibration-logs", "Other windows", "Calibration tables and logs", (
         Heading("Calibration tables"),
@@ -1555,25 +1557,29 @@ SECTIONS = (
             "**Spectral window** and **Time (UTC)** choose a part of a table that has several. "
             "Solutions appended at a time that the table had already are numbered (1 of 2).",
         )),
-        Heading("Log viewer"),
+        Heading("Log files"),
         Bullets((
             Item("{Tools > Log files} shows a log as a table (time, level, source, message), and "
                  "follows it while it is written.", "Tools > Log files"),
             "It reads the logs of the SIMPL pipeline and of CASA, SolarViewer's own solarviewer.log, "
             "and any other text: a line without a time and a level, as those of a traceback, stands "
             "under the line it belongs to.",
-            "The field at the top names the log shown. To open another, type or paste its path there, "
-            "click the icon in it (`Ctrl+O`), or drop the file on the window.",
-            "**Minimum level** hides the lines below a level (INFO at first, so DEBUG lines are "
-            "hidden). **Search…** keeps the lines with a text in their source, level or message, or "
-            "in their time (10:20); typing in the table starts a search too, and **Regex** takes the "
-            "text for a regular expression. **Last** (`Ctrl+T`) keeps the newest lines, and **Clear "
-            "filters** (`Esc`) shows every line again.",
+            "The field at the top has the path of the log. To open another, type or paste its path "
+            "there, click the folder in it (`Ctrl+O`), or drop the file on the window. The arrow at its "
+            "end has those opened lately.",
+            "**All**, **Info**, **Warnings**, **Errors** and **Critical** choose the lowest level that "
+            "is shown (**Info** at first: the DEBUG lines are hidden). **Search the lines** (`Ctrl+F`, or "
+            "just type) keeps those with a text in their source, level or message, or in their time "
+            "(10:20), and marks it. **Show all** (`Esc`) has every line again; the one that is selected "
+            "stays in view, now with the lines around it.",
             "The arrows beside the number of errors (`Ctrl+,` and `Ctrl+.`) go from one error to the "
-            "next. `Ctrl+C` copies the lines selected, and **Export…** (`Ctrl+E`) saves the lines "
-            "shown or the whole log as CSV.",
-            "**Auto-refresh** adds the new lines as the file grows, and **Auto-scroll** goes to them "
-            "as they come, until you scroll up. **Help** (`F1`) lists the rest.",
+            "next, the outer two to the first and the last line (`Home`, `End`).",
+            "**More** has the rest. **Follow** shows new lines as they are written, and **Go to new "
+            "lines** keeps the end of the log in view, until you go to a line further up. **Wrap long "
+            "lines** shows them whole, **Only the last** (`Ctrl+T`) hides all but the newest, and "
+            "**Regular expressions** takes the text searched for as one.",
+            "`Ctrl+C` copies the lines selected, and **Save as CSV…** (`Ctrl+S`) saves those shown, or "
+            "the whole log, as a table.",
         )),
     ), "other"),
     # ------------------------------------------------------------ Reference
@@ -1612,7 +1618,7 @@ SECTIONS = (
             "or a region first, the status bar says so.",
             "**What happened?** {Help > Messages of SolarViewer|Ctrl+L} shows SolarViewer's messages (**Copy "
             "all** copies them); they are also written to %%~/.solarviewer/logs/solarviewer.log%%, "
-            "which the [[calibration-logs|Log viewer]] can open. "
+            "which the [[calibration-logs|Log files]] window can open. "
             "After an unexpected error a message says where the crash report is "
             "(%%~/.solarviewer/crash_reports%%) and how to send it.",
             "Four of the **Tools** (the dynamic spectrum viewer, dynamic spectra from Measurement Sets, "

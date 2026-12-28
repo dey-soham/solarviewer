@@ -997,7 +997,7 @@ class PlaceRow(QPushButton):
     def sizeHint(self):
         self.ensurePolished()
         name, under = self._lines()
-        return QSize(120, name + under + (8 if under else 14))
+        return QSize(120, max(CONTROL_HEIGHT, name + under + SPACE_S))
 
     def minimumSizeHint(self):
         return QSize(40, self.sizeHint().height())

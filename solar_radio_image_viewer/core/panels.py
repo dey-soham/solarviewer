@@ -6,42 +6,15 @@ What stands over the image is in core/header.py, what is under the pointer in
 core/status_line.py, the page before an image in core/start_page.py.
 """
 
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from ..ui.styles import SPACE_L, SPACE_XL
-from ..ui.widgets import ScrollPage, kicker, kicker_row
+from ..ui.widgets import ScrollPage
 from .loading import BEAM_TIP
 from .status_line import PointerReadout
 
 STATS_TO_COME = "Loads with the image"  # the image's statistics, before one
 NO_IMAGE = "Open an image first"  # why a control is greyed
-
-
-def titled_block(title, aside=None, actions=()):
-    """A block of the inspector: a kicker over a layout to fill, with
-    ``actions`` (link buttons) at the right end of the kicker's line.
-    Returns (widget, layout, aside label or None)."""
-    widget = QWidget()
-    layout = QVBoxLayout(widget)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(10)
-    if actions:
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(6)
-        row.addWidget(kicker(title))
-        row.addStretch()
-        for action in actions:
-            row.addWidget(action)
-        layout.addLayout(row)
-        label = None
-    elif aside is None:
-        layout.addWidget(kicker(title))
-        label = None
-    else:
-        row, label = kicker_row(title, aside)
-        layout.addWidget(row)
-    return widget, layout, label
 
 
 def without_image(tip):
