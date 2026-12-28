@@ -14,7 +14,6 @@ import sys
 
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
-from matplotlib.layout_engine import ConstrainedLayoutEngine
 from PyQt5.QtCore import QEvent, QSettings, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
@@ -38,24 +37,22 @@ from ..ui.controls import RestOfChoice
 from ..ui.empty_canvas import Small, Start
 from ..ui.file_viewer import FileViewer
 from ..ui.icons import as_search_field, set_icon
-from ..ui.messages import toast
 from ..ui.plot_moves import PlotMoves
 from ..ui.plot_theme import style_figure
 from ..ui.recent_files import TABLES
-from ..ui.saving import ask_save_path
 from ..ui.status_line import READ_ON_MS, Word
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
 from ..ui.widgets import ElidedLabel, FittedCombo, empty_note, segmented
-from ..utils.whole_files import whole_file
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
 
 logger = logging.getLogger(__name__)
 
-PICTURES = {".png": "PNG picture", ".pdf": "PDF", ".svg": "SVG drawing"}
 LAST_FOLDER = "caltable/last_folder"  # (setting) where Open… starts
-GRIDS = (1, 2, 3, 4, 5)  # plots beside and under each other on a page
+GRIDS = (None, 1, 2, 3, 4, 5)  # antennas beside and under each other on a page; None: as many as fit
 FIND_MS = 250  # what is typed is looked for once the typing rests
+SETTLE_MS = 150  # after the last change of its size a page is laid out for it
+NARROW = 780  # pixels: without this width { and } alone go to the first and the last page
 BOTH = (plots.AMPLITUDE, plots.PHASE)
 ABOUT = (
     "A calibration table holds the gains with which CASA corrects each antenna: how much too strong "
@@ -64,21 +61,23 @@ ABOUT = (
 WHERE_FROM = "CASA's bandpass and gaincal write them, as folders."
 ABOUT_CROSSPHASE = "A phase between X and Y for each frequency, which the SIMPL pipeline writes (.kcross or .npy)"
 HOW_TO_MOVE = "Drag to move, scroll to zoom, double-click to go closer"
+NO_ROOM = "There is no room for so many antennas here. Make the window larger, or show fewer on a page."
 
 
 class PlotArea(QStackedWidget):
     """A figure to zoom and move in or, where there is nothing to draw, why.
     ``pointed`` sends what there is to say of the place under the pointer, and
-    ``left`` that it is on no plot any more."""
+    ``left`` that it is on no plot any more. ``settled``: it has another size now."""
 
     pointed = pyqtSignal(list)
     left = pyqtSignal()
+    settled = pyqtSignal()
 
     def __init__(self):
         super().__init__()
-        # (a margin at the right: the layout does not see that the title of a
-        # small plot is wider than the plot)
-        self.figure = Figure(layout=ConstrainedLayoutEngine(rect=(0, 0, 0.99, 1)))
+        self._settling = QTimer(self, singleShot=True, interval=SETTLE_MS)
+        self._settling.timeout.connect(self.settled)
+        self.figure = Figure(layout=plots.PlotLayout(to_the_edge=True))
         self.canvas = FigureCanvas(self.figure)
         self.moves = PlotMoves(self.canvas)
         self.note = empty_note("")
@@ -96,17 +95,25 @@ class PlotArea(QStackedWidget):
             draw(self.figure, theme_manager.palette)
         except caltables.NotShown as reason:
             self.figure.clear()
-            self.note.setText(str(reason))
-            self.setCurrentWidget(self.note)
-            self.moves.begin()
-            return
-        style_figure(self.figure)
-        self.setCurrentWidget(self.canvas)
-        self.canvas.draw()
+            self._say_why_not(str(reason))
+        else:
+            style_figure(self.figure)
+            self.setCurrentWidget(self.canvas)
+            self.canvas.draw()
+            if not plots.has_room(self.figure):
+                self._say_why_not(NO_ROOM)
         self.moves.begin()
+
+    def _say_why_not(self, reason):
+        self.note.setText(reason)
+        self.setCurrentWidget(self.note)
 
     def is_drawn(self):
         return self.currentWidget() is self.canvas
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._settling.start()
 
     def _read(self, event):
         ax = event.inaxes
@@ -129,8 +136,9 @@ class VisualizationApp(FileViewer):
         self._over_channels = True
         self._window = self._solution = 0  # the number of the one shown,
         self._all_windows = self._all_times = True  # where not all of them can be, or are to be
-        self.grid, self.page = 3, 0
-        self._grid_before = 3  # one plot of one antenna was asked for
+        self.grid = self._grid_before = None  # (one of GRIDS, and that before one antenna alone was asked for)
+        self._shape = None  # the rows and columns of the page that is drawn
+        self.first = 0  # the antenna whose page is shown
         self._found = None  # the antenna that is marked, by its number
 
         self.save_button = self.add_file_step("Save figure…", self.save_figure, icon="save")
@@ -152,6 +160,7 @@ class VisualizationApp(FileViewer):
         self.canvas, self.figure = self.plot.canvas, self.plot.figure
         self.plot.pointed.connect(self._say_pointed)
         self.plot.left.connect(self._pointer_left)
+        self.plot.settled.connect(self._follow_size)
         self._pointed = []
         self._reading = QTimer(self, singleShot=True, interval=READ_ON_MS)  # what was under the pointer is read
         self._reading.timeout.connect(lambda: self._say_pointed([]))
@@ -270,6 +279,8 @@ class VisualizationApp(FileViewer):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._place_choosers()
+        if self.table is not None:
+            self._show_pager()
 
     def _foot(self):
         """The antennas of the page, one to find, and closer or farther."""
@@ -301,7 +312,7 @@ class VisualizationApp(FileViewer):
                 pages.addWidget(self.page_label)
         self.first_button, self.prev_button, self.next_button, self.last_button = buttons
         self.grid_combo = FittedCombo()
-        self.grid_combo.addItems([f"{n * n} per page" for n in GRIDS])
+        self.grid_combo.addItems(["As many as fit" if n is None else f"{n * n} per page" for n in GRIDS])
         self.grid_combo.setCurrentIndex(GRIDS.index(self.grid))
         self.grid_combo.setAccessibleName("Antennas on a page")
         self.grid_combo.setToolTip("How many antennas a page shows")
@@ -315,14 +326,15 @@ class VisualizationApp(FileViewer):
         self.find_field.setPlaceholderText("Find an antenna")
         self.find_field.setAccessibleName("Find an antenna")
         self.find_field.setToolTip("Find an antenna (Ctrl+F): by its name or number. Enter goes to the next one")
-        self.find_field.setFixedWidth(190)
+        self.find_field.setMinimumWidth(132)  # (its hint, whole)
+        self.find_field.setMaximumWidth(190)
         as_search_field(self.find_field)
         self._finding = QTimer(self, singleShot=True, interval=FIND_MS)
         self._finding.timeout.connect(self._find)
         self.find_field.textChanged.connect(lambda text: self._finding.start() if text else self._find())
         self.find_field.returnPressed.connect(self._find_next)
         self.find_field.installEventFilter(self)
-        row.addWidget(self.find_field)
+        row.addWidget(self.find_field, 1)
         row.addSpacing(SPACE_M - SPACE_S)
         moves = []
         for name, keys, icon, slot in (
@@ -429,7 +441,7 @@ class VisualizationApp(FileViewer):
         before, self.table, self.crossphase = self.table, table, None
         same = before is not None and before.names == table.names and list(before.antennas) == list(table.antennas)
         if not same:
-            self.page, self._found = 0, None
+            self.first, self._found = 0, None
             self._forget_find()
         self._window = self._same_choice(before, "windows", self._window, lambda t, at: t.windows[at].label())
         self._solution = self._same_choice(
@@ -476,13 +488,28 @@ class VisualizationApp(FileViewer):
         if not (way.all_windows and self._all_windows):
             windows = [windows[self._window]]
         together = way.times == "all" or way.times == "any" and self._all_times and len(self.table.times) > 1
-        return plots.Choice(windows, None if together else self._solution, self.quantities, self.grid, self.page)
+        return plots.Choice(windows, None if together else self._solution, self.quantities, self.shape(), self.page)
+
+    def shape(self):
+        """The rows and columns of a page of antennas."""
+        if self.grid is not None:
+            return self.grid, self.grid
+        return plots.as_many_as_fit(len(self.table.antennas), self.quantities, self.plot.width(), self.plot.height())
+
+    def on_page(self):
+        """How many antennas a page has."""
+        rows, columns = self.shape()
+        return rows * columns
 
     def pages(self):
         """How many pages of antennas there are, in the way they are seen."""
         if self.table is None or not self.way().paged:
             return 1
-        return -(-len(self.table.antennas) // self.grid**2)
+        return -(-len(self.table.antennas) // self.on_page())
+
+    @property
+    def page(self):
+        return self.first // self.on_page() if self.pages() > 1 else 0
 
     def _show_quantities(self, quantities):
         self.quantities = quantities
@@ -520,28 +547,32 @@ class VisualizationApp(FileViewer):
     # ---------------------------------------------------------- the antennas
     def show_page(self, page):
         if 0 <= page < self.pages() and page != self.page:
-            self.page = page
+            self.first = page * self.on_page()
             self.redraw()
 
     def _show_grid(self, grid):
-        # (the same antenna stays in view, on the page that now holds it)
-        first = self.page * self.grid**2
-        if self._found is not None and first <= self._found < first + self.grid**2:
-            first = self._found
-        self.grid, self.page = grid, first // grid**2
+        """Another number of antennas on a page, on which the same one stays in view."""
+        if self._found is not None and self._found // self.on_page() == self.page:
+            self.first = self._found
+        self._take_grid(grid)
+
+    def show_alone(self, antenna):
+        """One plot, of this ``antenna``."""
+        self._grid_before, self.first = self.grid, antenna
+        self._take_grid(1)
+
+    def _take_grid(self, grid):
+        self.grid = grid
         self.grid_combo.blockSignals(True)
         self.grid_combo.setCurrentIndex(GRIDS.index(grid))
         self.grid_combo.blockSignals(False)
         self.redraw()
 
-    def show_alone(self, antenna):
-        """One plot, of this ``antenna``."""
-        self._grid_before, self.grid, self.page = self.grid, 1, 0
-        self.page = antenna
-        self.grid_combo.blockSignals(True)
-        self.grid_combo.setCurrentIndex(0)
-        self.grid_combo.blockSignals(False)
-        self.redraw()
+    def _follow_size(self):
+        """As many antennas as fit may be others now, or what had no room has it."""
+        paged = self.table is not None and self.way().paged
+        if self.path is not None and (paged and self.shape() != self._shape or not plots.has_room(self.figure)):
+            self.redraw()
 
     def _ask_antenna(self):
         self.find_field.setFocus()
@@ -566,9 +597,8 @@ class VisualizationApp(FileViewer):
         self._found = found[at] if found else None
         if text.strip() and len(found) != 1:
             self.say(f"{at + 1} of {len(found)} antennas with “{text.strip()}”" if found else f"No antenna with “{text.strip()}”")
-        page = self.page if self._found is None else self._found // self.grid**2
-        if self.way().paged and page != self.page:
-            self.page = page
+        if self.way().paged and self._found is not None and self._found // self.on_page() != self.page:
+            self.first = self._found
             self.redraw()
         else:
             self._mark()
@@ -595,7 +625,7 @@ class VisualizationApp(FileViewer):
         its plot alone, then the zoom."""
         if self._found is not None or self.find_field.text():
             self.find_field.clear()
-        elif self.grid == 1 and self._grid_before != 1 and self.table is not None and self.way().paged:
+        elif self.grid == 1 != self._grid_before and self.table is not None and self.way().paged:
             self._show_grid(self._grid_before)
         else:
             self.plot.moves.show_whole()
@@ -627,7 +657,9 @@ class VisualizationApp(FileViewer):
         if self.table is None:
             plots.crossphase(figure, self.crossphase, palette)
         else:
-            self.way().draw(figure, self.table, self.choice(), palette)
+            choice = self.choice()
+            self._shape = choice.grid
+            self.way().draw(figure, self.table, choice, palette)
 
     def _show_choices(self):
         """The controls, for what is chosen."""
@@ -657,24 +689,27 @@ class VisualizationApp(FileViewer):
             label.setVisible(combo.count() > 1)
             combo.setVisible(combo.count() > 1)
         self._place_choosers()
+        self._show_pager()
 
-        count, pages = len(table.antennas), self.pages()
-        self.page = min(self.page, pages - 1) if way.paged else self.page
-        self.pager.setVisible(way.paged)
+    def _show_pager(self):
+        """Which antennas are on the page, and the way to the others."""
+        self.pager.setVisible(self.way().paged)
+        count, pages, narrow = len(self.table.antennas), self.pages(), self.width() < NARROW
         together = f"All {count} antennas" if count > 1 else "1 antenna"
         self.page_label.setText(f"Page {self.page + 1} of {pages}" if pages > 1 else together)
         widest = f"Page {pages} of {pages}" if pages > 1 else ""  # (the arrow stays under the pointer)
         self.page_label.setMinimumWidth(self.page_label.fontMetrics().horizontalAdvance(widest) + SPACE_S if widest else 0)
-        for button, can in (
-            (self.first_button, self.page > 0), (self.prev_button, self.page > 0),
-            (self.next_button, self.page + 1 < pages), (self.last_button, self.page + 1 < pages),
+        for button, can, there in (
+            (self.first_button, self.page > 0, not narrow), (self.prev_button, self.page > 0, True),
+            (self.next_button, self.page + 1 < pages, True), (self.last_button, self.page + 1 < pages, not narrow),
         ):
-            button.setVisible(pages > 1)
+            button.setVisible(there and pages > 1)
             button.setEnabled(can)
 
     def _follow_view(self):
         """The buttons that zoom, for the view as it is."""
         drawn = self.plot.is_drawn()
+        self.save_button.setEnabled(drawn)
         self.zoom_track.setEnabled(drawn)
         self.back_button.setEnabled(drawn and self.plot.moves.has_before())
         self.whole_button.setEnabled(drawn and not self.plot.moves.is_whole())
@@ -698,10 +733,10 @@ class VisualizationApp(FileViewer):
     def _show_menu(self, at, ax):
         menu = QMenu(self)
         antenna = getattr(ax, "antenna", None)
-        if antenna is not None and self.grid > 1:
+        if antenna is not None and self.grid != 1:
             menu.addAction(f"Show {self.table.antenna_label(antenna)} alone", lambda: self.show_alone(antenna))
         elif antenna is not None and self._grid_before != 1:
-            menu.addAction(f"Show {self._grid_before ** 2} per page again\tEsc", lambda: self._show_grid(self._grid_before))
+            menu.addAction("Show several again\tEsc", lambda: self._show_grid(self._grid_before))
         menu.addSeparator()
         before = menu.addAction("The view before\tBackspace", self.plot.moves.go_back)
         before.setEnabled(self.plot.moves.has_before())
@@ -736,18 +771,19 @@ class VisualizationApp(FileViewer):
         """The plots as they are seen, in a file."""
         if not self.plot.is_drawn():
             return
-        name = os.path.join(os.path.dirname(self.path), f"{self.picture_name()}.png")
-        filters = ";;".join(f"{kind} (*{suffix})" for suffix, kind in PICTURES.items())
-        path, _ = ask_save_path(self, "Save figure", name, filters, *PICTURES)
-        if not path:
-            return
-        try:
-            with whole_file(path) as unfinished:
-                self.figure.savefig(unfinished, format=os.path.splitext(path)[1][1:].lower())
-        except OSError as e:
-            self.banner.say(f"The figure could not be saved: {e.strerror or e}", "error", ("Save elsewhere…", self.save_figure))
-            return
-        toast(self, "Figure saved", path=path)
+        from ..dialogs.figure_window import OfPlot, save_plot  # (it writes PDF: a quarter of a second to load)
+
+        facts = [os.path.basename(self.path), *self.figure.get_suptitle().split("\n")]
+        if self.pages() > 1:
+            facts.append(f"page {self.page + 1} of {self.pages()}")
+        fewer = "fewer antennas on a page" if self.table is not None and self.way().paged and self.on_page() > 1 else ""
+        name = os.path.join(os.path.dirname(self.path), self.picture_name())
+        save_plot(self, OfPlot(" · ".join(facts), self.figure, self._draw_for_file, fewer), name)
+
+    def _draw_for_file(self, figure, palette):
+        self._draw(figure, palette)
+        style_figure(figure, palette)
+        self.plot.moves.repeat_on(figure)
 
 
 def _small(tip):

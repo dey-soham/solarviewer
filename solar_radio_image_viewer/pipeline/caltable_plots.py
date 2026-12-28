@@ -15,13 +15,15 @@ solutions are blank in all of them.
 """
 
 import math
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import numpy as np
-from matplotlib import colormaps
+from matplotlib import colormaps, rcParams
 from matplotlib.colors import to_rgb
 from matplotlib.dates import date2num
+from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
 from matplotlib.ticker import FuncFormatter, Locator, MaxNLocator
@@ -41,6 +43,13 @@ COLOURS = ("#1f77b4", "#ff7f0e")  # of the first and the second polarization
 FONT_SIZE = 9  # (of all text but titles, as in ui.plot_theme)
 MARK = "mark"  # (the gid of what shows where an antenna is)
 DENSE = 800  # points in a plot, from which on they are small dots
+AND = " · "  # between what a title says
+COLORBAR = "<colorbar>"  # what Matplotlib labels the axes of one
+SMALLEST = 0.6  # of the usual size: how small a title may be written to fit
+TOO_SMALL = 0.2  # inches: in a plot less wide or tall there is nothing to see
+# Where a page has as many antennas as fit, each has so many pixels side by side and over
+# each other, TALLER more for a second quantity, and no more than MOST are in a row or column
+WIDE, TALL, TALLER, MOST = 300, 150, 30, 4
 DAY = 86400  # seconds
 TIME_STEPS = (  # seconds between the ticks of a time axis: parts of a day, then days
     *(0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30),
@@ -171,12 +180,13 @@ class Choice:
     windows: list  # the SpectralWindow shown
     solution: int  # which solution; None: all of them
     quantities: tuple = (AMPLITUDE,)  # of several one is over the other
-    grid: int = 3  # plots per page: grid x grid
+    grid: tuple = (3, 3)  # the antennas of a page: the rows and the columns of them
     page: int = 0
 
     def antennas(self):
         """Those of the page."""
-        return slice(self.page * self.grid**2, (self.page + 1) * self.grid**2)
+        on_page = math.prod(self.grid)
+        return slice(self.page * on_page, (self.page + 1) * on_page)
 
     def called(self):
         """What a title calls what is shown: "Amplitude and phase"."""
@@ -185,6 +195,124 @@ class Choice:
 
 
 # ------------------------------------------------------- pieces of the plots
+
+
+class PlotLayout(ConstrainedLayoutEngine):
+    """Matplotlib's own, which does not see that a title may be wider than what it
+    is over. The one of the figure begins a new line before it runs into the names
+    at its right; those of plots side by side, and what is written in one, are so
+    much smaller that they stand apart, and none is cut at the edge of the figure.
+    So are the names of axes that are longer than the plots are tall, and those of
+    colorbars over each other are in one column.
+
+    ``to_the_edge``: at its sides there is no blank, for a window that has its own.
+    (Without it the figure is for a file, and may be as narrow as a column of text:
+    where the names of antennas are too long even so, their numbers are left out.)
+    ``collapsed`` says that there was no room for the plots at all: they are not
+    where they should be then."""
+
+    def __init__(self, to_the_edge=False, **how):
+        super().__init__(**how)
+        self._to_the_edge = to_the_edge
+        self.collapsed = False
+
+    def execute(self, figure):
+        renderer, wide = figure.canvas.get_renderer(), figure.bbox.width
+        gap = self.get()["w_pad"] * figure.dpi  # (what Matplotlib leaves blank round everything)
+        # (a frame is half as wide on either side of its line, and of the last pixel there may be a part only)
+        left, right = (1, 1 + wide % 1) if self._to_the_edge else (gap, gap)
+        plots = [ax for ax in figure.axes if ax.get_visible()]
+        titles = [ax.title for ax in plots if ax.get_title()]
+        sides = [ax.yaxis for ax in plots if ax.get_ylabel()]
+        inside = [text for ax in plots for text in ax.texts]
+        for text in (*filter(None, [figure._suptitle]), *titles, *(axis.label for axis in sides), *inside):
+            text.usual_size = getattr(text, "usual_size", text.get_fontsize())
+            text.set_fontsize(text.usual_size)
+
+        names = [names.get_window_extent(renderer).width for names in figure.legends]
+        for each in figure.legends:
+            beyond = each.borderaxespad * FONT_SIZE * figure.dpi / 72 - right
+            each.set_bbox_to_anchor((0, 0, 1 + beyond / wide, 1), figure.transFigure)
+        if figure._suptitle is not None:
+            figure._suptitle.set_x(left / wide)
+            self._break_title(figure._suptitle, renderer, wide - left - right - sum(names) - 4 * gap * len(names))
+        self._place(figure, left - gap, right - gap)
+        if self.collapsed:
+            return
+        if titles:
+            self._part_titles(figure, titles, renderer, gap, left, right)
+        if sides:
+            self._place_sides(figure, sides, renderer, gap)
+        for text in inside:
+            _write_to_fit([text], renderer, text.axes.bbox.width - 2 * gap)
+
+    def _place(self, figure, left, right):
+        """Matplotlib's layout, so many pixels from the sides of ``figure``."""
+        wide = figure.bbox.width
+        self.set(rect=(left / wide, 0, 1 - (left + right) / wide, 1))
+        with warnings.catch_warnings(record=True) as said:  # (it says so in no other way)
+            warnings.simplefilter("always")
+            super().execute(figure)
+        if figure._supylabel is not None:
+            figure._supylabel.set_x(left / wide + self.get()["w_pad"] / figure.get_figwidth())
+        self.collapsed = any("collapsed" in str(one.message) for one in said)
+
+    @staticmethod
+    def _break_title(title, renderer, room):
+        lines = []
+        for part in title.get_text().replace("\n", AND).split(AND):
+            title.set_text(AND.join([*lines[-1:], part]))
+            if lines and title.get_window_extent(renderer).width <= room:
+                lines[-1] = title.get_text()
+            else:
+                lines.append(part)
+        title.set_text("\n".join(lines))
+        _write_to_fit([title], renderer, room)
+
+    def _part_titles(self, figure, titles, renderer, gap, left, right):
+        """The names of plots stand apart, and within the figure."""
+        middles = [(title.axes.bbox.x0 + title.axes.bbox.x1) / 2 for title in titles]
+        # (from left to right, row by row)
+        apart = [after - this for this, after in zip(middles, middles[1:]) if after - this > 1]
+        room = min(apart, default=figure.bbox.width)
+        widest = _write_to_fit(titles, renderer, room - 2 * gap)
+        if widest > room - gap and not self._to_the_edge:
+            for title in titles:
+                title.set_text(title.get_text().rpartition(" (")[0] or title.get_text())
+                title.set_fontsize(title.usual_size)
+            widest = _write_to_fit(titles, renderer, room - 2 * gap)
+        beyond = max(middles) + widest / 2 - (figure.bbox.width - right)
+        if beyond > 0:
+            self._place(figure, left - gap, right - gap + 1.5 * beyond)
+
+    @staticmethod
+    def _place_sides(figure, sides, renderer, gap):
+        """The names of the y axes ``sides`` are as long as these at most."""
+        room = min(axis.axes.bbox.height for axis in sides) + gap
+        _write_to_fit([axis.label for axis in sides], renderer, room, "height")
+        bars = [axis for axis in sides if axis.axes.get_label() == COLORBAR]
+        numbers_end = [bar.label.get_window_extent(renderer).x0 * 72 / figure.dpi - bar.labelpad for bar in bars]
+        for bar, end in zip(bars, numbers_end):
+            bar.labelpad = rcParams["axes.labelpad"] + max(numbers_end) - end
+
+
+def _write_to_fit(texts, renderer, room, side="width"):
+    """Write ``texts``, which have their usual size, so much smaller that the longest
+    has ``room`` along that ``side``. Returns how long it is."""
+    longest = max(getattr(text.get_window_extent(renderer), side) for text in texts)
+    smaller = min(1, max(SMALLEST, room / longest)) if longest else 1
+    if smaller < 1:
+        for text in texts:
+            text.set_fontsize(text.usual_size * smaller)
+    return longest * smaller
+
+
+def has_room(figure):
+    """Whether the plots of ``figure``, laid out by a PlotLayout, are large enough to
+    show something."""
+    least = TOO_SMALL * figure.dpi
+    plots = [ax for ax in figure.axes if ax.get_visible() and ax.get_label() != COLORBAR]
+    return not figure.get_layout_engine().collapsed and all(min(ax.bbox.size) >= least for ax in plots)
 
 
 class _AntennaLocator(Locator):
@@ -206,6 +334,26 @@ class _AntennaLocator(Locator):
             s * 10**p for p in range(9) for s in (1, 2, 5) if (last - first + 1) / (s * 10**p) <= room
         )
         return np.arange(-(-first // step) * step, last + 1, step)
+
+
+class _FrequencyLocator(MaxNLocator):
+    """Ticks of an x axis of frequencies: about ``most`` of them, or as few as there
+    is room for with names of up to so many ``letters``."""
+
+    def __init__(self, most, letters, **how):
+        super().__init__(nbins=most, **how)
+        self._most, self._letters = most, letters
+
+    def tick_values(self, vmin, vmax):
+        em, width = FONT_SIZE * self.axis.figure.dpi / 72, self.axis.axes.bbox.width
+        name = (0.64 * self._letters + 0.6) * em  # (a digit is 0.64 of it wide)
+        for most in range(self._most, 0, -1):
+            self.set_params(nbins=most)
+            ticks = super().tick_values(vmin, vmax)
+            seen = ticks[(ticks >= vmin) & (ticks <= vmax)]
+            if len(seen) < 2 or (seen[1] - seen[0]) / (vmax - vmin) * width >= name:
+                return ticks
+        return seen[:1]
 
 
 class _ValueLocator(MaxNLocator):
@@ -282,18 +430,22 @@ def _titled(figure, table, choice, title, palette, marker="+"):
     several, and at its right the colours of the polarizations, as ``marker``
     (None: they are not told apart by colour)."""
     if choice.solution is not None and len(table.times) > 1:
-        title += f" · {table.time_label(choice.solution)} UTC{table.which(choice.solution)}"
+        title += f"{AND}{table.time_label(choice.solution)} UTC{table.which(choice.solution)}"
     names = _lines(table, choice.quantities[0])
     if len(table.polarizations) == 1:
-        title += " · one gain for X and Y"
+        title += f"{AND}one gain for X and Y"
     elif marker and len(names) > 1:
         figure.legend(
             [Line2D([], [], color=colour, marker=marker, linestyle="") for colour in COLOURS],
             names, loc="upper right", ncols=2, frameon=False, fontsize=FONT_SIZE,
-            labelcolor=palette["text_2"], handletextpad=0.1, columnspacing=1.2,
-            borderpad=0.2, borderaxespad=0.4,
+            labelcolor=palette["text_2"], handlelength=0.8, handletextpad=0.4, columnspacing=1.2,
+            borderpad=0, borderaxespad=0.42,  # (on the line of the title)
         )
-    figure.suptitle(title)
+    _write_title(figure, title)
+
+
+def _write_title(figure, title):
+    figure.suptitle(title, ha="left")  # (PlotLayout says where)
 
 
 def _blank(choice, antenna, window=None):
@@ -383,17 +535,30 @@ def _marks(points):
     return {"marker": ".", "markersize": 2} if points > DENSE else {"marker": "+", "markersize": 6}
 
 
+def as_many_as_fit(count, quantities, wide, tall):
+    """The rows and columns of a page of ``wide`` x ``tall`` pixels, for as many of
+    ``count`` antennas as have room there for plots that show something."""
+    rows = min(max(1, tall // (TALL + TALLER * (len(quantities) - 1))), MOST)
+    columns = min(max(1, wide // WIDE), MOST)
+    if count > rows * columns:
+        return rows, columns
+    # (all of them: with as few places empty as can be, then with tall plots)
+    ways = [(math.ceil(count / columns), columns) for columns in range(1, columns + 1)]
+    return min((way for way in ways if way[0] <= rows), key=lambda way: (math.prod(way), way[0]))
+
+
 def _antenna_grid(figure, table, choice, palette, xlabel, plot):
     """A page of plots, one per antenna, on one x axis. ``plot(ax, quantity,
     antenna, place)`` draws one, of the antenna at that ``place`` on the page, and
     says whether it had anything to draw. Of several quantities an antenna has them
     under each other."""
-    size, count, several = choice.grid, len(table.antennas), len(choice.quantities)
+    (rows, columns), count, several = choice.grid, len(table.antennas), len(choice.quantities)
+    first = choice.antennas().start
     # (so few that they leave rows or columns of the page empty have it all)
-    rows, columns = min(size, math.ceil(count / size)), min(size, count)
+    rows, columns = min(rows, math.ceil(count / columns)), min(columns, count)
     axes = figure.subplots(rows * several, columns, sharex=True, squeeze=False)
     for place in range(rows * columns):
-        antenna = choice.page * size**2 + place
+        antenna = first + place
         row, column = divmod(place, columns)
         for number, quantity in enumerate(choice.quantities):
             ax = axes[row * several + number, column]
@@ -413,7 +578,7 @@ def _antenna_grid(figure, table, choice, palette, xlabel, plot):
                 ax.set_yticks([])
                 ax.text(
                     0.5, 0.5, "All flagged" if _blank(choice, antenna) == "flagged" else "No solutions",
-                    transform=ax.transAxes, ha="center", va="center",
+                    transform=ax.transAxes, ha="center", va="center", in_layout=False,
                     fontsize=FONT_SIZE, color=palette["text_3"],
                     backgroundcolor=palette["surface"],  # (over the line between two windows)
                 )
@@ -461,11 +626,11 @@ class _Channels:
         """The frequencies along ``ax``, at up to ``most`` places, and a line
         ``gap_line`` at each gap, unless there are more than ``most_gaps`` or
         most channels stand alone."""
-        ax.xaxis.set_major_locator(MaxNLocator(nbins=most, integer=not self.even))
+        names = {place: f"{freq:.6g}" for place, freq in enumerate(self.freq)}
+        ax.xaxis.set_major_locator(_FrequencyLocator(most, max(map(len, names.values())), integer=not self.even))
         if self.even:
             ax.xaxis.get_major_formatter().set_useOffset(False)
         else:
-            names = {place: f"{freq:.6g}" for place, freq in enumerate(self.freq)}
             ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: names.get(x, "")))
         if len(self.gaps) <= most_gaps and len(self.gaps) < len(self.freq) / 2:
             for gap in self.gaps:
@@ -499,7 +664,7 @@ def over_frequency(figure, table, choice, palette):
         values = page[quantity][place]
         for column, colour in zip(values.T, COLOURS):
             ax.plot(x, np.insert(column, channels.gaps, np.nan), color=colour, **style)
-        channels.number(ax, max(2, 7 - choice.grid), 10, color=palette["text_2"], linewidth=0.8)
+        channels.number(ax, max(2, 7 - choice.grid[1]), 10, color=palette["text_3"], linewidth=0.8)
         ax.set_xlim(channels.places[0] - margin, channels.places[-1] + margin)
 
         def reading(x, _y):
@@ -554,7 +719,7 @@ def waterfall(figure, table, choice, palette):
             ax.antennas_along = "y"
             channels.number(ax, 5, 40, color=palette["surface"], linewidth=2)
         _name_antennas(row[0].yaxis, table)
-        scale = figure.colorbar(image, ax=list(row), label=quantity.axis, extend=extend)
+        scale = figure.colorbar(image, ax=list(row), label=quantity.axis, extend=extend, pad=0.01)
         _reads(scale.ax, lambda _x, value, unit=quantity.unit: [("", f"{value:.4g}{unit}")])
         scale.ax.set_navigate(False)
     figure.supxlabel(channels.name, color=palette["text_3"], fontsize=FONT_SIZE)
@@ -633,9 +798,9 @@ def by_antenna(figure, table, choice, palette):
         figure.align_ylabels(axes)
     title = f"{choice.called()} vs antenna"
     if choice.solution is None and len(table.times) > 1:
-        title += f" · {len(table.times):,} solutions"
+        title += f"{AND}{len(table.times):,} solutions"
     if len(window.freq) > 1:
-        title += f" · {len(window.freq):,} channels"
+        title += f"{AND}{len(window.freq):,} channels"
     _titled(figure, table, choice, title, palette)
 
 
@@ -718,6 +883,17 @@ def quantities_of(table):
 # ----------------------------------------------------------------- crossphase
 
 
+def _name_curves(ax, figure):
+    """The names of the curves of ``ax``, the one plot of ``figure``, in room of their
+    own over them."""
+    wide, tall = figure.get_size_inches()
+    columns = 4 if wide > 6 else 2
+    ax.legend(fontsize=FONT_SIZE, loc="upper left", ncols=columns, borderaxespad=0.6)
+    taken = (0.2 * -(-len(ax.get_legend().get_texts()) // columns) + 0.2) / max(1, tall - 0.8)  # (the names of the axes take the rest)
+    low, high = ax.get_ylim()
+    ax.set_ylim(low, high + (high - low) * taken / (1 - taken))
+
+
 def crossphase(figure, result, palette):
     """A crossphase file (as ``caltables.read_crossphase`` gives it) and its
     fit. The channels left out of the fit are drawn muted."""
@@ -736,7 +912,7 @@ def crossphase(figure, result, palette):
     ax.set_ylabel("Crossphase (°)")
     ax.xaxis.get_major_formatter().set_useOffset(False)
     ax.grid(linewidth=0.5)
-    ax.legend(fontsize=FONT_SIZE)
+    _name_curves(ax, figure)
 
     def reading(x, _y):
         channel = np.nanargmin(np.abs(freq - x))
@@ -748,4 +924,4 @@ def crossphase(figure, result, palette):
         return [("", f"{freq[channel]:.4f}", "MHz"), ("", said)]
 
     _reads(ax, reading)
-    figure.suptitle("Crossphase vs frequency")
+    _write_title(figure, "Crossphase vs frequency")
