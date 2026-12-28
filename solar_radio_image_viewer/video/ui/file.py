@@ -20,7 +20,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ...ui.batch import PROCESSES
+from ...ui.batch import processes_at_once
 from ...ui.recent_files import in_own_cache
 from ...ui.saving import NOT_IN_NAMES, SHORTER, save_folder, told_path
 from ...ui.styles import SPACE_XS
@@ -217,8 +217,7 @@ class FileMixin:
         )
         self.cores_spinbox = QSpinBox()
         self.cores_spinbox.setRange(1, max_cores)
-        chosen = saved(PROCESSES, 0)  # (in the preferences; 0: as many as fit)
-        self.cores_spinbox.setValue(chosen if chosen > 0 else max(1, max_cores - 1))
+        self.cores_spinbox.setValue(processes_at_once())
         self.cores_spinbox.setSuffix(" frames")
         self.cores_spinbox.setAccessibleName("Frames at a time")
         block.add_row("At a time", beside(self.multiprocessing_check, (self.cores_spinbox, 1)))
