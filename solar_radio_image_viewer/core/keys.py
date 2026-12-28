@@ -43,12 +43,13 @@ class Group(NamedTuple):
 HELIOVIEWER, SOLAR_ACTIVITY, SPECTRUM, LIGHT_CURVES, SERVER_FILES, CALIBRATION, LOG_FILES, VIDEO = (
     "helioviewer", "solar activity", "spectrum", "light curves", "server files", "calibration", "log files", "video")
 LARGE_PICTURE = "large picture"  # one of Solar activity in a window of its own
+GET_DATA = "get data"
 
 # ... and which of them those are, by the name of their class: F1 there shows its keys first
 WINDOWS = {
     "HelioviewerBrowser": HELIOVIEWER, "NOAAEventsViewer": SOLAR_ACTIVITY, "MainWindow": SPECTRUM,
     "TimeSeriesWindow": LIGHT_CURVES, "RemoteFileBrowser": SERVER_FILES, "VisualizationApp": CALIBRATION,
-    "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO,
+    "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO, "GetData": GET_DATA,
     "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
 }
 
@@ -183,6 +184,16 @@ GROUPS = (
         Row(("Esc", "Ctrl+W"), "Close the window"),
         Row(("F1", "?"), "These keys"),
     ), LARGE_PICTURE),
+    Group("Get data", (
+        Row(("Ctrl+Tab",), "The other side: images of the Sun, or radio spectra"),
+        Row(("Enter",), "Download; once that is done, open what has come"),
+        Row(("Alt+Down",), "In the field of a time: its calendar"),
+        Row(("Left", "Right", "Home", "End"), "On the line of time: take the image before or after, the first or the last"),
+        Row(("Enter", "Space"), "On a radio burst in the list: ask for its time"),
+        Row(("Esc",), "Close the window; a download goes on in the background"),
+        Row(("Ctrl+W",), "Close the window; while something is downloaded it asks"),
+        Row(("F1",), "These keys"),
+    ), GET_DATA),
     Group("Images on a server", (
         Row(("Alt+Left",), "Back to the folder before"),
         Row(("Alt+Up",), "The folder above"),
