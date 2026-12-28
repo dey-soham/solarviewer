@@ -1,6 +1,7 @@
 """
-Help > Keyboard shortcuts: the keys of the main window and what they do, in
-groups, with a field to find one.
+The keys of a window and what they do, in groups, with a field to find one: those
+of the main one (Help > Keyboard shortcuts), and F1 in the windows for other
+files.
 """
 
 from PyQt5.QtCore import Qt
@@ -17,13 +18,14 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..ui.geometry import fit_to_screen
+from ..ui.geometry import fit_to_screen, needed_height
 from ..ui.icons import as_search_field
 from ..ui.styles import SPACE_M, SPACE_S
 from ..ui.widgets import button_bar, dialog_layout, empty_note, key_caps, key_parts
 
 # What a key does is given at least this width (pixels)
 TEXT_WIDTH = 250
+OTHERS = "The other windows have keys of their own, shown in their menus and tooltips."
 
 
 class ShortcutsDialog(QDialog):
@@ -32,9 +34,9 @@ class ShortcutsDialog(QDialog):
     one under the other where it is not. A group is (title, rows), a row
     (keys, what they do) or, with more words to find it by, which its
     tooltip shows, (keys, what they do, more); keys that do the same are
-    written with "  or  " between them."""
+    written with "  or  " between them. ``note`` stands under them."""
 
-    def __init__(self, columns, parent=None):
+    def __init__(self, columns, parent=None, note=OTHERS):
         super().__init__(parent)
         self.setWindowTitle("Keyboard shortcuts")
         self._groups = []  # (group box, its title, its rows as (widgets, words, keys))
@@ -42,7 +44,7 @@ class ShortcutsDialog(QDialog):
 
         layout = dialog_layout(self)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Find a key or what it does: zoom, region, Ctrl+S…")
+        self.search.setPlaceholderText("Find a key or what it does: zoom, save, Ctrl+S…")
         self.search.setToolTip("Keeps the shortcuts with all these words, or with this key. Esc empties it")
         as_search_field(self.search)
         self.search.textChanged.connect(self.show_matching)
@@ -71,7 +73,7 @@ class ShortcutsDialog(QDialog):
         self._scroll.setWidget(content)
         layout.addWidget(self._scroll, 1)
 
-        note = QLabel("The other windows have keys of their own, shown in their menus and tooltips.")
+        note = QLabel(note)
         note.setObjectName("Hint")
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -88,7 +90,8 @@ class ShortcutsDialog(QDialog):
         for group, _, _ in self._groups:
             group.layout().setColumnMinimumWidth(0, keys_width)
         self._column_width = keys_width + TEXT_WIDTH + 2 * SPACE_M
-        self.setMinimumSize(self._column_width + 4 * SPACE_M, 320)
+        width = self._column_width + 4 * SPACE_M
+        self.setMinimumSize(width, max(320, needed_height(self, width)))
         fit_to_screen(self, 2 * self._column_width + 5 * SPACE_M, 760)
         self.search.setFocus()
 
