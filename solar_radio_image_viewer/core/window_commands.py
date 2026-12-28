@@ -17,7 +17,7 @@ import re
 import matplotlib
 from PyQt5.QtCore import QSettings
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAbstractButton, QCheckBox, QLabel, QPushButton, QWidget
+from PyQt5.QtWidgets import QAbstractButton, QCheckBox, QLabel, QLineEdit, QPushButton, QWidget
 
 from ..processing.combine_choices import BESIDE, COMPOSITE, SIDE_BY_SIDE
 from ..processing.composite_choices import TITLES
@@ -58,6 +58,7 @@ ALSO = {
     "On the picture": "overlays beam grid disk contours scale bar",
     "Reading": "units brightness temperature kelvin flux frame coordinates solar xy",
     "Whole image": "statistics numbers mean average rms sum std minimum maximum peak position where brightest pixel",
+    "What is this?": "what do the words mean explain peak rms noise dynamic range flux density",
     "Min": "minimum lowest range level limit colour",
     "Max": "maximum highest range level limit colour",
     "Gamma": "contrast faint brightness power",
@@ -87,8 +88,8 @@ FIRST = {"Measure": ("statistics", "stats", "numbers")}
 # Menus of which every entry is listed otherwise: as a choice, or a recent file
 OTHERWISE = ("stokes", "stretch", "colormap", "recent files")
 # In the strip's menu or on a page, but the menus of the window have them by other names
-ELSEWHERE = ("Copy", "Delete", "Hide timeline", "Title and labels…", "Reset the display", "RMS box settings…",
-             "All header entries…", "Solar activity…", "Images of the Sun…")
+ELSEWHERE = ("Copy", "Hide timeline", "Title and labels…", "Reset the display", "All header entries…", "Solar activity…",
+             "Images of the Sun…", "Fit a source", "Light curve", "Delete all", "Save regions…", "Move the box…")
 PANEL = COMMANDS["inspector"].name  # where the pages are
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py). (The commands
@@ -262,7 +263,8 @@ def _of_commands(window):
 def _of_what_is_shown(window, entries):
     """What 1.4 had that is none of the ``entries``: gestures, what a right click
     offers, what is about several images. These show where they are now."""
-    there = {text.rstrip("…") for entry in entries for text in (entry.text, entry.name)}
+    there = {  # (the stretch Histogram is not that of a region)
+        text.rstrip("…") for entry in entries if entry.place != "Stretch" for text in (entry.text, entry.name)}
     return [
         Entry(one.new_name, one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
               also=one.name.lower(), was=one.place.lower(), shows=True)
@@ -511,10 +513,10 @@ def _of_inspector(root, tab):
         )) or isinstance(widget.parentWidget(), ColormapSelector):  # (every colormap is an entry of its own)
             continue
         lines = _said(widget.toolTip()) or [""]
-        # (a settings button is a mark alone: "Grid settings: its colour and lines")
-        mark = not widget.text()
-        name = widget.accessibleName() or widget.text() or lines[0].partition(":")[0]
-        opens = (mark or widget.text().endswith("…")) and not name.endswith("…")
+        name = widget.accessibleName() or widget.text()
+        if not name:  # (a link that has nothing to lead to now)
+            continue
+        opens = (not widget.text() or widget.text().endswith("…")) and not name.endswith("…")  # (a mark opens settings)
         entries.append(Entry(
             name + "…" * opens, BETWEEN.join(filter(None, (tab, _heading(widget, root)))), widget.click, " ".join(lines),
             why_not="" if widget.isEnabledTo(root) else lines[-1],
@@ -536,6 +538,8 @@ def _heading(widget, root):
     """The heading of the block of ``root`` that ``widget`` is in."""
     block = widget.parentWidget()
     while block is not root and not isinstance(block, Section) and not block.findChild(QLabel, "Heading"):
+        if block.findChild(QLineEdit, "HeadingField"):  # (the name of the region, to be changed there)
+            return "Region"
         block = block.parentWidget()
     if isinstance(block, Section):
         return block.heading.text()

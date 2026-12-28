@@ -580,12 +580,12 @@ SECTIONS = (
         Bullets((
             "**Fast load** reads large images at a reduced resolution, for quick browsing; **preview** "
             "beside it says that the image shown was read so. Turn it off before you measure.",
-            "**RMS box…** sets where the noise is measured: by default a band along the bottom "
-            "of the image. The noise is the σ of the **Threshold** of the ratios and the angle, of "
-            "**Median ± 3 × noise** and of contours in **Sigma**, and what the dynamic ranges are over, so "
-            "choose a part with no source in it. The box is drawn on the image while its window is "
-            "open; **Use region** takes the selected region's. It applies to the image shown: each "
-            "new image, the next one with `]` too, starts again with the default band.",
+            Item("{Measure > Where the noise is measured…} puts the box on the picture that the noise is measured in, "
+                 "to be dragged: by default a band along the bottom of the image. The noise is the σ of the "
+                 "**Threshold** of the ratios and the angle, of **Median ± 3 × noise** and of contours in **Sigma**, "
+                 "and what the dynamic ranges are over, so choose a part with no source in it. It applies to the "
+                 "image shown: each new image, the next one with `]` too, starts again with the usual box.",
+                 "Measure > Where the noise is measured…"),
             "**Read again** reads the file again from disk, after it was written anew.",
         )),
     )),
@@ -828,7 +828,7 @@ SECTIONS = (
         Bullets((
             "**Histogram**: the region's pixel values in a window of their own, with the number of "
             "bins, a log scale, and a Gaussian or Poisson fit.",
-            "**Fit Gaussian**: a 2D Gaussian fitted in the region ([[measuring]]).",
+            "**Fit a source**: a 2D Gaussian fitted in the region ([[measuring]]).",
             "**Export**: the region as a sub-image, or as a region file for CASA or DS9 ([[exporting]]).",
         )),
         Para("Regions stay when you step to the next file (`[`, `]`) and are measured again on it, so "
@@ -849,7 +849,7 @@ SECTIONS = (
         Heading("Fit a 2D Gaussian"),
         Steps((
             "Draw a region round the source, a little larger than it ([[regions]]).",
-            Item("{Measure > Fit a source…|Ctrl+G}, or **Fit Gaussian** in the **Statistics** tab.",
+            Item("{Measure > Fit a source…|Ctrl+G}, or **Fit a source** on the page **Measure**.",
                  "Measure > Fit a source…"),
             "Choose **Fit offset** if the source sits on a background that is not zero, else "
             "**Zero background**.",
@@ -1453,11 +1453,10 @@ SECTIONS = (
             "The band under them lays the whole day on one time axis: the GOES X-ray curve and lanes "
             "of events. Click it to set the cursor, drag across it to zoom, double-click it for the "
             "whole day; `[` and `]` go to the previous or next event.",
-            "The cursor is shared by the tabs: the tables scroll to the nearest event, and **Context "
-            "images** has **Show images at** (the images nearest the cursor's time) and **Browse "
-            "around** (the [[helioviewer|Helioviewer browser]] around it).",
-            "The tabs: **Events**, **Radio spectra** (the day's spectra from many observatories, on "
-            "the same time axis), **Context images**, **CMEs**, and **Regions and indices**.",
+            "The time marked is that of all pages: the tables scroll to the nearest event, and **Images** "
+            "has the images nearest to it.",
+            "The pages: **Events**, **Radio spectra** (the day's spectra from many observatories, on "
+            "the same time axis), **Images**, **CMEs**, **Regions** and others.",
             "A click on a row of **Events** or **CMEs** moves the cursor to it, and **Open**, at the end "
             "of a CME's row, or `Enter` shows its page in the browser. In **Radio spectra**, "
             "**Sources…** chooses the lanes, and a double-click opens one large.",

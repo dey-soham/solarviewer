@@ -166,7 +166,6 @@ COMMANDS = {
                         "radial filter nrgf fnrgf corona coronagraph median flatten"),
     "subtract background": Command("Image > Even out the fall-off with distance > Subtract background", (),
                                    "f corona stray light lasco cor1 cor2 k corona"),
-    "noise box": Command("Image > Where the noise is measured…", (), "rms box noise sigma", ("noise", "sigma")),
     # --------------------------------------------------------------- Measure
     "move": Command("Measure > Move", ("H",), "pan hand drag tool"),
     "region": Command("Measure > Region", ("B",), "rectangle box square select area draw tool"),
@@ -182,6 +181,7 @@ COMMANDS = {
     "delete regions": Command("Measure > Delete all regions", (), "remove clear"),
     "region names": Command("Measure > Names on the picture", (), "region label", full="Names of the regions on the picture"),
     "load regions": Command("Measure > Regions from a file…", (), "import open load crtf reg ds9 casa"),
+    "noise box": Command("Measure > Where the noise is measured…", (), "rms box noise sigma move", ("sigma",)),
     # ------------------------------------------------------------------ Time
     "play": Command("Time > Play", ("Space",), "movie animate animation start stop pause blink film"),
     "previous image": Command("Time > Previous image", ("[",), "back before file step blink"),

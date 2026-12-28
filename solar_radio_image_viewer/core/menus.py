@@ -34,6 +34,7 @@ from ..ui.errors import (
     ONE_IMAGE_NEEDED,
     PLACE_NEEDED,
     POLARIZATION_NEEDED,
+    RADIO_NEEDED,
     REGION_NEEDED,
     REGIONS_NEEDED,
     SELECTED_NEEDED,
@@ -686,8 +687,6 @@ class MenusMixin:
             self._with_pane(lambda pane: pane.set_background_subtraction(not pane.background_subtracted)),
             "The image of LASCO, COR1 or COR2 less the F corona and the stray light stored with it: the K corona is left",
             (IMAGE_NEEDED, ITSELF_NEEDED, ONE_IMAGE_NEEDED, BACKGROUND_NEEDED), tick=lambda pane: pane.background_subtracted)
-        add("noise box", self._with_pane(lambda pane: pane.show_rms_box_dialog()),
-            "The box, away from the source, in which the noise of the image is measured", IMAGE_NEEDED)
 
     def _choose(self, what, name):
         """Have the pane show the Stokes product, the stretch or the colormap ``name``."""
@@ -765,6 +764,10 @@ class MenusMixin:
         self.region_names_action.toggled.connect(self._show_region_names)
         add("load regions", self.choose_regions, "Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image",
             IMAGE_NEEDED)
+        menu.addSeparator()
+        add("noise box", self._with_pane(lambda pane: pane.show_rms_box_dialog()),
+            "Move the box, away from the source, in which the noise of the image is measured", IMAGE_NEEDED,
+            why=lambda pane: RADIO_NEEDED if pane.noise_box.isHidden() else "")
 
     @staticmethod
     def _selected(pane):
