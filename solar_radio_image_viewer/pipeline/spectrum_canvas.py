@@ -302,6 +302,7 @@ class TimeAxisItem(pg.AxisItem):
     # Seconds between labels, from which the first with room is taken
     STEPS = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
     ROOM = 100  # px from a label to the next, at least
+    ROOM_OF_MINUTES = 72  # where they are as short as "13:05"
 
     numbered = False
 
@@ -310,6 +311,9 @@ class TimeAxisItem(pg.AxisItem):
         if self.numbered or not least > 0:
             return super().tickSpacing(minVal, maxVal, size)
         if self.STEPS[0] <= least <= self.STEPS[-1]:
+            if minVal // 86400 == maxVal // 86400:  # (else the day stands before them)
+                shorter = least * self.ROOM_OF_MINUTES / self.ROOM
+                least = min(least, max(shorter, 60))
             return [(next(step for step in self.STEPS if step >= least), 0)]
         unit = self.STEPS[-1] if least > self.STEPS[-1] else 1.0  # (days, or parts of a second)
         power = 10.0 ** np.floor(np.log10(least / unit))
@@ -525,7 +529,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.colorbar_plot.hideAxis("left")
         self.colorbar_plot.showAxis("right")
         self.colorbar_plot.getAxis("bottom").setHeight(self.AXIS_HEIGHT)
-        self.colorbar_plot.getAxis("bottom").setStyle(showValues=False, tickLength=0)
+        self.colorbar_plot.getAxis("bottom").setStyle(showValues=False, tickLength=0, tickAlpha=0)
         self.colorbar_plot.getAxis("right").setWidth(44)  # (then as its values need)
         self.colorbar_plot.setFixedWidth(self.COLORBAR_STRIP + 44)
         self.colorbar_vb = self.colorbar_plot.vb
