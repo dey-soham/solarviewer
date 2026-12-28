@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 BLOCK = 2880  # FITS block size
 
 MANY = 12  # headers that are asked for by a command: it takes about as long as these do one by one
+LONGEST = 1000  # blocks: what has no end of its header in these is no FITS file, and not read to its own end
 
 
 class Cancelled(Exception):
@@ -57,14 +58,15 @@ def read_header(raw, gzipped=False):
 
     def next_header():
         data = b""
-        while True:
+        for _ in range(LONGEST):
             block = stream.read(BLOCK)
             if len(block) < BLOCK:
-                raise ValueError("no END card")
+                break
             data += block
             cards = [block[i : i + 80] for i in range(0, BLOCK, 80)]
             if any(c.startswith(b"END") and c[3:].strip() == b"" for c in cards):
                 return fits.Header.fromstring(data.decode("ascii", "replace"))
+        raise ValueError("no END card")
 
     primary = next_header()
     if primary.get("NAXIS", 0) >= 2 or not primary.get("EXTEND", False):
@@ -229,7 +231,7 @@ class RemoteFiles:
         for attr in listing:
             path = posixpath.join(directory, attr.filename)
             is_dir = stat.S_ISDIR(attr.st_mode)
-            self._note(path, (attr.st_mtime, attr.st_size, is_dir))
+            self.note(path, (attr.st_mtime, attr.st_size, is_dir))
             entries.append((attr.filename, path, is_dir))
         return sorted(entries)
 
@@ -244,10 +246,10 @@ class RemoteFiles:
         for directory, there in zip(directories, listed):
             found.append(sorted((name, posixpath.join(directory, name), is_dir) for name, is_dir, _ in there))
             for name, is_dir, seen in there:  # (what has changed there is read anew)
-                self._note(posixpath.join(directory, name), seen and (*seen, is_dir))
+                self.note(posixpath.join(directory, name), seen and (*seen, is_dir))
         return found
 
-    def _note(self, path, seen):
+    def note(self, path, seen):
         """What a listing said of ``path``: (date, size, whether it is a folder),
         None for what is to be asked."""
         self._dates.pop(path, None)

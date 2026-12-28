@@ -3,17 +3,14 @@ What the pages of curves against time have in common: a curve for each region
 or, with images of several frequencies, one for each frequency of one region.
 """
 
-from PyQt5.QtWidgets import QComboBox
-
+from ..processing.figure_colours import figure_palette
 from ..ui.styles import theme_manager
-from .page import Missing, Page, frequency_colours, key_of
-
-GREY = "#676a7c"  # on white, of what stands back
+from .page import DRAW_REGION, Missing, Page, frequency_colours, key_of, one_of, way
 
 
-def whole_image_grey(on_white=False):
-    """The colour of the whole image's curve."""
-    return GREY if on_white else theme_manager.palette["text_3"]
+def whole_image_grey(dark=None):
+    """The colour of the whole image's curve: it stands back."""
+    return theme_manager.palette["text_3"] if dark is None else figure_palette(dark)["text_3"]
 
 
 class CurvesPage(Page):
@@ -22,15 +19,13 @@ class CurvesPage(Page):
 
     _selected = None  # the region selected on the image when it was last looked at
 
-    def build_region_box(self, column):
-        """Add the choice of the region the curves of several frequencies are
-        of to the ``column``."""
-        self.region_box = QComboBox()
+    def build_region_row(self):
+        """Add the choice of the region that the curves of several frequencies are
+        of to the ``rows``, with the way to another."""
+        self.region_box = one_of((), "Which region the curves are of, one for each frequency")
         self.region_box.setAccessibleName("Region")
-        self.region_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)  # (a name may be long)
-        self.region_box.setToolTip("Which region the curves are of, one for each frequency")
         self.region_box.activated.connect(lambda _index: self.show_anew())
-        self.build_region_block(column, self.region_box)
+        self.region_row = self.rows.add("Region", self.region_box, note=way(DRAW_REGION, self.draw_region, self.region_tip))
 
     # ------------------------------------------------ for each page to say
     @property
@@ -52,6 +47,11 @@ class CurvesPage(Page):
         """That region."""
         return next((region for region in self.regions if key_of(region) == self.region_box.currentData()), self.regions[-1])
 
+    def of_what(self):
+        if not self._by_frequency:
+            return super().of_what()
+        return self._region.name if self._region is not None else "The whole image"
+
     def _unknown(self):
         return self._off_the_images() or super()._unknown()
 
@@ -60,14 +60,16 @@ class CurvesPage(Page):
         the images (Missing), or None."""
         if not self._by_frequency or not self.model.is_off(self._region):
             return None
-        note = f"{self._region.name} is off these images. Choose another at the right, or draw one."
-        return Missing(note, "Draw a region", self._draw_region)
+        return Missing(
+            f"{self._region.name} is off these images", "Choose another at the right, or draw one.", DRAW_REGION, self.draw_region,
+        )
 
-    def _find_entries(self, on_white=None):
-        """The entries, in the colours of the theme or ``on_white``."""
+    def _find_entries(self, dark=None):
+        """The entries, in the colours of the theme, or for a figure that is
+        ``dark`` or on white."""
         model, tracks = self.model, self.model.chosen
         if self._by_frequency:
-            region, colours = self._region, frequency_colours(len(tracks), on_white)
+            region, colours = self._region, frequency_colours(len(tracks), dark)
             return [
                 (track.frequency, region, track, self.curve(track, region, track.name, colour))
                 for track, colour in zip(tracks, colours)
@@ -76,18 +78,18 @@ class CurvesPage(Page):
         for track in tracks:
             for region in self.regions:
                 if region is not None:
-                    curve = self.curve(track, region, region.name, *model.look_of(region, on_white))
+                    curve = self.curve(track, region, region.name, *model.look_of(region, dark))
                 else:
-                    curve = self.curve(track, None, "Whole image", whole_image_grey(on_white), behind=bool(entries))
+                    curve = self.curve(track, None, "Whole image", whole_image_grey(dark), behind=bool(entries))
                 entries.append((key_of(region), region, track, curve))
         return entries
 
     def _offer_regions(self, wanted):
         """The choice of a region, while there is a curve for each frequency
         of one. Selecting one on the image chooses it, too."""
-        wanted = wanted and bool(self.model.subject.regions)
-        self.region_box.setVisible(wanted)
-        self._say_of_regions()
+        self.rows.show_row(self.region_row, wanted)
+        if self.region_link is not None:
+            self.region_link.setVisible(not wanted)
         selected, box = self.model.subject.selected, self.region_box
         names = [(region.name if region else "Whole image", key_of(region)) for region in self.regions]
         names.sort(key=lambda name: name[1] != key_of(None))  # (the whole image first)

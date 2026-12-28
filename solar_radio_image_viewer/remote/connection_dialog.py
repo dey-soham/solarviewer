@@ -59,7 +59,6 @@ from .connection_parts import (
     TrustDialog,
     account,
     ask_for_more,
-    in_short,
     try_key,
     what_to_do,
 )
@@ -158,11 +157,6 @@ def _default_key_path():
     """The user's own key file, or "" without one."""
     paths = [Path.home() / ".ssh" / name for name in ("id_ed25519", "id_ecdsa", "id_rsa")]
     return next((str(path) for path in paths if path.exists()), "")
-
-
-def _short_reason(error, params, timeout):
-    """Why a connection failed, in a few words for one line (the browser's too)."""
-    return in_short(error, params, timeout)
 
 
 class _Question:
@@ -1324,6 +1318,14 @@ class ConnectionDialog(WorkWindow):
         self._look_in_config()
         self._show_keys()
         self._refresh()
+
+    def show_address(self, address):
+        """Fill in the server at ``address`` ("me@server:2222"): the saved one, if there is one."""
+        self._select(next(
+            (i for i, p in enumerate(self._profiles) if account(p.host, p.port, p.username) == address), -1))
+        if self._selected < 0:
+            self.host_edit.setText(address)
+            self._on_host_edited(address)
 
     def connect_to(self, params):
         """Fill in ``params`` (host, port, username, key_path) and connect
