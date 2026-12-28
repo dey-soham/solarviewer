@@ -9,15 +9,16 @@ import sys
 
 from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAction, QActionGroup, QHBoxLayout, QInputDialog, QMenu, QWidget
+from PyQt5.QtWidgets import QAction, QActionGroup, QHBoxLayout, QMenu, QWidget
 
 from ..ui.busy import busy
+from ..ui.card import Card
 from ..ui.command_palette import CommandPalette, Entry, FindField
 from ..ui.errors import show_error
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.stretch_combo import STRETCHES
 from ..ui.styles import SPACE_M
-from ..ui.widgets import as_typed
+from ..ui.widgets import DecimalSpinBox, as_typed
 from ..utils.own_process import own_environment
 from ..utils.saved_settings import saved
 from .spectra_colours import COLORMAPS, MODES, OTHER_RULES, RULES
@@ -62,6 +63,49 @@ class _TypedTime:
             tip="It comes to the middle of the view", lasting=False,
             why_not="" if first <= when <= last else f"That time is outside the file, which {viewer._file_span()}",
         )
+
+
+class _Percentile(DecimalSpinBox):
+    def __init__(self):
+        super().__init__()
+        self.setRange(0, 100)
+        self.setSuffix("%")
+
+    def textFromValue(self, value):
+        return f"{value:g}"  # (99, not 99.00)
+
+
+class StripCard(Card):
+    """The strip of the whole file between percentiles of one's own. They act at
+    once."""
+
+    def __init__(self, viewer, percentiles):
+        super().__init__("Strip of the whole file", viewer, reset=self._as_the_spectrum)
+        self.reset_button.setToolTip("Draw it as the spectrum over it")
+        self._viewer = viewer
+        self.lowest, self.highest = _Percentile(), _Percentile()
+        for name, field, value, tip in (
+            ("Lowest", self.lowest, percentiles[0], "What is below this percentile has the first colour"),
+            ("Highest", self.highest, percentiles[1], "What is above this percentile has the last colour"),
+        ):
+            field.setValue(value)
+            field.setToolTip(tip)
+            field.valueChanged.connect(self._changed)
+            self.add_row(name, field)
+        self._keep_apart()
+        self.add_note("Percentiles of its values, each channel over its median.")
+
+    def _keep_apart(self):
+        self.lowest.setMaximum(self.highest.value() - 0.1)
+        self.highest.setMinimum(self.lowest.value() + 0.1)
+
+    def _changed(self):
+        self._keep_apart()
+        self._viewer._choose_strip((self.lowest.value(), self.highest.value()))
+
+    def _as_the_spectrum(self):
+        self._viewer._choose_strip(None)
+        self.close()
 
 
 class SpectraMenusMixin:
@@ -408,7 +452,10 @@ class SpectraMenusMixin:
 
     def _choose_strip(self, how):
         if how == "custom":
-            how = self._ask_percentiles()
+            how = self._strip_percentiles() or (1.0, 99.0)
+            card = StripCard(self, how)
+            card.setAttribute(Qt.WA_DeleteOnClose)
+            card.open_at(self.minimap if self.minimap.isVisible() else self.canvas, "above")
         settings = QSettings("SolarViewer", "DynamicSpectrumViewer")
         if how is None:
             settings.remove("overview_low")
@@ -419,23 +466,7 @@ class SpectraMenusMixin:
         self._tick_the_strip()
         self._draw_strip()
 
-    def _ask_percentiles(self):
-        """The two typed; those that are set now if they are none."""
-        now = self._strip_percentiles()
-        text, ok = QInputDialog.getText(
-            self, "Strip of the whole file", "The lowest and the highest percentile",
-            text="{:g}, {:g}".format(*(now or (1.0, 99.0))),
-        )
-        try:
-            values = tuple(float(v) for v in text.replace("%", "").replace("–", ",").replace(";", ",").split(","))
-        except ValueError:
-            values = ()
-        if ok and len(values) == 2 and 0.0 <= values[0] < values[1] <= 100.0:
-            return values
-        if ok:
-            self.statusBar().showMessage("Type two numbers from 0 to 100, the lower one first: 1, 99", 5000)
-        return now
-
+    # ------------------------------------------------- where spectra come from
     # ------------------------------------------------- where spectra come from
     def downloadSpectra(self):
         """The window that downloads them, on its side with the radio spectra; what

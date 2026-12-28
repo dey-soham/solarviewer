@@ -19,7 +19,7 @@ from ..dialogs.form import readable_number
 
 logger = logging.getLogger(__name__)
 
-NAMES = 100  # pixels for the names in the viewer's panel, of which "Frequency axis" is the longest: all fields are in line
+NAMES = 104  # pixels for the names in the viewer's panel, of which "Frequency axis" is the longest: all fields are in line
 
 
 def utc(seconds, digits=6):

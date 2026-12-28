@@ -103,7 +103,7 @@ class SpectraMeasuredMixin:
         deeds.setContentsMargins(0, 0, 0, 0)
         deeds.setSpacing(SPACE_S)
         for text, does, tip in (
-            ("Show the curves", self._show_curves, "The window with the light curve and the spectrum"),
+            ("Show curves", self._show_curves, "The window with the light curve and the spectrum"),
             ("Copy", self._copy_measured, "Copy the measurement as text, with its dates"),
             ("Save…", self._save_measured, "Save the measurement as a table (CSV), with its dates"),
         ):
