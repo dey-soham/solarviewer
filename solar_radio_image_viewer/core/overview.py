@@ -872,8 +872,8 @@ class Overview(QWidget):
         if number in self._known or picture.coming or picture.elsewhere:
             return
         self._known[number] = picture._replace(pixels=None)
-        if len(self._known) > KNOWN:
-            del self._known[next(iter(self._known))]
+        if len(self._known) > KNOWN:  # (those in sight stay: all of the folder are read for the range of all)
+            del self._known[next((old for old in self._known if not self.grid.sees(old)), number)]
         learn(self._jobs[number], picture)
         self._ends[number] = ends_of(self._jobs[number])
         if self.grid.sees(number) and picture.sample is not None and self._group(number, picture) not in self._norms:
