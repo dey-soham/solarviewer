@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from PyQt5.QtCore import QAbstractListModel, QEvent, QModelIndex, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath
+from PyQt5.QtGui import QColor, QCursor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath
 from PyQt5.QtWidgets import (
     QApplication,
     QFrame,
@@ -485,6 +485,33 @@ class _Found(QAbstractListModel):
         return None
 
 
+class _List(QListView):
+    """What is found. The row that the mouse goes to is marked, or that its wheel brings
+    under it. Not by "entered", which Qt also says of a row that comes to lie under a
+    mouse at rest, as the keys move the list on or something is typed: it would then be
+    marked in place of theirs, while Qt is still at that one."""
+
+    def __init__(self):
+        super().__init__()
+        self.setMouseTracking(True)
+        self._pointer = QCursor.pos()
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        if event.globalPos() != self._pointer:
+            self._pointer = event.globalPos()
+            self._mark(event.pos())
+
+    def wheelEvent(self, event):
+        super().wheelEvent(event)
+        self._mark(event.position().toPoint())
+
+    def _mark(self, place):
+        index = self.indexAt(place)
+        if index.isValid():
+            self.setCurrentIndex(index)
+
+
 class _Row(QStyledItemDelegate):
     """Paints an entry: its name, the letters typed marked in it, and beside
     it in small type where it is, or why it cannot act; at the right its
@@ -679,15 +706,13 @@ class CommandPalette(QWidget):
         layout.addWidget(self.field)
         layout.addWidget(rule())
 
-        self.list = QListView()
+        self.list = _List()
         self.list.setFocusPolicy(Qt.NoFocus)
         self.list.setUniformItemSizes(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.list.setMouseTracking(True)
         self.model = _Found(self.list)
         self.list.setModel(self.model)
         self.list.setItemDelegate(_Row(self.list))
-        self.list.entered.connect(self.list.setCurrentIndex)
         self.list.clicked.connect(lambda _index: self._run())
         self.list.selectionModel().currentChanged.connect(lambda now, _before: self._say(now))
         layout.addWidget(self.list)
