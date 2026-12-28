@@ -12,20 +12,10 @@ A pane says what is under the pointer through its ``cursor_readout`` (a
 ``cursor_values`` (:class:`PaneValues`).
 """
 
-from typing import NamedTuple
-
-from PyQt5.QtCore import QRectF, QSize, Qt, QTimer
-from PyQt5.QtGui import QColor, QFontMetricsF, QPainter
-from PyQt5.QtWidgets import QHBoxLayout, QSizePolicy, QStatusBar, QStyle, QStyleOption, QWidget
-
-from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, text_font, theme_manager
-from ..ui.widgets import ElidedLabel, with_widest_digits
+from ..ui import status_line
+from ..ui.status_line import Word
 from .compare_sync import format_value
 
-HEIGHT = 26
-SAID_MS = 6000  # how long what is said stands there...
-READING_MS = 60  # ...or this for each letter, where that is longer
-NAME_GAP = 6  # pixels between the name of a thing and what it is
 # The two parts of a position, by the frame it is in
 PARTS = {"RA/Dec": ("RA", "Dec"), "Solar XY": ("X", "Y")}
 NOTHING = "—"
@@ -43,15 +33,6 @@ def tool_line(pane):
 def _line_of(widget):
     """The status line of the window ``widget`` is in, None if it has none."""
     return getattr(widget.window(), "status_line", None)
-
-
-class Word(NamedTuple):
-    """A thing said of the place under the pointer: "Dec", "−4°15′18″"."""
-
-    name: str
-    value: str
-    unit: str = ""
-    spare: bool = False  # the first to go where there is no room for all
 
 
 class PointerReadout:
@@ -148,137 +129,14 @@ class PaneValues:
         return words
 
 
-class _Pointed(QWidget):
-    """The left part, painted: what is under the pointer, each thing in a
-    column of its own. A column gets wider for what it has to say, and no
-    narrower while the pointer moves on: nothing in it jumps to and fro."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self._words, self._widths, self._kind = [], [], None
-        self._line = ""  # said while the pointer is elsewhere
-
-    def show_words(self, words):
-        kind = [(word.name, word.unit) for word in words]
-        if kind != self._kind:
-            self._kind, self._widths = kind, [0.0] * len(words)
-        metrics, before = self._metrics(), list(self._widths)
-        for place, word in enumerate(words):
-            width = metrics.horizontalAdvance(with_widest_digits(metrics, word.value))
-            self._widths[place] = max(self._widths[place], width)
-        self._words = words
-        self.setAccessibleName("  ".join(" ".join(filter(None, word[:3])) for word in words))
-        if self._widths != before:
-            self.updateGeometry()
-        self.update()
-
-    def show_line(self, text):
-        if self._words or text != self._line:
-            self._words, self._kind, self._line = [], None, text
-            self.setAccessibleName(text)
-            self.updateGeometry()
-            self.update()
-
-    def _metrics(self):
-        return QFontMetricsF(text_font(FONT_CAPTION))
-
-    def _placed(self, spare=True):
-        """(where it begins, the word, the width of its value) of each, and
-        where the last one ends. Without the ``spare`` ones if False."""
-        metrics, x, placed = self._metrics(), 0.0, []
-        for word, width in zip(self._words, self._widths):
-            if word.spare and not spare:
-                continue
-            x += SPACE_L if placed else 0
-            placed.append((x, word, width))
-            x += width + (metrics.horizontalAdvance(word.name) + NAME_GAP if word.name else 0)
-            x += metrics.horizontalAdvance(f" {word.unit}") if word.unit else 0
-        return placed, x
-
-    def sizeHint(self):
-        return QSize(int(self._placed()[1]) + 1, HEIGHT)
-
-    def minimumSizeHint(self):
-        return QSize(int(self._placed(spare=False)[1]) + 1, HEIGHT)
-
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setFont(text_font(FONT_CAPTION))
-        metrics, palette = self._metrics(), theme_manager.palette
-
-        def write(x, width, words, ink, align=Qt.AlignLeft):
-            painter.setPen(QColor(palette[ink]))
-            painter.drawText(QRectF(x, 0, width, self.height()), Qt.AlignVCenter | align, words)
-
-        if not self._words:
-            write(0, self.width(), metrics.elidedText(self._line, Qt.ElideRight, self.width()), "text_3")
-            return
-        placed, end = self._placed()
-        if end > self.width():
-            placed, _end = self._placed(spare=False)
-        for x, word, width in placed:
-            if word.name:
-                wide = metrics.horizontalAdvance(word.name)
-                write(x, wide + 1, word.name, "text_3")
-                x += wide + NAME_GAP
-            write(x - 1, width + 1, word.value, "text", Qt.AlignRight)
-            if word.unit:
-                write(x + width, metrics.horizontalAdvance(f" {word.unit}") + 1, f" {word.unit}", "text_2")
-
-
-class StatusLine(QStatusBar):
-    """``showMessage`` and ``currentMessage`` are Qt's: what was said last is
-    known for as long as the caller wants, and seen for some seconds. ``pane``
-    gives the pane that is worked on."""
+class StatusLine(status_line.StatusLine):
+    """That of the main window. ``pane`` gives the pane that is worked on."""
 
     def __init__(self, pane, parent=None):
         super().__init__(parent)
         self._pane = pane
         self._readout = None  # that of the pane the pointer is over
-        self.setSizeGripEnabled(False)
-        self.setFixedHeight(HEIGHT)
-        self._row = QWidget(self)
-        row = QHBoxLayout(self._row)
-        row.setContentsMargins(SPACE_M, 0, SPACE_M, 0)
-        row.setSpacing(SPACE_L)
-        self.pointed = _Pointed()
-        row.addWidget(self.pointed, 1)
-        self.said = ElidedLabel(role="Caption", mode=Qt.ElideRight)
-        self.said.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.said.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
-        self.said.hide()
-        row.addWidget(self.said)
-        self._quiet = QTimer(self, singleShot=True)
-        self._quiet.timeout.connect(self._stop_saying)
-        self.messageChanged.connect(self._say)
 
-    def add(self, *widgets):
-        """At the right end, after what is said."""
-        for widget in widgets:
-            self._row.layout().addWidget(widget)
-
-    # ------------------------------------------------------ what is said
-    def showMessage(self, text, timeout=0):
-        super().showMessage(text, max(timeout, SAID_MS) if timeout else 0)
-        self._say(text)  # (said again it is seen again, which is no change to Qt)
-        if text and timeout > self._quiet.interval():
-            self._quiet.start(timeout)
-
-    def _say(self, text):
-        self.said.setFullText(text)
-        self.said.setVisible(bool(text))
-        if text:
-            self._quiet.start(max(SAID_MS, READING_MS * len(text)))
-
-    def _stop_saying(self):
-        """It was there long enough, unless the pointer is on it to read it."""
-        if self.said.underMouse():
-            self._quiet.start(1000)
-        else:
-            self.said.hide()
-
-    # --------------------------------------------- what is under the pointer
     def point_at(self, readout, there):
         """The pointer is ``there``, over the image that ``readout`` is of, or
         no longer."""
@@ -297,14 +155,3 @@ class StatusLine(QStatusBar):
             self.pointed.show_line(tool_line(pane))
         else:
             self.pointed.show_words(readout.words(readout.pane.page.cursor_values.words()))
-
-    # ---------------------------------------------------------- the frame
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._row.setGeometry(0, 1, self.width(), self.height() - 1)  # (the line above it)
-
-    def paintEvent(self, _event):
-        """The ground alone: Qt writes what is said over all the rest."""
-        option = QStyleOption()
-        option.initFrom(self)
-        self.style().drawPrimitive(QStyle.PE_PanelStatusBar, option, QPainter(self), self)
