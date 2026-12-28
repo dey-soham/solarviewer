@@ -4,7 +4,7 @@ an instrument nearest in time to that of the pane.
 
 An image that is from there has its name there for a ``source``, and no file
 until it has come. It is fetched when the user asks for it, on a thread, and
-the window can be used meanwhile: its row in the Layers block says that it is
+the window can be used meanwhile: its row on the page Images says that it is
 on its way, or why it did not come. What comes when the composite has gone, or
 has no place for it any more, is dropped.
 """

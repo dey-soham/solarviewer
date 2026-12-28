@@ -43,15 +43,23 @@ def _about(path):
 
 def images_elsewhere(window, but=()):
     """(path, what it is) of each image that is open in a pane, not one of those in
-    ``but``, and not of a server's."""
+    ``but``, and not of a server's. Of a folder of which those have none the image
+    nearest in time to theirs is meant, and there is one of each kind."""
     seen = {pane.source_path() for pane in but if pane.imagename}
+    folders = {os.path.dirname(path) for path in seen}
     for pane in window.all_panes() if hasattr(window, "all_panes") else ():
         path = pane.source_path() if pane.imagename else None
         if not path or path in seen or pane._is_remote_mode:
             continue
         seen.add(path)
-        facts = facts_of(path)
-        yield path, joined(facts.clock, facts.source) or os.path.basename(path)
+        facts, folder = facts_of(path), os.path.dirname(path)
+        if folders and facts.clock and facts.source and folder not in folders:
+            words = f"{facts.source}, nearest in time"
+            if (folder, words) not in seen:
+                seen.add((folder, words))
+                yield path, words
+        else:
+            yield path, joined(facts.clock, facts.source) or os.path.basename(path)
 
 
 class StartPageMixin:
