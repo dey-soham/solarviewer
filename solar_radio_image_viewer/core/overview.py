@@ -530,7 +530,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             if self._both.isChecked() and not self._waits:
                 if self._table is None:  # (it was asked for, or there are fewer images now)
                     self._times.setChecked(True)
-                    say(self._pane, self._why_no_table)
+                    if self._steps:  # (without an image the page says why)
+                        say(self._pane, self._why_no_table)
                 self._arrange()
         if self._waits:
             self._wait_no_more()
