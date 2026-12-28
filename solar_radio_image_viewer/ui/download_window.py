@@ -72,7 +72,7 @@ logger = logging.getLogger(__name__)
 
 NAME = "Get data"
 IMAGES, SPECTRA = 0, 1  # its sides
-SIDES = ("Images of the Sun", "Radio spectra")
+SIDES = ("Solar images", "Dynamic spectra")
 PACKAGES = ("solar_radio_image_viewer.solar_data_downloader", "solar_radio_image_viewer.radio_data_downloader")
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -1152,7 +1152,7 @@ class GetData(WorkSides):
         self.way_links = []
         for name, tip, slot in (
             ("Solar activity", "The flares, radio bursts and mass ejections of the day", self.open_solar_activity),
-            ("Helioviewer", "Look at the images of this time before anything is downloaded", self.open_helioviewer),
+            ("Images of the Sun", "Look at those of this time before anything is downloaded", self.open_helioviewer),
         ):
             way = link_button(name, lambda _checked=False, slot=slot: slot(), flush=True)
             way.setAutoDefault(False)

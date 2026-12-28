@@ -503,7 +503,7 @@ class MainWindow(
         return [
             Start("folder-open", "Open…", "A dynamic spectrum on this computer", lambda: self.openFile(), "Ctrl+O"),
             Start("server", "From a server…", "Only the part shown is fetched", self.openRemote, "Ctrl+Shift+O"),
-            Start("cloud-download", "Download radio spectra…", "From RSTN, e-CALLISTO, Wind and others",
+            Start("cloud-download", "Download dynamic spectra…", "From RSTN, e-CALLISTO, Wind and others",
                   self.downloadSpectra),
             Start("images", "Try an example", "A type III burst, made up", self.openExample),
         ]

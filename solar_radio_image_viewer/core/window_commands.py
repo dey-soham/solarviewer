@@ -119,7 +119,7 @@ FIRST = {
 # Menus of which every entry is listed otherwise: as a choice, or a recent file
 OTHERWISE = ("stokes", "stretch", "colormap", "recent files")
 # In the strip's menu or on a page, but the menus of the window have them by other names
-ELSEWHERE = ("Copy", "Hide the strip", "Reset the display", "All header entries…", "Solar activity…",
+ELSEWHERE = ("Copy", "Hide the strip", "All header entries…", "Solar activity…",
              "Images of the Sun (Helioviewer)…", "Download images of this time…", "Light curve", "Delete all", "Save regions…",
              "Move the box…")
 PANEL = COMMANDS["inspector"].name  # where the pages are

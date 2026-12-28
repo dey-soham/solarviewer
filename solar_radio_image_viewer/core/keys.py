@@ -231,7 +231,7 @@ GROUPS = (
         Row(("+", "-"), "Zoom in or out: about the pointer, or in the middle"),
         Row(("R", "Home", "F"), "The whole picture"),
         Row(("1",), "One pixel of it to one of the screen"),
-        Row(("Left", "Right"), "The radio spectrum before or after"),
+        Row(("Left", "Right"), "The dynamic spectrum before or after"),
         Row(("Right-click",), "What can be done with it"),
         Row(("Ctrl+S",), "Save it"),
         Row(("Ctrl+C",), "Copy it"),
@@ -239,7 +239,7 @@ GROUPS = (
         Row(("F1", "?"), "These keys"),
     ), LARGE_PICTURE),
     Group("Get data", (
-        Row(("Ctrl+Tab",), "The other side: images of the Sun, or radio spectra"),
+        Row(("Ctrl+Tab",), "The other side: solar images, or dynamic spectra"),
         Row(("Enter",), "Download; once that is done, open what has come"),
         Row(("Alt+Down",), "In the field of a time: its calendar"),
         Row(("Left", "Right", "Home", "End"), "On the line of time: take the image before or after, the first or the last"),

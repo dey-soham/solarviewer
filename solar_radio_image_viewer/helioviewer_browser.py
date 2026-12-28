@@ -723,8 +723,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             )
         self.column = PictureColumn(page, view, self.start_edit, self.end_edit, (
             ("Solar activity", "Flares, radio bursts and active regions at this time", self.show_solar_activity),
-            ("Radio spectra", "Dynamic spectra of e-CALLISTO and others at this time, to download", self.show_radio_spectra),
-            ("Science data", "The instruments' own data at this time, to download", self.show_science_data),
+            ("Dynamic spectra", "Those of e-CALLISTO and others at this time, to download", self.show_radio_spectra),
+            ("Get data…", "The instruments' own images of this time, as files", self.show_science_data),
         ))
 
         self.column.field.chosen.connect(self._field_chosen)

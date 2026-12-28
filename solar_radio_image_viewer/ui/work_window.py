@@ -48,8 +48,8 @@ who knows one of them knows them all:
 There is no title in it (the window's own says it), no tab and no third level:
 what does not fit in seven rows and a few blocks belongs in another window.
 
-``WorkSides`` is a window with a choice at the left of its head ("Images of the
-Sun | Radio spectra"), and under it a ``WorkSide`` for each: all of the above but
+``WorkSides`` is a window with a choice at the left of its head ("Solar
+images | Dynamic spectra"), and under it a ``WorkSide`` for each: all of the above but
 the head, with a foot and a job of its own.
 
 ``ViewWindow`` is the form for a viewer, which makes nothing: ``set_subject()``

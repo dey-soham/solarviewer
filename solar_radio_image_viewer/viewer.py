@@ -1432,7 +1432,7 @@ class SolarRadioImageViewerApp(
         """Toggle between dark and light themes."""
         with busy("Applying the theme…", self):
             new_theme = theme_manager.toggle_theme()
-        self.statusBar().showMessage(f"Switched to {new_theme} mode")
+        self.statusBar().showMessage(f"Switched to the {new_theme} theme")
 
     def _open_preferences_dialog(self, page="", setting=""):
         """Open the preferences (not modal), at a ``page`` of theirs and one ``setting`` there."""

@@ -85,7 +85,7 @@ _CACHES = {
     "remote": ("Server files", "Images and other files opened from servers over SSH."),
     "pieces": ("Parts of dynamic spectra", "Those looked at in files on servers."),
     "masks": ("Dynamic spectrum masks", "What was marked on dynamic spectra to be left out."),
-    "noaa": ("Solar activity", "Events, images, active regions and radio spectra of the days looked at."),
+    "noaa": ("Solar activity", "Events, images, active regions and dynamic spectra of the days looked at."),
     "helioviewer": ("Images of the Sun", "Those shown from Helioviewer. The oldest go by themselves from about 2 GB on."),
     "previews": ("Previews", "The small pictures of the recent files on the start page."),
     "unpacked": ("Unpacked images", "Copies of compressed images, to read them from. The oldest go by themselves from about 2 GB on."),

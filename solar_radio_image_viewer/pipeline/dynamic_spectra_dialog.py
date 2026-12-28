@@ -4437,7 +4437,7 @@ class DynamicSpectraDialog(WorkWindow):
                 return
             how = self._ended_as
         name = self._data_name()
-        self.setWindowTitle(f"{f'{how} · ' if how else ''}{f'{name} - ' if name else ''}{self.TITLE}")
+        self.setWindowTitle(f"{f'{how} · ' if how else ''}{f'{name} — ' if name else ''}{self.TITLE}")
 
     # ---------------------------- persistence of jobs ---------------------
 
@@ -4800,7 +4800,7 @@ def main():
         if key in os.environ:
             del os.environ[key]
 
-    parser = command("Create dynamic spectra from Measurement Sets, on this computer or on a server")
+    parser = command("Dynamic spectra from Measurement Sets: make them, on this computer or on a server")
     parser.add_argument("data", nargs="*", help="Measurement Sets on this computer, or a folder of them")
     args = parser.parse_args()
 

@@ -702,10 +702,10 @@ SECTIONS = (
             "temperature helioprojective split stokes overwrite skip"),
     # ------------------------------------------------------------ Other windows
     Section("downloads", "Other windows", "Get data", (
-        Para("One window with two sides, **Images of the Sun** and **Radio spectra**. At the right it asks what, when "
+        Para("One window with two sides, **Solar images** and **Dynamic spectra**. At the right it asks what, when "
              "and where to; at the left it says what you will get, before anything is downloaded. Only to look at what "
              "there was, see [[activity]] and [[helioviewer]]."),
-        Heading("Images of the Sun"),
+        Heading("Solar images"),
         Steps((
             Item("{File > Get data > Download solar images…}: with an image open, it asks for the one taken nearest to "
                  "that time.", "File > Get data > Download solar images…"),
@@ -713,7 +713,7 @@ SECTIONS = (
             "when the images were taken; a click on another one takes that.",
             "Press **Download**. While **Open when done** is on, the image nearest to yours opens then.",
         )),
-        Heading("Radio spectra"),
+        Heading("Dynamic spectra"),
         Item("{File > Get data > Download dynamic spectra…} has the stations on the ground and the instruments in space: "
              "around your image, for a **Whole day**, or for a **Range**. The bursts that were reported on the day are "
              "in a list; press one to have its time.", "File > Get data > Download dynamic spectra…"),

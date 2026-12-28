@@ -454,9 +454,9 @@ class AtThisTime(Section):
             "Solar activity", "The flares, radio bursts and mass ejections of that day",
             lambda model: model.pane.show_noaa_events_for_current_image(),
         ),
-        ("Helioviewer", "What the Sun looked like then in other light", lambda model: model.pane.open_helioviewer_with_time()),
+        ("Images of the Sun", "What it looked like then in other light", lambda model: model.pane.open_helioviewer_with_time()),
         (
-            "Radio spectra", "Get the spectra that radio telescopes on the ground took then",
+            "Dynamic spectra", "Get those that radio telescopes on the ground took then",
             lambda model: model.viewer.launch_radio_data_downloader_gui(),
         ),
     )

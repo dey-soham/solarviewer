@@ -39,6 +39,7 @@ from ..ui.widgets import field_row, inline_unit, segmented, take_comma
 from .image_range import SAME_RANGE_TIP, SAME_RANGE_WORDS
 from .loading import BEAM_TIP
 from .panels import NO_IMAGE, STATS_TO_COME
+from .places import COMMANDS
 from .presets import AUTO_RANGES, format_gamma
 from .radial_filter import MODES
 
@@ -172,7 +173,7 @@ class DisplayPageMixin:
         self.reset_display_btn = _quiet_button(
             "Reset", self.reset_display,
             "Back to the usual look of this kind of image: its colormap, stretch, gamma and range",
-            "Reset the display",
+            COMMANDS["usual look"].name,
         )
         section = Section("Colours", action=self.reset_display_btn, parent=page)
 
