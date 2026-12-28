@@ -50,10 +50,11 @@ from ..ui.geometry import bring_forward
 from ..ui.indicator import STOP
 from ..ui.messages import fault, not_opened, toast
 from ..ui.styles import SPACE_L, SPACE_S, set_tone
-from ..ui.widgets import ScrollPage, link_button, segmented
+from ..ui.widgets import ScrollPage, icon_button, link_button, segmented
 from ..ui.work_window import ViewWindow
 from ..utils.reasons import OFFLINE, because, clause, ended
 from ..utils.typed_times import TYPE_EITHER, typed_time
+from ..utils.words import listed
 from . import day_events
 from . import noaa_events as ne
 from .cache import _noaa_cache
@@ -73,7 +74,6 @@ from .widgets import (
     ElidedLabel,
     EventTable,
     Headline,
-    icon_button,
     set_source_note,
     source_note,
 )
@@ -172,11 +172,6 @@ def _event_credits(events):
     known = getattr(events, "source", "") or ("solarmonitor" if events else "swpc")
     source = ne.SOURCE_NAMES.get(known, ne.SOURCE_NAMES["swpc"])
     return f"Data sources: {EVENT_LIST_CREDIT.format(source=source)}, {CALLISTO_CREDIT}"
-
-
-def _listed(names):
-    """``names`` as a sentence has them: "a, b and c"."""
-    return " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
 
 
 def _in_the_future(day):
@@ -552,14 +547,14 @@ class NOAAEventsViewer(
         what this window is, and asking for the day once more."""
         head = self.head
         head.subject.hide()  # (the day and its headline are)
-        head.add_lead(icon_button("chevron-left", "Day before", "Alt+Left", lambda: self._step_day(-1)))
+        head.add_lead(icon_button("chevron-left", "Day before (Alt+Left)", lambda: self._step_day(-1)))
         self.date_edit = head.add_lead(QLineEdit())
         self.date_edit.setAccessibleName("Day, UTC")
         self.date_edit.setToolTip(DATE_TIP)
         self.date_edit.setFixedWidth(136)
         attach_date_picker(self.date_edit, lambda text: self._date_committed(), fmt=DATE_FORMAT)
         self.date_edit.editingFinished.connect(self._date_committed)
-        head.add_lead(icon_button("chevron-right", "Day after", "Alt+Right", lambda: self._step_day(1)))
+        head.add_lead(icon_button("chevron-right", "Day after (Alt+Right)", lambda: self._step_day(1)))
         self.summary_label = head.add_lead(Headline())
 
         self.activity_line = head.add_step(ActivityLabel(label=ElidedLabel(mode=Qt.ElideMiddle)))
@@ -570,7 +565,7 @@ class NOAAEventsViewer(
         self.help_btn = head.add_step("What is this?", self.explain)
         self.help_btn.setObjectName("GhostButton")
         self.help_btn.setToolTip("What this page shows, and what its words mean")
-        self.fetch_btn = head.add_step(icon_button("refresh-cw", "Fetch again", "F5", self.fetch_again))
+        self.fetch_btn = head.add_step(icon_button("refresh-cw", "Fetch again (F5)", self.fetch_again))
         self.fetch_btn.setToolTip(FETCH_TIP)
 
     def _to_date_field(self):
@@ -1283,10 +1278,10 @@ class NOAAEventsViewer(
         if lists == ["all"]:
             text = ended(because("The archives could not be reached", OFFLINE))
         else:
-            names = [*lists, *self._missing.get("curve", ()), *([f"spectra of {_listed(spectra)}"] if spectra else [])]
-            text = f"The {_listed(names)} could not be fetched." if names else ""
+            names = [*lists, *self._missing.get("curve", ()), *([f"spectra of {listed(spectra)}"] if spectra else [])]
+            text = f"The {listed(names)} could not be fetched." if names else ""
             if self._missing.get("kept"):
-                text = f"{text} The {_listed(self._missing['kept'])} could not be fetched again: they are shown as saved before.".strip()
+                text = f"{text} The {listed(self._missing['kept'])} could not be fetched again: they are shown as saved before.".strip()
         if text and text != self._told:
             self.banner.say(text, "warning", ("Try again", self._try_again))
         elif not text:

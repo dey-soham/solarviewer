@@ -590,7 +590,7 @@ class _Drift(_Part):
             rate, speeds = drift["rate"], {1: drift["v_f"], 2: drift["v_h"]}
         none = math.isnan(rate) or math.isnan(frequency)
         rate = "" if none else readable_number(rate)
-        self.found.say("rate", rate, "MHz/s", f"{rate} MHz/s")
+        self.found.say("rate", rate, "MHz/s", f"{rate} MHz/s".replace("−", "-"))
         for number, speed in speeds.items():
             if none or speed is None:
                 self.found.say(number, "" if none else speed_text(None))

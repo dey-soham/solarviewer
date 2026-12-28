@@ -511,6 +511,15 @@ class ToolCardMixin:
             self.profile_panel.make_way(page.tool_card.geometry())
         self._refresh_status_line()
 
+    def tool_card_gives_way(self):
+        """What the tool works on is somewhere else: its card stays off that, and the plot
+        of a profile off the card."""
+        card = self._shown_card()
+        if card is not None:
+            card.place()
+            if self.profile_panel is not None:
+                self.profile_panel.make_way(card.geometry())
+
     def _refresh_status_line(self):
         """It has the line where the picture has no room for it."""
         status_line = getattr(self.window(), "status_line", None)

@@ -6,11 +6,12 @@ Pieces every window is built from, so they all read the same way.
   main action last, filled with the accent, and quiet ones beside it
 - ``foot_buttons``: the same width for the buttons of a window that lays them
   out itself, with something else between them
-- ``section``: a heading over a layout to fill
 - ``kicker``: a heading alone
 - ``segmented``: a row of choices on one track, one chosen
 - ``chips``: a row of choices each on a ground of its own, any number on
 - ``quiet_button``: one without a ground, for what is done with a block
+- ``icon_button``: one that is an icon, ``more_button``: the "…" at the end of a row,
+  with a menu
 - ``link_button``: a text button in the accent, for what goes somewhere
 - ``toggle_row``: a switch in a row of its own
 - ``keeps_its_room``: what is beside a widget stays where it is while that is
@@ -65,6 +66,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -79,6 +81,7 @@ from PyQt5.QtWidgets import (
 
 from .controls import Segments
 from .geometry import fit_width_to_text
+from .icons import set_icon
 from .styles import (
     CONTROL_HEIGHT, FONT_CAPTION, RADIUS_S, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, STATUS_DOT, set_tone, text_font,
     theme_manager, themed,
@@ -139,17 +142,6 @@ def foot_buttons(*buttons):
     those of button_bar."""
     for button in buttons:
         button.setProperty("foot", "true")
-
-
-def section(title, parent=None):
-    """A titled block: a heading over a layout to fill. Returns (widget,
-    layout)."""
-    widget = QWidget(parent)
-    layout = QVBoxLayout(widget)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(SPACE_S)
-    layout.addWidget(kicker(title))
-    return widget, layout
 
 
 def kicker(text, parent=None):
@@ -228,6 +220,34 @@ def quiet_button(text, slot=None, parent=None):
     button.setAutoDefault(False)
     if slot is not None:
         button.clicked.connect(slot)
+    return button
+
+
+def icon_button(icon, tip, slot=None):
+    """A quiet button that is an ``icon``. Its ``tip`` is what it does, which is its
+    name, and the keys for that: "Day after (Alt+Right)"."""
+    button = QPushButton()
+    button.setObjectName("IconOnlyNBGButton")
+    button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
+    button.setAutoDefault(False)
+    set_icon(button, icon)
+    button.setToolTip(tip)
+    button.setAccessibleName(tip.partition(" (")[0])
+    if slot is not None:
+        button.clicked.connect(lambda: slot())
+    return button
+
+
+def more_button(what, menu=None):
+    """The "…" at the end of a row, whose ``menu`` (else one that is to be filled) has
+    what the row has no button for: ``what``, for its tooltip."""
+    button = QToolButton()
+    button.setObjectName("IconOnlyNBGButton")
+    set_icon(button, "ellipsis")
+    button.setAccessibleName("More")
+    button.setToolTip(f"More: {what}")
+    button.setPopupMode(QToolButton.InstantPopup)
+    button.setMenu(menu or QMenu(button))
     return button
 
 

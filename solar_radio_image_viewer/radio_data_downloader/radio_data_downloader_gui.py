@@ -44,7 +44,7 @@ except ImportError:
     sys.exit(1)
 
 from ..utils.sizes import size_text
-from ..utils.words import counted, roughly
+from ..utils.words import counted, roughly, shortened
 from . import radio_data_downloader as rdd
 from . import sources
 from ..noaa_events import noaa_events as _noaa_events  # noqa: F401 (loaded here: its package imports Qt, never from a worker thread)
@@ -62,7 +62,6 @@ from ..ui.download_window import (
     facts,
     first_up,
     link,
-    shortened,
     show_get_data,
     window_text,
 )

@@ -119,7 +119,7 @@ COLOURS = "Page Display > Colours"
 RANGE = "Page Display > Range"
 ON_PICTURE = "Page Display > On the picture"
 SETTINGS = f"{ON_PICTURE}, the mark in its row"
-READING = "Page Display > Reading"
+RESOLUTION = "Page Display > Resolution"
 WHOLE, REGION, REGIONS = "Page Measure > Whole image", "Page Measure > Region", "Page Measure > Regions"
 PLAY, CURVE = "Page Time > Play", "Page Time > Curve in the strip"
 IMAGES = "Page Images"
@@ -160,6 +160,7 @@ SHOWN_BY = {
 # What these are there for, which are not always there: by a part, or a page
 THERE_FOR = {
     "stokes_picker": MORE_STOKES, POLARIZATION: "a ratio or an angle of the polarization", REGION: "a region",
+    RESOLUTION: "an image of more than 800 pixels a side",
     REGIONS: "several regions",
     "timeline.strip": "the images of a folder", "Page Time": "the images of a folder",
     **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PICTURE, AN_EMPTY_PLACE), "several images side by side"),
@@ -214,7 +215,7 @@ MOVED = tuple(Moved(*one) for one in (
      Now("The numbers of the whole image", WHOLE, "image_stats_table")),
     ("inspector-tabs", "Display | Statistics | Compare", "Inspector, its tabs",
      Now("Display | Measure | Time | Images | Info", PANEL)),
-    ("fast-load", "Fast load", "Inspector > Display > Image", Now("Read large images at a lower resolution", READING, "downsample_toggle")),
+    ("fast-load", "Fast load", "Inspector > Display > Image", Now("Read large images at a lower resolution", RESOLUTION, "downsample_toggle")),
     ("reload", "Reload", "Inspector > Display > Image", "read again"),
     ("redraw", "Enter: redraw the image", "Image", Now("Enter: draw the picture again", f"{PICTURE} (Space plays the images)")),
     ("fullscreen", "Toggle fullscreen", "View", "full screen"),
@@ -707,8 +708,8 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Range scaling (Fixed range, Auto per frame, Global auto)", f"{CREATE_VIDEO} > Display", "Brightness", VIDEO),
     ("Values (Min, Max), Percentiles", f"{CREATE_VIDEO} > Display", "Range", f"{VIDEO} > Colours"),
     ("Difference (Running, Base)", f"{CREATE_VIDEO} > Display", "Minus the image before, Minus the first image", f"{VIDEO} > Difference"),
-    ("Coordinate system", f"{CREATE_VIDEO} > Display", "Coordinates", f"{VIDEO} > Coordinates and unit"),
-    ("Show WCS coordinates in video", f"{CREATE_VIDEO} > Display", "Coordinates on the axes", f"{VIDEO} > Coordinates and unit"),
+    ("Coordinate system", f"{CREATE_VIDEO} > Display", "Coordinates", f"{VIDEO} > Unit and coordinates"),
+    ("Show WCS coordinates in video", f"{CREATE_VIDEO} > Display", "Coordinates on the axes", f"{VIDEO} > Unit and coordinates"),
     ("Frame settings (Size, Preset)", f"{CREATE_VIDEO} > Display", "Size", VIDEO),
     ("Edit layers…, Remove all, Levels from", f"{CREATE_VIDEO} > Contours", "Add contours…, Remove all, Levels of", f"{VIDEO} > Contours"),
     ("Enable region selection, X range, Y range", f"{CREATE_VIDEO} > Region", "A part", f"{VIDEO} > Part of the image"),

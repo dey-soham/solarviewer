@@ -163,12 +163,6 @@ class Geometry:
         room = min(cx, cy, self.width - cx, self.height - cy)
         return r >= LIMB_LEAST and r + LIMB_ROOM <= room
 
-    def corners_true(self) -> Tuple[float, float, float, float]:
-        """``(x1, y1, x2, y2)`` in true arcsec, left-bottom to right-top."""
-        x1, y2 = self.true_of_pixel(0, 0)
-        x2, y1 = self.true_of_pixel(self.width, self.height)
-        return x1, y1, x2, y2
-
     def contains(self, px: float, py: float) -> bool:
         return 0 <= px < self.width and 0 <= py < self.height
 
