@@ -51,7 +51,7 @@ from ..ui.saving import not_written
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, WrappedLabel, discard, link_button, quiet_button
 from ..ui.work_window import WorkWindow, YouWillGet
-from .browser_parts import SmallLink, waited
+from .browser_parts import waited
 from .connection_parts import (
     AskDialog,
     ChangedKeyDialog,
@@ -406,7 +406,7 @@ class ConnectionDialog(WorkWindow):
         browse = add_icon(self.key_path_edit, "folder-open", "Choose a key file")
         browse.triggered.connect(self._browse_key_file)
         self.key_status = ActivityLabel(label=WrappedLabel("", "Caption"))
-        self.forget_link = SmallLink("Forget it", self._forget_passphrase)
+        self.forget_link = link_button("Forget it", self._forget_passphrase, small=True)
         self.forget_link.setToolTip("Remove the passphrase from the keyring of this computer")
         self.forget_link.hide()
         self.password_link = link_button("Use the password instead", lambda: self._use_password(), flush=True)
@@ -417,7 +417,7 @@ class ConnectionDialog(WorkWindow):
         self._key_timer.timeout.connect(self._look_at_key)
 
         self.change_label = WrappedLabel("", "Caption")
-        self.keep_link = SmallLink("Keep both", self._keep_both)
+        self.keep_link = link_button("Keep both", self._keep_both, small=True)
         self.keep_link.setToolTip("Save this server as another one, and leave that one as it is")
         self.change_note = _beside(self.change_label, self.keep_link)
         self.change_note.hide()

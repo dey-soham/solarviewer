@@ -868,9 +868,7 @@ class DownloadSide(WorkSide):
             label.linkActivated.connect(self._summary_link)
         column.addLayout(said)
         head = QHBoxLayout()
-        self.log_link = link_button("Full log", self.open_log)
-        self.log_link.setObjectName("SmallLink")
-        self.log_link.setAutoDefault(False)
+        self.log_link = link_button("Full log", self.open_log, small=True)
         head.addWidget(kicker("Log"))
         head.addStretch(1)
         head.addWidget(self.log_link)
@@ -1167,7 +1165,6 @@ class GetData(WorkSides):
             ("Helioviewer", "Look at the images of this time before anything is downloaded", self.open_helioviewer),
         ):
             way = link_button(name, lambda _checked=False, slot=slot: slot(), flush=True)
-            way.setAutoDefault(False)
             way.setToolTip(tip)
             row.addWidget(way)
             self.way_links.append(way)

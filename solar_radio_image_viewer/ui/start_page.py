@@ -31,7 +31,6 @@ class StartPage(QWidget):
         self.folder_button.clicked.connect(lambda: choose_folder())
         files = link_button("Choose files…", lambda: choose_files())
         files.setToolTip("Choose one image, or several")
-        files.setAutoDefault(False)
         column = QVBoxLayout(self)
         column.setSpacing(SPACE_M)
         column.addStretch()
@@ -60,7 +59,6 @@ class StartPage(QWidget):
         for folder in recent_folders()[:RECENT]:
             shown = elided_path(letters, told_path(folder), WIDEST)
             link = link_button(shown, lambda _=False, folder=folder: self._take_folder(folder))
-            link.setAutoDefault(False)
             link.setToolTip(f"Take the images in {folder}")
             self.links.append(link)
             self._folders.addWidget(link, 0, Qt.AlignHCenter)
