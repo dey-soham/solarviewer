@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import (
     QPushButton,
 )
 from PyQt5.QtCore import QByteArray, QEventLoop, QSettings, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtGui import QKeySequence
 
 from .ui.styles import (
     SPACE_S,
@@ -67,7 +68,7 @@ from .core import (
     PresetMenuMixin,
     RemoteModeMixin,
 )
-from .core.compare import INSPECTOR_SHOWN, PAGES, ImagePage
+from .core.compare import PAGES, ImagePage
 from .core.composite import CompositeMixin
 from .core.composite_controls import CompositeCommandsMixin, CompositeControlsMixin
 from .core.composite_layers import CompositeLayersMixin
@@ -1155,7 +1156,6 @@ class SolarRadioImageViewerApp(
         self.tabs = []
         self.keys_home = KeysHome(self)
         self.full_screen = FullScreen(self)
-        self.inspector_shown = saved(INSPECTOR_SHOWN, True)
         self.settings = QSettings("SolarViewer", "SolarViewer")
         self._open_dialogs = []  # Track non-modal dialogs to prevent garbage collection
 
@@ -1404,13 +1404,6 @@ class SolarRadioImageViewerApp(
             new_theme = theme_manager.toggle_theme()
         self.statusBar().showMessage(f"Switched to {new_theme} mode")
 
-    def toggle_inspector(self):
-        """The panel at the right goes, for the picture to have its room, or
-        comes back (the I key)."""
-        page = self.tab_widget.currentPage()
-        if page is not None and page.framed():
-            page.unfold_inspector(not page.inspector_unfolded())
-
     def _open_preferences_dialog(self):
         """Open the application preferences dialog (non-modal)."""
         from .dialogs import PreferencesDialog
@@ -1492,8 +1485,10 @@ class SolarRadioImageViewerApp(
                 player.stop()
                 current_tab.dir_entry.restore()  # (a path typed and not opened)
                 current_tab.canvas.setFocus()
-        elif event.key() == Qt.Key_I and event.modifiers() == Qt.NoModifier:
-            self.toggle_inspector()
+        elif event.key() == Qt.Key_D and event.modifiers() == Qt.NoModifier:
+            self.difference_or_image()
+        elif event.matches(QKeySequence.Paste):
+            self.tab_widget.currentWidget().empty_canvas.paste_path()
         elif (
             self.tab_widget.currentWidget() is not None
             and self.tab_widget.currentWidget().handle_view_key(event)

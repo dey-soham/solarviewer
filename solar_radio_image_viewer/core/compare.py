@@ -1018,18 +1018,19 @@ class ImagePage(QWidget):
         strip.setVisible(shown)
 
     def inspector_unfolded(self):
-        """Whether the inspector is to be seen: for all tabs of the window."""
-        return getattr(self.window(), "inspector_shown", True)
+        """Whether the inspector is to be seen, in all tabs of the window (View >
+        Panel at the right)."""
+        switches = getattr(self.window(), "switches", None)
+        return switches is None or switches[INSPECTOR_SHOWN].isChecked()
 
     def unfold_inspector(self, shown):
         """Fold the inspector away, for the image to have its room, or back: in
         all tabs, and the next time."""
-        window = self.window()
-        window.inspector_shown = bool(shown)
-        QSettings("SolarViewer", "SolarViewer").setValue(INSPECTOR_SHOWN, window.inspector_shown)
-        for page in getattr(window, "tabs", [self]):
-            page.inspector.setVisible(page.frame_shown() and window.inspector_shown)
-            page.header.refresh()
+        self.window().switches[INSPECTOR_SHOWN].setChecked(shown)
+
+    def refresh_inspector(self):
+        self.inspector.setVisible(self.frame_shown() and self.inspector_unfolded())
+        self.header.refresh()
 
     def _take_width(self):
         """The inspector is as wide as it was left last, in any tab."""

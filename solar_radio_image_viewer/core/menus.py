@@ -359,6 +359,12 @@ class MenusMixin:
             menu, "Timeline", TIMELINE,
             "The images of a folder in time under the image, with their light curve: to play and to go through",
         ).toggled.connect(self._show_timelines)
+        panel = self._switch(
+            menu, "Panel at the right", INSPECTOR_SHOWN,
+            "What the image is and how it is shown, beside it; without it the picture has the room")
+        panel.setShortcut("I")
+        panel.toggled.connect(self._show_panels)
+        self.needs(panel, IMAGE_NEEDED)
         overview = self._action(
             menu, "Overview", lambda: self.tab_widget.currentWidget().toggle_overview(),
             "All the images of the folder at a glance, as small pictures in the place of the image", "O")
@@ -380,6 +386,10 @@ class MenusMixin:
     def _show_timelines(self):
         for page in self.tabs:
             page.refresh_timelines()
+
+    def _show_panels(self):
+        for page in self.tabs:
+            page.refresh_inspector()
 
     def _create_image_menu(self, menubar):
         """Image: what works on the image in the current tab: its details,
