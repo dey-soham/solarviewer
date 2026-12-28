@@ -48,6 +48,7 @@ INTENSITIES = "I", "L", "RR", "LL", "XX", "YY"  # the Stokes products without a 
 CHANNELS = {"AIA": ((211, 193, 171), (304, 211, 171), (94, 335, 193))}
 OTHER_CHANNELS = (284, 195, 171), (304, 195, 171)
 STEPS = 1, 2, 5, 10, 20, 50, 100  # how many images of the series one of three times is from the next
+UNITS = (86400, "day"), (3600, "h"), (60, "min"), (1, "s")  # of a length of time
 
 
 class Open(NamedTuple):
@@ -396,7 +397,7 @@ def _times(shown, around):
     options, product = {}, layers_of(shown.product)
     for name, found in three_times(around):
         times = [around.own.time + timedelta(seconds=one.seconds) for one in found]
-        said = ", ".join(f"{time:%H:%M:%S} {colour}" for time, colour in zip(times, ("red", "green", "blue")))
+        said = ", ".join(f"{clock} {colour}" for clock, colour in zip(listed_clocks(*times), ("red", "green", "blue")))
         layers = [Layer(one.path, product, shown.plane, one.frequency, round(one.seconds, 3)) for one in found]
         options[name] = Option(name, said, layers=tuple(layers))
     return row._replace(
@@ -425,10 +426,41 @@ def order_of_three(around):
     return ("Now and two after it", TITLES["times"], "Two before it and now")[place]
 
 
+def far_apart(*times):
+    """Whether the time of the day would not say when images were taken."""
+    return max(times) - min(times) >= timedelta(hours=12)
+
+
+def clocks(*times):
+    """When some images were taken, as short as tells them apart: "13:21:48"; with parts of
+    a second where they are less than one from each other, and with the day where they
+    are far apart: "03-09 13:00", which no line ends within."""
+    in_order = sorted(times)
+    if far_apart(*times):
+        year = "" if in_order[0].year == in_order[-1].year else "%Y-"
+        return [f"{time:{year}%m-%d\u00a0%H:%M}" for time in times]
+    second = timedelta(seconds=1)
+    least = min((after - before for before, after in zip(in_order, in_order[1:]) if after > before), default=second)
+    end = next(end for end, step in ((-7, second), (-5, second / 10), (-3, second / 1000), (None, least)) if least >= step)
+    return [f"{time:%H:%M:%S.%f}"[:end] for time in times]
+
+
+def listed_clocks(*times):
+    """The :func:`clocks` of images that are listed: of those with parts of a second the
+    first alone says the hour and the minute, "13:26:41.3", "41.5", "41.7"."""
+    first, *others = clocks(*times)
+    once = "." in first and all(clock[:6] == first[:6] for clock in others)
+    return [first, *(clock[6:] if once else clock for clock in others)]
+
+
 def how_long(seconds):
-    """A length of time in one unit: "5 s", "1.5 min", "2 h"."""
-    size, unit = next(((size, unit) for size, unit in ((3600, "h"), (60, "min")) if seconds >= size), (1, "s"))
-    return f"{round(seconds / size, 1 if seconds < 10 * size else 0):g} {unit}"
+    """A length of time in one unit: "5 s", "1.5 min", "2 h", "1 day"."""
+    size, unit = next((one for one in UNITS if seconds >= one[0]), UNITS[-1])
+    return in_unit(round(seconds / size, 1 if seconds < 10 * size else 0), unit)
+
+
+def in_unit(count, unit):
+    return f"{count:g} {unit}{'s' if unit == 'day' and count != 1 else ''}"
 
 
 def _channels(shown, around):

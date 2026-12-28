@@ -491,19 +491,19 @@ def _tiles(columns, rows, gap=2.0):
     ]
 
 
-def _tile(painter, place, source=None, colour="#ffd24a", disk=False):
+def _tile(painter, place, source=None, colour="#ffd24a", disk=False, ground="#2a1245", halo="#b04a7a"):
     """One of several pictures: its ground, the Sun in it, and a radio ``source``
     (x, y, radius, strength), as parts of its size."""
     painter.save()
     painter.setClipRect(place, Qt.IntersectClip)
-    painter.fillRect(place, QColor("#2a1245"))
+    painter.fillRect(place, QColor(ground))
     middle, size = place.center(), min(place.width(), place.height())
     if disk:
         painter.fillRect(place, QColor("#15151b"))
         sun(painter, middle.x(), middle.y(), 0.42 * size)
     if source:
         x, y, radius, strength = source
-        glow(painter, middle.x() + x * size, middle.y() + y * size, radius * size, "#b04a7a", strength)
+        glow(painter, middle.x() + x * size, middle.y() + y * size, radius * size, halo, strength)
         glow(painter, middle.x() + x * size, middle.y() + y * size, 0.55 * radius * size, colour, strength)
     painter.restore()
 
@@ -512,6 +512,11 @@ def _next(painter):
     first, second = _tiles(2, 1)
     _tile(painter, first, (0.05, 0.02, 0.5, 1.0))
     _tile(painter, second, disk=True)
+
+
+def _apart(painter):
+    for place, colour in zip(_tiles(3, 1), reversed(palette(3))):  # (as it has them on top of each other)
+        _tile(painter, place, (0.0, 0.0, 0.62, 1.0), colour, ground="#17171d", halo=colour)
 
 
 def _spectrum(painter):
@@ -602,6 +607,7 @@ _PICTURES = {
     "channels": _channels,
     "radio": _euv,
     "next": _next,
+    "apart": _apart,
     "spectrum": _spectrum,
     "three": _three,
     "peak": _peak,
