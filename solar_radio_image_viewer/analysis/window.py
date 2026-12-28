@@ -418,7 +418,7 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
             Qt.Key_End: lambda: model.go_to_end(True),
             Qt.Key_Space: model.play,
             Qt.Key_Backspace: self.moves.go_back,
-            Qt.Key_Escape: self.close,
+            Qt.Key_Escape: self._escape,
         }.get(key)
         if event.matches(QKeySequence.Copy):
             self.copy()
@@ -433,6 +433,11 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
             super().keyPressEvent(event)
         else:
             does()
+
+    def _escape(self):
+        """Give up a drag, else leave."""
+        if not self.moves.cancel():
+            self.close()
 
     def closeEvent(self, event):
         if not self._closed:  # (it may be told to close once more before it is gone)
