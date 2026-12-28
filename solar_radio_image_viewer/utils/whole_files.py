@@ -12,8 +12,19 @@ from contextlib import contextmanager
 from pathlib import Path
 
 UNFINISHED = ".unfinished"  # ends the name of a file while it is written
+LONGEST = 255  # bytes, that the name of a file may have on a disk
 # How a CDF file (version 3) begins, as it is and packed as a whole
 CDF, PACKED_CDF = b"\xcd\xf3\x00\x01\x00\x00\xff\xff", b"\xcd\xf3\x00\x01\xcc\xcc\x00\x01"
+
+
+def beside(path, ending):
+    """``path`` with ``ending``, for what is written there first. Where that is
+    longer than a name may be, it goes without the beginning of the file's own."""
+    folder, name = os.path.split(path)
+    room = LONGEST - len(ending)
+    if len(os.fsencode(name)) > room:
+        name = os.fsencode(name)[-room:].decode(errors="ignore")
+    return os.path.join(folder, name + ending)
 
 
 @contextmanager
@@ -22,7 +33,7 @@ def whole_file(path, overwrite=True):
     is complete."""
     if not overwrite and os.path.exists(path):
         raise FileExistsError(f"{path} exists")
-    unfinished = path + UNFINISHED
+    unfinished = beside(path, UNFINISHED)
     try:
         yield unfinished
         os.replace(unfinished, path)

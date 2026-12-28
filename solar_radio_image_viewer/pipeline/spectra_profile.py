@@ -53,7 +53,7 @@ class Profile:
     values_name: str  # "Intensity (Jy)", "Intensity / background"
     source: str  # the file's name
     gaps: np.ndarray  # of the steps from a sample to the next: nothing was measured there
-    stem: str = ""  # what files made of it are named after (the viewer may show another by then)
+    stem: str = ""  # the path that files made of it are named after (the viewer may show another by then)
     kilohertz: bool = False  # a spectrum's frequencies read in kHz ...
     logarithmic: bool = False  # ... and are on a logarithmic axis, as shown
 
@@ -131,7 +131,7 @@ def profiles_at(canvas, ti, fi):
     viewer = canvas.main_window
     shared = {
         "values_name": viewer._values_name(), "source": os.path.basename(viewer.current_filename),
-        "stem": viewer._shown_stem(),
+        "stem": viewer.path_to_save(""),
     }
 
     def gaps(axis, n):
@@ -197,7 +197,7 @@ def draw_profile(figure, profile, view, title=True, grid=True, dark=False):
     ax.set_xlim(*place(view))
     ax.set_ylim(*fitted(profile, view))
     if timed:
-        name_times(ax)
+        name_times(ax, p.x)
     elif p.has_axis:
         name_frequencies(ax.xaxis, 1000.0 if p.kilohertz else 1.0, p.logarithmic)
     else:

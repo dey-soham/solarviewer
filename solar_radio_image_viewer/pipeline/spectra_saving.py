@@ -97,7 +97,7 @@ class SpectraSavingMixin:
 
     def path_to_save(self, ending, stem=None):
         """What a file is to be called at first: after what is shown (or ``stem``)
-        with ``ending``, in the spectrum's folder."""
+        with ``ending``, in the spectrum's folder (or that of the ``stem``)."""
         return os.path.join(self._folder(), (stem or self._shown_stem()) + ending)
 
     def _ask_save_path(self, parent, title, ending, filters, endings=(), stem=None):

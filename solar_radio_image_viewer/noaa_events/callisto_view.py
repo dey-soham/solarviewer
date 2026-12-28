@@ -114,7 +114,7 @@ class StationPlot:
             )
         axes.set_xlim(*map(self._day, self.span))
         axes.set_ylim(*self.band)
-        name_times(axes)
+        name_times(axes, seconds)
         axes.set_ylabel("Frequency (MHz)")
         if title:
             axes.set_title(self.title, wrap=True)

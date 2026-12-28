@@ -21,6 +21,7 @@ import numpy as np
 from PyQt5.QtCore import QBuffer, QByteArray, QIODevice, QThread, Qt, pyqtSignal
 from PyQt5.QtGui import QImage, QImageReader
 
+from .ui.saving import why_not_written
 from .utils.network import not_reached, patience, refused
 from .utils.reasons import because, why_failed
 from .utils.sizes import progress_text, size_text
@@ -75,6 +76,11 @@ _DAY_LOCKS_LOCK = threading.Lock()
 
 class LwaProblem(Exception):
     """What went wrong, as a sentence for the user."""
+
+
+def _not_saved(day, error, path):
+    """The movie of ``day`` could not be written to ``path``."""
+    return LwaProblem(f"The {day} movie could not be saved: {why_not_written(error, path)}")
 
 
 class _Stopped(Exception):
@@ -765,10 +771,6 @@ class LwaMovieLoader(QThread):
             f"The download of the {movie.day} movie was cut short. Try again: it goes on where it stopped."
         )
 
-    @staticmethod
-    def _not_saved(day, error):
-        return LwaProblem(f"The {day} movie could not be saved: {why_failed(error, writing=True)}")
-
     def _download_once(self, movie):
         from .noaa_events.cache import keep
         import requests
@@ -839,7 +841,7 @@ class LwaMovieLoader(QThread):
             try:
                 f = open(partial, mode)
             except OSError as e:
-                raise self._not_saved(day, e) from e
+                raise _not_saved(day, e, path) from e
             with f:
                 try:
                     for chunk in response.iter_content(CHUNK_BYTES):
@@ -852,13 +854,13 @@ class LwaMovieLoader(QThread):
                 except requests.RequestException as e:
                     raise _Cut() from e
                 except OSError as e:
-                    raise self._not_saved(day, e) from e
+                    raise _not_saved(day, e, path) from e
         if total and done < total:
             raise _Cut()
         try:
             partial.replace(path)
         except OSError as e:
-            raise self._not_saved(day, e) from e
+            raise _not_saved(day, e, path) from e
         record = {
             "url": movie.url, "etag": etag, "last_modified": modified, "bytes": done,
             "saved": datetime.now().isoformat(timespec="seconds"),

@@ -268,7 +268,10 @@ def _entries_by_sftp(connection, folder, question):
         close_later(sftp)
 
 
-_listings = {}  # (the server, a folder there) -> (what is in it, when it was listed)
+_listings = {}  # (the server, a folder there) -> [what is in it, when it was listed, its rows in a list or None]
+
+
+_NOT_LISTED = None, 0.0, None
 
 
 def _listing_of(connection, folder):
@@ -279,12 +282,12 @@ def _listing_of(connection, folder):
 def listed_lately(connection, folder):
     """What is in the server's ``folder`` if that was listed less than a minute
     ago, else None."""
-    entries, when = _listings.get(_listing_of(connection, folder), (None, 0.0))
+    entries, when, _rows = _listings.get(_listing_of(connection, folder), _NOT_LISTED)
     return entries if time.time() - when < LISTED_FOR else None
 
 
 def keep_listing(connection, folder, entries):
-    _listings[_listing_of(connection, folder)] = entries, time.time()
+    _listings[_listing_of(connection, folder)] = [entries, time.time(), None]
 
 
 def forget_listings():
@@ -426,7 +429,7 @@ class ServerDisk(Disk):
         if _is_image(path, entries):
             path, stand_on = posixpath.dirname(path), path
             entries = self._entries(path)
-        return Listing(path, stand_on, list(map(self._file, entries)), False, NO_TYPES if path in self._untyped else "")
+        return Listing(path, stand_on, self._rows(path, entries), False, NO_TYPES if path in self._untyped else "")
 
     def _from_home(self, path):
         """``path`` whole. Where it begins with the home folder, the server is asked for that."""
@@ -458,6 +461,21 @@ class ServerDisk(Disk):
         for entry in entries:  # (then none of them has to be looked up)
             self.files.note(entry.path, (int(entry.mtime), entry.size, entry.is_dir))
         return entries
+
+    def _rows(self, folder, entries):
+        """The Files of a list of ``entries``. Those of a listing that is kept are, too, with
+        what was found out about them since: of 12,000 files they take a third of a second."""
+        listed = _listings.get(_listing_of(self.connection, folder), _NOT_LISTED)
+        rows = listed[2] if listed[0] is entries else None
+        if rows is None:
+            rows = list(map(self._file, entries))
+            if listed[0] is entries:
+                listed[2] = rows
+            return rows
+        for file in rows:  # (one may have been fetched meanwhile, or its copy be gone)
+            if file.kind in (IMAGE, SPECTRUM, CASA):
+                file.here = self.copy_of(file)
+        return rows
 
     def _file(self, entry):
         kind = kind_of(entry)

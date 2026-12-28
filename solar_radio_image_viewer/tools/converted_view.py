@@ -10,7 +10,6 @@ it is shown, for all that reads the pixels.
 """
 
 import logging
-import math
 import os
 import traceback
 from contextlib import suppress
@@ -20,7 +19,7 @@ from typing import NamedTuple, Optional
 from ..processing.image_meta import (
     brightness_unit, casa_obs_time, file_signature, fits_header, is_fits, own_view, sky_frame
 )
-from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit, why_not_in
+from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit, in_other_unit, why_not_in
 from ..processing.planes import image_planes
 from ..processing.sky_view import keeps_view
 from ..processing.stokes import product_unit, uses_rms
@@ -347,10 +346,10 @@ class ConvertedViewMixin:
         for layer in self.all_contour_sets():
             if layer["source"] == "same" and layer["level_type"] == "absolute" and not uses_rms(layer["stokes"]):
                 for levels in ("pos_levels", "neg_levels"):
-                    layer[levels] = [_in_other_unit(value, factor) for value in layer[levels]]
+                    layer[levels] = [in_other_unit(value, factor) for value in layer[levels]]
         block = self.histogram_block
         if block is not None and block.span.span and not (uses_rms(self.stokes_combo.currentText()) or self.is_ratio()):
-            block.give_span(tuple(_in_other_unit(value, factor) for value in block.span.span))
+            block.give_span(tuple(in_other_unit(value, factor) for value in block.span.span))
 
     def _display_times(self, factor, path):
         """The range the image is shown in, as ``_shown_display`` has it, for
@@ -499,14 +498,6 @@ def what_it_lacks(path, shown, csys):
     if unit is not None and shown[1] == unit:
         made = why_not_in(path, header, "Jy/beam" if unit == "k" else "K")
     return turned, made
-
-
-def _in_other_unit(value, factor):
-    """``value`` in a unit ``factor`` times as small. Back again it is what it was:
-    700, not 700.0000000000001."""
-    value *= factor
-    round_one = float(f"{value:.12g}")
-    return round_one if math.isclose(value, round_one, rel_tol=1e-14) else value
 
 
 def _as_it_is(path):

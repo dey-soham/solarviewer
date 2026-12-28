@@ -240,7 +240,7 @@ def _restore_difference(pane, saved, files):
         raise ValueError(f"No difference is called {kind!r}")
     if base and not files.is_there(base):
         why = _why_missing(saved["base"])
-        files.notes.append(f"An image is shown in place of its difference: the base is {base}, but {why}.")
+        files.notes.append(f"An image is shown in place of its difference: it was compared with {base}, but {why}.")
         kind = None
     pane._looks = {
         None if of == "image" else of: _kept_look(pane, look, files) for of, look in saved["looks"].items()

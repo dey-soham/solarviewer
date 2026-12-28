@@ -852,6 +852,13 @@ def _nearest_of(images, path, when, kind, cancelled):
     return path
 
 
+def of_the_kind(path, images):
+    """Those of the ``images`` that are of the same instrument and wavelength as ``path``:
+    what ``nearest_like`` finds the nearest of."""
+    kind = _instrument(path)
+    return [image for image in images if _instrument(image) == kind]
+
+
 def farthest(composite, around, cancelled=None):
     """How many seconds a layer, and a picture, of the ``composite`` get from the
     images of the series ``around`` it that they are shown with, at most. Of the

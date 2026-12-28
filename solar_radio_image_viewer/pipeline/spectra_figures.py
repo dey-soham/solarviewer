@@ -183,10 +183,11 @@ class _Times(Locator):
         # (Matplotlib drops one that is the last digit of a number outside)
         return (DAY0 + round_times(low, high, step) / 86400).clip(*ends)
 
-    @staticmethod
-    def _room_of(text):
-        """And that a longer one needs: "02-25 13:05", "13:05:00.25"."""
-        return max(76, 5.6 * len(text) + 14) if len(text) > len("13:05:00") else 0
+    def _room_of(self, text):
+        """And that a ``text`` needs: more than those where it is "02-25 13:05", "13:05:00.25"."""
+        if len(text) > len("13:05:00"):
+            return max(76, 5.6 * len(text) + 14)
+        return self.ROOM if len(text) > len("13:05") else self.ROOM_OF_MINUTES
 
 
 class _TimeNames(Formatter):
@@ -201,11 +202,15 @@ class _TimeNames(Formatter):
         return self.format_ticks([x])[0]
 
 
-def name_times(ax):
-    """The times along ``ax``, in UTC with their date below."""
+def name_times(ax, samples=()):
+    """The times along ``ax``, in UTC with their date below: that of the ``samples``
+    (MJD seconds) in view, where there are any (one at midnight begins on the day before)."""
     ax.xaxis.set_major_locator(_Times())
     ax.xaxis.set_major_formatter(_TimeNames())
-    ax.set_xlabel(time_axis_name(*((x - DAY0) * 86400 for x in ax.get_xlim())))
+    low, high = sorted((x - DAY0) * 86400 for x in ax.get_xlim())
+    samples = np.asarray(samples, np.float64)
+    seen = samples[(samples >= low) & (samples <= high)]
+    ax.set_xlabel(time_axis_name(seen.min(), seen.max()) if len(seen) else time_axis_name(low, high))
 
 
 class _Round(AutoLocator):
@@ -343,12 +348,7 @@ class SpectrumPicture:
         """``axes`` (side by side, of one drawing each) named as the view."""
         for ax in axes:
             if self.timed:
-                name_times(ax)
-                # (the days are those of the samples: one at midnight begins on the day before)
-                times, (low, high) = self.layouts[0].centers, sorted(map(self.along, ax.get_xlim()))
-                times = times[(times >= low) & (times <= high)]
-                if len(times):
-                    ax.set_xlabel(time_axis_name(times.min(), times.max()))
+                name_times(ax, self.layouts[0].centers)
             else:
                 ax.set_xlabel("Sample")
         if self.freq_unit == "Channel":

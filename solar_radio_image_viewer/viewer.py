@@ -1465,7 +1465,7 @@ class SolarRadioImageViewerApp(
             if event.key() == Qt.Key_Space:
                 page.player.toggle()
             elif page.active_pane is not None:
-                page.active_pane.schedule_plot(done="Plot updated")
+                page.active_pane.schedule_plot(done="Picture drawn again")
         elif event.key() == Qt.Key_Escape:
             # Leave a text field so the view keys work again
             current_tab = self.tab_widget.currentWidget()

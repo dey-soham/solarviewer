@@ -35,7 +35,7 @@ from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.errors import ask, say_image_needed, say_region_needed
 from ..ui.messages import NOT_SAVED, SAVING, THE_IMAGE, fault, toast
-from ..ui.product_names import product_words
+from ..ui.product_names import product_name, product_words
 from ..ui.saving import (
     ELSEWHERE,
     ask_another_name,
@@ -762,7 +762,7 @@ class ExportsMixin:
                 *(["channels of the cube"] if tab.plane_count > 1 else []),
                 *(["Stokes planes"] if _has_other_planes(tab) else []),
             ]
-            shown = ", ".join(filter(None, [product, tab.plane_shown().label]))
+            shown = ", ".join(filter(None, [product_name(product), tab.plane_shown().label]))
             self._saved(
                 "FITS file in Solar XY",
                 path,

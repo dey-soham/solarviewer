@@ -8,6 +8,7 @@ Prevents IP blocking by enforcing delays between requests and caching responses.
 import time
 import hashlib
 import json
+import logging
 import re
 from pathlib import Path
 from datetime import datetime, timedelta
@@ -17,6 +18,8 @@ from threading import Lock
 
 from ..version import __version__
 from .network import once_more, patience
+
+logger = logging.getLogger(__name__)
 
 _RESPONSE_FILE = re.compile(r"[0-9a-f]{32}\.json")  # (see _get_cache_key)
 
@@ -130,7 +133,10 @@ class CachedSession(RateLimitedSession):
             cache_dir = Path.home() / ".cache" / "solarviewer"
 
         self.cache_dir = Path(cache_dir)
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as e:  # (what comes is not kept then, but it comes)
+            logger.warning(f"No answers are kept in {self.cache_dir}: {e}")
         self._forget_old_responses()
 
     def _get_cache_key(self, url: str) -> str:
