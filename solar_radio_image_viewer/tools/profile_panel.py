@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core.floating import LEAST_FOOT, Floating, covered, middle_of
+from ..core.floating import LEAST_FOOT, Floating, Ground, covered, middle_of
 from ..processing.sky_view import position_text
 from ..shape_annotations import pixel_scales_deg
 from ..ui.card import Card
@@ -85,8 +85,11 @@ class ProfilePanel(PlotFiles, Floating):
         self._low = None  # whether its numbers are beside the curve
         self._stood_by = None  # the picture and the room in the pane as it went to its place
         self.setMouseTracking(True)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
+        border, ground = QVBoxLayout(self), Ground(self)
+        border.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
+        border.addWidget(ground)
+        layout = QVBoxLayout(ground)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_XS)
         layout.addLayout(self._build_head())
         self.curve = self.plot = ProfileCurve()

@@ -286,9 +286,13 @@ class SourcePositionPage(CurvesPage):
     @property
     def values_name(self):
         """What the values shown are called, along the plot."""
+        return self._called("without the blur")
+
+    def _called(self, without):
+        """The same, where ``without`` says of a size that the beam is not in it."""
         if self.quantity not in SIZES:
             return self.label
-        return f"{self.label}, {'without the blur' if self.found_as().startswith('own') else 'as seen'}"
+        return f"{self.label}, {without if self.found_as().startswith('own') else 'as seen'}"
 
     def _unknown(self):
         model = self.model
@@ -655,8 +659,8 @@ class SourcePositionPage(CurvesPage):
         if self.against_time and self._by_frequency:
             of = self.region_box.currentText()
         return Drawing(
-            self._shown(entries, lines), plot.view, self.axis.name(), plot.values_label, plot.power, False,
-            timed=self.against_time and self.model.timed, frequencies=not self.against_time, of=of,
+            self._shown(entries, lines), plot.view, self.axis.name(), plot.label_of(self._called("without the beam")),
+            plot.power, False, timed=self.against_time and self.model.timed, frequencies=not self.against_time, of=of,
         )
 
     def sheet(self, all_quantities=False):

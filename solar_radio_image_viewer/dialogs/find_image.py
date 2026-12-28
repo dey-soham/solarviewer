@@ -19,7 +19,7 @@ from ..ui.icons import as_search_field
 from ..ui.row_list import PICTURE, WITH_PICTURE, Row, RowList
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S
 from ..ui.widgets import ElidedLabel, empty_note, link_button
-from ..utils.words import counted
+from ..utils.words import counted, listed
 
 WIDTH = 420
 IN_SIGHT = 7  # rows with pictures, if there are as many images; the rows without go into the same height
@@ -185,7 +185,7 @@ class FindImageCard(StripCard):
             ways.append("frequency")
         if not line.along_planes:
             ways.append("part of a name")
-        said = " or ".join(filter(None, (", ".join(ways[:-1]), ways[-1])))
+        said = listed(ways, "or")
         return said[0].upper() + said[1:]
 
     def _name(self, step):

@@ -103,17 +103,6 @@ def _discard(partial):
     shutil.rmtree(os.path.dirname(partial), ignore_errors=True)
 
 
-def _remove(path):
-    """Delete the file or CASA image ``path``, if it is there."""
-    if os.path.isdir(path) and not os.path.islink(path):
-        shutil.rmtree(path, ignore_errors=True)
-    elif os.path.lexists(path):
-        try:
-            os.remove(path)
-        except OSError:
-            pass
-
-
 def _put_in_place(parent, partial, path):
     """The finished export ``partial`` takes the place of what is at ``path``.
 

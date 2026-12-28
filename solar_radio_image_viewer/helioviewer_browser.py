@@ -80,11 +80,11 @@ from .ui.activity import begin_activity
 from .ui.app import SETTINGS
 from .ui.busy import is_busy
 from .ui.controls import SplitButton
-from .ui.date_picker import attach_date_picker
+from .ui.date_picker import TIME_FORMAT, attach_date_picker
 from .ui.icons import set_icon
 from .ui.messages import notice_of, toast
 from .ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager
-from .ui.widgets import link_button, vrule, with_widest_digits
+from .ui.widgets import icon_button, link_button, vrule, with_widest_digits
 from .ui.work_window import ViewWindow
 from .utils.reasons import because, capital, ended, sentence
 from .utils.saved_settings import saved
@@ -95,7 +95,6 @@ from .utils.words import counted
 logger = logging.getLogger(__name__)
 
 TITLE = "Images of the Sun (Helioviewer)"
-TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 MOST_RANGE = timedelta(hours=HelioAxis.MAX_SPAN)  # the longest range: what the time band can show
 ONE_SPAN = timedelta(hours=1)  # each side of the time: how far around it one image is looked for, and stepped from
 
@@ -586,8 +585,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         row = QHBoxLayout(lead)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(SPACE_XS)
-        self.earlier_btn = self._icon_button("chevron-left", "The image before ([)", self.prev_frame)
-        self.later_btn = self._icon_button("chevron-right", "The next image (])", self.next_frame)
+        self.earlier_btn = icon_button("chevron-left", "The image before ([)", self.prev_frame)
+        self.later_btn = icon_button("chevron-right", "The next image (])", self.next_frame)
         self.time_edit = QLineEdit()
         self.time_edit.setAccessibleName("Time of the image, UTC")
         attach_date_picker(self.time_edit, lambda _text: self._time_entered(), now=("Now", "The latest image", lambda: datetime.utcnow()))
@@ -603,7 +602,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         for widget in (self.earlier_btn, self.time_edit, utc, self.later_btn):
             row.addWidget(widget)
         self.head.add_lead(lead)
-        self.time_row = lead
 
         self.save_menu = self.save_menu_of_frames()
         self.save_split = self.head.add_step(SplitButton("Save", "save", self.save_current_frame, self.save_menu))
@@ -615,18 +613,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.use_split.arrow.setAccessibleName("More ways to use the image")  # (what the button says changes)
         self.use_split.arrow.setToolTip("As contours, in a tab of its own, and in full size")
         self._use_way = "under"  # what its main button does: "under", "beside" or "tab"
-
-    @staticmethod
-    def _icon_button(icon, tip, slot):
-        button = QPushButton()
-        button.setObjectName("IconOnlyNBGButton")
-        button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
-        set_icon(button, icon)
-        button.setToolTip(tip)
-        button.setAccessibleName(tip.partition(" (")[0])
-        button.setAutoDefault(False)
-        button.clicked.connect(lambda: slot())
-        return button
 
     def _build_middle(self, middle, view):
         """The picture, and the line under it, in the widget ``middle``."""
@@ -2295,7 +2281,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.view.set_events([])
         if self._warned_of == "flares":
             self.banner.hide()
-        self.band.set_events_note("Finding flares…")
+        self.band.set_events_note("Finding the flares…")
         thread = EventsFetch(start, end)  # no parent: it may outlive the window, parked until it ends
         thread.done.connect(lambda rows, error, t=thread: self._events_came(t, rows, error))
         self.events_thread = thread

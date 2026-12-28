@@ -110,7 +110,7 @@ from ..ui.work_window import WorkWindow
 from ..utils.own_process import own_environment, working_folder
 from ..utils.sizes import progress_text, size_text
 from ..utils.typed_times import TYPE_A_TIME, typed_time
-from ..utils.words import counted, duration, roughly
+from ..utils.words import counted, duration, listed, roughly
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
 
@@ -1006,8 +1006,7 @@ def done_text(log, took, fits, plot="", server=""):
     filled = info.get("filled_fraction")
     if filled is not None and filled < 0.999:
         why = ["no data"] + ["flagged"] * bool(info.get("flagged")) + ["outside the range of baselines"] * bool(info.get("uvcut"))
-        why = " or ".join([", ".join(why[:-1])] + why[-1:] if len(why) > 1 else why)
-        lines.append(f"{percent(1 - filled)} of the spectrum is blank: {why}.")
+        lines.append(f"{percent(1 - filled)} of the spectrum is blank: {listed(why, 'or')}.")
         tone = "warning" if filled < 0.5 else tone
     for warning in log.warnings:  # (those of the inputs that failed are told above)
         if not re.match(r"cannot read |\S+ failed: ", warning) or warning.startswith("plot failed: "):

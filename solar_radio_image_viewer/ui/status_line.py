@@ -193,8 +193,10 @@ class StatusLine(QStatusBar):
 
     # ------------------------------------------------------ what is said
     def showMessage(self, text, timeout=0):
+        again = text == self.currentMessage()
         super().showMessage(text, max(timeout, SAID_MS) if timeout else 0)
-        self._say(text)  # (said again it is seen again, which is no change to Qt)
+        if again:
+            self._say(text)  # (it is seen again, too, which is no change to Qt)
         if text and timeout > self._quiet.interval():
             self._quiet.start(timeout)
 

@@ -7,13 +7,12 @@ is greyed and says why; what is about something that this image has not (a
 second channel, a polarization, a composite) is not there at all.
 """
 
-import logging
 import os
 from functools import partial
 
-from PyQt5.QtCore import QSettings, Qt, QTimer
+from PyQt5.QtCore import QEvent, QObject, QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QActionGroup, QApplication, QLineEdit, QMessageBox
+from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QActionGroup, QApplication, QLineEdit, QMenu, QMessageBox
 
 from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
 from ..processing.dependencies import NO_COORDINATES
@@ -78,8 +77,6 @@ from .region_commands import REGION_NAMES, REGIONS, is_region_file
 from .session import SESSION
 from .timeline import TIMELINE
 from .zoom_box import zoom_to_next_box
-
-logger = logging.getLogger(__name__)
 
 # The switches of the menus and of Preferences are kept in the settings, under
 # these names
@@ -227,6 +224,42 @@ def _group_of_stokes(name):
 
 # Of the files that do not open, this many are said in the window: it has to fit the screen
 SAID_AT_ONCE = 6
+
+
+class RecentMore(QObject):
+    """Of a ``menu`` that has recent files: the right button on one opens what else can be
+    done with it. (A menu itself takes that for a choice, as it does the left one.)
+    ``open_apart(path)`` opens a file in a tab of its own."""
+
+    def __init__(self, menu, open_apart):
+        super().__init__(menu)
+        self._menu, self._open_apart = menu, open_apart
+        self.more = None  # while it is open
+        menu.installEventFilter(self)
+
+    def eventFilter(self, _menu, event):
+        if event.type() not in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease) or event.button() != Qt.RightButton:
+            return False
+        action = self._menu.actionAt(event.pos())
+        path = action.data() if action is not None else None
+        if path and event.type() == QEvent.MouseButtonRelease:
+            self._offer(path, event.globalPos())
+        return bool(path)
+
+    def _offer(self, path, at):
+        self.more = more = QMenu(self._menu)
+        apart = more.addAction("Open in a new tab")
+        try:
+            chosen = more.exec_(at)
+        finally:
+            self.more = None
+            more.deleteLater()
+        if chosen is apart:
+            for _ in range(5):  # (this menu, and those it hangs on)
+                if QApplication.activePopupWidget() is None:
+                    break
+                QApplication.activePopupWidget().close()
+            QTimer.singleShot(0, partial(self._open_apart, path))
 
 
 class MenusMixin:
@@ -886,15 +919,16 @@ class MenusMixin:
             (IMAGE_NEEDED, COMPOSITE_NEEDED), tick=lambda pane: pane.composite is not None and pane.shown_composite() is None)
         add("close composite", self._close_composite, "This image alone from now on, as it was before the composite",
             (IMAGE_NEEDED, COMPOSITE_NEEDED))
-        self._heading(menu, "Side by side")
+        menu.addSeparator()
+        beside = partial(self._add, self._submenu(menu, "side by side"))
         for size, name in LAYOUTS.items():
-            add(name, self._with_pane(lambda pane, size=size: pane.page._layout_actions[size].trigger()),
-                "One picture in the window" if size == 1 else f"Room for {size} pictures, which can be moved together",
-                tick=lambda pane, size=size: pane.page.layout_size == size,
-                why=lambda pane, size=size: why_greyed(pane.page._layout_actions[size]))
-        add("other images beside", self._with_pane(lambda pane: pane.choose_beside()),
-            "Choose them from any folder: each has a picture of its own, beside this one", IMAGE_NEEDED,
-            why=lambda pane: NO_ROOM if len(pane.page.panes) >= MOST_BESIDE else "")
+            beside(name, self._with_pane(lambda pane, size=size: pane.page._layout_actions[size].trigger()),
+                   "One picture in the window" if size == 1 else f"Room for {size} pictures, which can be moved together",
+                   tick=lambda pane, size=size: pane.page.layout_size == size,
+                   why=lambda pane, size=size: why_greyed(pane.page._layout_actions[size]))
+        beside("other images beside", self._with_pane(lambda pane: pane.choose_beside()),
+               "Choose them from any folder: each has a picture of its own, beside this one", IMAGE_NEEDED,
+               why=lambda pane: NO_ROOM if len(pane.page.panes) >= MOST_BESIDE else "")
         self._heading(menu, "Difference")
         self.difference_actions = {}
         for kind, name in DIFFERENCES.items():
@@ -916,9 +950,13 @@ class MenusMixin:
 
     def _choose_difference(self, kind):
         """Show the difference ``kind``. The one from the image before is on or
-        off, as its key has it."""
+        off, as its key has it; that from the first is of the first, whichever
+        was chosen before."""
         shown = difference_kind(self.tab_widget.currentWidget())
-        self._show_difference("" if kind == shown == "running" else kind)
+        if kind in ("base", "ratio"):
+            self._pane_to_compare().compare_with("", ratio=kind == "ratio")
+        else:
+            self._show_difference("" if kind == shown == "running" else kind)
 
     # --------------------------------------------------------------- Tools
     def _fill_tools_menu(self, menu):
@@ -981,9 +1019,12 @@ class MenusMixin:
             wide = (34 if what else 60) * letters.averageCharWidth()
             line = "\t".join(filter(None, (what, letters.elidedText(name, Qt.ElideMiddle, wide))))
             action = menu.addAction(line.replace("&", "&&"))
-            action.setToolTip(as_typed(path))
-            action.setStatusTip(path)
+            action.setData(path)
+            action.setToolTip(as_typed(f"{path}\nRight click: open it in a new tab"))
+            action.setStatusTip(f"{path} · right click: open it in a new tab")
             action.triggered.connect(lambda _=False, path=path: self.open_recent_image(path))
+        if menu.findChild(RecentMore) is None:
+            RecentMore(menu, partial(self.open_path, new_tab=True))
 
     def _fill_recent_menu(self):
         """File > Open recent: the images opened lately, newest first."""

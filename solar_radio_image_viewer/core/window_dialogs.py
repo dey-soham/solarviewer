@@ -3,7 +3,6 @@ Opening the main window's tool windows: batch conversions, phase shift,
 Save video, Solar activity, image information and the log.
 """
 
-import logging
 import traceback
 
 from PyQt5.QtCore import Qt
@@ -18,8 +17,6 @@ from ..ui.geometry import bring_forward
 from ..ui.recent_files import in_own_cache
 from .info_page import VIEWS
 from .places import menu_path
-
-logger = logging.getLogger(__name__)
 
 NOT_IN_A_FOLDER = (
     "The image on screen is on a server. To work on it, save it on this computer first:\n"

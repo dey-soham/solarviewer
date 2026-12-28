@@ -14,7 +14,7 @@ import json
 import logging
 import os
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple, Optional
@@ -55,13 +55,13 @@ class Facts(NamedTuple):
 
     @property
     def clock(self):
-        """When it was taken: "13:26:41 UTC", of a spectrum "13:00–13:15 UTC", "" if
-        that is not known."""
+        """When it was taken: "13:26:41 UTC", of a spectrum "13:00–13:15 UTC", to the
+        nearest minute as in its window, "" if that is not known."""
         if self.begins is None:
             return ""
         if self.ends is None:
             return f"{self.begins:%H:%M:%S} UTC"
-        return f"{self.begins:%H:%M}–{self.ends:%H:%M} UTC"
+        return "{:%H:%M}–{:%H:%M} UTC".format(*(at + timedelta(seconds=30) for at in (self.begins, self.ends)))
 
     @property
     def date(self):

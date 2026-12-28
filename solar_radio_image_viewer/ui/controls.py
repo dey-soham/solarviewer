@@ -11,6 +11,7 @@ that glide, and buttons with their name under their icon.
 - ``Choice``: words with an arrow that open a menu of what they can be;
   ``RestOfChoice`` is one at the end of a track, for what has no word there
 - ``SplitButton``: a main action, and at its arrow what belongs to it
+- ``CardButton``: a quiet button that opens a card, which its arrow says
 - ``Section``: a heading over a block, with one action at its right, which can
   fold (then the heading is a ``FoldHeading``)
 
@@ -666,29 +667,68 @@ class RestOfChoice(Choice):
         painter.end()
 
 
+def _show_words(button, shown):
+    """The words beside the icon of ``button``, or the icon alone, in a narrow window."""
+    words = button.property("words") or button.text()
+    button.setProperty("words", words)
+    button.setText(words if shown else "")
+    button.setToolTip(button.toolTip() or words)
+    button.setAccessibleName(words)
+    button.setProperty("bare", not shown)  # (the icon has the same room at both its sides then)
+    button.style().unpolish(button)
+    button.style().polish(button)
+
+
+class CardButton(QPushButton):
+    """A quiet button that opens a card of choices (a ui.card.Popover): its icon,
+    its words, and an arrow that says that something opens. The key Down opens
+    it as well."""
+
+    ARROW = 14
+
+    def __init__(self, text, icon_name, slot, parent=None):
+        super().__init__(text, parent)
+        self.setObjectName("CardButton")
+        set_icon(self, icon_name)
+        self.clicked.connect(slot)
+
+    def set_words_shown(self, shown):
+        _show_words(self, shown)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Down:
+            self.click()
+        else:
+            super().keyPressEvent(event)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        arrow = QRectF(self.width() - SPACE_XS - self.ARROW, (self.height() - self.ARROW) / 2, self.ARROW, self.ARROW)
+        draw_icon(painter, "chevron-down", arrow, theme_manager.palette["text_3" if self.isEnabled() else "text_off"])
+        painter.end()
+
+
 class SplitButton(QWidget):
-    """A main action with its icon and its word, and at its arrow what belongs to
-    it: ``button`` and ``arrow``, two buttons that look like one. ``quiet`` ones
-    have no ground at rest, a ``main`` one is filled with the accent: the one
-    that most people came for. The arrow opens ``menu``, or sends ``opened`` (for
-    a card of one's own). The key Down on the button does what the arrow does."""
+    """A main action with its icon and its word, and at its arrow the ``menu`` of
+    what belongs to it: ``button`` and ``arrow``, two buttons that look like one.
+    A ``main`` one is filled with the accent: the one that most people came for.
+    The key Down on the button does what the arrow does."""
 
-    opened = pyqtSignal()
-
-    def __init__(self, text, icon_name=None, slot=None, menu=None, quiet=False, parent=None, main=False):
+    def __init__(self, text, icon_name=None, slot=None, menu=None, parent=None, main=False):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0 if quiet else 1)
+        layout.setSpacing(1)
         self.button = QPushButton(text)
-        self.button.setObjectName("SplitQuiet" if quiet else "SplitMain")
+        self.button.setObjectName("SplitMain")
         self.button.installEventFilter(self)
         if icon_name:
             set_icon(self.button, icon_name, ink="on_accent" if main else "text_2")
         if slot is not None:
             self.button.clicked.connect(slot)
         self.arrow = QToolButton()
-        self.arrow.setObjectName("SplitQuietArrow" if quiet else "SplitArrow")
+        self.arrow.setObjectName("SplitArrow")
         self.arrow.setAccessibleName(f"More ways to {text.rstrip('…').lower()}")
         set_icon(self.arrow, "chevron-down", 14, ink="on_accent" if main else "text_3")
         for half in (self.button, self.arrow):
@@ -699,19 +739,9 @@ class SplitButton(QWidget):
         if menu is not None:
             self.arrow.setMenu(menu)
             self.arrow.setPopupMode(QToolButton.InstantPopup)
-        else:
-            self.arrow.clicked.connect(self.opened)
 
     def set_words_shown(self, shown):
-        """The words beside the icon, or the icon alone, in a narrow window."""
-        words = self.button.property("words") or self.button.text()
-        self.button.setProperty("words", words)
-        self.button.setText(words if shown else "")
-        self.button.setToolTip(self.button.toolTip() or words)
-        self.button.setAccessibleName(words)
-        self.button.setProperty("bare", not shown)  # (the icon has the same room at both its sides then)
-        self.button.style().unpolish(self.button)
-        self.button.style().polish(self.button)
+        _show_words(self.button, shown)
 
     def eventFilter(self, button, event):
         if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Down and self.arrow.isEnabled():

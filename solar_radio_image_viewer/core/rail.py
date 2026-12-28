@@ -16,7 +16,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.dependencies import NO_COORDINATES
-from ..processing.plot_style import USUAL_DIAMETER
+from ..processing.plot_style import RADIO_SUN, SUN_RADII, USUAL_DIAMETER
 from ..shape_annotations import pixel_scales_deg
 from ..tools import RegionMode
 from ..ui.controls import theme_colour
@@ -27,11 +27,6 @@ from ..ui.widgets import rule
 from .composite_controls import BUTTON_TIP
 from .playback import APART, ENDS_MOVIE
 from .tool_card import ToolCardMixin
-
-SUN_RADII = 1.15  # from the Sun's middle to the edge of the view "The Sun"
-# A radio image shows more of the Sun than its disk: this far, in arcminutes, and
-# this far from the middle of an image that does not say where the Sun is
-RADIO_SUN = 30
 
 
 class ZoomButton(QToolButton):

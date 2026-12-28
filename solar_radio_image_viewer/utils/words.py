@@ -1,7 +1,8 @@
 """
-Numbers and paths in words, as every window, message and program writes them: with the
-word for what is counted, their digits grouped, how long something lasts, a power, and a
-path from the home folder on. (How large a file is: sizes.py; why something failed: reasons.py.)
+Numbers, names and paths in words, as every window, message and program writes them: with
+the word for what is counted, their digits grouped, how long something lasts, a power,
+several names in a row, a long one in short, and a path from the home folder on. (How large
+a file is: sizes.py; why something failed: reasons.py.)
 """
 
 import os
@@ -17,6 +18,18 @@ def grouped(value):
     """What was measured, without decimals, its digits grouped from five on: "2950", "15,400"."""
     text = f"{value:.0f}"
     return f"{int(text):,}" if len(text.lstrip("-")) > 4 else text
+
+
+def listed(names, last="and"):
+    """``names`` in a sentence: "", "a", "a and b", "a, b and c", or with "or" for ``last``."""
+    names = [name for name in names if name]
+    return f" {last} ".join(filter(None, (", ".join(names[:-1]), *names[-1:])))
+
+
+def shortened(name, most=30):
+    """``name`` in ``most`` letters, its middle left out: one word of a file's
+    name would make a column wider."""
+    return name if len(name) <= most else f"{name[:most // 2]}…{name[-(most // 2 - 1):]}"
 
 
 def told_path(path):

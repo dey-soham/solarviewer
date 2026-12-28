@@ -21,13 +21,13 @@
 *   **The Strip Under the Image** has every image of the folder in time, with the light curve and a mark on the brightest. A strong burst no longer flattens the rest of the curve.
 *   **On the Picture**: The solar limb is dashed, grids are quieter, and contours, regions and the beam have a thin dark edge that shows them on every colormap. With **Move** chosen, the pointer says what a line is. This is the screen alone: figures are drawn as before.
 *   **Full Screen** (F11) shows the picture alone, with its time, frequency and day beside it.
-*   **Tabs** are there from the second image on, and say time and frequency. The window opens as large as it was closed.
+*   **Tabs** are there from the second image on, and say time and frequency. A click with the right button on a recent file opens it in a tab of its own. The window opens as large as it was closed.
 *   **Files of One Moment**, as one observation cleaned in several ways: what their names have of their own stands in the line over the picture, on the tabs and in **All images**, and in the name proposed for a figure.
 *   **On Wayland With Two Monitors** menus, lists and cards open at their button on either screen. A window that is open already comes to the front when it is asked for again, which it could not do there before.
 *   **What Went Wrong** stands where the image would be, with what to do about it, and not in a box to press away. What was done is said at the foot of the picture for some seconds, with **Undo** where there is something to undo.
 
 ### Beginning
-*   **Start Page**: Open, From a server, Get data or Try an example; under them the files and sessions you opened last, as small pictures with time, frequency and folder.
+*   **Start Page**: Open, Connect to a server, Get data or Try an example; under them the files and sessions you opened last, as small pictures with time, frequency and folder.
 *   **Open…** (Ctrl+O) is one window for images, CASA images, dynamic spectra, regions and sessions. It shows time and frequency beside each name, a small picture, and what the header says. A folder of images opens as one, and so does a folder of frequencies.
 *   **Help > Try an example** makes a burst of 72 images at three frequencies and its dynamic spectrum. They are made up, and say so.
 *   **Help > First steps** shows the main things on the window itself, on your own image, on a few small cards.
@@ -57,20 +57,26 @@
 
 ### Combining Images
 *   **One Button, Combine** (C): a composite, images side by side, or a difference. It lists what can be made of the images there are, and says why not of others.
-*   **Side by Side**: this time at every frequency, or before, now and after, in one click; **With other images…** takes files. Three images can stand in a row. An EUV image beside a radio image is upright, at the same scale.
+*   **Side by Side**: this time at every frequency, which then go on to the next time together, or before, now and after, in one click; **With other images…** takes files. Three images can stand in a row. An EUV image beside a radio image is upright, at the same scale.
 *   **Differences**: D shows the last kind and goes back to the image. A label on the picture says what is taken away.
 *   **An Image of Another Kind** opened while one is there offers to go on top of it, beside it or in its place.
 *   **The Page Images** has all that is in the picture. A layer taken out comes back with **Undo**, and an EUV image under contour lines can have a colormap of its own.
 
 ### Saving
-*   **Save Figure…** (Ctrl+S; Ctrl+E as well) has a large preview, sizes drawn as they are (a column, a page, a slide), and the rest in blocks that say what is set in them. The images selected in **All images** and several panes are saved in the same window.
-*   **Names of Files** begin with time and frequency: `2023-03-10 13.25.00 UTC 110.74 MHz.png`.
+*   **Save Figure…** (Ctrl+S; Ctrl+E as well) has a large preview, sizes drawn as they are (a column, a page, a slide), and the rest in blocks that say what is set in them. The images selected in **All images** and those side by side are saved as one figure in the same window.
+*   **Names** of figures, videos and sessions begin with time and frequency: `2023-03-10 13.25.00 UTC 110.74 MHz.png`.
 
 ### Saving a Video
 *   **Save Video…** (menu File) begins with what the window shows, and draws the picture at once as the video will have it. Seven rows are enough for most: times, what is shown, brightness, speed, size, what is in the picture, and the file. The rest is in blocks under them, each of which says what is set.
 *   **One Range for All Images** is how it begins, so that brightness can be compared from picture to picture. Broken images do not count for it, and a line says how many there are: those whose peak is more than ten times that of both images beside them, taken within 25 seconds.
 *   **While It Is Made** you see its pictures, how long it will take, and **Stop**. Then **Open video** and **Show in folder** are there.
 *   **Its Name** says time and frequency, and it goes to the folder of your last video. Letters are as large as a slide needs them.
+
+### New Files of Many Images
+*   **Convert Files…** (menu Tools) does in one window, and in one run, what three did: K or Jy/beam, Solar XY or RA/Dec, Stokes planes by themselves, FITS or CASA images. It says how many files you will get, what they are called and where they go, and beforehand why an image cannot be had in K or Solar XY.
+*   **Move the Sun to Its Place…** (Ctrl+P), **Solar phase centre shift** before, shows the image under a ring that is the Sun's true place, before and after, and says how far it is from it. The Sun can be dragged into the ring by hand, and a folder moved each image by its own shift.
+*   **A Run That Was Stopped** goes on with **Convert the rest**. What became of each file stands in the table; what failed is first, with the reason and **Try again**.
+*   **Solar Radio Calculator**: seven sums on one page, each of which folds. Frequency, beam and time of the open image stand in the fields and go along from image to image, until you type something else. Every value is copied with its unit by a click.
 
 ### Dynamic Spectra
 *   **A First Page** says what a dynamic spectrum is and leads to a file, a server, the archives, an example, or to making one from Measurement Sets. The spectra you opened last are there as small pictures with their bursts.
@@ -124,6 +130,7 @@
 
 ### Put Right
 *   **Contour Levels in K** were multiplied again at each step to the next image. They stay as you typed them.
+*   **An Image Without a Time** among others had the time of the one before it. It says **No time** now, and has the name of its file in **All images**.
 *   **Names of What Is Saved**: A curve or a comparison that was kept open got the name of the spectrum opened after it, and an image or movie from Helioviewer that of the instrument still loading. Each has its own name now.
 *   **A File Written Again** since it was opened was saved as it had become, unseen. Now you are asked whether to read it again first.
 *   **Fast Load** changed two things that it should leave alone: the noise box came back a pixel beside its place, and a fraction (Lfrac, Vfrac) was saved with some pixels more than without it.
@@ -142,7 +149,7 @@
 ### Results That Change: The Image
 *   **For Whoever Measured With 1.3**: These four sections say what it gave wrong, or in another way, and how far off it was.
 *   **Images That Are Turned**: Images with a roll of their own (raw HMI, SOHO, STEREO) were converted between RA/Dec and Solar XY as if north were up, up to 1,900″ off. The conversion agrees with SunPy's now, to a tenth of a pixel. Coordinates of images described by a CD matrix, or with turned pixels that are not square, were up to half a degree off, and lengths measured on the latter up to twice or half as long. Images with SOLAR-X and SOLAR-Y axes, such as LASCO's as the archive has them, were shown and measured without their roll: with SOHO upside down every position had the opposite sign.
-*   **Gaussian Fits**: In Solar XY the position angle was mirrored, and the size without the beam wrong with it: 309 × 117″ for a source of 270 × 190″. The flux of Stokes Q, U and V was 0, and so was that of an image in K. Where the pixels are not square the size was up to 15% off. Fits of Stokes I in RA/Dec and Jy/beam were right.
+*   **Gaussian Fits**: In Solar XY the position angle was mirrored, and the size without the blur of the beam wrong with it: 309 × 117″ for a source of 270 × 190″. The flux of Stokes Q, U and V was 0, and so was that of an image in K. Where the pixels are not square the size was up to 15% off. Fits of Stokes I in RA/Dec and Jy/beam were right.
 *   **Contours in σ**: σ was not the RMS shown but that of a band of their own, up to 9% lower in LOFAR images, in videos too. An RMS box set before the contours were switched on was left out, and one chosen in their own settings was dropped with the next image: in two examples the levels were 28% and 21% too low.
 *   **Contours of Another Image**: Contours of a STEREO or Solar Orbiter image over one taken from Earth lay beside their source, some 140″ for STEREO-A in March 2023 and more the farther apart the two are. They lie on it now, as SunPy has it. Between two RA/Dec images of different times they follow the Sun; they stayed at their place among the stars.
 *   **Brightness Temperature**: Images in mJy/beam were 1,000 times too hot in K. A channel cut out of a cube, or a cube whose reference channel is not its first, was converted at the frequency of the reference channel, which also stood in the title: the 60 MHz channel of a cube that begins at 20 MHz came out 9 times too hot.

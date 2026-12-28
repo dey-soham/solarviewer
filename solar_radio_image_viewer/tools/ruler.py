@@ -10,7 +10,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication
 
 from ..processing.plasma import R_SUN_KM
-from ..shape_annotations import pixel_scales_deg, world_degrees
+from ..shape_annotations import world_degrees
 from ..ui.messages import toast
 from ..utils.saved_settings import saved
 from .measuring import ENDS, RULER, ends_of, length_text, point_text, take_off
@@ -77,7 +77,7 @@ class RulerMixin:
         """The ruler lies along ``line`` (x1, y1, x2, y2); ``done`` once the
         mouse has let go of it: then it says what it measures."""
         self._ruler_ends = dict(zip(ENDS, line))
-        self.refresh_measurements()
+        self.refresh_measurements(moving=not done)
         if not done:
             self._say_line(RULER, line)
             return
@@ -99,7 +99,7 @@ class RulerMixin:
         if not self.current_wcs:
             return None
         try:
-            scale_x, scale_y = (v * 3600 for v in pixel_scales_deg(self.current_wcs))
+            scale_x, scale_y = (v * 3600 for v in self.degrees_per_pixel())
         except Exception:
             logger.warning("The image's pixel scale could not be read", exc_info=True)
             return None
@@ -230,7 +230,7 @@ class RulerMixin:
             right, up = -right, -up
         centre, diameter, _words = self.sun_on_image()
         if centre is not None and diameter and not self.disk_is_outside(centre):
-            radius = diameter / 120 / pixel_scales_deg(self.current_wcs)[0]
+            radius = diameter / 120 / self.degrees_per_pixel()[0]
         else:
             ax = self._nav_axes()
             spans = ax.get_xlim(), ax.get_ylim()
