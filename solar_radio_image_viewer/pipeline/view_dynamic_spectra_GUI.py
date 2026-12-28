@@ -48,7 +48,7 @@ from PyQt5.QtWidgets import (
 
 from ..core.places import menu_path
 from ..dialogs.form import readable_number
-from ..processing.example_data import make_example
+from ..processing.example_data import example_folder, make_example
 from ..remote.remote_fits import Cancelled
 from ..ui.app import apply_theme
 from ..ui.background import run_in_thread
@@ -340,10 +340,11 @@ class MainWindow(
         self._rfi_page_flags = None  # the shown page's flags (after Keep regions)
         self._rfi_share = None  # how much of the page they cover (0..1)
         self._rfi_refused = False  # the page has values below zero: it cannot be flagged
+        self._rfi_front = False  # a burst's front may be among them
         self._fill_cache = None  # (key, the page as read, it with its flags filled)
         self._fill_job = None
         self._keeps = []  # regions the automatic flags leave alone (as masks)
-        self._rfi_cache = {}  # (id of a page as read, factors) -> (page, flags)
+        self._rfi_cache = {}  # (id of a page as read, factors) -> (page, flags, a burst's front may be among them)
         self._rfi_job = None
         self._bin = (1, 1)  # samples averaged (time, frequency) for display
         self._shown_raw = None  # (data, time axis, freq axis) before averaging
@@ -507,7 +508,8 @@ class MainWindow(
         except Cancelled:
             return
         except OSError as e:
-            show_error(self, "No example", "It is made the first time, and could not be written.", e)
+            where, why = e.filename or example_folder(), e.strerror or e
+            show_error(self, "No example", f"It is made the first time, and {where} could not be written: {why}.")
             return
         self.openFile(str(example.spectrum))
 
@@ -770,6 +772,8 @@ class MainWindow(
         self.cleanStatus.setText(self._cleaning_words() if there else "")
         self.cleanStatus.setVisible(bool(self.cleanStatus.text()))
         self.rangeSection.set_aside(self._unit_shown() if there else "")
+        for label in (self.cursorReadout.what, self.profilePanel.names["Value"]):
+            label.setText(self._value_word() if there else "Value")
         self._describe_background()
         self._note_rfi()
         self._sum_up_steps()

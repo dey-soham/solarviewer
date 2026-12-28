@@ -1353,7 +1353,8 @@ SECTIONS = (
             "transmitters on the ground add and the steady background of each channel, from "
             "**Gentle** to **Strong**. Its **Steps** switch each of the two alone, choose whether the "
             "background is divided out or subtracted, and say what is masked; **Settings…** has what "
-            "counts as interference and what comes in its place.",
+            "counts as interference and what comes in its place. A strong burst can begin as steeply as "
+            "interference does: if the panel says so, **Leave sharp edges in** puts its front back.",
             "**Colours** and **Range** set the colormap, the stretch and the values it runs between. "
             "A file opens on **Auto**: channels with interference do not count, so that bursts show.",
             "The viewer's {ds:Clean > Compare with the original|Ctrl+Shift+C} shows both side by "

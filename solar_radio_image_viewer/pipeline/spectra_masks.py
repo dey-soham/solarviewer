@@ -46,13 +46,14 @@ class SpectraMasksMixin:
     ``_global_masked_freq_indices``, ``_image``, ``_image_index``, ``_images``,
     ``_keeps``, ``_mask_version``, ``_masks``, ``_offer_undo``,
     ``_only_preview``, ``_part``, ``_previewing``, ``_redisplay``, ``_remote``,
-    ``_rfi_cache``, ``_rfi_enabled``, ``_rfi_job``, ``_rfi_options``,
-    ``_rfi_page_flags``, ``_rfi_refused``, ``_rfi_share``, ``_rfi_timer``,
-    ``_sample_dt``, ``_selected_region``, ``_show_steps``, ``_shown_raw``,
-    ``_spectrum_index``, ``_time_dim``, ``_update_status_summary``, ``canvas``,
-    ``cleanSwitch``, ``current_filename``, ``extendMaskBtn``,
-    ``extendSelectedAct``, ``keepBtn``, ``logger``, ``maskSummary``,
-    ``rfiNote``, ``rfiSettingsBtn``, ``rfiSlider``, ``roiButton``
+    ``_rfi_cache``, ``_rfi_enabled``, ``_rfi_front``, ``_rfi_job``,
+    ``_rfi_options``, ``_rfi_page_flags``, ``_rfi_refused``, ``_rfi_share``,
+    ``_rfi_timer``, ``_sample_dt``, ``_selected_region``, ``_show_steps``,
+    ``_shown_raw``, ``_spectrum_index``, ``_time_dim``,
+    ``_update_status_summary``, ``canvas``, ``cleanSwitch``,
+    ``current_filename``, ``extendMaskBtn``, ``extendSelectedAct``, ``keepBtn``,
+    ``leaveEdgesBtn``, ``logger``, ``maskSummary``, ``rfiNote``,
+    ``rfiSettingsBtn``, ``rfiSlider``, ``roiButton``
     """
 
     MOST_FLAGGED = 0.5  # a page's share flagged above which the message says how to flag less
@@ -349,7 +350,7 @@ class SpectraMasksMixin:
         (the page shows unflagged meanwhile). Not on the quick preview: its
         samples are block means, where bursts look like RFI."""
         self._rfi_page_flags = self._rfi_share = None
-        self._rfi_refused = False
+        self._rfi_refused = self._rfi_front = False
         if not self._rfi_enabled or fast or data.size == 0:
             return data
         # (the detectors compare values as ratios; no copy of the page, no
@@ -367,6 +368,7 @@ class SpectraMasksMixin:
             return data
         flags = self._apply_keeps(cached[1], time_axis)
         self._rfi_page_flags, self._rfi_share = flags, float(flags.mean())
+        self._rfi_front = cached[2] and not self._keeps  # (with Keep somebody has said what is a burst)
         if self._rfi_options["tint"] or not flags.any():
             return data
         data = data.copy()
@@ -376,7 +378,7 @@ class SpectraMasksMixin:
     def _note_rfi(self):
         """What stands under the switch: what it does; and once interference is
         looked for how much is found, or why nothing is, and what is not looked for."""
-        part, said = {"file": "the file"}.get(self._part(), f"this {self._part()}"), []
+        part, said, front = {"file": "the file"}.get(self._part(), f"this {self._part()}"), [], False
         o = self._rfi_options
         if self._rfi_enabled and self._shown_raw is not None:
             if not (o["convrfi"] or o["sumthreshold"] or (o["noise"] and self._noise_image() is not None)):
@@ -389,6 +391,9 @@ class SpectraMasksMixin:
                 said.append(f"{self._rfi_share:.1%} of {part} flagged as interference")
                 if self._rfi_share > self.MOST_FLAGGED:
                     said[-1] += ", most of it. Nearer to gentle, or with other settings, it is less"
+                elif self._rfi_front and self._with_edges():
+                    front = True
+                    said.append("Some of it may be the front of a burst: sharp edges count as interference too")
         looked = self._rfi_enabled and o["convrfi"] and not self._rfi_refused
         why, alone = self._why_no_edges() if looked else "", channels_alone(self._full_freq_axis)
         if why and alone and len(alone) == self._channel_count():
@@ -396,6 +401,14 @@ class SpectraMasksMixin:
         elif why:
             said.append(f"Sharp edges are not looked for: with {why}, bursts have them too")
         self.rfiNote.setText(".\n".join(said) + "." if said and not said[-1].endswith("…") else "\n".join(said) or WHAT_IT_REMOVES)
+        self.leaveEdgesBtn.setVisible(front)
+
+    def leave_edges_in(self):
+        """Sharp edges are not looked for from now on, as their switch in the card says too."""
+        before = self._rfi_options["edges"]
+        self._set_rfi_options({"edges": False})
+        toast(self, "Sharp edges are left in", "Clean > Interference settings… has their switch",
+              link=("Undo", lambda: self._set_rfi_options({"edges": before})))
 
     def _masked(self, shape, time_axis):
         """Where the masks are on a page of ``shape`` at times ``time_axis``."""
@@ -508,7 +521,7 @@ class SpectraMasksMixin:
             return  # being flagged
         if self._rfi_job is not None:
             self._rfi_job.stop()
-        from .rfi_flagging import flag_page
+        from .rfi_flagging import flag_page, may_take_a_front
 
         start = int(np.searchsorted(self._full_time_axis, time_axis[0])) if noise is not None else 0
 
@@ -516,19 +529,20 @@ class SpectraMasksMixin:
             stddev = None
             if noise is not None:
                 stddev = self._noise_rows(noise, start, start + data.shape[0])
-            return flag_page(data, settings, stddev)
+            flags = flag_page(data, settings, stddev)
+            return flags, settings.convrfi and settings.edges and may_take_a_front(flags)
 
         job = _RemoteRead(work, self)
         job.key = key
         job.task = track_thread(job, "Looking for interference…", self)
         self._rfi_job = job
 
-        def done(flags):
+        def done(found):
             if self._rfi_job is job:
                 self._rfi_job = None
             if len(self._rfi_cache) >= 4:
                 self._rfi_cache.pop(next(iter(self._rfi_cache)))
-            self._rfi_cache[key] = (data, flags)
+            self._rfi_cache[key] = (data, *found)
             # Show it, if that page is still the one shown
             if self._rfi_enabled and self._shown_raw is not None and self._shown_raw[0] is data:
                 self._redisplay()  # (which says how much it is, in the panel and in the status line)
