@@ -74,6 +74,7 @@ class Small(NamedTuple):
     drop: str = ""  # what can be dropped here
     others: tuple = ()  # (path, tab) of each image open elsewhere, to have here too
     called: str = "Or an image that is open"  # what these are
+    also: Optional[Start] = None  # what else there is to start with, as a word under it
 
 
 class LastSession(NamedTuple):
@@ -719,7 +720,7 @@ class SmallForm(QWidget):
         self._layout.setSpacing(0)
         self._parts = QWidget()
         self._layout.addWidget(self._parts)
-        self.button = None
+        self.button = self._also = None
 
     def offer(self, small):
         """Show ``small`` from now on."""
@@ -758,6 +759,13 @@ class SmallForm(QWidget):
         self._note.setContentsMargins(0, SPACE_S, 0, 0)
         column.addWidget(self._note)
         self._drop = bool(small.drop)
+        self._also = None
+        if small.also is not None:
+            self._also = link_button(small.also.text, lambda: small.also.run())
+            self._also.setAutoDefault(False)
+            self._also.setToolTip(as_typed(joined(small.also.line, small.also.keys)))
+            column.addSpacing(SPACE_XS)
+            column.addWidget(self._also, 0, Qt.AlignHCenter)
         self._open = QWidget()
         lines = QVBoxLayout(self._open)
         lines.setContentsMargins(0, SPACE_XL, 0, 0)
@@ -779,7 +787,7 @@ class SmallForm(QWidget):
         self._parts.show()
 
     def ways(self):
-        return [self.button, *self.others] if self.button is not None else []
+        return [way for way in (self.button, self._also, *self.others) if way is not None]
 
     def fit(self, size):
         """Show what there is room for in ``size``: the button, whatever that is."""
