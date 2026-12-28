@@ -56,6 +56,8 @@ def times_text(first, last):
     brief = last - first < 600  # (seconds: the minutes alone would say little)
     first, last = (utc(t if brief else t + 30, 0) for t in (first, last))
     shown = "%H:%M:%S" if brief else "%H:%M"
+    if first == last:
+        return f"{first:%Y-%m-%d}, {first:{shown}} UTC"
     if first.date() == last.date():
         return f"{first:%Y-%m-%d}, {first:{shown}} to {last:{shown}} UTC"
     return f"{first:%Y-%m-%d {shown}} to {last:%Y-%m-%d {shown}} UTC"

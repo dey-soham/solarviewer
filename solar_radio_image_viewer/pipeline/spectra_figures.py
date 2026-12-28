@@ -320,6 +320,9 @@ class SpectrumPicture:
             axes[0].set_ylabel("Channel")
         else:
             name_frequencies(axes[0].yaxis, 1000.0 if self.freq_unit == "kHz" else 1.0, self.log_freq)
+            channels = self.layouts[1].centers
+            if len(channels) == 1:  # (how wide it is no file says)
+                axes[0].yaxis.set_major_locator(FixedLocator(channels))
 
     def colorbar(self, fig, image, ax, label=""):
         """A colorbar of ``image`` beside ``ax``."""
