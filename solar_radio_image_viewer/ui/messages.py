@@ -38,7 +38,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..utils.reasons import because, clause, ended, sentence, why_failed
+from ..utils.reasons import because, clause, ended, sentence, together, why_failed
 from .activity import Spinner
 from .icons import IconLabel, set_icon
 from .indicator import STOP, Pace, pill_text
@@ -101,7 +101,7 @@ def fault(widget, what, why="", link=None, advice="", detail=None, about="", sta
         status.clearMessage()  # (it still says that this is being done)
     banner = _banner_of(widget)
     if banner is not None:
-        banner.say(" ".join(filter(None, (text, advice))), "error", link, stays, about)
+        banner.say(together(text, advice), "error", link, stays, about)
     else:
         toast(widget, what, sentence(why), advice, link=link, tone="error")
 
