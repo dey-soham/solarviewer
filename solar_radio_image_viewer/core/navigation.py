@@ -23,8 +23,8 @@ class NavigationMixin:
 
     Host attributes/methods used:
 
-    ``composite_field``, ``_nav_axes``, ``_on_first_file``, ``_on_last_file``, ``page``, ``step_by_button``,
-    ``step_by_key``, ``timeline``, ``toggle_overview``, ``_view_target``, ``_whole_image``
+    ``composite_field``, ``_nav_axes``, ``page``, ``step_by_button``, ``step_by_key``, ``step_when_ready``,
+    ``timeline``, ``toggle_overview``, ``_view_target``, ``_whole_image``
     """
 
     def setup_navigation(self):

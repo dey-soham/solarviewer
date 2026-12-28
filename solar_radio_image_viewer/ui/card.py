@@ -216,12 +216,12 @@ class Card(Popover):
         self.reset_button = quiet_button("Reset")
         self.reset_button.setAccessibleName(f"Reset: {title}")
         self.reset_button.setProperty("dense", "true")
-        self.reset_button.setVisible(reset is not None)
         if reset is not None:
             self.reset_button.clicked.connect(lambda: reset())
         head.addWidget(self.reset_button)
         head.addStrut(CONTROL_SMALL)  # (as the headings of the pages)
         layout.addLayout(head)
+        self.reset_button.setVisible(reset is not None)  # (it is on the card now: before, it would be a window)
         self.body = QVBoxLayout()
         self.body.setSpacing(SPACE_S)
         layout.addLayout(self.body)
@@ -284,8 +284,12 @@ class Card(Popover):
         try:
             return question()
         finally:
-            if self.of is not None and not sip.isdeleted(self.of) and self.of.isVisible():
-                self.open_at(self.of, self._side)
+            self.open_again()
+
+    def open_again(self):
+        """Be there again, where it stood, after another window had it go."""
+        if self.of is not None and not sip.isdeleted(self.of) and self.of.isVisible():
+            self.open_at(self.of, self._side)
 
     # --- coming up
 

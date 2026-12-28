@@ -50,6 +50,12 @@ def _place_along(norm, value, low, high):
         return (value - low) / (high - low)
 
 
+def _side(place):
+    """How the label of a value at this ``place`` along a strip, 0 to 1, stands to it: one
+    at an end is kept within the strip."""
+    return "left" if place < 0.05 else "right" if place > 0.95 else "center"
+
+
 def _spread_ticks(norm, vmin, vmax, most):
     """Round values between ``vmin`` and ``vmax``, no two closer along a
     colorbar of ``norm`` than a ``most``-th part of it."""
@@ -1190,12 +1196,10 @@ class RenderingMixin(ScreenPlotMixin):
         cb.ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _pos: written(_plain_number(value))))
         cb.ax.tick_params(labelsize=size_pt, length=2, pad=2)
         cb.ax.minorticks_off()
-        # A value at an end of the strip kept within it (a label may have been
-        # at one with the range or the size before)
+        # (a label may have been at an end with the range or the size before)
         low, high = min(vmin_val, vmax_val), max(vmin_val, vmax_val)
         for tick, label in zip(ticks, cb.ax.get_xticklabels()):
-            place = _place_along(cb.norm, tick, low, high) if high > low else 0.0
-            label.set_horizontalalignment("left" if place < 0.05 else "right" if place > 0.95 else "center")
+            label.set_horizontalalignment(_side(_place_along(cb.norm, tick, low, high) if high > low else 0.0))
 
     def _size_of_strip(self):
         """The size of the values over the strip of a compact plot, in points."""
@@ -1214,10 +1218,21 @@ class RenderingMixin(ScreenPlotMixin):
         ticks = [vmin_val]
         for most in range(COMPACT_CB_TICKS, 1, -1):
             ticks = _spread_ticks(cb.norm, vmin_val, vmax_val, most)
-            widest = max(len(_plain_number(tick)) for tick in ticks) * 0.62 * size_pt * px
-            if len(ticks) * (widest + 8 * px) <= strip_px:
+            wide = [len(_plain_number(tick)) * 0.62 * size_pt * px for tick in ticks]
+            if len(ticks) * (max(wide) + 8 * px) <= strip_px and not (self.on_screen and self._touch(cb, ticks, wide, strip_px)):
                 break
         return ticks
+
+    @staticmethod
+    def _touch(cb, ticks, wide, strip_px):
+        """Whether two labels of the ``ticks``, so many pixels ``wide``, come together on a
+        strip, as _side has them."""
+        low, high = cb.norm.vmin, cb.norm.vmax
+        places = [_place_along(cb.norm, tick, low, high) if high > low else 0.0 for tick in ticks]
+        shift = {"left": 0, "center": 0.5, "right": 1}
+        starts = [place * strip_px - shift[_side(place)] * width for place, width in zip(places, wide)]
+        return any(after < start + width + width / len(_plain_number(tick))  # (a digit between them)
+                   for after, start, width, tick in zip(starts[1:], starts, wide, ticks))
 
     def _axes_bottom_pt(self):
         """The room the tick labels and axis label under the axes take,
@@ -1560,11 +1575,15 @@ class RenderingMixin(ScreenPlotMixin):
         return pads
 
     def _apply_layout_settings(self):
-        """Set the figure's margins, again whenever the canvas is resized."""
+        """Set the figure's margins, again whenever the canvas is resized, and in the
+        window have as many values over a compact plot as there is room for."""
         margins = {key[len("pad_"):]: pad for key, pad in self.plot_margins().items()}
         if self.shown_composite() is not None:
             margins = self.make_room_for_key(margins)
         self.figure.subplots_adjust(**margins)
+        if self.on_screen and self.compact_plot and self.colorbar is not None and self.image_plot is not None:
+            vmin, vmax, stretch, _gamma = self._last_norm_params  # (as many values as there is room for now)
+            self._style_compact_colorbar(self.colorbar, *_drawn_range(self.image_plot.norm, stretch, vmin, vmax))
         self.mark_composite()
 
     def _margins_for_fonts(self):
@@ -1611,14 +1630,9 @@ class RenderingMixin(ScreenPlotMixin):
         }
 
     def relayout_for_size(self):
-        """Margins again for a canvas of a new size (the resize hook), and as
-        many values over a compact plot as there is room for."""
+        """Margins again for a canvas of a new size (the resize hook)."""
         if getattr(self, "_plot_after_room", False) and self.canvas.width() and self.canvas.height():
             self._plot_after_room = False
             self.schedule_plot(getattr(self, "_plot_done", None))
         if self.current_image_data is not None and self.figure.axes:
             self._apply_layout_settings()
-            bar = getattr(self, "colorbar", None)
-            if bar is not None and bar.orientation == "horizontal":  # (the strip over a compact plot)
-                vmin, vmax, stretch, _gamma = self._last_norm_params
-                self._style_compact_colorbar(bar, *_drawn_range(self.image_plot.norm, stretch, vmin, vmax))
