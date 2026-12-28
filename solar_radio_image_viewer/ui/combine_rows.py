@@ -250,6 +250,7 @@ class AgoBox(QComboBox):
     def offer(self, choice):
         """The options of a ``choice``; what the user typed stays."""
         typed = self.currentText() if self._options and self.lineEdit().isModified() else None
+        to_type_over = self.lineEdit().hasSelectedText() and self.lineEdit().selectedText() == self.currentText()
         self._options = choice.options
         self.blockSignals(True)
         self.clear()
@@ -257,6 +258,8 @@ class AgoBox(QComboBox):
         self.setCurrentIndex(choice.chosen[0])
         if typed is not None:
             self.setEditText(typed)
+        if to_type_over:
+            self.lineEdit().selectAll()
         self.blockSignals(False)
         self._read()
 

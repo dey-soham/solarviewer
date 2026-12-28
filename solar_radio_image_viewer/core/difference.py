@@ -83,7 +83,7 @@ class DifferenceMixin:
     ``show_range``, ``show_range_preset``, ``show_status_message``,
     ``_show_new_image``, ``_shown_display``, ``timeline``,
     ``shown_name``, ``source_folder``, ``source_path``, ``stokes_combo``,
-    ``stretch_combo``
+    ``stretch_combo``, ``tell_the_card``
     """
 
     difference = None  # the processing.differences.Difference asked for; None: the image itself
@@ -301,6 +301,7 @@ class DifferenceMixin:
         ``series`` is what they say: what each is compared with can be told
         ahead."""
         self._beside = Beside(files, series)
+        self.tell_the_card()
 
     def _known_beside(self, path):
         """Whether what the image ``path`` is compared with can be told

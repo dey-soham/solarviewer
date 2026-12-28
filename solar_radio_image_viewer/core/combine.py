@@ -212,8 +212,7 @@ class CombineMixin:
     def _near_told(self, look):
         if look is self._composite_look:
             self._near_found = (look.path, look.when), look.near
-            if self._composite_card is not None:
-                self._fill_card(self._around_known())
+            self.tell_the_card()
 
     def _looked(self, look):
         if look is not self._composite_look:
@@ -284,6 +283,11 @@ class CombineMixin:
         known = self._composite_found, self.composite_around
         around = next((around for around in known if around is not None and around.path == path), None)
         return around and around.of_plane(self.planes(), self.plane)
+
+    def tell_the_card(self):
+        """More is known of the images there are: the card, if it is open, says it."""
+        if self._composite_card is not None:
+            self._fill_card(self._around_known())
 
     def _fill_card(self, around, why=""):
         """The rows of the card, with what is ``around`` the image: None while
