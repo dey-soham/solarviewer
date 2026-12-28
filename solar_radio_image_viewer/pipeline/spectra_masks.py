@@ -461,7 +461,7 @@ class SpectraMasksMixin:
 
         fill = flags & ~self._masked(data.shape, time_axis)
         method, reach = o["fill"], o["reach"]
-        job = _RemoteRead(lambda: fill_flagged(data, fill, method, reach, alone=settings.alone), self)
+        job = _RemoteRead(lambda: fill_flagged(data, fill, method, reach, alone=settings.alone))
         job.key = key
         job.task = track_thread(job, "Filling the gaps…", self)
         self._fill_job = job
@@ -556,7 +556,7 @@ class SpectraMasksMixin:
                 stddev = self._noise_rows(noise, start, start + data.shape[0])
             return search(data, settings, stddev)
 
-        job = _RemoteRead(work, self)
+        job = _RemoteRead(work)
         job.key = key
         job.task = track_thread(job, "Looking for interference…", self)
         self._rfi_job = job

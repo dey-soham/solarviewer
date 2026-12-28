@@ -93,11 +93,13 @@ def clock_text(time, decimals=0):
     return found[1] + (f".{(found[2] or '')[:decimals]:0<{decimals}}" if decimals else "")
 
 
-def _clock_in_strip(time, track, place):
+def _clock_in_strip(time, strip, place):
     """The time of the day of ``time`` with the digits that tell the images of the
-    strip apart, whose ``track`` has that image at ``place``. ``time`` is that of a
-    title, cut to a tenth of a second: what comes after that only the track knows."""
-    if not track.decimals or not 0 <= place < track.count:
+    ``strip`` apart, which has that image at ``place``. ``time`` is that of a title,
+    cut to a tenth of a second: what comes after that only the strip knows, once it
+    has read when each was taken."""
+    track = strip.track
+    if not strip.timed or not track.decimals or not 0 <= place < track.count:
         return clock_text(time)
     clock, whole = clock_text(time, 1), time_text(track.times[place], track.decimals)
     return whole if clock and whole.startswith(clock) else clock
@@ -158,7 +160,7 @@ def what_is_shown(pane):
     cube = [of_cube(part) for part in parts]
     of_what = [without_spacecraft(part) for part, plane in zip(parts, cube) if not plane]
     cube = "" if of_times else " · ".join(filter(None, cube))
-    day, clock = day_text(time), _clock_in_strip(time, line.strip.track, place)
+    day, clock = day_text(time), _clock_in_strip(time, line.strip, place)
     clock = f"{clock} UTC" if clock else ""
     kind = ""
     compared = pane.compared_on_screen()

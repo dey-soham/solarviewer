@@ -576,7 +576,7 @@ class SpectraFilesMixin:
                 return image.block_stats(time_dim, skip)
             return _local_block_stats(image, time_dim, skip)
 
-        job = _RemoteRead(work, self)
+        job = _RemoteRead(work)
         job.task = track_thread(job, "Reading every sample for the strip…", self)
         self._overview_job = job
         hdul, index = self.hdul, self._image_index
@@ -1192,7 +1192,7 @@ class SpectraFilesMixin:
         if page_idx in self._remote_reads:
             return
         hdul = self.hdul
-        read = _RemoteRead(lambda: self._get_slice_data(page_idx, downsample=1), self)
+        read = _RemoteRead(lambda: self._get_slice_data(page_idx, downsample=1))
         read.waited = None  # the Activity, while the view waits for this read
         self._remote_reads[page_idx] = read
 
