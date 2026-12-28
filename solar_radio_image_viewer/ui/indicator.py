@@ -141,7 +141,7 @@ def pill_rect(window, text, font, above=PILL_ABOVE_BOTTOM, stops=False):
     ``stops``: with its button."""
     room = max(PILL_MIN_WIDTH, min(PILL_MAX_WIDTH, window[0] - 2 * PILL_BESIDE))
     wanted = (
-        QFontMetrics(font).horizontalAdvance(text) + 1  # (it rounds down, and the text would be shortened)
+        QFontMetrics(font).horizontalAdvance(text) + 3  # (it rounds down, as for each of its parts: one would be shortened)
         + 2 * PILL_MARGIN
         + PILL_RING
         + PILL_GAP
