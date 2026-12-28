@@ -1041,8 +1041,8 @@ class MenusMixin:
                 else:
                     opened = self._open_no_image(kind, found, refused)
                 if opened is None:  # the user cancelled: the rest too
-                    if every and total > number:
-                        self.statusBar().showMessage(f"Stopped: {total - number:,} more not opened", 8000)
+                    if every and (left := total - number):
+                        self.statusBar().showMessage(f"Stopped: {left:,} more {'was' if left == 1 else 'were'} not opened", 8000)
                     break
                 if opened and not every:
                     break

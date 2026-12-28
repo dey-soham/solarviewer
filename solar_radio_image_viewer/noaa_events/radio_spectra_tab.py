@@ -1951,7 +1951,7 @@ class RadioSpectraTabMixin:
         path, image = self._spectra_paths.get(source), self.spectrum_lanes[source].image
         real = image_format(path) if path and os.path.exists(path) else ""
         if not real or real == "srs" and image is None:
-            self.say("No image to save")
+            self.say("There is no spectrum here to save")
             return
         kinds = [real] if real == "png" else [real, "png"]
         filters = ";;".join(f"{FILE_KINDS.get(kind, kind.upper() + ' image')} (*.{kind})" for kind in kinds) + ";;All files (*)"
