@@ -15,10 +15,12 @@ from types import FunctionType, MethodType
 from typing import NamedTuple
 
 import matplotlib
+import numpy as np
 from matplotlib.patches import Ellipse, Rectangle
 
 from ..processing.figure_colours import figure_params
 from ..processing.plot_style import ground_is_dark
+from ..tools.fitting import ellipse_outline
 from ..tools.preview import contrast_colors, halo
 from ..tools.roi_stats import Region, name_place, names_shown
 from ..ui.busy import busy
@@ -205,6 +207,13 @@ def _draw_regions(drawing):
             corners, angle = mark.placed
             region = Region(region.shape, corners, region.key, angle, region.name)
         draw(region, line if mark is None else mark.colour)._region = region  # (write_region_names)
+    for region, (middle, along, across) in drawing.fits.ellipses(drawing.current_image_data):
+        # (the source fitted in it, with its axes)
+        mark = marks.get(region.key)
+        parts = ellipse_outline((middle, along, across)), [middle - along, middle + along], [middle - across, middle + across]
+        for part in parts:
+            axes.plot(*np.transpose(part), color=line if mark is None else mark.colour, linewidth=0.7, alpha=0.85,
+                      path_effects=halo(shadow, 0.7), zorder=11, scalex=False, scaley=False)
 
 
 def write_region_names(drawing, taken=()):

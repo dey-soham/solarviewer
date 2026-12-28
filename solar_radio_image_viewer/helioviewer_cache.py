@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from . import helioviewer_api as hv
 from .noaa_events.cache import _write_whole, keep
@@ -131,6 +131,25 @@ class FrameCache:
 
     def has(self, frame) -> bool:
         return self.find(frame) is not None
+
+    def kept(self, frame) -> Dict[datetime, Tuple[int, int]]:
+        """The images here of the instrument and the field of ``frame``: their
+        observed times, each with how many pixels the largest one has."""
+        path = self.path(frame)
+        before, _, _size = path.stem.split("_op")[0].rpartition("_")
+        look = before.partition("_")[2]
+        suffix = layer_tag(frame.layers)[1]
+        name = re.compile(rf"(\d{{8}}T\d{{6}})_{re.escape(look)}_(\d+)(?:x(\d+))?{re.escape(suffix)}\.png")
+        found: Dict[datetime, Tuple[int, int]] = {}
+        try:
+            files = [name.fullmatch(entry.name) for entry in path.parent.iterdir()]
+        except OSError:
+            return found
+        for match in filter(None, files):
+            when, width = datetime.strptime(match[1], STAMP), int(match[2])
+            if width > found.get(when, (0, 0))[0]:
+                found[when] = width, int(match[3] or width)
+        return found
 
     # ------------------------------------------------------------ writing
 

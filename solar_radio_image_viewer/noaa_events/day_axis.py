@@ -4,7 +4,6 @@ the cursor, and the time column every time-aligned view shares.
 """
 
 import math
-import re
 from datetime import datetime, time, timedelta
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, pyqtSignal
@@ -12,12 +11,7 @@ from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
 
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
-
-
-def flare_size(label):
-    """A flare class as a number, 0 for any other label."""
-    found = re.fullmatch(r"([ABCMX])(\d+(?:\.\d+)?)", label or "")
-    return 10.0 ** "ABCMX".index(found.group(1)) * float(found.group(2)) if found else 0
+from .day_events import clock, flare_size
 
 
 class DayAxis(QObject):
@@ -26,6 +20,7 @@ class DayAxis(QObject):
     window_changed = pyqtSignal()
     cursor_changed = pyqtSignal()
     cursor_set = pyqtSignal()  # someone chose where it goes, even where it is
+    chosen_changed = pyqtSignal()
     column_changed = pyqtSignal()
     MIN_SPAN = 0.5
     LAST_MINUTE = 1439 / 60  # the cursor stays in the day: 24:00 is the next one's
@@ -33,6 +28,7 @@ class DayAxis(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.day, self.cursor = None, None  # date; hours or None
+        self.chosen = None  # from when to when the event was that is chosen, in hours
         self.start, self.end = 0.0, 24.0  # the part of the day shown
         self._left, self._right = 0, 1  # the time column, in window coordinates
 
@@ -59,16 +55,28 @@ class DayAxis(QObject):
     def whole_day(self):
         self.set_window(0.0, 24.0)
 
-    def set_cursor(self, hours):
+    def set_cursor(self, hours, by_reader=True):
         """``None`` clears it. Outside a zoom it brings the zoom along, as
-        nothing would show where it is."""
-        self.cursor_set.emit()
+        nothing would show where it is. Not ``by_reader``: it goes with
+        something else, such as the open image."""
+        if by_reader:
+            self.cursor_set.emit()
         if hours is not None:
             hours = max(0.0, min(self.LAST_MINUTE, float(hours)))
             self._reveal(hours)
         if hours != self.cursor:
             self.cursor = hours
             self.cursor_changed.emit()
+
+    def set_chosen(self, times):
+        """The event from ``times[0]`` to ``times[1]`` (hours) is the one that is
+        chosen, ``None``: none is. Every view marks its time, and a zoom goes
+        there; the cursor stays."""
+        if times != self.chosen:
+            self.chosen = times
+            if times is not None:
+                self._reveal(times[0])
+            self.chosen_changed.emit()
 
     def _reveal(self, hours):
         """A step past the edge pans by the step, a jump centres on ``hours``."""
@@ -111,7 +119,7 @@ class DayAxis(QObject):
         """``13:16``, or "" with no cursor."""
         if self.cursor is None:
             return ""
-        return _clock(self.cursor)
+        return clock(self.cursor)
 
     def cursor_datetime(self):
         """The cursor as a naive UTC datetime, or ``None``."""
@@ -121,12 +129,21 @@ class DayAxis(QObject):
 
 
 GUTTER = 132  # the labels' column, right of the window's margin
+SCALE_INSET = 3  # between the numbers of a scale and the column they are for
 TICK_ROOM = 44  # no tick label nearer than this to the cursor's own
-EDGE_TIP = "The cursor is outside this zoom. Click to bring it into view."
+EDGE_TIP = "The time marked is outside this zoom. Click to bring it into view"
 GOES_COLOUR = "#d62728"  # the plot's colour for 1–8 Å: data, not chrome
 LANES = ("X-ray", "H-alpha", "Radio", "CME")
-LANE_NAMES = {"CME": "CME, km/s"}  # the unit of its labels, once for them all
-HINT = "Click to set the cursor. Drag to zoom, double-click for the whole day."
+LANE_NAMES = {
+    "X-ray": "Flares in X-rays",
+    "H-alpha": "Flares in H-alpha",
+    "Radio": "Radio bursts",
+    "CME": "CMEs, km/s",  # (the unit of its labels, once for them all)
+}
+HINT = "Click to mark a time. Drag to zoom, double-click for the whole day."
+EVENT_HINT = "Click for more of it. Right-click for what there is to do with it."
+IMAGE_TIP = "Your image, {}. Click to go to its time"
+MARK = 4  # half the width of the open image's mark on the ruler
 LINK_INSET = 5  # a link's text sits this far in from the button's edge
 EDGE_ARROW = 6  # the width of the arrow on the edge marker
 EDGE_INSET = 14  # how far it reaches past the column, short of the day map
@@ -142,11 +159,6 @@ def _tick_step(hours, width):
     return 6
 
 
-def _clock(hours):
-    minutes = int(round(hours * 60))
-    return f"{minutes // 60:02d}:{minutes % 60:02d}"
-
-
 def _has_flux(value):
     """Whether a minute of GOES's curve can go on its log axis: a file can
     hold anything, and a value of nothing or less cannot."""
@@ -160,7 +172,7 @@ def goes_reach(flux):
     if not known or len(flux) != 24 * 60:
         return ""
     first, last = known[0], known[-1] + 1
-    return "" if first < 30 and last > 1410 else f"Curve {_clock(first / 60)}–{_clock(last / 60)}"
+    return "" if first < 30 and last > 1410 else f"Curve {clock(first / 60)}–{clock(last / 60)}"
 
 
 class DayBand(QWidget):
@@ -168,13 +180,21 @@ class DayBand(QWidget):
     lane per kind of event. It owns the time column; everything aligned to
     the day reads it through ``DayAxis``."""
 
+    event_pressed = pyqtSignal(object)  # the row of an event that was clicked
+    image_pressed = pyqtSignal()  # the mark of the open image was
+    menu_asked = pyqtSignal(object, QPoint)  # and one that was right-clicked, with the place on the screen
+
     marks_focus = True  # (ui.focus_ring lays no ring round it)
     RULER, GOES, GOES_SMALL, LANE, PROTONS = 20, 52, 28, 16, 16
 
     def __init__(self, axis, plot_button, whole_day_button, parent=None):
         super().__init__(parent)
         self.axis = axis
-        self.lanes = {}  # lane -> [(begin, end, peak or None, label, tooltip)]
+        self.lanes = {}  # lane -> [(begin, end, peak or None, label, tooltip, its row)]
+        self.unknown = ()  # the lanes whose lists are not here
+        self.chosen = None  # the row of the event that is chosen
+        self._image = None  # when the open image was taken, in hours
+        self._images = None  # and the first and the last of its folder
         self.flux = None  # one value per minute, None in a gap
         self.goes_text = ""  # what the GOES lane says while it has no curve
         self.protons = None  # the day's proton record, see day_records.fetch_protons
@@ -196,7 +216,7 @@ class DayBand(QWidget):
             button.setProperty("inline", "true")
         whole_day_button.hide()
         axis.window_changed.connect(self._place_button)
-        for signal in (axis.window_changed, axis.cursor_changed):
+        for signal in (axis.window_changed, axis.cursor_changed, axis.chosen_changed):
             signal.connect(self.update)
         themed(self, lambda palette: self.update())
 
@@ -214,8 +234,26 @@ class DayBand(QWidget):
             self._place_button()
 
     def set_events(self, lanes):
-        self.lanes = lanes
+        self.lanes, self.unknown = lanes, ()
         self.update()
+
+    def set_unknown(self, lanes):
+        """The names of the ``lanes`` that are empty because their lists are not
+        here, which is not a quiet Sun."""
+        self.unknown = lanes
+        self.update()
+
+    def set_chosen(self, event):
+        """The row of the event that is chosen, None for none."""
+        self.chosen = event
+        self.update()
+
+    def set_images(self, image, images):
+        """The open image was taken at ``image``, those of its folder from
+        ``images[0]`` to ``images[1]`` (hours); None: not on this day."""
+        if (image, images) != (self._image, self._images):
+            self._image, self._images = image, images
+            self.update()
 
     def set_flux(self, flux):
         self.flux, self.goes_text = flux, ""
@@ -267,7 +305,7 @@ class DayBand(QWidget):
 
         zoomed = self.axis.end - self.axis.start < 24.0
         self.whole_day_button.setVisible(zoomed)
-        # Under Open plot, or in a small window over the day map, which it replaces
+        # Under the other, or in a small window over the day map, which it replaces
         y = self.plot_button.geometry().bottom() + 1 if fits_below else 0
         x = SPACE_L - LINK_INSET if fits_below else SPACE_L + 36 - LINK_INSET
         self.whole_day_button.setGeometry(x, y, self.whole_day_button.sizeHint().width(), self.RULER - 2)
@@ -292,7 +330,9 @@ class DayBand(QWidget):
         palette = theme_manager.palette
         left, right = self.axis.x_of(self.axis.start, self), self.axis.x_of(self.axis.end, self)
         bottom = self.height() - 2
+        self._paint_chosen(painter, palette, left, right, bottom)
         self._paint_ruler(painter, palette, left, right, bottom)
+        self._paint_images(painter, palette, left, right)
         goes_top = self.RULER
         self._paint_goes(painter, palette, left, right, goes_top, self._goes_height)
         y = goes_top + self._goes_height + SPACE_XS
@@ -322,7 +362,7 @@ class DayBand(QWidget):
                 painter.setPen(QColor(palette["text_2"]))
                 # (24:00, at the end of the lanes, would touch the window's edge)
                 middle = min(x, self.width() - SPACE_S - painter.fontMetrics().horizontalAdvance("24:00") / 2)
-                painter.drawText(QRectF(middle - 28, 2, 56, 15), Qt.AlignCenter, _clock(hour))
+                painter.drawText(QRectF(middle - 28, 2, 56, 15), Qt.AlignCenter, clock(hour))
             hour += step
         painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text_3"]))
@@ -340,6 +380,34 @@ class DayBand(QWidget):
         if self.hasFocus():
             painter.setPen(QColor(palette["accent_text"]))
             painter.drawLine(QPointF(left, self.RULER - 2), QPointF(right, self.RULER - 2))
+
+    def _paint_chosen(self, painter, palette, left, right, bottom):
+        """A ground under the time of the event that is chosen."""
+        if self.axis.chosen is None:
+            return
+        x0, x1 = (min(max(self.axis.x_of(hours, self), left), right) for hours in self.axis.chosen)
+        if self.axis.chosen[1] >= self.axis.start and self.axis.chosen[0] <= self.axis.end:
+            painter.fillRect(QRectF(x0, self.RULER - 2, max(x1 - x0, 3), bottom - self.RULER + 2), QColor(palette["accent_soft"]))
+
+    def _image_mark(self):
+        """Where the ruler has the open image, None if that is not in view."""
+        if self._image is None or not self.axis.start <= self._image <= self.axis.end:
+            return None
+        return self.axis.x_of(self._image, self)
+
+    def _paint_images(self, painter, palette, left, right):
+        """The time of the open image, and the reach of its folder, on the
+        ruler's line."""
+        painter.setPen(Qt.NoPen)
+        if self._images is not None:
+            x0, x1 = (min(max(self.axis.x_of(hours, self), left), right) for hours in self._images)
+            if self._images[1] >= self.axis.start and self._images[0] <= self.axis.end:
+                painter.fillRect(QRectF(x0, self.RULER - 3, max(x1 - x0, 2), 3), QColor(palette["accent"]))
+        x = self._image_mark()
+        if x is not None:
+            y = self.RULER - 1
+            painter.setBrush(QColor(palette["accent_text"]))
+            painter.drawPolygon(QPolygonF([QPointF(x - MARK, y - MARK - 1), QPointF(x + MARK, y - MARK - 1), QPointF(x, y + 1)]))
 
     def _say_goes_reach(self, painter, area):
         """A curve that stops short of the day's ends says so: an empty stretch
@@ -361,7 +429,7 @@ class DayBand(QWidget):
     def _paint_goes(self, painter, palette, left, right, top, height):
         painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text_3"]))
-        name = "GOES" if self._goes_height == self.GOES_SMALL else "GOES 1–8 Å"  # beside Open plot
+        name = "GOES" if self._goes_height == self.GOES_SMALL else "GOES 1–8 Å"  # beside the button
         painter.drawText(QRectF(SPACE_L, top, GUTTER - SPACE_S, self.LANE), Qt.AlignVCenter, name)
         area = QRectF(left, top, right - left, height)
         if self.flux is None:
@@ -385,7 +453,7 @@ class DayBand(QWidget):
                 painter.drawLine(QPointF(left, y), QPointF(right, y))
                 if room:
                     painter.setPen(QColor(palette["text_3"]))
-                    painter.drawText(QRectF(left - 14, y - 7, 11, 14), Qt.AlignRight | Qt.AlignVCenter, name)
+                    painter.drawText(QRectF(left - 14, y - 7, 14 - SCALE_INSET, 14), Qt.AlignRight | Qt.AlignVCenter, name)
 
         painter.save()
         painter.setClipRect(area)
@@ -406,6 +474,8 @@ class DayBand(QWidget):
         painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QRectF(SPACE_L, y, GUTTER - SPACE_S, height), Qt.AlignVCenter, LANE_NAMES.get(name, name))
+        if name in self.unknown:
+            self._paint_message(painter, palette, QRectF(left, y, right - left, height), "Not fetched")
         painter.setPen(QColor(palette["line"]))
         painter.drawLine(QPointF(left, y + height + 0.5), QPointF(right, y + height + 0.5))
 
@@ -419,7 +489,7 @@ class DayBand(QWidget):
         painter.setClipRect(QRectF(left, y, right - left, height + 1))
         spots = []  # (x0, x1, how far the bars reach, label)
         reached = left  # a short event can lie inside the one before it
-        for begin, end, peak, label, _tip in self.lanes.get(name, ()):
+        for begin, end, peak, label, _tip, row in self.lanes.get(name, ()):
             if end < self.axis.start or begin > self.axis.end:
                 continue
             x0 = self.axis.x_of(begin, self)
@@ -427,13 +497,17 @@ class DayBand(QWidget):
             if name == "CME":
                 size = height - 6
                 painter.setPen(Qt.NoPen)
-                painter.setBrush(QColor(palette[fill]))
+                painter.setBrush(QColor(palette["accent_text" if row is self.chosen else fill]))
                 painter.drawPolygon(
                     QPolygonF([QPointF(x0, y + 3), QPointF(x0 + size * 0.85, y + 3 + size / 2), QPointF(x0, y + 3 + size)])
                 )
                 x1 = x0 + size
             else:
                 painter.fillRect(QRectF(x0, y + 2, x1 - x0, height - 4), QColor(palette[fill]))
+                if row is self.chosen:
+                    painter.setPen(QPen(QColor(palette["accent_text"]), 1))
+                    painter.setBrush(Qt.NoBrush)
+                    painter.drawRect(QRectF(x0 - 0.5, y + 1.5, x1 - x0 + 1, height - 3))
                 if tick and peak is not None:
                     x = self.axis.x_of(peak, self)
                     painter.setPen(QPen(QColor(palette[tick]), 1.5))
@@ -501,7 +575,7 @@ class DayBand(QWidget):
         painter.drawLine(QPointF(left, s1), QPointF(right, s1))
         painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text_3"]))
-        painter.drawText(QRectF(left - 18, s1 - 7, 15, 14), Qt.AlignRight | Qt.AlignVCenter, "S1")
+        painter.drawText(QRectF(left - 18, s1 - 7, 18 - SCALE_INSET, 14), Qt.AlignRight | Qt.AlignVCenter, "S1")
 
         painter.save()
         painter.setClipRect(area)
@@ -549,7 +623,7 @@ class DayBand(QWidget):
         flux = self.proton_flux(hours)
         reading = "No value" if flux is None else f"{flux:.3g} pfu"
         return (
-            f"{_clock(hours)} UTC: {reading} at ≥10 MeV. S1 is 10 pfu.\n"
+            f"{clock(hours)} UTC: {reading} at ≥10 MeV. S1 is 10 pfu.\n"
             f"{record['satellite']}, {record['source']}."
             + (f"\n{record['note']}." if record.get("note") else "")
         )
@@ -635,7 +709,12 @@ class DayBand(QWidget):
         self._press = self._drag = None
         if press is None:
             return
-        if drag is None:
+        event_there = self._event_at(event.pos()) if drag is None else None
+        if event_there is not None:
+            self.event_pressed.emit(event_there)
+        elif drag is None and self._on_image_mark(event.pos()):
+            self.image_pressed.emit()
+        elif drag is None:
             self._before_click = (self.axis.cursor,)
             self.axis.set_cursor(self.axis.hours_at(press, self))
         else:
@@ -668,19 +747,45 @@ class DayBand(QWidget):
         super().focusOutEvent(event)
         self.update()
 
+    def contextMenuEvent(self, event):
+        row = self._event_at(event.pos())
+        if row is not None:
+            self.menu_asked.emit(row, event.globalPos())
+
+    def _item_at(self, pos):
+        """The item of a lane at ``pos``: of several there the shortest, which
+        lies in the others."""
+        y = self.RULER + self._goes_height + SPACE_XS
+        for name in LANES:
+            if y <= pos.y() < y + self.LANE + 2 and self._in_column(pos.x()):
+                there = []
+                for item in self.lanes.get(name, ()):
+                    x0, x1 = self.axis.x_of(item[0], self), self.axis.x_of(item[1], self)
+                    if x0 - 3 <= pos.x() <= max(x1, x0 + 6) + 3:
+                        there.append((x1 - x0, abs(pos.x() - x0), item))
+                return min(there, key=lambda one: one[:2])[2] if there else None
+            y += self.LANE + 2
+        return None
+
+    def _on_image_mark(self, pos):
+        x = self._image_mark()
+        return x is not None and pos.y() < self.RULER and abs(x - pos.x()) <= 2 * MARK
+
+    def _event_at(self, pos):
+        item = self._item_at(pos)
+        return None if item is None else item[5]
+
     def _tip_at(self, pos):
         edge = self._edge_marker()
         if edge is not None and edge.contains(QPointF(pos)):
             return EDGE_TIP
-        y = self.RULER + self._goes_height + SPACE_XS
-        for name in LANES:
-            if y <= pos.y() < y + self.LANE + 2:
-                for begin, end, _peak, _label, tip in self.lanes.get(name, ()):
-                    x0 = self.axis.x_of(begin, self) - 3
-                    if x0 <= pos.x() <= max(self.axis.x_of(end, self), x0 + 6) + 3:
-                        return tip
-            y += self.LANE + 2
-        if y <= pos.y() < y + self.PROTONS and self._in_column(pos.x()):
+        item = self._item_at(pos)
+        if item is not None:
+            return f"{item[4]}\n{EVENT_HINT}"
+        if self._on_image_mark(pos):
+            return IMAGE_TIP.format(clock(self._image))
+        protons = self.height() - 2 - self.PROTONS
+        if protons <= pos.y() < protons + self.PROTONS and self._in_column(pos.x()):
             return self._proton_tip(pos.x())
         return HINT if self._in_column(pos.x()) else ""
 

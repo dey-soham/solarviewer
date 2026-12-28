@@ -1,5 +1,5 @@
 """
-Downloads the frames of a plan for the Helioviewer browser. Six threads live
+Downloads the frames of a plan for Images of the Sun (Helioviewer). Six threads live
 as long as the loader and take frames from one queue; each frame comes from
 the disk cache when it is there, else from Helioviewer in chunks, so that a
 cancel returns within one chunk rather than at the end of the request. The

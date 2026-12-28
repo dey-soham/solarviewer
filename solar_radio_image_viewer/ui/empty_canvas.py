@@ -755,7 +755,7 @@ class SmallForm(QWidget):
         line.setWordWrap(True)
         line.setText(small.line)
         head.addWidget(line)
-        line.setVisible(bool(small.line))  # (before it was in the page it would be a window)
+        line.setVisible(bool(small.line))  # (once it is in there: alone it would be a window)
         column.addWidget(self._head)
         self.button, self.links = None, []
         if small.start is not None:

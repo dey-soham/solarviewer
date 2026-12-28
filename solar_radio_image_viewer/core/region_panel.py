@@ -30,6 +30,7 @@ from ..dialogs.form import readable_number
 from ..processing.image_meta import flux_scale, pixel_scales_deg
 from ..processing.maps import beam_shape, flux_density, is_kelvin, kelvin_by
 from ..processing.regions import STATISTICS, region_pixels, statistics
+from ..tools.fitting import SourceFits
 from ..tools.image_stats import FLUX, IN_A_REGION, NUMBERS, PIXELS, flux_unit, names_of, tips_of
 from ..tools.roi_stats import LONGEST_NAME, NO_REGION_HINT, blank_count, pixels_left_out
 from ..ui.controls import Section
@@ -324,9 +325,9 @@ class RegionPanelMixin:
 
     Host attributes/methods used:
 
-    ``clear_regions``, ``current_image_data``, ``current_wcs``,
-    ``delete_region``, ``_downsample``, ``_fit_gaussian``, ``image_frequency``,
-    ``page``, ``place_text``, ``psf``, ``rect_action``, ``regions``, ``region_marks``,
+    ``call_later``, ``clear_regions``, ``current_image_data``, ``current_roi``, ``current_wcs``,
+    ``delete_region``, ``_downsample``, ``_fit_gaussian``, ``image_frequency``, ``measure_page``,
+    ``page``, ``place_text``, ``psf``, ``rect_action``, ``_region_layer``, ``regions``, ``region_marks``,
     ``selected_region``, ``series_layers``, ``_show_roi_histogram``, ``value_unit``, ``window``
     """
 
@@ -461,8 +462,33 @@ class RegionPanelMixin:
             row.addStretch()
             actions.addLayout(row)
         layout.addLayout(actions)
+        self.fits, self.fit_block = SourceFits(self), None  # (most panes never have one)
+        self.fits.changed.connect(self._fits_changed)
+        self._fit_values_at = values_at
         self.region_block.hide()
         return self.region_block
+
+    def _fits_changed(self):
+        self.show_fit()
+        self._region_layer.refresh()
+
+    def show_fit(self):
+        """Under the numbers of the selected region is what the fit of a source
+        has found in it, if one was asked for."""
+        region = self.selected_region
+        fit = self.fits.of(region) if self.current_roi is not None else None  # (it can be off the image)
+        if fit is not None and self.fit_block is None:
+            from .fit_block import FitBlock
+
+            self.fit_block = FitBlock(self, self._fit_values_at)
+            self.region_block.layout().addSpacing(SPACE_L)
+            self.region_block.layout().addWidget(self.fit_block)
+        if self.fit_block is not None:
+            self.fit_block.show_fit(region, fit)
+
+    def show_fit_block(self):
+        """The page goes to where that is."""
+        self.call_later(0, lambda: self.measure_page.ensureWidgetVisible(self.fit_block))
 
     def refresh_region_list(self):
         """The regions, which is selected, or the image are others: the
@@ -480,6 +506,8 @@ class RegionPanelMixin:
         # (one that is not selected can be, there)
         self.regions_block.setVisible(len(self.regions) > (region is not None))
         self.region_table.refresh()
+        self.fits.follow()
+        self.show_fit()
 
     def region_drawn(self, done):
         """One has just been drawn: its numbers are seen, unless more are to
