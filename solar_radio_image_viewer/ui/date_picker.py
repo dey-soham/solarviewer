@@ -450,6 +450,7 @@ class DateTimePopup(Popover):
         layout.addWidget(self.grid, 0, Qt.AlignHCenter)
 
         foot = QHBoxLayout()
+        layout.addLayout(foot)  # (first: what is shown before it has its place is a window of its own for a moment)
         foot.setContentsMargins(0, SPACE_XS, 0, 0)
         foot.setSpacing(0)
         self.time_edit = TimeEdit()
@@ -467,7 +468,6 @@ class DateTimePopup(Popover):
         foot.addWidget(self.now_button)
         foot.addSpacing(SPACE_XS)
         foot.addWidget(self.done_button)
-        layout.addLayout(foot)
 
         self.title_button.clicked.connect(self.grid.zoom_out)
         self.prev_button.clicked.connect(lambda: self.grid.step(-1))

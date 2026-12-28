@@ -442,8 +442,8 @@ class ConnectionDialog(WorkWindow):
         self.more.add_row("Name", self.name_edit, note=self.save_box)
         self.import_link = link_button("Add servers of ~/.ssh/config…", lambda: self._import_ssh_config(), flush=True)
         self.import_link.setToolTip("Choose servers of ~/.ssh/config to add to the saved ones")
-        self.import_link.setVisible((Path.home() / ".ssh" / "config").exists())
         self.more.body.addWidget(self.import_link, 0, Qt.AlignLeft)
+        self.import_link.setVisible((Path.home() / ".ssh" / "config").exists())  # (in its place: before, it is a window for a moment)
 
         self._config_timer = QTimer(self, singleShot=True, interval=250)
         self._config_timer.timeout.connect(self._look_in_config)

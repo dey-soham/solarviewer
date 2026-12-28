@@ -535,8 +535,8 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
         said = QLabel(f"at once, on {cores} cores")
         said.setObjectName("Label")
         self.processes_line = _side_by_side(self.processes, said)
-        self.processes_line.setVisible(bool(most))
         row.beneath.addWidget(self.processes_line)
+        self.processes_line.setVisible(bool(most))  # (in its place: before, it is a window of its own for a moment)
         self.processes_choice.chosen.connect(self._processes_chosen)
         self.processes.valueChanged.connect(partial(self._keep, PROCESSES))
 
