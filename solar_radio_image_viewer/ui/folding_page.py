@@ -8,11 +8,11 @@ scrolls, and its long block can be folded: only then has its heading an arrow.
 from PyQt5.QtCore import QEvent, QTimer, pyqtSignal
 from PyQt5.QtWidgets import QApplication
 
-from .controls import FOLD_MS
 from .styles import SPACE_L, SPACE_XL
 from .widgets import ScrollPage
 
 APART, NEAR = SPACE_XL, SPACE_L  # pixels from one block to the next: at most, and at least
+GROWING_MS = 1000  # a block that is opened has its height by then, on a busy computer too
 
 
 class FoldingPage(ScrollPage):
@@ -34,7 +34,7 @@ class FoldingPage(ScrollPage):
         self._growing = None  # what the user has just opened
         self._growing_until = QTimer(self)
         self._growing_until.setSingleShot(True)
-        self._growing_until.setInterval(FOLD_MS + 100)
+        self._growing_until.setInterval(GROWING_MS)
         self.verticalScrollBar().rangeChanged.connect(self._follow)
         block.folded.connect(self._on_folded)
         self.follow(block)
