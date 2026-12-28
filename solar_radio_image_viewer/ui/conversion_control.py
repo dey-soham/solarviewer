@@ -34,6 +34,7 @@ class ConversionControl(QWidget):
         # button is checked by the group before the control sees the click
         self._tips = tips
         self._reason = reason
+        self._why = ""  # why the state that is not on cannot be chosen
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self._group = QButtonGroup(self)
@@ -54,6 +55,19 @@ class ConversionControl(QWidget):
         for i, button in enumerate(self._buttons):
             button.setChecked(i == index)
         self._group.setExclusive(True)
+        self._dress()
+
+    def offer(self, why=""):
+        """The state that is not on can be chosen; or it is greyed, and says
+        ``why`` it cannot (what the image lacks for it)."""
+        self._why = why
+        self._dress()
+
+    def _dress(self):
+        for i, (button, tip) in enumerate(zip(self._buttons, self._tips)):
+            can = not self._why or i == self._index
+            button.setEnabled(can)
+            button.setToolTip(self._reason if not self._available else tip if can else self._why)
 
     def clear(self):
         """No image, or one in neither: nothing on."""
@@ -69,8 +83,7 @@ class ConversionControl(QWidget):
         undo the header's), and the tooltip says why."""
         self._available = bool(enabled)  # (isEnabled() is the window's as well)
         super().setEnabled(enabled)
-        for button, tip in zip(self._buttons, self._tips):
-            button.setToolTip(tip if enabled else self._reason)
+        self._dress()
         if not enabled:
             self.clear()
 

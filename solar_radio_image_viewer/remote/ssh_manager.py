@@ -211,28 +211,48 @@ if HAS_PARAMIKO:
     class _HostKeys(paramiko.HostKeys):
         """Paramiko's, which does not read a file at all with a line that is no server's key.
         As ssh does, this passes over one: that of a certificate authority, which some
-        computing centres have their users add, or one that was cut off."""
+        computing centres have their users add, or one that was cut off. ``revoked`` are
+        the keys that a file says are no longer to be trusted."""
+
+        def __init__(self, filename=None):
+            self.revoked = set()
+            super().__init__(filename)
 
         def load(self, filename):
             with open(filename, encoding="utf-8", errors="surrogateescape") as file:
                 for number, line in enumerate(file, 1):
                     line = line.strip()
-                    if not line or line[0] in "#@":  # (paramiko knows none of the kinds with "@")
+                    kind, _, key = line.partition(" ") if line[:1] == "@" else ("", "", line)
+                    if key[:1] in ("", "#") or kind not in ("", "@revoked"):
                         continue
                     try:
-                        entry = HostKeyEntry.from_line(line, number)
+                        entry = HostKeyEntry.from_line(key, number)
                     except Exception:
                         logger.warning(f"[SSH] Line {number} of {filename} is not the key of a server")
                         continue
-                    if entry is not None:
+                    if entry is not None and kind:
+                        self.revoked.add(entry.key.asbytes())
+                    elif entry is not None:
                         self._entries.append(entry)
+
+        def drop(self, keys):
+            """Trust none of these ``keys`` (as bytes), whatever server has one."""
+            self._entries = [entry for entry in self._entries if entry.key.asbytes() not in keys]
 
     class _AskAboutUnknownHosts(paramiko.MissingHostKeyPolicy):
         """Stop the connection, before any password is sent, so the user can
         check the key of a server neither ~/.ssh/known_hosts nor SolarViewer
-        knows."""
+        knows. One of the ``revoked`` keys (as bytes) is not asked about."""
+
+        def __init__(self, revoked=()):
+            self.revoked = revoked
 
         def missing_host_key(self, client, hostname, key):
+            if key.asbytes() in self.revoked:
+                raise LoginRefused(
+                    f"The key that {hostname} shows was revoked: ~/.ssh/known_hosts says that it is not to be "
+                    "trusted. Ask those who run the server. Nothing was sent to it."
+                )
             raise UnknownHostKey(hostname, key)
 
     class _Transport(paramiko.Transport):
@@ -509,13 +529,15 @@ class SSHConnection:
     def _new_client():
         """An SSHClient that knows the user's servers: those of
         ~/.ssh/known_hosts and those trusted in SolarViewer. Others are
-        confirmed first; a changed key fails."""
+        confirmed first; a changed key fails, and so does one that was revoked."""
         client = SSHClient()
-        client._system_host_keys, client._host_keys = _HostKeys(), _HostKeys()
+        known, own = client._system_host_keys, client._host_keys = _HostKeys(), _HostKeys()
         client.load_system_host_keys()
         if KNOWN_HOSTS_FILE.exists():
             client.load_host_keys(str(KNOWN_HOSTS_FILE))
-        client.set_missing_host_key_policy(_AskAboutUnknownHosts())
+        for keys in (known, own):
+            keys.drop(known.revoked)
+        client.set_missing_host_key_policy(_AskAboutUnknownHosts(known.revoked))
         return client
 
     def _way_to(self, target, keys, passphrase, timeout, behind=()):

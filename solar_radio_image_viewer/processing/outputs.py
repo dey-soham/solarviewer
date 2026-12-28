@@ -11,7 +11,7 @@ import os
 import shutil
 from contextlib import contextmanager
 
-from .fits_io import image_stem, is_casa_image, is_fits
+from .fits_io import image_stem, is_casa_image, named_as_fits
 
 CASA_EXTENSIONS = (".image", ".im")
 
@@ -28,7 +28,7 @@ def output_name(pattern, path, casa=False):
         name = f"{prefix}_{image_stem(path)}{pattern[len(prefix):]}"
     if casa:
         return name if name.lower().endswith(CASA_EXTENSIONS) else f"{image_stem(name)}.image"
-    return name if is_fits(name) else f"{image_stem(name)}.fits"
+    return name if named_as_fits(name) else f"{image_stem(name)}.fits"
 
 
 def with_plane(path, stokes):

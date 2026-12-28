@@ -24,7 +24,7 @@ from PyQt5.QtWidgets import QFileDialog
 
 from ..processing import figure_files
 from ..processing.casa_tasks import HPC_MODULE, CasaTask, write_sub_image
-from ..processing.fits_io import image_stem, is_casa_image, is_fits, readable_image_path, repacking
+from ..processing.fits_io import image_stem, is_casa_image, is_fits, named_as_fits, readable_image_path, repacking
 from ..processing.image_parts import cut_region, write_plane, write_shown
 from ..processing.maps import convert_unit
 from ..processing.region_files import casa_line
@@ -662,6 +662,9 @@ class ExportsMixin:
             return
         if not self._still_in_file(tab):
             return
+        if why := tab.why_not_in("k"):
+            toast(self, "The image cannot be saved in K", why, tone="warning")
+            return
         alone = _one_plane(tab)
         name = _export_name(tab, frame, "k" if tab.native_view[1] != "k" else None, alone)
         if is_fits(tab.source_path()) and tab.imagename == tab.source_path() and shown == "k":
@@ -691,6 +694,9 @@ class ExportsMixin:
         in Solar X/Y whether it is shown so or not."""
         tab = self._tab_to_export()
         if tab is None or not self._still_in_file(tab, "solar"):
+            return
+        if why := tab.why_not_in("solar"):
+            toast(self, "The image cannot be saved in Solar XY", why, tone="warning")
             return
         product = tab.stokes_combo.currentText()
         name = _export_name(
@@ -791,7 +797,7 @@ class ExportsMixin:
             return
         with self._saving(tab, "the part in the region"):
             with tab.image_file() as shown, _written(self, path) as partial:
-                if as_fits and is_fits(path):
+                if as_fits and named_as_fits(path):
                     factor = getattr(tab, "_downsample", 1) or 1
                     job = (
                         cut_region,

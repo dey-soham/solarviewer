@@ -290,10 +290,11 @@ def telescope_site(fits_file, header):
         POS = EarthLocation.from_geodetic(lon=long, lat=lat, height=height)
         logger.info("No telescope position in the header of %s: using CASA's (%s, %s, %.0f m)", fits_file, lat, long, height)
     if POS is None:
-        raise RuntimeError("The image does not say where the telescope was")
+        raise RuntimeError(NO_SITE)
     return POS, observatory or _telescope_name(header, named)
 
 
+NO_SITE = "The image does not say where the telescope was"
 # What of a FITS header says where its telescope was
 SITE_KEYS = (
     "TELESCOP", "OBSGEO-X", "OBSGEO-Y", "OBSGEO-Z", "OBSGEO-L", "OBSGEO-B", "OBSGEO-H",
@@ -442,6 +443,36 @@ def _sun_for(image, header, obstime):
             _sun_seen.pop(next(iter(_sun_seen)))
         _sun_seen[key] = answer
     return answer
+
+
+def why_not_turned(image, header, when, to_solar):
+    """Why the image at the path ``image`` cannot be turned to Solar XY
+    (``to_solar``), or from that to RA/Dec, in words for the user; "" if it
+    can. ``header`` is its FITS header; a CASA image has none, and was taken
+    at ``when`` (a Time; None if it does not say)."""
+    try:
+        when = image_time(header) if header else when
+    except ValueError as e:
+        return str(e)
+    if when is None:
+        return "The image does not say when it was taken"
+    if to_solar and not _says_where_it_was(image, header or {}):
+        return NO_SITE
+    return ""
+
+
+def _says_where_it_was(image, header):
+    """Whether the image says where its telescope, or its observer, was: known
+    without the Sun's place, which takes a tenth of a second at the first
+    image."""
+    if names_its_observer(header) or site_in_header(header) is not None:
+        return True
+    try:
+        _telescope_of(image, header)
+    except Exception as e:
+        logger.info("Where the telescope of %s was is not known: %s", image, e)
+        return False
+    return True
 
 
 def _axes_seen(image, header, obstime):

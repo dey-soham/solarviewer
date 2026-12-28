@@ -94,9 +94,14 @@ def _draw_text_once():
 
     if matplotlib.__version_info__[:2] != (3, 11):  # (3.10 draws a text as a whole, and faster)
         return
-    from matplotlib.backends.backend_agg import RendererAgg, get_hinting_flag
+    try:
+        from matplotlib.backends.backend_agg import RendererAgg, get_hinting_flag
+        from matplotlib.ft2font import FT2Font
 
-    draw_letters, laid_out, drawn = RendererAgg._draw_text_glyphs_and_boxes, {}, {}
+        draw_letters, _others = RendererAgg._draw_text_glyphs_and_boxes, (FT2Font._layout, FT2Font._render_glyph, FT2Font._set_transform)
+    except (ImportError, AttributeError):  # (it promises none of these: without them it draws as it does by itself)
+        return
+    laid_out, drawn = {}, {}
 
     def kept(store, key, make, *args):
         found = store.get(key)

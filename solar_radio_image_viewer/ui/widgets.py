@@ -46,7 +46,9 @@ from PyQt5.QtGui import (
     QFontMetricsF,
     QLinearGradient,
     QPainter,
+    QPainterPath,
     QPalette,
+    QPen,
     QRegExpValidator,
     QTextDocument,
     QValidator,
@@ -335,6 +337,27 @@ def with_widest_digits(metrics, text):
     its neighbours would move to and fro as images are played."""
     exact = QFontMetricsF(metrics)  # (in whole pixels most digits are as wide as the widest)
     return re.sub(r"[0-9]", max("0123456789", key=exact.horizontalAdvance), text)
+
+
+def paint_picture(painter, well, picture):
+    """A small ``picture`` (a QImage) in its ``well``, a square; the frame of one while
+    it is still to come (None)."""
+    palette = theme_manager.palette
+    painter.save()
+    if picture is None:
+        painter.setPen(QPen(QColor(palette["line"]), 1))
+        painter.setBrush(QColor(palette["window"]))
+        painter.drawRoundedRect(well.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_S, RADIUS_S)
+    else:
+        shape = QPainterPath()
+        shape.addRoundedRect(well, RADIUS_S, RADIUS_S)
+        painter.setClipPath(shape)
+        painter.fillRect(well, QColor(palette["canvas"]))
+        size = picture.size().scaled(well.size().toSize(), Qt.KeepAspectRatio)
+        box = QRectF(0, 0, size.width(), size.height())
+        box.moveCenter(well.center())
+        painter.drawImage(box, picture)
+    painter.restore()
 
 
 def elided_path(metrics, path, width):

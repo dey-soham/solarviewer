@@ -522,6 +522,8 @@ class Choice(QToolButton):
             self.setMenu(menu)
 
     def setMenu(self, menu):
+        if menu.parentWidget() is None:
+            menu.setParent(self, menu.windowFlags())
         super().setMenu(menu)
         self.updateGeometry()
 

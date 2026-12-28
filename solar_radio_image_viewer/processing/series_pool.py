@@ -8,7 +8,6 @@ without work (each holds some 100 MB), or with ``series_pool.shutdown()`` when
 the window closes.
 """
 
-import ctypes
 import importlib
 import logging
 import math
@@ -21,6 +20,7 @@ from concurrent.futures import FIRST_COMPLETED, CancelledError, wait
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 
+from ..utils.memory import give_memory_back
 from .workers import process_pool_executor, stop_at_once
 
 logger = logging.getLogger(__name__)
@@ -258,14 +258,6 @@ class SeriesPool:
 
 
 series_pool = SeriesPool()
-
-
-def give_memory_back():
-    """The system has the memory again of what was dropped, which glibc
-    keeps for this process."""
-    trim = getattr(ctypes.CDLL(None), "malloc_trim", None) if sys.platform.startswith("linux") else None
-    if trim is not None:
-        trim(0)
 
 
 # ----------------------------------------------------------------- in a worker

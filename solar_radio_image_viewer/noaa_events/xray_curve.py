@@ -9,10 +9,11 @@ from matplotlib.figure import Figure
 
 from ..pipeline.spectra_common import value_text
 from ..pipeline.spectra_figures import name_times
+from ..processing.figure_names import is_low, names_over
 from ..ui.plot_moves import PlotMoves
 from ..ui.plot_theme import follow_theme, style_figure
 from ..ui.plot_window import PlotWindow
-from ..ui.styles import themed
+from ..ui.styles import FONT_CAPTION, themed
 from .day_events import flare_class
 from .large_view import OwnWindow
 
@@ -98,6 +99,10 @@ class XRayCurve(OwnWindow, PlotWindow):
         _colour_classes(figure, palette)
         style_figure(figure, palette)
         self.moves.repeat_on(figure)
+        if is_low(figure, FONT_CAPTION):  # (in the plot the names of the channels would lie over the largest flares)
+            figure.axes[0].get_legend().remove()
+            figure.set_layout_engine("constrained")
+            names_over(figure, fontsize=FONT_CAPTION, labelcolor=palette["text_2"])
 
 
 def _colour_classes(figure, palette):
