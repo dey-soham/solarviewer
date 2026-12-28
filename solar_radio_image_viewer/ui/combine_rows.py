@@ -74,6 +74,11 @@ class ChoiceRow(QFrame):
         words.addWidget(self.said)
         layout.addLayout(words, 1)
         self.box = None  # an OptionBox, a TickBox or an AgoBox, once there is something to choose
+        self.only = QLabel()  # with one option alone there is not: it says which that is
+        self.only.setObjectName("Meta")
+        self.only.setFixedWidth(OPTIONS_WIDTH)
+        self.only.setContentsMargins(SPACE_M - 1, 0, 0, 0)  # (in line with what the boxes say)
+        layout.addWidget(self.only)
         themed(self, lambda _palette: self._draw())
 
     @property
@@ -92,9 +97,11 @@ class ChoiceRow(QFrame):
             box.changed.connect(self._say)
             if choice.typed:
                 box.entered.connect(self._ask)
+            elif not choice.most:
+                box.file_wanted.connect(self._ask, Qt.QueuedConnection)  # (its list is gone by then)
             self.layout().addWidget(box)
         if self.box is not None:
-            self.box.setVisible(bool(choice.possible and choice.options))
+            self.box.setVisible(bool(choice.possible and (choice.typed or len(choice.options) > 1)))
             if choice.options:
                 self.box.offer(choice)
         self._say()
@@ -113,6 +120,9 @@ class ChoiceRow(QFrame):
         option = choice.option if choice.possible else None
         said = option.said if option is not None and option.said else choice.said
         title = counted(choice, len(choice.chosen)) if choice.most else (option and option.title) or choice.title
+        only = option.name if option is not None and len(choice.options) == 1 and not choice.typed else ""
+        self.only.setText("" if only in title or title.endswith("…") else only)
+        self.only.setVisible(bool(self.only.text()))
         self.title.setText(title)
         self.said.setText(said)
         self.setAccessibleName(title)
@@ -148,7 +158,7 @@ class ChoiceRow(QFrame):
     def _choose(self, on):
         """Its look as the row that the keys are for."""
         self.setProperty("chosen", on)
-        for widget in (self, self.said):
+        for widget in (self, self.said, self.only):
             widget.style().unpolish(widget)
             widget.style().polish(widget)
 
@@ -175,13 +185,20 @@ class OptionBox(QComboBox):
     is greyed and says why."""
 
     changed = pyqtSignal()
+    file_wanted = pyqtSignal()  # "Image file…" was taken from the list: its window opens
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setModel(QStandardItemModel(self))
         self._options, self._taken = (), None  # what tells the one that the user took from the others
+        self._passing = False  # from one to the next, with the arrows or the wheel
         self.currentIndexChanged.connect(self.changed)
-        self.activated.connect(lambda index: setattr(self, "_taken", self._options[index].which))
+        self.activated.connect(self._take)
+
+    def _take(self, index):
+        self._taken = self._options[index].which
+        if self._options[index].name.endswith("…") and not self._passing:
+            self.file_wanted.emit()
 
     def picked(self, choice):
         """The ``choice`` with the option that is chosen here."""
@@ -211,7 +228,14 @@ class OptionBox(QComboBox):
         if event.key() in (Qt.Key_Return, Qt.Key_Enter):
             event.ignore()  # (it makes the row)
         else:
+            self._passing = True
             super().keyPressEvent(event)
+            self._passing = False
+
+    def wheelEvent(self, event):
+        self._passing = True
+        super().wheelEvent(event)
+        self._passing = False
 
     def paintEvent(self, event):
         painter, option = QStylePainter(self), QStyleOptionComboBox()
