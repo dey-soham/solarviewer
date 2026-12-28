@@ -49,7 +49,7 @@ class _Rows(QFrame):
         self.why.setObjectName("Hint")
         self.why.setWordWrap(True)
         foot.addWidget(self.why, 1)
-        self.folder_button = link_button("Other folder…", lambda: card.leave_for(card.elsewhere))
+        self.folder_button = link_button("Other folder…", lambda: card.leave_for(card.elsewhere), flush=True)
         self.folder_button.setToolTip("Look for the images of the other frequencies in a folder you choose")
         foot.addWidget(self.folder_button, 0, Qt.AlignTop)
         layout.addLayout(foot)
