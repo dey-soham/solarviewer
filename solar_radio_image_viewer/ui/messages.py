@@ -206,6 +206,7 @@ class Banner(QFrame):
         the link only shows something, such as the log: what is said about it
         stays beside it."""
         self._told += 1
+        text = ended(text)
         set_tone(self, tone)
         self._icon.show_icon(TONE_ICONS[tone], ink=tone)
         self.text.setText(text)
