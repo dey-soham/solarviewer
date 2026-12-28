@@ -1177,6 +1177,7 @@ class OverviewMixin:
     """
 
     _overview = None
+    overview_asked = 0  # how often it was, for who closes it later
 
     def overview_open(self):
         """Whether the overview is in the place of the canvas."""
@@ -1224,6 +1225,7 @@ class OverviewMixin:
             self._canvas_stack.currentChanged.connect(self._overview_came_or_went)
             for tool in self._tool_tips:  # (they work on the image)
                 tool.triggered.connect(lambda _on: self.close_overview())
+        self.overview_asked += 1
         self._canvas_stack.setCurrentWidget(self._overview)
         self._overview.begin()
 
