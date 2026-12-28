@@ -37,7 +37,7 @@ Pieces every window is built from, so they all read the same way.
 import math
 import re
 
-from PyQt5.QtCore import QEvent, QObject, QPointF, QRegExp, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRegExp, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QFontMetricsF, QLinearGradient, QPainter, QPalette, QRegExpValidator, QValidator
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
@@ -861,10 +861,13 @@ class ScrollPage(QScrollArea):
     does so at its foot while there is more below."""
 
     TURNED = (QComboBox, QAbstractSpinBox, QSlider, PercentEdit)  # what the wheel gives another value
+    GROWING_MS = 1000  # a block that is opened has its height by then, on a busy computer too
 
-    def __init__(self, body, fades=False):
-        super().__init__()
+    def __init__(self, body, fades=False, parent=None):
+        super().__init__(parent)
         self._fade = _FootFade(self) if fades else None
+        self._growing = None  # the block that the user has just opened
+        self._growing_until = None  # the time it has for that
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -897,6 +900,27 @@ class ScrollPage(QScrollArea):
         """Whether there is something to scroll."""
         bar = self.verticalScrollBar()
         return bar.maximum() > bar.minimum()
+
+    def follow(self, block):
+        """Keep ``block``, a ``Section``, in sight as it grows when the user opens it:
+        all of it, or its heading and what comes next."""
+        if self._growing_until is None:
+            self._growing_until = QTimer(self, singleShot=True, interval=self.GROWING_MS)
+            self.verticalScrollBar().rangeChanged.connect(self._bring_growing)
+        block.folded.connect(lambda folded: self._begin_to_follow(None if folded else block))
+
+    def _begin_to_follow(self, block):
+        self._growing = block
+        self._growing_until.start()
+
+    def _bring_growing(self, *_):
+        block = self._growing
+        if block is None or not self._growing_until.isActive():
+            return
+        if block.height() + 2 * SPACE_L <= self.viewport().height():
+            self.ensureWidgetVisible(block, 0, SPACE_L)
+        else:
+            self.verticalScrollBar().setValue(block.mapTo(self.widget(), QPoint(0, 0)).y())
 
     def _fade_out(self, *_):
         bar = self.verticalScrollBar()
@@ -945,23 +969,26 @@ def key_parts(key):
     return [part for part in key.split("+") if part]
 
 
+CAPS_IN_LINE = 19  # letters: as wide as Ctrl+Shift+Z
+
+
 def key_caps(keys):
     """``keys``, which do the same ("Ctrl+Y", "Ctrl+Shift+Z"), drawn as keys:
     a cap for each one pressed, "+" between them and "or" between the
-    alternatives; long alternatives one under the other."""
+    alternatives, as many on a line as there is room for."""
     cell = QWidget()
     lines = QVBoxLayout(cell)
     lines.setContentsMargins(0, 0, 0, 0)
     lines.setSpacing(SPACE_XS)
-    parts = [part for key in keys for part in key_parts(key)]
-    stacked = len(keys) > 1 and (len(parts) > 3 or sum(map(len, parts)) > 12)
-    line = None
+    line, taken = None, 0
     for index, key in enumerate(keys):
-        if line is None or stacked:
-            line = QHBoxLayout()
+        wide = sum(3 + len(part) for part in key_parts(key))  # (in letters: a cap takes the room of three more)
+        if line is None or taken + wide > CAPS_IN_LINE:
+            line, taken = QHBoxLayout(), 0
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(SPACE_XS)
             lines.addLayout(line)
+        taken += wide
         for word, role in ([("or", "Caption")] if index else []) + [
             pair
             for i, part in enumerate(key_parts(key))

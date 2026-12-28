@@ -173,13 +173,18 @@ def _of_spectrum(path):
         header = (named.get("DYNAMIC_SPECTRUM") or hdul[0]).header
         band = named.get("FREQ_AXIS")
         ends = None if band is None else (float(band.data["FREQ_MHz"].min()), float(band.data["FREQ_MHz"].max()))
-        ends = ends or _axis(header, "FREQ")
-        begins, day = _taken(header)
-        until = utc_time(str(header.get("DATE-END") or header.get("DATE_END") or ""))
-        size = int(header.get("NAXIS1", 0) or 0), int(header.get("NAXIS2", 0) or 0)
+        return of_spectrum(header, ends)
+
+
+def of_spectrum(header, ends=None):
+    """What the ``header`` of a dynamic spectrum says of it. ``ends``: its frequencies (MHz),
+    where another table has them."""
+    begins, day = _taken(header)
+    until = utc_time(str(header.get("DATE-END") or header.get("DATE_END") or ""))
+    size = int(header.get("NAXIS1", 0) or 0), int(header.get("NAXIS2", 0) or 0)
     return Facts(
         SPECTRUM, begins, until if begins and until and until > begins else None, day,
-        band_text(ends), size if all(size) else (), str(header.get("BUNIT") or "").strip(),
+        band_text(ends or _axis(header, "FREQ")), size if all(size) else (), str(header.get("BUNIT") or "").strip(),
     )
 
 

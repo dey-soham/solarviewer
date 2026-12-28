@@ -124,7 +124,6 @@ ROLES = {
     "Meta": "Caption, as 1.4 named it",
     "Mono": "a QLabel in the monospace font: a path, a command (numbers need none)",
     "DetailName": "a QLabel naming the file a panel tells of",
-    "DetailMono": "a QLabel with a path in small type, monospace (muted=\"true\")",
     "Badge": "a QLabel with a short fact on a ground of its own (\"12 files\")",
     "Key": "a QLabel drawn as a key of the keyboard",
     "Tip": "a QLabel of advice, on a ground of its own",
@@ -595,14 +594,11 @@ def _words(p):
         font-size: {FONT_CAPTION}pt;
     }}
     /* Paths, commands and logs: the only places for the monospace font */
-    *[mono="true"], *[mono="small"], QLabel#Mono, QLabel#DetailMono {{
+    *[mono="true"], *[mono="small"], QLabel#Mono {{
         font-family: {MONO_FAMILY};
     }}
-    *[mono="small"], QLabel#DetailMono {{
+    *[mono="small"] {{
         font-size: {FONT_CAPTION}pt;
-    }}
-    QLabel#DetailMono[muted="true"] {{
-        color: {p['text_2']};
     }}
     QLabel#Badge {{
         color: {p['text_2']};
@@ -668,7 +664,7 @@ def _words(p):
     /* (a role's own colour would outrank that of a label that is greyed: a form
        that is locked dims all its text, not all but these) */
     {_of("QLabel, QLabel#Label, QLabel#SecondaryText, QLabel#Hint, QLabel#Caption, QLabel#Meta", ":disabled")},
-    {_of('QLabel#DetailMono[muted="true"], QLabel#Badge, QLabel#Key, QLabel#PathSeparator', ":disabled")} {{
+    {_of("QLabel#Badge, QLabel#Key, QLabel#PathSeparator", ":disabled")} {{
         color: {p['text_off']};
     }}
 """
@@ -1220,11 +1216,12 @@ def _fields(p):
         border-color: {p['accent_text']};
         padding: 0px {SPACE_XS - 1}px;
     }}
-    /* (the name of a region: core/region_panel.py) */
+    /* (the name of a region: core/region_panel.py; as high as the headings of the other blocks) */
     QLineEdit#HeadingField {{
         background-color: transparent;
         border-color: transparent;
         padding: 0px {SPACE_XS - 1}px;
+        min-height: {CONTROL_SMALL - 2}px;
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}
@@ -1235,6 +1232,7 @@ def _fields(p):
         background-color: {p['field']};
         border-color: {p['accent_text']};
         padding: 0px {SPACE_XS - 2}px;
+        min-height: {CONTROL_SMALL - 4}px;
     }}
     /* (whatever the palette has for a placeholder, Qt 5 draws it at half the
        strength of the colour a field has here, too faint to read. Two words

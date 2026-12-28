@@ -70,6 +70,11 @@ CROSSPHASE_SHOWN = (
     "A crossphase file is a NumPy array of three rows: the frequency in Hz, the phase "
     "between X and Y in degrees, and flags (not 0: flagged)."
 )
+MEANINGS = {  # of what the lines of facts say
+    "flagged": "Flagged: marked as bad, as where CASA found no good solution",
+    "reference": "Reference: the antenna whose phase counts as zero",
+    "in the fit": "Fit: a parabola through all channels but those flagged or far from the others",
+}
 MJD_EPOCH = np.datetime64("1858-11-17T00:00:00.000")  # (TIME counts its seconds)
 SAME_TIME = 1e-3  # seconds: CASA's times of one solution can be a few microseconds apart
 
@@ -183,6 +188,12 @@ class CalTable:
                 f"reference {', '.join(self.references)}" if self.references else "",
             ) if part
         )
+
+
+def explained(facts):
+    """The ``facts`` of a line under each other, and what the words in them mean."""
+    lines = [fact[:1].upper() + fact[1:] for fact in facts.split(" · ")]
+    return "\n".join(lines + [meaning for words, meaning in MEANINGS.items() if words in facts])
 
 
 def counted(number, thing):

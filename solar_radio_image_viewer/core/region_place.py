@@ -300,10 +300,11 @@ class RegionPlace(QWidget):
 
     # ------------------------------------------------------------- and set
     def _enter(self):
-        """Enter: what is typed is where the region is, and the keys are the
-        picture's again; something wrong stays to be mended."""
-        if self.problem.isHidden():
-            self._pane.canvas.setFocus()  # (the field is left, which sets it)
+        """Enter, which sets what is typed as leaving the field does: something
+        wrong has the keys, to be mended, and not the picture (core/keys_home.py)."""
+        wrong = next((field for field in self.fields if field.property("tone") == "error"), None)
+        if wrong is not None:
+            wrong.setFocus()
 
     def _leave(self):
         """The field is left: what is typed holds, unless it is no place."""
