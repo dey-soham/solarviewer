@@ -456,7 +456,8 @@ SECTIONS = (
         Para("Drag over the pictures to select some, click with `Ctrl` or `Shift`, or click a time or a "
              "frequency at the edge for all of it. In the bar that comes up:"),
         Bullets((
-            "**Compare** shows up to six side by side in the panes of a new tab ([[comparing]]).",
+            "**Compare** shows up to six side by side in the panes of a new tab ([[comparing]]). With "
+            "**One range** those of a frequency are in one that fits them.",
             "**Composite** puts the frequencies of one time, or three times, in one picture "
             "([[composites]]).",
             "**Figure…** makes a figure of up to 24 for a paper or a slide ([[exporting]]), and "
@@ -863,24 +864,33 @@ SECTIONS = (
              "the image does not say its beam or is in another unit."),
         Heading("Measure a distance"),
         Steps((
-            "Choose **Ruler** (`L`) in the bar under the image.",
-            "Click two points on the image (`Shift`: a horizontal or a vertical line; `Esc` gives up "
-            "the first). The distance is drawn on the image and given in the status bar.",
+            "Choose **Ruler** (`L`) beside the picture.",
+            "Click where the line begins and where it ends, or drag from one to the other (`Shift` keeps "
+            "it level or upright, `Esc` gives up the first click). At the line stand its length and its "
+            "position angle, from north through east; on an image with the Sun, the length in solar radii "
+            "and megametres too.",
+            "Drag an end, or the line itself, to change it; the arrow keys move it by a pixel, with `Shift` "
+            "by ten. On the card over the picture, **Copy** copies what it measures, **Δx, Δy** draws how "
+            "far it goes along the rows and the columns, and **Remove** (`Delete`) takes it away.",
         )),
         Heading("Plot a profile"),
         Steps((
-            "Choose **Profile** (`P`), pick **Line** or **Radial** in **Profile cut method**, and press "
-            "**Continue**.",
-            "Line: click the two ends of the cut (`Shift`: horizontal or vertical), correct them in "
-            "**Profile cut coordinates** if needed, and press **Extract profile**.",
-            "Radial: click the centre; in **Radial profile settings** set the **Angle** (0° is along "
-            "a row of the image) and the **Length** (100 px at first; the cut runs that far both "
-            "ways), and press **Extract profile**. The image shows the cut as you set it.",
-            "The **Profile** window plots the values along the cut, with the FWHM when there is one "
-            "clear peak. **Save CSV…** saves them with the pixel and the sky position of each point.",
+            "Choose **Profile** (`P`), and **Along a line** or **Through a centre** on the card over the "
+            "picture.",
+            "Along a line: click its two ends, or drag from one to the other. Through a centre: click the "
+            "centre, then drag an end to turn the cut or to make it longer. Its distances count from the "
+            "centre, both ways.",
+            "The panel **Profile** plots the values along the cut. It follows while you drag an end, and "
+            "from image to image, and says the **FWHM** where there is one clear peak. **Gaussian** fits "
+            "one, **Width** takes the mean across so many pixels, and **Position…** is for typing where "
+            "the cut is.",
+            "**Copy**, or **Save** and **Data…**, gives the values with the pixel and the sky position of "
+            "each point; **Figure…** saves the plot. **Over time…** shows the same line in all images of "
+            "the folder ([[speeds]]).",
         )),
-        Tip("The ruler's lines and the profile's cut stay on the image, and in an exported figure, "
-            "until you choose another tool (`H` for **Pan** clears them)."),
+        Tip("The ruler's line and the profile's cut stay on the picture, and in an exported figure, when "
+            "you go back to **Move** (`H`). To remove one, click it and press `Delete`; `Ctrl+Z` brings "
+            "it back."),
     )),
     Section("time-series", "Measure and annotate", "Light curves and spectra", (
         Para("The **Time series** window measures all the images of the folder, or all the planes of a "
@@ -1019,7 +1029,8 @@ SECTIONS = (
             "**Appearance**, **RMS box**) set the selected layer.",
             "**Source**: the **Current image** (of a difference, the image itself) or **Another "
             "image** (another frequency or instrument, say), its channel or time if it is a cube, and "
-            "its Stokes product.",
+            "its Stokes product. The contours stay those of that image as you step: the legend says "
+            "when it was taken, and how long before or after the one on screen.",
             "**Levels**: the **Level type**, **Fraction** (of the largest absolute value), **Sigma** "
             "(times the noise) or **Absolute**; the presets **5 levels**, **3 levels** and **Dense**; "
             "and the **Positive** and **Negative** levels. A **Negative** level is below zero with or "
@@ -1316,7 +1327,8 @@ SECTIONS = (
             "current tab, the image that was being taken then, or the nearest to it, at the frequency "
             "nearest to that of the cursor: of that tab's folder, or of the FREQ_…MHz folders beside it, "
             "and of a cube the channel. It needs the viewer opened from SolarViewer and an image of "
-            "the series open there. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
+            "the series open there; where none of that series is of about then, the status line says of when they "
+            "are. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
             "The other way round, a line stands at the time of the image on screen in SolarViewer, "
             "with a mark at its frequency, and moves along as you step or play. Drag it, and "
             "SolarViewer's images pass as you go. The viewer's {ds:View → Follow the image} moves the "
@@ -1510,9 +1522,10 @@ SECTIONS = (
         Heading("Calibration table visualizer"),
         Bullets((
             Item("{Apps → Calibration table visualizer} opens a window with three tabs, each with its "
-                 "own **Open…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder), "
-                 "**Crossphase** a SIMPL crossphase file (.kcross or .npy). A table or file can also be "
-                 "dropped on the window. It needs python-casacore.",
+                 "own **Open…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder) "
+                 "and show it in the one it belongs in, **Crossphase** takes a SIMPL crossphase file "
+                 "(.kcross or .npy). A table or file can also be dropped on the window. It needs "
+                 "python-casacore.",
                  "Apps → Calibration table visualizer"),
             "**Bandpass** shows the gains against frequency, a plot for each antenna, a page of them "
             "at a time. `[` and `]` turn the pages, `{` and `}` go to the first and the last, and "
@@ -1526,8 +1539,8 @@ SECTIONS = (
             "solutions are left blank, or grey in a map with white in it.",
             "**Show phase** or **Show amplitude** (or `T`) switches the Bandpass and Selfcal plots; "
             "the toolbar under the plots zooms, pans and saves them.",
-            "`1`, `2` and `3` switch the tabs, `Ctrl+O` opens a table in the tab shown, and **Help** "
-            "(`F1`) lists the views and the keys.",
+            "`1`, `2` and `3` switch the tabs, `Ctrl+O` is **Open…**, and **Help** (`F1`) lists the "
+            "views and the keys.",
         )),
         Heading("Log viewer"),
         Bullets((

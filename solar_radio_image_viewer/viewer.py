@@ -257,21 +257,18 @@ class SolarRadioImageTab(
         self._is_remote_mode = False  # Whether current file is from remote
         self._server_image = None  # The image there (file_navigation.ServerImage)
 
-        # The Ruler (tools/ruler.py): its points, and what is drawn of them
+        # The Ruler (tools/ruler.py): its points, and what a figure has of them
         self._ruler_mode = False
         self._ruler_start = None
         self._ruler_ends = None
         self._ruler_marks = []
-        self._ruler_cids = []
 
         # The Profile tool (tools/profile.py), likewise
         self._profile_mode = False
         self._profile_method = "line"  # "line" or "radial"
         self._profile_start = None
         self._profile_cut = None
-        self._profile_dialog = None
         self._profile_marks = []
-        self._profile_cids = []
 
         self._measured_image = None  # the image a line was begun on
 
@@ -295,9 +292,12 @@ class SolarRadioImageTab(
 
         self.range_rule = None  # how the range shown was found (show_range_preset)
         self.range_by_hand = False  # the user typed it, or dragged it on the histogram
+        self.range_fixed = False  # it is the one that images of this kind always have
         self._range_written = None  # the Min/Max boxes' texts, not the user's own
-        # The open settings windows, by name (see settings_window)
+        # The open settings windows, by name (see settings_window), and the cards
+        # of what lies on the picture that were opened so far (dialogs/overlay_cards.py)
         self.settings_windows = {}
+        self.overlay_cards = {}
 
         # Track non-modal dialogs to prevent garbage collection
         self._open_dialogs = []
@@ -780,11 +780,6 @@ class SolarRadioImageTab(
                     )
                 else:
                     self._show_new_image(stretch, cmap, gamma)
-                # What Reset goes back to, and what a file step converts again
-                # (a movie's range is not what it would open in by itself)
-                if held is None or self._converting is None:
-                    keeps = held is not None and self.range_locked
-                    self.note_opened_display((vmin_val, vmax_val) if keeps else None)
                 if self.native_view is None and self.current_image_data is not None:
                     self.native_view = self._view_kind()
             elif another_look:
@@ -1032,20 +1027,10 @@ class SolarRadioImageTab(
     def _show_settings_windows(self, shown):
         """The settings windows are there while the image they are about is:
         over that of another tab, they would seem to be about it."""
-        for window in (*self.settings_windows.values(), self._annot_properties, self._profile_dialog):
+        for window in (*self.settings_windows.values(), self._annot_properties):
             if window is not None:
                 window.setAttribute(Qt.WA_ShowWithoutActivating)
                 window.setVisible(shown)
-
-    def show_beam_settings(self):
-        from .dialogs import BeamSettingsDialog
-
-        self.settings_window("beam", lambda: BeamSettingsDialog(self, self.beam_style))
-
-    def show_grid_settings(self):
-        from .dialogs import GridSettingsDialog
-
-        self.settings_window("grid", lambda: GridSettingsDialog(self, self.grid_style))
 
     def show_plot_customization_dialog(self):
         """The plot's labels, fonts, colours and margins, beside the image."""
@@ -1316,6 +1301,7 @@ class SolarRadioImageViewerApp(
         if index >= 0 and index < len(self.tabs):
             if len(self.tabs) == 1:
                 self.add_new_tab(EMPTY_TAB)
+                self.statusBar().clearMessage()  # (it spoke of the tab that closes)
             page = self.tabs.pop(index)
             self.tab_widget.removeTab(index)
             # A removed page is not deleted by Qt: free it and its images
@@ -1333,6 +1319,7 @@ class SolarRadioImageViewerApp(
     def handle_add_tab(self):
         """Handle the add tab button click"""
         self.add_new_tab(EMPTY_TAB)
+        self.statusBar().clearMessage()  # (it spoke of the tab before)
 
     def add_new_tab(self, name, on_stage=None, place=None):
         """A new tab, with one pane: returns the pane (the page holding it

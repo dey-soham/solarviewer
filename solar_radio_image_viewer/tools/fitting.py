@@ -576,9 +576,7 @@ class FittingMixin:
             self.statusBar().showMessage("Gaussian fit completed", 3000)
 
         except subprocess.TimeoutExpired:
-            QMessageBox.warning(
-                self, "Timeout", "Gaussian fit took too long to complete"
-            )
+            show_error(self, "Gaussian fit failed", "The fit took too long. Try a smaller box, around a single source.")
         except Exception as e:
             end_busy()
             import traceback

@@ -16,8 +16,10 @@ import os
 import re
 from datetime import date, datetime
 from functools import lru_cache
+from pathlib import Path
 from typing import NamedTuple, Optional
 
+from ..processing.example_data import MADE_UP, example_folder
 from ..processing.fits_io import IMAGE, SPECTRUM, fits_kind, is_casa_image, named_as_fits
 from ..processing.image_meta import (
     casa_info,
@@ -90,10 +92,12 @@ def band_text(ends):
 def folder_text(path):
     """The folder ``path`` is in, as short as it still tells something: its own name
     with that of the one it is in. A folder named for a frequency says what the file
-    says itself: the one it is in stands for it."""
+    says itself: the one it is in stands for it. Of the example it says that it is one."""
     folder = os.path.dirname(os.path.abspath(path))
     if folder == os.path.expanduser("~"):
         return "~"
+    if example_folder() in Path(path).parents:
+        return MADE_UP
     if _NAMED_FOR_A_FREQUENCY.search(os.path.basename(folder)):
         folder = os.path.dirname(folder)
     parts = [part for part in folder.split(os.sep) if part]
@@ -114,20 +118,20 @@ def facts_of(path):
 def _facts(path, _changed, _size):
     try:
         if is_casa_image(path):
-            return _kept(path) or _by_name(path, IMAGE)
+            return _kept(path) or by_name(path, IMAGE)
         kind = fits_kind(path)
         if kind == IMAGE:
-            return _of_image(path, image_header(path))
+            return of_image(path, image_header(path))
         if kind == SPECTRUM:
             return _of_spectrum(path)
     except Exception as e:  # (a header can hold anything)
         logger.info(f"Nothing can be said of {path}: {e}")
-        return _by_name(path)
-    return _by_name(path) if named_as_fits(path) else Facts()
+        return by_name(path)
+    return by_name(path) if named_as_fits(path) else Facts()
 
 
-def _by_name(path, kind=""):
-    """What the name of a file says of it."""
+def by_name(path, kind=""):
+    """What the name of a file says of it, or that of its folder of its frequency."""
     from ..processing.companions import name_frequency
 
     when, frequency = observation_time(None, path, plain_date=True), name_frequency(path)
@@ -139,7 +143,8 @@ def _by_name(path, kind=""):
     )
 
 
-def _of_image(path, header):
+def of_image(path, header):
+    """What the ``header`` of the image ``path`` says of it."""
     from ..processing.stokes import fits_stokes_labels, offered_planes
 
     frequency = plane_frequency(header)

@@ -7,10 +7,9 @@ import os
 
 from PyQt5 import sip
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QIcon
-from PyQt5.QtWidgets import QLineEdit, QPushButton
+from PyQt5.QtWidgets import QPushButton
 
-from ..ui.icons import set_icon, themed_icon
+from ..ui.icons import add_icon, set_icon
 from ..ui.open_image import path_from_text
 from ..ui.widgets import PathEdit, link_button
 from .header import clock_text
@@ -44,9 +43,7 @@ class InfoPageMixin:
         # (once the key is done with: it goes on to the window, which has the image
         # drawn anew if that has the keyboard by then)
         self.dir_entry.returnPressed.connect(self._open_entered_path, Qt.QueuedConnection)
-        self.browse_action = self.dir_entry.addAction(
-            QIcon(themed_icon("fd_folder.svg")), QLineEdit.LeadingPosition
-        )
+        self.browse_action = add_icon(self.dir_entry, "folder-open", "Open an image")
         self.browse_action.setToolTip("Open a FITS file or CASA image (Ctrl+O)")
         self.browse_action.triggered.connect(self.select_file_or_directory)
         layout.addWidget(self.dir_entry)
@@ -63,7 +60,7 @@ class InfoPageMixin:
         self.helioviewer_btn = QPushButton("Images of the Sun…")
         for button, icon, slot in (
             (self.noaa_events_btn, "activity", self.show_noaa_events_for_current_image),
-            (self.helioviewer_btn, "sun", self.open_helioviewer_with_time),
+            (self.helioviewer_btn, "telescope", self.open_helioviewer_with_time),
         ):
             set_icon(button, icon)
             button.setEnabled(False)  # until an image is loaded

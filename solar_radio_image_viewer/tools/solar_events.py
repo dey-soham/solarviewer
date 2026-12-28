@@ -9,6 +9,7 @@ from ..processing.fits_io import is_fits
 from ..processing.image_meta import casa_info, fits_header, observation_time, record_time
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed
+from ..ui.messages import toast
 
 logger = logging.getLogger(__name__)
 
@@ -63,14 +64,8 @@ class SolarEventsMixin:
                 when = self._observation_datetime()
 
             if when is None:
-                from PyQt5.QtWidgets import QMessageBox
-
-                QMessageBox.warning(
-                    self,
-                    "Date not found",
-                    "This image has no date in its header or in its file name.\n\n"
-                    "Open Apps > Solar activity and choose the date there.",
-                )
+                choose = "Choose a date…", lambda: self.window().show_noaa_events_viewer()
+                toast(self, "The image has no date", "Neither its header nor its name says one.", link=choose, tone="warning")
                 return
 
             # Get main window to store reference

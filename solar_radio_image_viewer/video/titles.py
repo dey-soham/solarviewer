@@ -8,6 +8,7 @@ import os
 from datetime import datetime
 
 from ..processing.differences import Words
+from ..processing.example_data import MADE_UP, is_made_up
 from ..processing.instruments import image_source
 from ..processing.stokes import product_title
 
@@ -37,8 +38,9 @@ def image_title(header, when, stokes="I", tenths=False, plane="", frequency="", 
     words = words or Words()
     time = "" if not when else f"{time_text(when, tenths)} UTC" if isinstance(when, datetime) else time_text(when)
     source = image_source(header, words.frequencies or frequency)
+    made_up = MADE_UP if is_made_up(header) else ""
     return " · ".join(
-        filter(None, [words.times or time, source, words.files, words.planes or plane, product_title(stokes)])
+        filter(None, [words.times or time, source, words.files, words.planes or plane, product_title(stokes), made_up])
     )
 
 
