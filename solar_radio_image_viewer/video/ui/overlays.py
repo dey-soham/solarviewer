@@ -6,6 +6,7 @@ drawings made there, and how it all looks.
 from PyQt5.QtWidgets import QCheckBox, QComboBox, QDialog, QLabel
 
 from ...core.loading import BEAM_TIP
+from ...tools.disk_switch import DiskSwitchMixin
 from ...tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
 from ...ui.overlay_row import OverlayRow
 from ...ui.widgets import chips, link_button, quiet_button
@@ -36,8 +37,24 @@ OWN_LOOK, OF_WINDOW, CHANGED = "video default", "from the main window", "customi
 LOOKS_LIKE = {OWN_LOOK: "the video's own", OF_WINDOW: "as on screen", CHANGED: "changed here"}
 
 
-class OverlaysMixin:
+class OverlaysMixin(DiskSwitchMixin):
     """What lies on the image. Mixed into VideoCreationDialog."""
+
+    # ------ the disk's switch (tools/disk_switch.py)
+
+    @property
+    def disk_switch(self):
+        return self.show_solar_disk_check
+
+    def composite_needs_edge(self):
+        """(As the frame has it that the preview shows.)"""
+        return self._shows_composite() and bool((self._preview_geometry or {}).get("needs_edge"))
+
+    def grid_has_edge(self):
+        return self.show_sun_grid_check.isChecked() and self.sun_grid_style["limb"]
+
+    def draw_disk(self):
+        self.schedule_preview()
 
     def _make_in_picture_row(self):
         """What most videos have, or have not."""
@@ -164,7 +181,8 @@ class OverlaysMixin:
         self.grid_style = dict(tab.grid_style)
         self.sun_grid_style = dict(tab.sun_grid_style)
         self.scale_bar_style = dict(tab.scale_bar_style)
-        self.show_solar_disk_check.setChecked(tab.show_solar_disk_checkbox.isChecked())
+        self.set_disk(tab.disk_is_drawn())
+        self.set_edge_on_composites(tab.edge_on_composites)
         self.show_sun_grid_check.setChecked(tab.show_sun_grid_checkbox.isChecked())
         self.show_scale_bar_check.setChecked(tab.show_scale_bar_checkbox.isChecked())
         # The main window draws the beam only for images that have one

@@ -31,7 +31,7 @@ from ..processing.combine_choices import (
     offered,
 )
 from ..processing.companions import HERE, Away, look
-from ..processing.composite_choices import Open, Shown, choices, layers_of
+from ..processing.composite_choices import Open, Shown, choices, layers_of, listed_clocks
 from ..processing.composite_sorting import kind_of
 from ..processing.differences import Difference
 from ..processing.instruments import short_name
@@ -146,6 +146,7 @@ class CombineMixin:
     _composite_look = None  # a Look that runs
     _composite_found = None  # the Around found last
     _near_found = None, {}  # (of which image, when it was taken), what a Look found near it
+    _peak_awaited = False  # the card has a row for the peak, which is not known yet
 
     # --------------------------------------------------------- the card
     def offer_composites(self, folder=None, kind=""):
@@ -174,10 +175,11 @@ class CombineMixin:
         card.elsewhere.connect(lambda: self.call_later(0, self._look_elsewhere))
         card.files_wanted.connect(lambda part: self.call_later(0, lambda: self._combine_files(part)))
         card.closed.connect(self._card_closed)
+        self.timeline.measured.connect(card.measured)
+        card.measured.connect(self._curve_grew)
         known = None if folder else self._around_known()
         look = self._look_around(folder, known)
-        if look.done.wait(SOON) and look is self._composite_look:
-            self._looked(look)
+        if look.done.wait(SOON) and self._take_look(look):
             known = self._around_known()
         offers = self._fill_card(known, look.why)
         if not part:
@@ -220,13 +222,17 @@ class CombineMixin:
             self.tell_the_card()
 
     def _looked(self, look):
+        if self._take_look(look) and self._composite_card is not None:
+            self._fill_card(self._around_known(), look.why)
+
+    def _take_look(self, look):
+        """Keep what a ``look`` has found. False if nobody waits for it any more."""
         if look is not self._composite_look:
-            return  # (nobody waits for it any more)
+            return False
         self._composite_look = None
         self._composite_found = look.around
         self._near_found = (look.path, look.when), look.near
-        if self._composite_card is not None:
-            self._fill_card(self._around_known(), look.why)
+        return True
 
     def _look_elsewhere(self):
         """The images of the other frequencies are in another folder, which the
@@ -294,6 +300,20 @@ class CombineMixin:
         if self._composite_card is not None:
             self._fill_card(self._around_known())
 
+    def _curve_grew(self):
+        if self._peak_awaited and self._highest() is not None:
+            self.tell_the_card()
+
+    def _highest(self):
+        """The image that the curve of the strip is highest at: "" without one, None
+        while they are measured."""
+        line, track = self.timeline, self.timeline.strip.track
+        if line.along_planes:
+            return ""
+        if 0 <= track.highest < len(line.steps):
+            return line.steps[track.highest]
+        return None if line.strip.isVisible() and track.values is not None and track.measured < 1 else ""
+
     def _fill_card(self, around, why=""):
         """The rows of the card, with what is ``around`` the image: None while
         it is looked for, or if it was not found and ``why``. Returns the Offer of each
@@ -301,15 +321,14 @@ class CombineMixin:
         shown = self._shown_image()
         name = " · ".join(of_cube(part) or part for part in without_spacecraft(self.own_name()).split(" · "))
         subject = " · ".join(filter(None, (shown.clock, name)))
-        timeline, one_by_one = self.timeline, not (self._is_remote_mode or self.why_no_overview())
-        peak = timeline.strip.track.highest if not timeline.along_planes else -1
-        composite = self.composite
+        one_by_one = not (self._is_remote_mode or self.why_no_overview())
+        composite, peak = self.composite, self._highest()
+        self._peak_awaited = peak is None
         apart = [name for name, _image in self.images_of_composite()] if composite is not None else ()
         offers = {
             COMPOSITE: offered(choices(shown, around, self._picked, why))._replace(no_files=shown.no_place),
             BESIDE: beside(
-                shown, around, Page(len(self.page.panes), self.page.layout_size, tuple(apart)),
-                timeline.steps[peak] if 0 <= peak < len(timeline.steps) else "",
+                shown, around, Page(len(self.page.panes), self.page.layout_size, tuple(apart)), peak,
                 len(self._file_list) if one_by_one else 0,
             ),
             LESS: less(shown, self._stepped_through()),
@@ -446,10 +465,13 @@ class CombineMixin:
         facts = drawing.facts
         layers, files = facts.composite.layers, self.layer_files()
         cube, of_v = of_channels(layers), facts.composite.kind == "polarization"
-        for number, layer in enumerate(layers):
-            if files[number] and not facts.layers[number].error:
-                placed = Placed(files[number], not layer.like, layer.plane if cube else None, layer.stokes if of_v else "")
-                images.append((layer_row(facts, number).name, placed))
+        there = [number for number in range(len(layers)) if files[number] and not facts.layers[number].error]
+        names, times = [layer_row(facts, number).name for number in there], [facts.layers[number].time for number in there]
+        if facts.composite.kind == "times" and times and all(times):
+            names = listed_clocks(*times)  # (as the other rows of the card have them)
+        for name, number in zip(names, there):
+            layer, plane = layers[number], layers[number].plane if cube else None
+            images.append((name, Placed(files[number], not layer.like, plane, layer.stokes if of_v else "")))
         for number, picture in enumerate(facts.composite.pictures):
             if picture.path and not facts.pictures[number].error:
                 images.append((picture_row(facts, number).name, Placed(picture.path)))

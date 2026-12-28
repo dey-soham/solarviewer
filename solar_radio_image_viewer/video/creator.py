@@ -31,7 +31,7 @@ from ..processing.norms import (
     log_norm,
 )
 from ..processing.colormaps import ensure_solar_colormaps
-from ..processing.composite_look import draw_as
+from ..processing.composite_look import draw_as, needs_limb
 from ..processing.differences import WORDS, in_words, saved_difference
 from ..processing.fits_io import casa_observation_date, fits_image_path, is_casa_image
 from ..processing.image_meta import fits_header, observation_time
@@ -655,6 +655,7 @@ def _draw_frame(
             geometry["range"] = None
         else:  # (ZScale has found its own)
             geometry["range"] = (norm.vmin, norm.vmax) if stretch == "zscale" else (vmin, vmax)
+        geometry["needs_edge"] = drawing is not None and needs_limb(drawing)
     return canvas_to_rgb_array(frame.canvas)
 
 
@@ -1131,7 +1132,7 @@ _LOOK_OPTIONS = {
     "annotations", "beam_style", "colorbar", "colormap", "contour_options", "cpu_count",
     "filename", "fitted", "fps", "frame_number", "frame_times", "gamma", "grid_style", "height",
     "plot_settings", "quality", "render_in_worker", "scale_bar_style", "show_beam", "show_grid",
-    "show_scale_bar", "show_solar_disk", "show_sun_grid", "solar_disk_style", "stretch",
+    "show_scale_bar", "show_solar_disk", "show_sun_grid", "solar_disk_style", "edge_on_composites", "stretch",
     "sun_grid_style", "text_scale", "timestamp", "use_multiprocessing", "vmax", "vmin", "wcs_enabled",
     "width",
 }

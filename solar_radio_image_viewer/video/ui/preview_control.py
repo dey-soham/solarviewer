@@ -211,6 +211,7 @@ class PreviewMixin:
         if geometry:
             self._show_extent(geometry["whole"])
             self._show_range_of_frame(geometry["range"])
+            self.say_edge(self.composite_needs_edge() and self.edge_is_wanted())
             self._say_of_range(geometry.get("of_all"))
 
     def _update_remote_preview(self):
@@ -366,7 +367,7 @@ class PreviewMixin:
             self.multiprocessing_check, self.cores_spinbox,
         )
         for name in self._PRESET_WIDGETS:
-            if name in ("range_mode_combo", "colormap_combo"):  # (these say so themselves)
+            if name in ("range_mode_combo", "colormap_combo", "show_solar_disk_check"):  # (these say so themselves)
                 continue
             widget = getattr(self, name)
             if widget in same_frames:
@@ -379,4 +380,5 @@ class PreviewMixin:
                 widget.textChanged.connect(self.schedule_preview)
             else:
                 widget.toggled.connect(self.schedule_preview)
+        self.show_solar_disk_check.toggled.connect(self.on_disk_switched)
         self.text_size_combo.currentIndexChanged.connect(self.schedule_preview)

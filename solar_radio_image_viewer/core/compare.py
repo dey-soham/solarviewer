@@ -313,6 +313,23 @@ def overlay_box(pane, name):
     return getattr(pane, f"show_{name}_checkbox")
 
 
+def overlay_is_drawn(pane, name):
+    """Whether ``pane`` draws the overlay ``name``."""
+    return pane.disk_is_drawn() if name == "solar_disk" else overlay_box(pane, name).isChecked()
+
+
+def draw_overlay(pane, name, on):
+    """``pane`` draws the overlay ``name`` or not, with its next drawing (not
+    asked for here)."""
+    if name == "solar_disk":
+        pane.set_disk(bool(on))
+        return
+    box = overlay_box(pane, name)
+    blocked = box.blockSignals(True)
+    box.setChecked(bool(on))
+    box.blockSignals(blocked)
+
+
 def overlay_style(pane, name):
     """``pane``'s own style (a dictionary) of the overlay ``name``."""
     return getattr(pane, f"{name}_style")
@@ -374,7 +391,7 @@ def _taken(pane):
 def words_of(panes):
     """{pane: what its image is}, as :func:`pane_words` has it. Where images are of several
     days, or are taken so soon after each other that two would say the same, the time
-    says that, too: "03-09 13:00 · 110.74 MHz", "13:26:41.5 · 110.74 MHz"."""
+    says that, too: "9 Mar 13:00 · 110.74 MHz", "13:26:41.5 · 110.74 MHz"."""
     said = {pane: pane_words(pane) for pane in panes}
     times = {pane: _taken(pane) for pane in panes}
     times = {pane: time for pane, time in times.items() if time and said[pane].split(" · ")[0] == f"{time:%H:%M:%S}"}
@@ -1111,7 +1128,7 @@ class ImagePage(QWidget):
         for name in self._compare_panel.overlay_switches:
             box = overlay_box(pane, name)
             others = [p for p in self.panes if p is not pane]
-            if others and all(overlay_box(p, name).isChecked() for p in others):
+            if others and all(overlay_is_drawn(p, name) for p in others):
                 overlay_style(pane, name).update(overlay_style(self._active, name))
                 box.setChecked(True)
             box.toggled.connect(lambda _on: self._compare_panel.refresh_overlays())
@@ -1505,7 +1522,7 @@ class ImagePage(QWidget):
         )
         display = None if composite else source._shown_display()  # (what the range is of, and the range)
         overlays = {
-            name: (overlay_box(source, name).isChecked(), overlay_style(source, name))
+            name: (overlay_is_drawn(source, name), overlay_style(source, name))
             for name in SHARED_OVERLAYS
         }
         others = [pane for pane in self.panes if pane is not source]
@@ -1541,7 +1558,6 @@ class ImagePage(QWidget):
             pane.gamma_entry,
             pane.vmin_entry,
             pane.vmax_entry,
-            *(overlay_box(pane, name) for name in overlays),
         )
         for control in controls:
             control.blockSignals(True)
@@ -1559,14 +1575,13 @@ class ImagePage(QWidget):
                 pane.show_range(*display[1:])
                 pane.show_range_preset(None)
             for name, (on, style) in overlays.items():
-                overlay_box(pane, name).setChecked(on)
+                draw_overlay(pane, name, on)
                 overlay_style(pane, name).update(style)
         finally:
             for control in controls:
                 control.blockSignals(False)
         pane.update_gamma_slider_state()
-        for row in pane._overlay_rows:
-            row.refresh()
+        pane.refresh_overlay_rows()
         if pane.current_image_data is not None:
             pane.update_display()
 

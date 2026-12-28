@@ -34,7 +34,7 @@ from ..processing.small_pictures import (
     small_picture,
     the_same_place,
 )
-from .image_range import RULES, VANISHES, around, ends_of, is_known, learn, one_for_all
+from .image_range import RULES, VANISHES, around, ends_of, holding_all, is_known, learn
 from .light_curve import spread, standing_out
 from .playback import AT_ONCE, pictures
 
@@ -50,6 +50,7 @@ PICTURES, PAINTED = 48 << 20, 24 << 20
 IN_SHORT, HELD = 6500, 600
 PAINT_S = 0.012  # so long pictures get their colours while the page is painted: the others follow
 TOGETHER = 100  # pictures in one range that get theirs in one go
+COME_MS = 50  # what comes within so long of a picture is painted together
 
 
 class _Painted(NamedTuple):
@@ -69,6 +70,46 @@ class _Range(NamedTuple):
     high: float
 
 
+class _AllEnds:
+    """The image_range.Ends of all the images by their numbers, in one array: those of ten
+    thousand are gone through several times a second while they are read."""
+
+    # ``kind`` stands for its Ends.kind: 0 while nothing is known of it, -1 if it has no value
+    ROW = np.dtype([("kind", int), ("most", float), ("peak", float), ("by_rule", float, (len(RULES), 2))])
+
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self._rows, self._kinds = np.zeros(0, self.ROW), {}
+
+    def __contains__(self, number):
+        return number < len(self._rows) and self._rows["kind"][number] != 0
+
+    def put(self, number, ends):
+        self._have_room(number)
+        if ends is None:
+            self._rows["kind"][number] = -1
+        else:
+            kind = self._kinds.setdefault(ends.kind, len(self._kinds) + 1)
+            self._rows[number] = kind, ends.most, ends.peak, ends.by_rule
+
+    def of(self, numbers):
+        """The rows of these."""
+        numbers = np.asarray(numbers, int)
+        self._have_room(int(numbers.max(initial=-1)))
+        return self._rows[numbers]
+
+    def stands_for(self, kind):
+        """What stands for this Ends.kind in the rows."""
+        return self._kinds.get(kind, len(self._kinds) + 1)
+
+    def _have_room(self, number):
+        if number >= len(self._rows):
+            more = np.zeros(max(number + 1 - len(self._rows), len(self._rows)), self.ROW)
+            self._rows = np.concatenate([self._rows, more])
+
+
 class PicturesMixin:
     """Makes the pictures of the page, those in sight first.
 
@@ -76,9 +117,9 @@ class PicturesMixin:
 
     Host attributes/methods used:
 
-    ``_as_table``, ``_colour_soon``, ``grid``, ``_numbers``, ``_one_range``, ``_pane``, ``_paths``, ``_picture_size``,
-    ``_placed``, ``_range_soon``, ``_settle``, ``_show_larger``, ``_steps``, ``_table``, ``_tell_again``, ``_tell_ranges``,
-    ``_tell_title``, ``_told``, ``_waits``
+    ``_as_table``, ``_colour_soon``, ``_come_soon``, ``grid``, ``_in_time``, ``_numbers``, ``_one_range``, ``_pane``,
+    ``_paths``, ``_picture_size``, ``_placed``, ``_range_soon``, ``_settle``, ``_show_larger``, ``_table``,
+    ``_tell_again``, ``_tell_ranges``, ``_tell_title``, ``_told``, ``_waits``
     """
 
     def _setup_pictures(self):
@@ -93,10 +134,12 @@ class PicturesMixin:
         self._line = {}  # the numbers of those in sight that are still to be made, the most urgent first
         self._missing = self._line  # the same, while it is known that they are not there
         self._near = []  # those in sight and a view beside it, as many as are kept
+        self._in_sight = 0  # how many are
+        self._come = []  # those that came since the last of these were painted
         self._further, self._ahead = iter(()), {}  # those that come after them; number -> job of these that are asked for
         self._there = OrderedDict()  # the jobs whose pictures there are, the one used last at the end
         self._known = {}  # number -> its SmallPicture without the pixels
-        self._ends = {}  # number -> its image_range.Ends, which the range of all is found from
+        self._ends = _AllEnds()  # what the range of all is found from
         self._to_know = []  # those to be read for that, in this order
         self._look = self._rule = self._held = self._in_one = None  # the colours (see _take_colours)
         self._ranges = {}  # what is drawn in one range -> its _Range
@@ -270,6 +313,7 @@ class PicturesMixin:
         if self._view is None or not self.isVisible() or self._waits or self._settle.isActive():
             return  # (what is wanted is told once that is settled)
         near, missing = self.grid.in_sight().tolist(), self._missing
+        self._in_sight = len(near)
         self._line = self._missing = {
             number: True
             for number in near
@@ -336,13 +380,16 @@ class PicturesMixin:
         range of all is found from that."""
         if number in self._known or picture.coming or picture.elsewhere:
             return
-        if len(self._known) >= KNOWN:  # (those in sight stay: all of the folder are read for the range of all)
-            gone = (old for old in list(self._known) if not self.grid.sees(old))
-            for old in list(islice(gone, len(self._known) - KNOWN + KNOWN // 20 + 1)):
+        # (those in sight stay, of which there can be more: all of the folder are read for the range of all)
+        too_many = len(self._known) - max(KNOWN, self._in_sight + KNOWN // 10)
+        if too_many >= 0:
+            near = set(self.grid.in_sight().tolist())
+            gone = (old for old in list(self._known) if old not in near)
+            for old in list(islice(gone, too_many + KNOWN // 20 + 1)):
                 del self._known[old]
         self._known[number] = picture._replace(pixels=None)
         learn(self._jobs[number], picture)
-        self._ends[number] = ends_of(self._jobs[number])
+        self._ends.put(number, ends_of(self._jobs[number]))
         if self.grid.sees(number) and picture.sample is not None and self._group(number, picture) not in self._ranges:
             self._find_ranges()  # (the first of its kind is there: it is not to wait)
         elif not self._range_soon.isActive():
@@ -354,7 +401,7 @@ class PicturesMixin:
         job = self._job(number)
         if job is None or not is_known(job):
             return False
-        self._ends[number] = ends_of(job)
+        self._ends.put(number, ends_of(job))
         if not self._range_soon.isActive():
             self._range_soon.start()
         return True
@@ -388,11 +435,21 @@ class PicturesMixin:
         if not self.isVisible():
             return
         if in_line or self.grid.sees(number):
-            self.grid.refresh(number)
+            self._come.append(number)
+            if not self._come_soon.isActive():
+                self._show_come()
         if number == self._told:
             self._tell_again()
         self._go_on()
         self._make_room()
+
+    def _show_come(self):
+        """Those that came are painted: the first at once, and what comes right after it
+        together, as tiny ones get their colours in a thirtieth of the time then."""
+        if self._come:
+            self.grid.refresh(*self._come)
+            self._come.clear()
+            self._come_soon.start()
 
     def _make_room(self):
         """The values were what most of them were read for: those used longest ago go."""
@@ -453,7 +510,7 @@ class PicturesMixin:
 
     def _all_known(self):
         """Whether what the ranges are found from is known of all the images."""
-        return all(number in self._ends for number in self._to_know)
+        return bool(self._ends.of(self._to_know)["kind"].all())
 
     def _find_ranges(self):
         """The range of each group, from all its images whose values are known.
@@ -468,35 +525,38 @@ class PicturesMixin:
         for number, picture in self._known.items():
             if picture.sample is not None and self.grid.cells.holds(number):
                 groups.setdefault(self._group(number, picture), []).append(picture)
-        done, renewed = self._all_known(), False
+        done, renewed = self._all_known(), set()
         for group, found in groups.items():
             now, before = self._range(found, self._range_of_all(group)), self._ranges.get(group)
             if before is None or _moved(before, now) > (0 if done else TOLD):
                 self._ranges[group] = now
-                renewed = True
+                renewed.add(group[1])
         if renewed:
-            self._fresh.clear()
-            self.grid.refresh()
+            # (of a table with thousands in sight those of a frequency alone get other colours)
+            for row in renewed:
+                self._fresh.difference_update(self._in_time[row].tolist())
+            self.grid.refresh_rows(renewed) if self._as_table() else self.grid.refresh()
             self._tell_again()
         self._tell_ranges()
 
     def _of_group(self, group):
-        """The images of a ``group`` in the order of time, and of each its Ends, None
-        of one that is of another kind, or not known."""
+        """The images of a ``group`` that are known, in the order of time, and what is known of each."""
         kind, row = group
-        steps = self._table.paths[row] if self._as_table() else self._steps
-        numbers = [self._numbers.get(step) for step in steps]
-        ends = [self._ends.get(number) for number in numbers]
-        return numbers, [one if one is not None and one.kind == kind[:2] else None for one in ends]
+        its = self._ends.of(self._in_time[row])
+        alike = its["kind"] == self._ends.stands_for(kind[:2])
+        return self._in_time[row][alike], its[alike]
 
     def _range_of_all(self, group):
         """The (low, high) that is for all of a ``group``, or what gives it."""
         if self._rule not in RULES:
             return self._rule
-        numbers, ends = self._of_group(group)
-        found = one_for_all(ends, self._rule)
-        self._broken[group] = {numbers[place] for place in found[2]} if found else set()
-        return self._rule if found is None else self._pane.about_the_middle(*found[:2])
+        numbers, its = self._of_group(group)
+        if not len(its):  # (every pixel of them is blank)
+            self._broken[group] = set()
+            return self._rule
+        low, high, broken = holding_all(its["most"], its["by_rule"][:, RULES.index(self._rule)])
+        self._broken[group] = set(numbers[list(broken)].tolist())
+        return self._pane.about_the_middle(low, high)
 
     def _quiet_vanishes(self):
         """Whether what is no burst cannot be seen in the range of all: as
@@ -506,7 +566,7 @@ class PicturesMixin:
         if not self._one_range.isChecked() or self._held is not None:
             return False
         for group, its in self._ranges.items():
-            peaks = [one.peak for one in self._of_group(group)[1] if one is not None]
+            peaks = self._of_group(group)[1]["peak"]
             if len(peaks) > 2 and its.high > VANISHES * max(0.0, float(np.median(peaks))):
                 return True
         return False
@@ -517,10 +577,9 @@ class PicturesMixin:
         found = set().union(*self._broken.values()) if self._one_range.isChecked() else set()
         found |= self.grid.marks.apart  # (the curve of the strip can know more of them)
         for row in {self.grid.cells.where(number)[0] for number in numbers} if self._as_table() else (0,):
-            steps = self._table.paths[row] if self._as_table() else self._steps
-            its = [self._numbers.get(step) for step in steps]
-            most = np.array([one.most if one is not None else np.nan for one in map(self._ends.get, its)])
-            found |= {its[place] for place in standing_out(most, np.array([number in self._ends for number in its]))}
+            its = self._ends.of(self._in_time[row])
+            broken = standing_out(np.where(its["kind"] > 0, its["most"], np.nan), its["kind"] != 0)
+            found.update(self._in_time[row][list(broken)].tolist())
         return found.intersection(numbers)
 
     def _range(self, found, rule=None):
@@ -537,11 +596,12 @@ class PicturesMixin:
         """The _Range for some of the images alone, wherever they come to: ``found`` has
         number -> its SmallPicture, all of one kind. What rule 10.2 says of all: one range that
         holds each, broken ones left out."""
-        whole = {number: picture for number, picture in found.items() if number not in self._seem_broken(found)} or found
-        rule, ends = self._rule, [self._ends.get(number) for number in whole]
-        if rule in RULES and None not in ends:
-            rule = self._pane.about_the_middle(*around(ends, rule))
-        return self._range(list(whole.values()), rule)
+        broken = self._seem_broken(found)
+        whole = [number for number in found if number not in broken] or list(found)
+        rule, its = self._rule, self._ends.of(whole)
+        if rule in RULES and (its["kind"] > 0).all():
+            rule = self._pane.about_the_middle(*around(its["by_rule"][:, RULES.index(rule)]))
+        return self._range([found[number] for number in whole], rule)
 
     def range_of(self, path):
         """The (vmin, vmax) an image is drawn in here, None if that is not
@@ -576,7 +636,8 @@ class PicturesMixin:
     def _colour_on(self):
         """The next of those that are late get their colours, and the page time for
         what the user does."""
-        until, late = time.perf_counter() + PAINT_S, [number for number in self._late if self.grid.sees(number)]
+        until, near = time.perf_counter() + PAINT_S, set(self.grid.in_sight().tolist())
+        late = [number for number in self._late if number in near]
         self._late.clear()
         self._colour_alike(late, until)
         for number in late:
@@ -688,7 +749,7 @@ def _image(pixels):
 
 def _alike(job, other):
     """Whether two jobs make the same picture, but for its size."""
-    return job[2:5] == other[2:5] and job[5]._replace(size=None) == other[5]._replace(size=None)
+    return job is other or job[2:5] == other[2:5] and job[5]._replace(size=None) == other[5]._replace(size=None)
 
 
 def _moved(before, now):

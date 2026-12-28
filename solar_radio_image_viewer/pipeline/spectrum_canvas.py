@@ -64,6 +64,29 @@ def frequency_text(mhz, places=3):
     return f"{mhz:.{places}f} MHz"
 
 
+def sample_labels(times, freqs, ti, fi, least=(2, 3)):
+    """(the time, the frequency) of sample (``ti``, ``fi``) of a spectrum with these
+    ``times`` (MJD seconds) and ``freqs`` (MHz), as words, with as many digits after the
+    point as tell the samples apart (``least`` at the least); its number along an
+    axis that is None: the file does not give it."""
+    if freqs is None:
+        freq_label = f"channel {fi}"
+    else:
+        freq_label = frequency_text(float(freqs[fi]), digits_apart(freqs, least[1]))
+    if times is None:
+        return f"sample {ti}", freq_label
+    try:
+        time_label = clock(times[ti], digits_apart(times, least[0]), crosses_days(times))
+    except (OverflowError, ValueError):
+        time_label = f"{times[ti]:.2f}"
+    return time_label, freq_label
+
+
+def crosses_days(times):
+    """Whether ``times`` run into another day: a time of day alone would not say which."""
+    return times is not None and len(times) > 1 and times[0] // 86400 != times[-1] // 86400
+
+
 def can_be_logarithmic(freqs):
     """Whether frequencies can go on a logarithmic axis: all of them known
     and above zero, and not all the same."""
@@ -1084,33 +1107,14 @@ class PyQtGraphSpectrumCanvas(QWidget):
         return ti, fi
 
     def _sample_labels(self, ti, fi, least=(2, 3)):
-        """(time, frequency) labels of sample (ti, fi), with as many digits
-        after the point as tell the samples apart (``least`` at the least);
-        its number along an axis the file does not give."""
-        times, freqs = self._time_axis, self._freq_axis
-        if freqs is None:
-            freq_label = f"channel {fi}"
-        else:
-            freq_label = frequency_text(float(freqs[fi]), digits_apart(freqs, least[1]))
-        if times is None:
-            return f"sample {ti}", freq_label
-        try:
-            time_label = clock(times[ti], digits_apart(times, least[0]), self._crosses_days())
-        except (OverflowError, ValueError):
-            time_label = f"{times[ti]:.2f}"
-        return time_label, freq_label
+        """The time and the frequency of sample (ti, fi) of the data shown, as words."""
+        return sample_labels(self._time_axis, self._freq_axis, ti, fi, least)
 
     def _sample_values(self, ti, fi):
         """(time in MJD seconds, frequency in MHz or NaN if the file gives
         none) of sample (ti, fi)."""
         freq = float("nan") if self._freq_axis is None else float(self._freq_axis[fi])
         return float(self._time_axis[ti]), freq
-
-    def _crosses_days(self):
-        """Whether the data shown runs into another day: a time of day alone
-        would not say which."""
-        times = self._time_axis
-        return times is not None and len(times) > 1 and times[0] // 86400 != times[-1] // 86400
 
     def _apply_scaling(self, data):
         """Apply intensity scaling (Linear/Log/Sqrt/Gamma) and return normalized float [0, 1]."""

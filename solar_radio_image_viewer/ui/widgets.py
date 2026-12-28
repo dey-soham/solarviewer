@@ -447,17 +447,26 @@ def breakable(text, at="/_.-", longest=0):
     return text
 
 
-def whole_options(command):
-    """``command`` with its options in one piece in a wrapped label, which breaks a line
-    after a hyphen as well: "--" at the end of one, "upgrade" on the next."""
-    return re.sub(r"(?<!\S)(-+)", "\\1\u2060", command)
+# No line ends at it. (U+2060 says the same, but the program's font does not have it: the
+# lines of a paragraph with one stood wider apart than those of the others.)
+JOINER = "\ufeff"
+
+
+def joined(text, at="/-–"):
+    """``text``, in which no line ends after one of the characters ``at``: "Jy/beam",
+    "1–99%"."""
+    return re.sub("(?<=[" + re.escape(at) + "])", JOINER, text)
+
+
+def units_kept(text):
+    """``text``, in which no number is parted from its unit where a line ends."""
+    return re.sub(r"(?<=\d) (?=[^\W\d]{1,3}\b|[×%])|(?<=×) (?=\d)", "\u00a0", text)
 
 
 def start_clean_copies(app):
-    """What is copied in ``app`` has no places to break at (``breakable``) in it, nor any
-    where it must not break (``whole_options``): a path or a command with one, which
+    """What is copied in ``app`` has none of the marks in it that say where a line may
+    end (``breakable``) or may not (``joined``): a path or a command with one, which
     nobody sees, does not work where it is pasted."""
-    unseen = str.maketrans("", "", "\u200b\u2060")
 
     def clean(mode):
         # (asked for anew: Qt made it, and held by its own handlers alone it would go in
@@ -465,8 +474,9 @@ def start_clean_copies(app):
         board = app.clipboard()
         ours = board.ownsClipboard() if mode == QClipboard.Clipboard else board.ownsSelection()
         text = board.text(mode) if ours else ""
-        if text.translate(unseen) != text:
-            board.setText(text.translate(unseen), mode)
+        unmarked = re.sub("[\u200b" + JOINER + "]", "", text)
+        if unmarked != text:
+            board.setText(unmarked, mode)
 
     # (a moment later: Qt is still busy with what was copied)
     app.clipboard().dataChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Clipboard)))
@@ -488,8 +498,7 @@ class WrappedLabel(QLabel):
 
     def setText(self, text):
         self._full = text
-        text = re.sub(r"(?<=\d) (?=[^\W\d]{1,3}\b|[×%])|(?<=×) (?=\d)", "\u00a0", text)
-        super().setText(re.sub(r"\S{25,}", lambda word: breakable(word[0], "/@:_.-"), text))
+        super().setText(re.sub(r"\S{25,}", lambda word: breakable(word[0], "/@:_.-"), units_kept(text)))
 
     def text(self):
         return self._full

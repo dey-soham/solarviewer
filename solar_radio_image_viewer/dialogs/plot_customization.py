@@ -7,19 +7,19 @@ asks with ``exec_()``, and takes ``get_settings()``.
 """
 
 from PyQt5.QtCore import QSize, Qt
-from PyQt5.QtGui import QColor, QIcon, QPixmap
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import QButtonGroup, QComboBox, QLabel, QLineEdit, QPushButton, QSpinBox
 
 from ..core.contours import image_words
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS
 from ..ui.controls import Switch
+from ..ui.icons import tile_icon
 from ..ui.live_window import LiveWindow
 from ..ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_L, set_hand_cursor, theme_manager, themed
 from ..ui.widgets import DecimalSpinBox, segmented
 from ..ui.work_window import COLUMN
-from .form import swatch_icon, width_spin
+from .form import width_spin
 
-SWATCH_SIZE = 14
 WIDE = SPACE_L + COLUMN + SPACE_L
 _CHOOSE = "choose"  # the item "Choose…" of a list of colours
 
@@ -307,17 +307,16 @@ class PlotCustomizationDialog(LiveWindow):
     def _paint_swatches(self, palette):
         """The swatch of each colour; an empty one for that of the theme and for none,
         which have nothing to show, and a blank for "Choose…", so that the names line up."""
-        blank = QPixmap(SWATCH_SIZE, SWATCH_SIZE)
-        blank.fill(Qt.transparent)
+        blank = tile_icon("transparent", "transparent")
         for key in self._colors:
             combo = self.fields[key]
             for index in range(combo.count()):
                 color = combo.itemData(index)
                 if color == _CHOOSE:
-                    combo.setItemIcon(index, QIcon(blank))
+                    combo.setItemIcon(index, blank)
                     continue
                 fill = palette["surface"] if color in ("auto", "transparent") else color
-                combo.setItemIcon(index, swatch_icon(fill, palette["text_3"], SWATCH_SIZE))
+                combo.setItemIcon(index, tile_icon(fill, palette["text_3"]))
 
     def _pick_color(self, color, title):
         """The colour chosen starting from ``color``, or None."""
