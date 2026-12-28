@@ -44,7 +44,7 @@ from PyQt5.QtWidgets import (
 
 from ..ui.activity import ActivityLabel
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import ask, show_warning
+from ..ui.errors import ask
 from ..ui.icons import add_icon, set_icon
 from ..ui.messages import toast
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
@@ -53,6 +53,7 @@ from ..ui.work_window import REACH, WorkWindow, YouWillGet
 from .browser_parts import SmallLink, WrappedLabel, waited
 from .connection_parts import (
     AskDialog,
+    ChangedKeyDialog,
     ImportDialog,
     ServerCard,
     ServerList,
@@ -261,7 +262,7 @@ class ConnectionDialog(WorkWindow):
     _made = weakref.WeakSet()
 
     def __init__(self, parent=None):
-        super().__init__(parent, "Connect to a server", "Connect", "connect", (860, 540))
+        super().__init__(parent, "Connect to a server", "Connect", "connect", (860, 560))
         self._ssh_connection: Optional[SSHConnection] = None
         self._attempt: Optional[_ConnectThread] = None  # connecting now
         self._asking: Optional[AskDialog] = None  # with what the server asks
@@ -319,7 +320,7 @@ class ConnectionDialog(WorkWindow):
             ("Only what you open is copied", "The copy is kept on this computer, so that it opens at once the next time"),
             (
                 "Nothing has to be installed on the server",
-                "You sign in as with ssh: with its address, your user name there and your password",
+                "You sign in as with ssh: its address, your user name there, your password",
             ),
         )
 
@@ -346,7 +347,7 @@ class ConnectionDialog(WorkWindow):
         self.rows_layout = QVBoxLayout(self.rows_host)
         self.rows_layout.setContentsMargins(0, 0, SPACE_L, 0)
         self.rows_layout.setSpacing(SPACE_XS)
-        self.rows_scroll = ScrollPage(self.rows_host, fades=True)
+        self.rows_scroll = ScrollPage(self.rows_host, fades="surface")
         page.addWidget(self.rows_scroll, 1)
 
         self.left = QStackedWidget()
@@ -428,8 +429,9 @@ class ConnectionDialog(WorkWindow):
         self.port_edit.setFixedWidth(72)
         self.more.add_row("Port", _beside(self.port_edit, stretch=1))
         self.gateway_label = ElidedLabel(role="Label")
-        above = (CONTROL_HEIGHT - self.gateway_label.sizeHint().height()) // 2
-        self.gateway_label.setContentsMargins(0, above, 0, 0)  # (in line with its name, as what is in a field)
+        above = (CONTROL_HEIGHT - self.gateway_label.sizeHint().height()) // 2  # (in line with its name, as
+        self.gateway_label.setContentsMargins(0, above, 0, 0)  # what is in a field, and the note close under it)
+        self.gateway_label.setFixedHeight(CONTROL_HEIGHT - above)
         self.more.add_row("Gateway", self.gateway_label, note=WrappedLabel(
             "Another server that this one is reached through. Name it for this server in ~/.ssh/config, as ProxyJump",
             "Hint",
@@ -922,7 +924,9 @@ class ConnectionDialog(WorkWindow):
         text = "Connects to " + account(target.hostname, target.port, target.user or getpass.getuser())
         if gate:
             text += f" through {gate}"
-        self._show_target(text + (", as ~/.ssh/config says" if from_config else ""), target, gate)
+        elif from_config:
+            text += ", as ~/.ssh/config says"
+        self._show_target(text, target, gate)
 
     def _show_target(self, text, target=None, gate=""):
         """Where the address leads, with what ~/.ssh/config adds."""
@@ -1585,7 +1589,7 @@ class ConnectionDialog(WorkWindow):
             self._show_changed_key(error)
 
     def _show_changed_key(self, error):
-        show_warning(self, "The key of the server has changed", str(error))
+        ChangedKeyDialog(error, self).exec_()
 
     def _change_port(self):
         self.more.put_open(True)
