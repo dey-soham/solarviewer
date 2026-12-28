@@ -1159,11 +1159,20 @@ class Readout(QWidget):
         view.frame_changed.connect(self.show_frame)
         self._pointer_text = NO_POINTER
         self._image_shown = self._scale_shown = True
+        self._scale_tip = self._origin = ""
 
     def show_scale(self, shown: bool):
         """The picture's scale at the right, or its room for the rest."""
         self._scale_shown = shown
         self.aside.setVisible(shown and self._image_shown and not self.view.reframing)
+
+    def set_origin(self, words: str):
+        """Which image of the archive it is, for those who ask the scale."""
+        self._origin = words
+        self._tell_scale()
+
+    def _tell_scale(self):
+        self.aside.setToolTip("\n\n".join(filter(None, (self._scale_tip, self._origin))) if self._scale_tip else "")
 
     def set_image_shown(self, shown: bool):
         """With a message in the image's place there is nothing to point at."""
@@ -1195,10 +1204,11 @@ class Readout(QWidget):
             self._pointer_text = self._blank()
             self.coords.setFullText(self._pointer_text)
         self.aside.setText(f"{scale_text(g.true_scale)}″/px")
-        self.aside.setToolTip(
+        self._scale_tip = (
             f"The picture's scale. It is {arcsec_text(g.fov_true)} wide{', as seen from ' + self.view.observer if self.view.observer else ''}.\n"
             f"Helioviewer was asked for {scale_text(g.image_scale)}″/px and {arcsec_text(g.fov)}: in its arcsec the Sun's radius is always 959.63″"
         )
+        self._tell_scale()
 
     def show_pointer(self, pointer):
         known = self.view.frame_geometry is not None and self._image_shown
