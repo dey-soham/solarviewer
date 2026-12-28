@@ -311,7 +311,9 @@ class SpectraMenusMixin:
             self.imageThenAct, self.activityThenAct, self.helioviewerThenAct,
         )
         menu("&Help", self.findAct, self.keysAct)
-        self.findField = FindField("Find a command", "Ctrl+K")
+        self.findField = FindField(
+            "Find a command", "Ctrl+K", tip="Any command, setting or colormap, by a few letters of its name; or a time, as 13:05"
+        )
         self.findField.clicked.connect(self.showCommands)
         corner = QWidget()  # (which the bar puts at its upper edge, as small as it can be)
         corner.setFixedHeight(29)
@@ -333,8 +335,8 @@ class SpectraMenusMixin:
         self.recentMenu.aboutToShow.connect(self._fill_recent_menu)
 
     def _fill_recent_menu(self):
-        """The spectra opened lately, then Clear; those of the same name with the
-        folder that tells them apart."""
+        """The spectra opened lately, those of the same name with the folder that
+        tells them apart; and to forget them."""
         menu = self.recentMenu
         menu.clear()
         paths = recent_spectra()
@@ -351,7 +353,7 @@ class SpectraMenusMixin:
             menu.addAction("No recent spectra").setEnabled(False)
             return
         menu.addSeparator()
-        menu.addAction("Forget the recent spectra", self._clear_recent)
+        menu.addAction("Forget the recent files", self._clear_recent).setToolTip("Only the list: the files stay")
 
     def _clear_recent(self):
         clear_recent_spectra()

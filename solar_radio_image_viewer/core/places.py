@@ -232,7 +232,9 @@ COMMANDS = {
     "convert files": Command("Tools > Convert files…", (), "conversion transform batch folder many images"),
     "move the sun": Command("Tools > Move the Sun to its place…", ("Ctrl+P",),
                             "solar phase centre center shift align offset wrong position gaussian fit of mass"),
-    "calculator": Command("Tools > Solar radio calculator…", (), "plasma frequency density height ephemeris drift speed"),
+    "calculator": Command("Tools > Solar radio calculator…", (),
+                          "plasma frequency density height ephemeris drift speed brightness temperature baseline resolution "
+                          "sfu solar flux units jansky gyrofrequency magnetic field p angle b0 l0 carrington rotation"),
     "log files": Command("Tools > Log files", (), "log viewer pipeline casa simpl"),
     # ------------------------------------------------------------------ Help
     "first steps": Command("Help > First steps", (), "tutorial manual guide introduction learn how tour help"),
