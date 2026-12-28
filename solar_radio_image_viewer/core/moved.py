@@ -412,7 +412,7 @@ PRESETS, OVERLAYS = "Image > Display presets", "Inspector > Display > Overlays"
 IN_1_3 = tuple(Moved(key, name, place, {one.key: one.now for one in MOVED}[key]) for name, place, key in (
     ("Open file…", "Start page", "open-image"),
     ("Solar activity viewer", "Apps", "solar-activity"),
-    ("1°×1° Zoom", "Bar under the image", "zoom-1deg"),
+    ("1° × 1° Zoom", "Bar under the image", "zoom-1deg"),
     ("Interactive scroll zoom", "View", "scroll-zoom-switch"),
     ("Auto min/max", PRESETS, "range-auto"),
     ("Auto percentile (1%,99%)", PRESETS, "range-1-99"),
