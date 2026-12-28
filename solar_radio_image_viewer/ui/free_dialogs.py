@@ -14,6 +14,7 @@ freely, as the other windows of the application are. Short questions (message
 boxes, input prompts) and file pickers stay attached, as is usual for them.
 """
 
+import os
 from functools import lru_cache
 
 from PyQt5 import sip
@@ -35,6 +36,7 @@ from .styles import SPACE_S
 
 FILES_SIZE = QSize(800, 480)  # Qt's file dialog at least
 CELL_ROOM = SPACE_S + 3  # at each side of a cell's text
+DRAWN_AS = {".svsession": "app-window", ".crtf": "region", ".reg": "region"}  # by the end of a file's name
 _ROOT = "freesModalDialogs"  # (property of the windows registered)
 _ATTACHED = (QMessageBox, QInputDialog, QFileDialog)
 
@@ -88,7 +90,9 @@ class _FileIcons(QFileIconProvider):
             if file.absoluteFilePath() == QDir.homePath():
                 return "house"
             return "table" if name.lower().endswith(".ms") else "image" if named_as_casa_image(name) else "folder"
-        return "file" if not named_as_fits(name) else "spectrum" if named_as_spectrum(name) else "image"
+        if named_as_fits(name):
+            return "spectrum" if named_as_spectrum(name) else "image"
+        return DRAWN_AS.get(os.path.splitext(name)[1].lower(), "file")
 
 
 @lru_cache(maxsize=None)
