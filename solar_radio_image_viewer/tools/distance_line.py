@@ -3,7 +3,7 @@ The line a time-distance map is made along, on the image of a pane.
 
 It is drawn with the mouse, a click for each of its points or all of it in one
 drag, or is that of the Profile tool, and stays the pane's until there is
-another. It shows while the Time series window has the map of it
+another. It shows while the window Light curves has the map of it
 (``analysis/time_distance.py``): a layer over the canvas then draws it, with
 handles at its points to drag it by.
 """
@@ -35,7 +35,7 @@ class DistanceLine:
         self.width = width
         self.speeds = []  # of analysis/speeds.Speed
         self.away = None  # of an image that has no place for it: core/marks.py
-        self.drawn = None  # where the Time series window measures it, and ...
+        self.drawn = None  # where the window Light curves measures it, and ...
         self.seen = None  # ... what it had to go by (analysis/subject.py)
 
     @property

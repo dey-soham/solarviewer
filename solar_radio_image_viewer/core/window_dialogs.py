@@ -1,6 +1,6 @@
 """
 Opening the main window's tool windows: batch conversions, phase shift,
-Save video, the solar events viewer, image information and the log.
+Save video, Solar activity, image information and the log.
 """
 
 import logging
@@ -161,7 +161,7 @@ class WindowDialogsMixin:
             show_error(self, "Could not open Save video", OPEN_FAILED, traceback.format_exc())
 
     def show_noaa_events_viewer(self):
-        """Show the NOAA Solar Events Viewer."""
+        """Show the window Solar activity."""
         try:
             from ..noaa_events import show_noaa_events_viewer
 
