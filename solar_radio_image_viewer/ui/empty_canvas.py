@@ -24,6 +24,7 @@ from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidg
 from ..core.places import menu_path
 from ..processing.fits_io import SPECTRUM
 from .file_facts import MONTHS, day_text, facts_of, folder_text, joined
+from .focus_ring import keys_in_use
 from .icons import icon
 from .open_image import copied_paths
 from .previews import HEIGHT, WIDTH, make_preview, preview_of
@@ -77,6 +78,7 @@ class Small(NamedTuple):
     called: str = "Or an image that is open"  # what these are
     more: str = ""  # what can be said besides the line, where there is room
     links: tuple = ()  # (Start) the other ways, in words under the button
+    among_others: bool = False  # in a pane beside others: on the ground of a picture, as they are
 
 
 class LastSession(NamedTuple):
@@ -393,6 +395,7 @@ class EmptyCanvas(QWidget):
         self.all_button.setToolTip(f"The whole list, as in {menu_path('recent files')}")
         heading.addWidget(self.all_button)
         self._lately.layout().addLayout(heading)
+        self._lately.layout().addSpacing(SPACE_XS)  # (for the ring round a picture)
         self.recent = _Rows()
         self._lately.layout().addWidget(self.recent)
 
@@ -450,7 +453,7 @@ class EmptyCanvas(QWidget):
             QTimer.singleShot(0, self._take_keys)
 
     def _fill(self):
-        self._stale = False
+        self._stale, had_keys = False, self._has_keys()
         self._one = self._small()
         starts = self._starts()
         cards = {card.name.fullText(): card for card in self.start.rows}
@@ -472,6 +475,8 @@ class EmptyCanvas(QWidget):
                 way.removeEventFilter(self)  # (once each: some stay)
                 way.installEventFilter(self)
         self._fit()
+        if had_keys:
+            self._keep_keys()
 
     def _least(self, starts):
         """The one thing to do where there is no room for more."""
@@ -576,6 +581,17 @@ class EmptyCanvas(QWidget):
         """All that can be pressed now, as it is read."""
         return [way for way in (*self._page_ways(), *self._little.ways()) if way.isVisible()]
 
+    def _has_keys(self):
+        has = self.window().focusWidget()
+        return has is not None and self.isAncestorOf(has)
+
+    def _keep_keys(self):
+        """What had the keys is no longer in sight, and Qt gave them to whatever in the
+        window came next: the first thing on the page has them now."""
+        ways = self._ways()
+        if ways and not self._has_keys():
+            ways[0].setFocus(Qt.TabFocusReason if keys_in_use() else Qt.OtherFocusReason)
+
     def _take_keys(self):
         """The page has the keys if nothing else in sight has them: the arrows go
         through it. (No ring yet: nobody has used a key. Behind another window,
@@ -630,13 +646,15 @@ class EmptyCanvas(QWidget):
         what else there is without them, or one thing to do."""
         if self._stale:
             return  # (it is not in sight)
-        margin = SPACE_S
+        margin, had_keys = SPACE_S, self._has_keys()
         width = min(COLUMN, self.width() - 2 * (SPACE_L + margin))
         whole = not self._one and width >= CARD_LEAST and self._fit_page(width, self.height() - 2 * margin)
         self._page.setVisible(whole)
         self._little.setVisible(not whole)
         if not whole:
             self._little.fit(self.size())
+        if had_keys:
+            self._keep_keys()
 
     def _fit_page(self, width, height):
         """Lay the page out ``width`` pixels wide. Returns whether that is no higher
@@ -671,7 +689,8 @@ class EmptyCanvas(QWidget):
         return True
 
     def paintEvent(self, event):
-        QPainter(self).fillRect(self.rect(), QColor(theme_manager.palette["window"]))
+        ground = "canvas" if self._one and self._one.among_others else "window"
+        QPainter(self).fillRect(self.rect(), QColor(theme_manager.palette[ground]))
 
     def sizeHint(self):
         return QSize(860, 480)
@@ -789,7 +808,8 @@ class SmallForm(QWidget):
         lines.setSpacing(0)
         word = QLabel(small.called)
         word.setObjectName("Caption")
-        word.setContentsMargins(SPACE_S, 0, 0, SPACE_XS)
+        word.setAlignment(Qt.AlignHCenter)
+        word.setContentsMargins(0, 0, 0, SPACE_XS)
         lines.addWidget(word)
         self.others, self._called = [], [tab for _path, tab in small.others[:OTHERS_SHOWN]]
         for path, tab in small.others[:OTHERS_SHOWN]:
@@ -817,8 +837,9 @@ class SmallForm(QWidget):
     def ways(self):
         return [way for way in (self.button, *self.links, *self.others) if way is not None]
 
-    def fit(self, size):
-        """Show what there is room for in ``size``: the button, whatever that is."""
+    def fit(self, size, above=0):
+        """Show what there is room for in ``size``, but for ``above`` pixels at the top:
+        the button, whatever that is."""
         width = max(1, min(SMALL_WIDTH, size.width() - 2 * SPACE_L))
         self.setFixedWidth(width)
         for row, name in zip(self.others, self._called):
@@ -834,6 +855,7 @@ class SmallForm(QWidget):
                 layout.invalidate()
                 layout.activate()
             height = self._layout.heightForWidth(width) if self._layout.hasHeightForWidth() else self.sizeHint().height()
-            if height <= size.height() - 2 * SPACE_S:
+            if height <= size.height() - above - 2 * SPACE_S:
                 break
-        self.setGeometry((size.width() - width) // 2, max(0, (size.height() - height) * 9 // 20), width, height)
+        down = above + max(0, (size.height() - above - height) * 9 // 20)
+        self.setGeometry((size.width() - width) // 2, down, width, height)

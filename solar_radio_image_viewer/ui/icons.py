@@ -71,6 +71,7 @@ DRAWINGS = {
     # where to
     "chevron-left": "one back: images, days, pages",
     "chevron-right": "one on: images, days, pages; closed, a click opens it",
+    "chevron-left-right": "one back and one on go through these: the images of a composite",
     "chevron-up": "one up: numbers, frequencies; sorted upwards",
     "chevron-down": "one down: numbers, frequencies; sorted downwards; opens a list; open",
     "chevron-first": "the first: images, pages",
@@ -313,6 +314,7 @@ def add_clear_button(field):
     cross = field.findChild(QAction, "_q_qlineeditclearaction")
     button = next(widget for widget in cross.associatedWidgets() if widget is not field)
     seen = button.isVisibleTo(field)
+    cross.setText("Clear")
     set_icon(cross, "x")  # (Qt's own is of one grey in both themes)
     button.setVisible(seen)  # (a change of its action shows it)
 

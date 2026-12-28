@@ -31,7 +31,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .icons import icon_pixmap, set_icon
+from .icons import draw_icon, set_icon
 from .styles import (
     CONTROL_HEIGHT,
     FONT_BODY,
@@ -73,7 +73,7 @@ LONG, SHORT = 480, 300
 FEW = 5  # of the files that are left out, so many are named
 # The curve's name: px from the strip's upper edge to its base line and its lower
 # edge, left and right of its words, and of its arrow
-NAME_AT, NAME_HEIGHT, NAME_PAD, CHEVRON = 12.5, 17, 6, 12
+NAME_AT, NAME_HEIGHT, NAME_PAD, CHEVRON = 12.5, 17, 6, 14
 FIND_TIP = "Find an image… (Ctrl+F): by its time, its number, its frequency or a part of its name"
 
 
@@ -769,9 +769,7 @@ class CurveName(QPushButton):
         painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QPointF(end, NAME_AT), more)
         end += metrics.horizontalAdvance(more) + 2
-        arrow = icon_pixmap("chevron-down", CHEVRON, palette["text_3"], ratio=3)
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
-        painter.drawPixmap(QRectF(end, (NAME_HEIGHT - CHEVRON) / 2 + 0.5, CHEVRON, CHEVRON), arrow, QRectF(arrow.rect()))
+        draw_icon(painter, "chevron-down", QRectF(end, 0.5, CHEVRON, NAME_HEIGHT), palette["text_3"])
         painter.end()
 
 
@@ -876,12 +874,13 @@ class Words(QPushButton):
         self.second.setText(second)
         self.second.setVisible(bool(second))
 
-    def keep_room(self, first, second=""):
-        """As wide as these words need from now on: nothing moves as others of
-        that length come and go."""
-        for label, text in ((self.first, first), (self.second, second)):
+    def keep_room(self, first, second):
+        """As wide as any of the words, two lists, need in the ``first`` line and in the
+        ``second`` from now on: nothing moves as others as long come and go."""
+        for label, texts in ((self.first, first), (self.second, second)):
             metrics = QFontMetricsF(label.font())
-            label.setMinimumWidth(math.ceil(metrics.horizontalAdvance(with_widest_digits(metrics, text))) if text else 0)
+            widths = (metrics.horizontalAdvance(with_widest_digits(metrics, text)) for text in texts)
+            label.setMinimumWidth(math.ceil(max(widths, default=0)))
         self.updateGeometry()
 
     def sizeHint(self):
@@ -1157,7 +1156,7 @@ class TimelineStrip(QFrame):
         button.setVisible(arrows.wanted)
         if names != self._frequencies:
             self._frequencies = names
-            button.keep_room(max(names, key=len, default=""), f"{len(names):,} of {len(names):,}")
+            button.keep_room(names, [f"{len(names):,} of {len(names):,}"])
         button.set_words(names[current] if there else "Frequency", f"{current + 1:,} of {len(names):,}" if there else "")
         arrows.tell(current if there else -1, len(names), *FREQUENCY_STEPS)
         self.give_way()
@@ -1197,7 +1196,9 @@ class TimelineStrip(QFrame):
         last = self.track.count - 1
         if last >= 0:
             some = range(last + 1)[:: max(1, last)] if self._name is not None and not self.timed else [last]
-            self.place_button.keep_room(max(map(self._time_of, some), key=len), self._place_text(last))
+            # (the times of some are only just being read, and would take room from the track then)
+            later = ["00:00:00"] if self._name is None and not self.timed else []
+            self.place_button.keep_room([*map(self._time_of, some), *later], [self._place_text(last)])
         self._say_place()
         self.give_way()
 

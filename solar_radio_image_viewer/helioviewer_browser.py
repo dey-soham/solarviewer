@@ -69,7 +69,7 @@ from .helioviewer_column import (
     PictureColumn,
 )
 from .helioviewer_data import FAILED, LOADING, MOST_WIDTH, PLANNED, READY, Frame, Plan, View, frame_before, plan_frames
-from .helioviewer_export import HelioviewerExportMixin, difference_image
+from .helioviewer_export import ON_ITS_WAY, HelioviewerExportMixin, difference_image
 from .helioviewer_list import FOOT, InstrumentList, cadence_text
 from .helioviewer_loader import FrameLoader, memory_note
 from .helioviewer_start import StartPage
@@ -78,6 +78,7 @@ from .helioviewer_timeline import EventsFetch, HelioAxis, offset_text
 from .noaa_events import cache as noaa_cache
 from .ui.activity import begin_activity
 from .ui.app import SETTINGS
+from .ui.busy import is_busy
 from .ui.controls import SplitButton
 from .ui.date_picker import attach_date_picker
 from .ui.icons import set_icon
@@ -97,6 +98,7 @@ ONE_SPAN = timedelta(hours=1)  # each side of the time: how far around it one im
 
 DIFF_MODES = tuple(mode for mode, _name, _said in DIFFERENCES)
 SOON_MS = 200  # an instrument passed on the way to another is not asked for
+LOOK_MS = 100  # from a change in the main window to looking at its image: several often come at once
 DIFF_CACHE = 48  # difference pixmaps kept, by (frame, mode, base)
 PNG_BYTES_PER_PIXEL = 1.2  # about what a screenshot takes on the wire
 WIDTH_STEP = 100  # px between the widths frames are asked at
@@ -320,6 +322,8 @@ class Request:
     overlay: Optional[Tuple[catalog.Source, int]] = None
     region: Optional[hvw.Region] = None  # the reframed field, None for a preset's
     at: Optional[datetime] = None  # the time of interest in the range
+    field_key: object = 0  # the entry of the list of fields that it is
+    movie: bool = False  # all the images of the range, or the one nearest to ``at``
 
 
 class PlanThread(QThread):
@@ -468,6 +472,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self._hopped = False  # the range had no image: the one nearest to it was gone to
         self._asked: Optional[datetime] = None  # the time that was asked for, if one was
         self._play_soon = False  # the movie that is being fetched is to be played
+        self._before = None  # the one image that is shown until a movie of it is there: (its Request, Plan, events)
+        self._unreached = False  # that Helioviewer could not be reached is said already
         # What is in the picture
         self.region: Optional[hvw.Region] = None  # a box that was drawn, or the open image's region
         self.field_key = 0  # a preset's number, AS_IMAGE, ROUND_REGION or DRAWN
@@ -475,7 +481,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.events_rows = None
         self.diff_mode_name = "None"
         self.diff_base_index = 0
-        self._base_time: Optional[datetime] = None  # what "Subtract the image shown" chose, for the loads to come too
+        self._base_time: Optional[datetime] = None  # what "The image shown now" chose, for the loads to come too
         self._diff_cache: "OrderedDict[tuple, QPixmap]" = OrderedDict()
         self._jobs = OrderedDict()
         self._pill = None
@@ -499,6 +505,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.events_thread: Optional[EventsFetch] = None
         self.lwa_loader: Optional[lwa.LwaMovieLoader] = None
         self._soon = QTimer(self, singleShot=True, interval=SOON_MS, timeout=self.load)
+        self._look_soon = QTimer(self, singleShot=True, interval=LOOK_MS, timeout=self._look_once_it_rests)
 
         self._build_ui()
         self._setup_shortcuts()
@@ -506,6 +513,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self._restore_settings()
         self._take_sources(catalog.fallback_catalogue())
         self._look_at_image()
+        viewer_changes = getattr(self.parent(), "pane_changed", None)
+        if viewer_changes is not None:
+            viewer_changes.connect(self._look_soon.start)
         self._apply_target()
         self.load_instruments()
 
@@ -526,6 +536,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     # ------------------------------------------------------------ building
 
     def _build_ui(self):
+        self.banner.setProperty("over", "edges")
         self._build_head()
         self.list = InstrumentList()
         self.tree, self.filter_edit, self.filter_note = self.list.tree, self.list.filter_edit, self.list.filter_note
@@ -637,15 +648,22 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         set_icon(self.movie_btn, "film")
         self.movie_btn.clicked.connect(lambda: self.make_movie())
         self.readout = hvw.Readout(view)
+        policy = self.readout.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)  # (what is beside it stays at its side)
+        self.readout.setSizePolicy(policy)
         self.zoom_row = QWidget()
         zoom = QHBoxLayout(self.zoom_row)
         zoom.setContentsMargins(0, 0, 0, 0)
         zoom.setSpacing(0)
-        self.zoom_label = QLabel("100%")
-        self.zoom_label.setObjectName("Label")
-        self.zoom_label.setAlignment(Qt.AlignCenter)
+        self.zoom_label = QPushButton()
+        self.zoom_label.setObjectName("GhostButton")
+        self.zoom_label.setAccessibleName("100%")
+        self.zoom_label.setToolTip("One pixel of the picture to one of the screen (1)")
+        self.zoom_label.setAutoDefault(False)
+        self.zoom_label.clicked.connect(lambda: self.actual_size())
         self.zoom_label.ensurePolished()
-        self.zoom_label.setMinimumWidth(self.zoom_label.fontMetrics().horizontalAdvance("1600%") + SPACE_XS)
+        self.zoom_label.setText(with_widest_digits(self.zoom_label.fontMetrics(), "0000%"))
+        self.zoom_label.setFixedWidth(self.zoom_label.sizeHint().width())  # (what is beside it stays)
         self.zoom_buttons = [
             self._icon_button("minus", "Zoom out (-)", self.zoom_out),
             self._icon_button("plus", "Zoom in (+)", self.zoom_in),
@@ -674,31 +692,40 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def _build_message(self):
         """What stands in the picture's place when there is none."""
-        page = QFrame()
+        page, words = QFrame(), QWidget()
         page.setObjectName("ImageWell")
         page.setProperty("flat", "true")
-        column = QVBoxLayout(page)
-        column.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
-        column.setSpacing(SPACE_M)
-        column.addStretch()
-        self.message_label = QLabel()
-        self.message_label.setWordWrap(True)
-        self.message_label.setAlignment(Qt.AlignCenter)
-        self.message_label.setTextFormat(Qt.PlainText)
-        self.message_label.setMaximumWidth(MESSAGE_WIDTH)
-        self.message_label.setMinimumWidth(min(MESSAGE_WIDTH, 260))
-        column.addWidget(self.message_label, 0, Qt.AlignHCenter)
+        words.setMaximumWidth(MESSAGE_WIDTH)
+        across = QHBoxLayout(page)
+        across.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
+        across.addStretch(1)
+        across.addWidget(words, 1000)
+        across.addStretch(1)
+        column = QVBoxLayout(words)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addStretch(9)
+        self.message_label, self.advice_label = QLabel(), QLabel()
+        self.message_label.setObjectName("Heading")
+        for label in (self.message_label, self.advice_label):
+            label.setWordWrap(True)
+            label.setAlignment(Qt.AlignCenter)
+            label.setTextFormat(Qt.PlainText)
+            column.addWidget(label)
+            column.addSpacing(SPACE_XS)
+        column.addSpacing(SPACE_M)
         self.frame_retry_link = QPushButton()
         self._retry = None
         self.frame_retry_link.clicked.connect(lambda: self._retry())
         column.addWidget(self.frame_retry_link, 0, Qt.AlignHCenter)
+        column.addSpacing(SPACE_S)
         self.details_link = link_button("Show details", self._toggle_details)
         column.addWidget(self.details_link, 0, Qt.AlignHCenter)
         self.details_text = QPlainTextEdit()
         self.details_text.setReadOnly(True)
-        self.details_text.setMaximumSize(MESSAGE_WIDTH, 120)
-        column.addWidget(self.details_text, 0, Qt.AlignHCenter)
-        column.addStretch()
+        self.details_text.setMaximumHeight(120)
+        column.addWidget(self.details_text)
+        column.addStretch(11)
         return page
 
     def _build_column(self, view):
@@ -729,32 +756,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         movie.go.connect(lambda: self.make_movie())
         self._strength = QTimer(self, singleShot=True, interval=400, timeout=self._show_look)  # (a slider passes many values)
 
-    KEYS = (
-        ("The picture", (
-            ("[  or  ]", "The image before, the next one", "step"),
-            ("Shift+[  or  Shift+]", "The first, the last one of a movie", "Home End"),
-            ("Alt+Left  or  Alt+Right", "Earlier, later by the whole span", ""),
-            ("+  or  -", "Zoom in and out", "="),
-            ("R", "The whole picture", "fit"),
-            ("G", "Draw a box round the part to show", "region reframe"),
-            ("D", "What is subtracted: the next in the list", "difference running base"),
-            ("Ctrl+L", "Look again, for newer images too", "load"),
-        )),
-        ("A movie", (
-            ("Space  or  P", "Make one, play and pause it", ""),
-            (">  or  <", "Faster, slower", ". ,"),
-            ("Alt+[  or  Alt+]", "The flare before, the next one", ""),
-        )),
-        ("This window", (
-            ("Ctrl+F", "Find an instrument", "filter"),
-            ("Ctrl+S", "Save the picture", ""),
-            ("Ctrl+E", "Save a movie", "export animation"),
-            ("Esc", "Leave the box, the words to find, the zoom of the times", ""),
-            ("Ctrl+W", "Close it", "Ctrl+Q"),
-            ("F1", "These keys", "help"),
-        )),
-    )
-
     def _setup_shortcuts(self):
         """The keys; a field typed into keeps those that are text to it (Qt
         gives it the key press before a shortcut)."""
@@ -764,7 +765,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             ("Shift+[", self.first_frame), ("{", self.first_frame), ("Home", self.first_frame),
             ("Alt+]", lambda: self.step_flare(1)), ("Alt+[", lambda: self.step_flare(-1)),
             ("P", self.toggle_play),
-            ("+", self.zoom_in), ("=", self.zoom_in), ("-", self.zoom_out), ("R", self.fit),
+            ("+", self.zoom_in), ("=", self.zoom_in), ("-", self.zoom_out), ("R", self.fit), ("1", self.actual_size),
             (">", lambda: self.playback.step_fps(1)), (".", lambda: self.playback.step_fps(1)),
             ("<", lambda: self.playback.step_fps(-1)), (",", lambda: self.playback.step_fps(-1)),
             ("D", self.cycle_diff_mode),
@@ -775,16 +776,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             ("Alt+Left", lambda: self.step_range(-1)), ("Alt+Right", lambda: self.step_range(1)),
             ("Esc", self._escape),
             ("Ctrl+Q", self.close),
-            ("F1", self.show_keys),
         ):
             QShortcut(QKeySequence(keys), self).activated.connect(slot)
-
-    def show_keys(self):
-        """The shortcuts window on this window's own keys."""
-        from .dialogs.shortcuts import ShortcutsDialog
-
-        picture, movie, window = self.KEYS
-        ShortcutsDialog([[picture], [movie, window]], self).exec_()
 
     def keyPressEvent(self, event):
         """Space plays and Return looks again when no control took the key (a
@@ -930,6 +923,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     # ------------------------------------------------------------ the image open in the viewer
 
+    def _look_once_it_rests(self):
+        """Another image may be open in the viewer. While that is being read or
+        turned, half of it is there: this waits for the rest."""
+        if self._gone():
+            return
+        pane = use.pane_of(self.opener()) if self.opener() is not None else None
+        if is_busy() or getattr(pane, "passing", None) is not None or getattr(pane, "_converting", None) is not None:
+            self._look_soon.start()
+        elif self.isVisible():
+            self._look_at_image()
+
     def _look_at_image(self):
         """Read the open image's time, field, region and contours, if it is
         another one than before, or shown otherwise."""
@@ -997,7 +1001,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         """Coming back to the window: the image in the viewer may be another one."""
         super().changeEvent(event)
         if event.type() == QEvent.ActivationChange and self.isActiveWindow() and not self._closing and hasattr(self, "column"):
-            QTimer.singleShot(0, lambda: None if self._gone() else self._look_at_image())
+            self._look_soon.start()
 
     # ------------------------------------------------------------ what goes on, and what is said
 
@@ -1361,9 +1365,15 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             self.instruments_problem = problem
         else:
             self._take_sources(sources)
-        self.list.say("Helioviewer's own list did not come: these are the usual instruments" if problem else "")
+        self._say_which_list()
         if waited and not self._at_start() and not self.frames and not self._jobs:
             self.load()  # (it waited for its instrument to be known)
+
+    def _say_which_list(self):
+        """Under the list that it is not Helioviewer's own, unless it is said
+        already that this could not be reached."""
+        usual = self.instruments_problem and not self._unreached
+        self.list.say("Helioviewer's own list did not come: these are the usual instruments" if usual else "")
 
     def _wanted_instrument(self) -> str:
         return self._instrument or str(self.settings.value(KEY.format("instrument"), DEFAULT_INSTRUMENT) or DEFAULT_INSTRUMENT)
@@ -1553,7 +1563,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.banner.hide()
         if not isinstance(source, catalog.Source):
             movie_day, self.target.movie_day = self.target.movie_day, None
-            self._enter_movie()
+            self._begin_movie()
             self._load_lwa(source, at, start, end, self.step_seconds(), movie_day)
         elif self.movie:
             self._load_helioviewer(source, at, start, end)
@@ -1597,7 +1607,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _request(self, source, start, end, at) -> Request:
         return Request(
             source, start, end, self.step_seconds() if self.movie else None, self.request_view(), self.layers(source),
-            self.request_field(), overlay=self.overlay, region=self.region, at=at,
+            self.request_field(), overlay=self.overlay, region=self.region, at=at, field_key=self.field_key, movie=self.movie,
         )
 
     def _load_helioviewer(self, source, at, start, end):
@@ -1618,7 +1628,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         source = self.selected_source()
         if not isinstance(source, catalog.Source):
             return
-        if self.plan is None or not self.plan.frames or self.loaded.source.source_id != source.source_id or self.planner is not None:
+        if self.plan is None or not self.plan.frames or self.loaded.source.source_id != source.source_id or self.planner is not None or self._unreached:
             if self.plan is not None or self.planner is not None or self.lwa_mode:
                 self.load()
             return
@@ -1642,14 +1652,18 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         """A load that brought no list of images, or was stopped before: back
         to what is shown."""
         self._beyond = None
-        if self.loaded is not None:
+        if self._before is not None:
+            self.one_image()
+        if self.lwa_mode:
+            self.select_named(self.lwa_entry[0])
+        elif self.loaded is not None:
             self._back_to(self.loaded)
         if self.frames and self._flares_missing():
             self._fetch_events(self.plan.start, self.plan.end)
 
     def _back_to(self, request):
         """The controls say again what is shown."""
-        self.overlay, self.region = request.overlay, request.region
+        self.overlay, self.region, self.field_key = request.overlay, request.region, request.field_key
         self.select_named(request.source.name)
         self._fill_second()
         self._offer_fields()
@@ -1671,23 +1685,48 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         plain, advice, raw = hv.plain_error(error), hv.advice(error), str(error)
         more = raw if raw != plain else None  # (some errors are said in full already)
         self._beyond = None
-        name = request.source.name
-        kept = self._kept_plan(request) if not self._shows(request) else None
+        name, begins = request.source.name, self._before is not None
+        kept = self._kept_plan(request) if begins or not self._shows(request) else None
+        if kept is not None and begins:  # (a movie of a few of its images is none)
+            whole = (request.end - request.start).total_seconds() / max(request.step_s or 0, request.source.cadence)
+            kept = kept if len(kept.frames) > whole / 2 else None
         if kept is not None:
             self._take_plan(request, kept, ask=False)
             wanted = request.at or middle(request.start, request.end)
             retry = self.load if self.movie else lambda: self.look_for(wanted)  # (not about the image kept)
-            self._warn(f"{plain}: this is the nearest {name} image kept on this computer", advice, more, retry)
+            count = len(kept.frames)
+            what = f"these are the {count:,} {name} images" if self.movie and count > 1 else f"this is the nearest {name} image"
+            self._warn(f"{plain}: {what} kept on this computer", advice, more, retry)
         elif self.frames:
             self._load_given_up()
-            self._warn(f"{plain}: the {name} images were not found, this is the last one", advice, more)
+            what = "the movie cannot be made now" if begins else self._still()
+            self._warn(f"{plain}: {what}", advice, more, self.make_movie if begins else lambda: self._ask_again(request))
         else:
-            self._show_message(f"{plain}.\n{advice}", "Try again", self.load, details=more)
+            self._show_message(f"{plain}\n{advice}", "Try again", self.load, details=more)
+        self._unreached = True
+        self._say_which_list()
+
+    def _still(self) -> str:
+        """What is shown, said to who asked for something else."""
+        if self.movie or self.current is None:
+            return f"this is still {self.source_name()}, {span_text(self.frames[0].observed, self.frames[-1].observed)}"
+        return f"this is still {self.source_name()} of {self._time_shown():%H:%M:%S}"
+
+    def _ask_again(self, request):
+        """``request`` once more: the controls went back to what is shown."""
+        self._back_to(request)
+        if self.movie:
+            self.set_range(request.start, request.end, request.at)
+        elif request.at is not None:
+            self.set_time(request.at)
+        self.load()
 
     def _shows(self, request) -> bool:
         """Whether the picture is of what ``request`` asks for already."""
-        loaded = self.loaded
-        return loaded is not None and bool(self.frames) and (loaded.source.source_id, loaded.layers) == (request.source.source_id, request.layers)
+        def look(of):
+            return of.source.source_id, of.layers, of.field
+
+        return self.loaded is not None and bool(self.frames) and look(self.loaded) == look(request)
 
     def _warn(self, text, advice="", details=None, retry=None, one=False):
         """What went wrong, over a picture that is still there; ``one`` when it
@@ -1725,6 +1764,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         are those that were shown, in another look; with ``ask`` off nobody is
         asked for events."""
         source = request.source
+        if self._unreached:
+            self._unreached = False
+            self._say_which_list()
         for frame in plan.frames:
             frame.layers = request.layers
         if not plan.frames:
@@ -1791,7 +1833,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             self.set_time(nearest)
             self.load()
             return
-        self._hopped = False
+        self._hopped, self._before = False, None
         where = outside_note(plan.start, plan.end, nearest)
         self._leave_lwa()
         self.loader.release()
@@ -1799,7 +1841,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self._take_frames([])
         self.view.set_frame(None)
         self.band.set_plan(plan)
-        text = f"Helioviewer has no {source.name} images {'in this range' if self.movie else 'of this time'}." + (f"\n{where}." if where else "")
+        text = f"Helioviewer has no {source.name} images {'in this range' if self.movie else 'of this time'}" + (f"\n{where}." if where else "")
         if where:
             self._show_message(text, "Go to it", lambda: self.look_for(nearest))
         else:
@@ -1866,6 +1908,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     # ------------------------------------------------------------ a movie
 
+    def _begin_movie(self):
+        """The movie's strip comes; what is shown stays until its images do."""
+        if self.frames and not self.movie:
+            self._before = dataclasses.replace(self.loaded, at=self._time_shown()), self.plan, self.events_rows
+        self._enter_movie()
+
     def _enter_movie(self):
         self.movie = True
         self.strip.show()
@@ -1879,12 +1927,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         they are fetched, those nearest to the one shown first."""
         if self._at_start() or self.movie or self.current is None and not self.frames and self.plan is None:
             return
-        self._enter_movie()
+        self._begin_movie()
         self._play_soon = play
         if self.selected_source() is None or not isinstance(self.selected_source(), catalog.Source):
             return
         start, end = self._fields()
-        if self._matches(start, end):
+        if self._matches(start, end) and not self._unreached:
             self._show_look()
             if self.planner is None and not self.loader.busy:  # (they are in the look that a movie has already)
                 self._download(self.plan, self.current)
@@ -1906,33 +1954,40 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _matches(self, start, end) -> bool:
         """Whether the list of times known is that of the movie."""
         plan = self.plan
-        return bool(plan is not None and plan.frames and (plan.start, plan.end, plan.step_s) == (start, end, self.step_seconds()))
+        return bool(
+            plan is not None and plan.frames and self.loaded.movie
+            and (plan.start, plan.end, plan.step_s) == (start, end, self.step_seconds())
+        )
 
     def one_image(self):
         """Back to the one image; those that have come are kept for as long as
         one steps among them."""
         if not self.movie:
             return
-        self.playback.pause()
         was_lwa = self.lwa_mode
         if self.lwa_loader is not None or was_lwa:
             self._stop_everything()
         elif self.loader.busy:
             self.loader.cancel()
-        self.movie = False
-        self._show_jobs()
-        self.strip.hide()
-        self.movie_btn.show()
-        self._bar_rule.show()
-        self.column.movie.set_open(False)
-        self._say_movie()
-        self._refresh_controls()
-        self.view.setFocus()
+        self._leave_movie()
         if was_lwa:  # (that is a movie by nature: to the instrument used before)
             self.select_named(self._last_instrument())
             self.load()
         elif self.current is not None:
             self.show_frame(self.current)
+
+    def _leave_movie(self):
+        """Its strip goes."""
+        self.playback.pause()
+        self.movie, self._before = False, None
+        self._show_jobs()
+        self.strip.hide()
+        self.movie_btn.show()
+        self._show_tools()
+        self.column.movie.set_open(False)
+        self._say_movie()
+        self._refresh_controls()
+        self.view.setFocus()
 
     def _last_instrument(self) -> str:
         return self.loaded.source.name if self.loaded is not None else DEFAULT_INSTRUMENT
@@ -2102,6 +2157,15 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         if not self.movie:
             self._one_came(cancelled)
             return
+        before, self._before = self._before, None
+        failed = [frame.error for frame in self.frames if frame.state == FAILED]
+        if before is not None and not cancelled and len(failed) > 0.9 * len(self.frames):
+            # Nothing to speak of came: the one image again
+            request, plan, events = before
+            self._leave_movie()
+            self._take_plan(request, same_times(plan, plan.view, request.layers), events=events, known=True)
+            self._warn(f"{max(set(failed), key=failed.count)}: the movie cannot be made now", retry=self.make_movie)
+            return
         self._find_base()  # (the base may be among those that did not come)
         self._say_strip()
         if self.current is not None:
@@ -2120,13 +2184,14 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             return
         shown = self._shown[1] if self._shown is not None else None
         back = shown is not None and any(frame is shown for frame in self.frames)
-        why = "" if stopped else f"The image of {missing.observed:%H:%M:%S} could not be fetched: {missing.error}"
+        what = f"The image of {missing.observed:%H:%M:%S} could not be fetched"
         if back and missing.index != shown.index:
             self.band.set_current(shown.index)
-        if why and self.view.frame is not None:
-            self._warn(why, retry=lambda: self.go_to(missing.observed), one=True)
-        elif self.view.frame is None:
-            self._show_message(f"{why}." if why else "Stopped", "Try again" if why else "Look again", self.retry_failed)
+        if not back:  # (the one in view, if any, is of another instrument or field)
+            text, verb = ("Stopped", "Look again") if stopped else (f"{what}\n{missing.error}.", "Try again")
+            self._show_message(text, verb, self.retry_failed)
+        elif not stopped:
+            self._warn(f"{what}: {missing.error}", retry=lambda: self.go_to(missing.observed), one=True)
 
     def _ready(self, index) -> bool:
         if index is None or not 0 <= index < len(self.frames):
@@ -2201,7 +2266,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         loader.planned.connect(lambda plan, l=loader: self._on_lwa_planned(l, request, plan))
         loader.range_found.connect(lambda first, last, l=loader: self._on_lwa_range(l, first, last))
         loader.frame_ready.connect(lambda idx, image, l=loader: self._on_lwa_frame(l, idx, image))
-        loader.failed.connect(lambda text, l=loader: self._on_lwa_failed(l, text))
+        loader.failed.connect(lambda text, l=loader: self._on_lwa_failed(l, text, request))
         loader.done.connect(lambda l=loader: self._on_lwa_done(l))
         loader.start()
 
@@ -2225,7 +2290,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         if not self._current_lwa(loader):
             return
         entry, at = request[:2]
-        self._lwa_known, self._lwa_request = True, request
+        self._lwa_known, self._lwa_request, self._before = True, request, None
         self.loader.release()  # Helioviewer's frames go: the movie has a budget of its own
         self.plan = None
         self.lwa_mode, self.lwa_entry = True, entry
@@ -2271,7 +2336,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         elif index == self.current:
             self.show_frame(index)
 
-    def _on_lwa_failed(self, loader, text):
+    def _on_lwa_failed(self, loader, text, request):
         if not self._current_lwa(loader):
             return
         self.lwa_loader = None
@@ -2281,11 +2346,19 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             return
         self.loading = False
         self.end_job("frames")
+        what, _, advice = text.rstrip(".").partition(". ")  # (what happened, then what to do)
         if self.frames:
             self._load_given_up()
-            self._warn(f"{text} The images shown are the last ones.")
+            self._warn(f"{what}: {self._still()}", advice, retry=lambda: self._ask_lwa_again(request))
         else:
-            self._show_message(text.replace(". ", ".\n"), "Try again", self.load)  # (what happened, then what to do)
+            self._show_message(f"{what}\n{advice}." if advice else what, "Try again", lambda: self._ask_lwa_again(request))
+
+    def _ask_lwa_again(self, request):
+        """``request`` once more: the controls went back to what is shown."""
+        entry, at, start, end, _step, self.target.movie_day = request
+        self.select_named(entry[0])
+        self.set_range(start, end, at)
+        self.load()
 
     def _on_lwa_done(self, loader):
         if not self._current_lwa(loader):
@@ -2390,7 +2463,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         """Why frame ``frame`` has no picture, in its place."""
         if state == FAILED:
             error = self.band.original(frame.index).error
-            self._show_message(f"This image could not be fetched: {error}.", "" if self.loading else "Try again", self.retry_failed)
+            self._show_message(f"This image could not be fetched\n{error}.", "" if self.loading else "Try again", self.retry_failed)
         elif state == LOADING:
             self._show_message("Reading this frame…" if self.lwa_mode else "This image is on its way…")
         elif state == READY and not self.lwa_mode and self.loader.rereading(frame):
@@ -2398,13 +2471,15 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
                 self._show_message("Reading this image…")
             # (else the frame before stays for the moment this one takes from disk)
         else:
-            self._show_message("This image was not fetched.", "" if self.loading else "Load the rest", self.retry_failed)
+            self._show_message("This image was not fetched", "" if self.loading else "Load the rest", self.retry_failed)
 
     def _show_message(self, text, verb="", retry=None, details=None):
-        """``text`` in the picture's place, with a button ``verb`` that does
-        ``retry``, and at request the ``details`` of an error."""
-        self.message_label.setText(text)
-        self.message_label.setVisible(bool(text))
+        """In the picture's place what is the matter, the first line of ``text``,
+        and what more there is to say, the second; with a button ``verb`` that
+        does ``retry``, and at request the ``details`` of an error."""
+        for label, line in zip((self.message_label, self.advice_label), text.partition("\n")[::2]):
+            label.setText(line)
+            label.setVisible(bool(line))
         self._retry = retry
         self.frame_retry_link.setText(verb)
         self.frame_retry_link.setToolTip(LINK_TIPS.get(verb, ""))
@@ -2483,8 +2558,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def _find_base(self):
         """The base among the frames that have an image or are to get one:
-        the one nearest the radio image's time, or the time last set by
-        "Subtract the image shown" when the range holds it, else the first."""
+        the one nearest the radio image's time, or the time last set by "The
+        image shown now" when the range holds it, else the first."""
         when = self._base_time
         if self.diff_mode_name == "Base = radio time" and self.mark is not None:
             when = self.mark[1]
@@ -2512,7 +2587,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
                     note = f"The image of {self.frames[subtracted].observed:%H:%M:%S} is subtracted: what is lighter than grey was brighter then"
             elif mode == "Base":
                 note = "This is the image that is subtracted from the others"
-        block.show_mode(self.diff_mode_name, note, another=self.current is not None and (mode != "Base" or self._reference_of(self.current) is not None))
+        first = next((frame.index for frame in self.frames if self._to_be_had(frame)), 0)
+        chosen = self.diff_mode_name == "Base" and self.diff_base_index != first
+        block.show_mode(self.diff_mode_name, note, f"{self.frames[self.diff_base_index].observed:%H:%M:%S}" if chosen else "")
 
     def diff_mode(self) -> str:
         """(For the exports.) "None", "Running" or "Base"."""
@@ -2529,7 +2606,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             return pixmap, ""
         ref_index = self._reference_of(index)
         if ref_index is None:
-            return None, "This is the image that is subtracted from the others: go to another one." if mode == "Base" else "There is no earlier image to subtract."
+            return None, "This is the image that is subtracted from the others\nGo to another one to see what changed." if mode == "Base" else "There is no earlier image to subtract"
         key = (self.band.original(index).index, mode, ref_index)
         held = self._diff_cache.get(key)
         if held is not None:
@@ -2540,7 +2617,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         if reference is None:
             if self.band.original(ref_index).state == READY:
                 return None, ""
-            return None, f"The image of {subtracted.observed:%H:%M:%S} UTC, to subtract from this one, has not come yet."
+            return None, f"The image of {subtracted.observed:%H:%M:%S} UTC, to subtract from this one, has not come yet"
         image = difference_image(pixmap.toImage(), reference.toImage())
         if image is None:
             return pixmap, ""
@@ -2595,6 +2672,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def fit(self):
         self.view.fit()
 
+    def actual_size(self):
+        self.view.actual_size()
+
     def _zoom_changed(self, view):
         self.zoom_label.setText(view.zoom_text())
 
@@ -2604,6 +2684,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         shown = self.view.frame is not None
         for widget in (self.zoom_row, self.readout):
             widget.setVisible(shown)
+        self._bar_rule.setVisible(shown and not self.movie)
         self.zoom_row.setEnabled(self._in_view())
         self.readout.set_image_shown(self._in_view())
 
@@ -2650,7 +2731,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             "beside": ("Open beside my image", "columns-2", "The two images in one tab, side by side"),
             "tab": ("Open in SolarViewer", "image", "The archive's image of this time, with its coordinates, in a tab of its own"),
         }[way]
-        nothing = "OVRO-LWA's pictures have no coordinates to place them by" if self.lwa_mode else "" if self._in_view() else NO_PICTURE
+        nothing = (
+            "OVRO-LWA's pictures have no coordinates to place them by" if self.lwa_mode
+            else NO_PICTURE if not self._in_view() else ON_ITS_WAY if self.fetching_fits else ""
+        )
         if way != self._use_way:
             self._use_way = way
             self.use_split.button.setText(words)
@@ -2666,14 +2750,22 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def use_main(self):
         """What the accented button says."""
-        self._use({"under": self._put_under, "beside": use.open_beside, "tab": use.open_as_new_tab}[self._use_way])
+        if self._use_way == "under":
+            self._use(use.put_under, kind="corona" if self.plan.source.fov >= CORONA_FROM else "euv")
+        else:
+            self._use(use.open_beside if self._use_way == "beside" else use.open_as_new_tab)
 
     def use_beside(self):
         self._use(use.open_beside)
 
-    def _put_under(self, *args, **kwargs):
-        kind = "corona" if self.plan.source.fov >= CORONA_FROM else "euv"
-        return use.put_under(*args, kind=kind, **kwargs)
+    def fits_changed(self):
+        """A FITS file is on its way to the viewer, or no longer."""
+        if not self._gone():
+            self._refresh_use()
+
+    def fits_failed(self, what, error, again):
+        plain = hv.plain_error(error)
+        self._warn(f"{what} did not come: {plain}", hv.advice(error), str(error) if str(error) != plain else None, again, one=True)
 
     def _other_window(self, launch):
         """``launch(parent, when)`` opens another window on the time of the picture."""
@@ -2797,6 +2889,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self._drop_events_fetch()
         _park(self.sources_thread)
         self.loader.close(wait_ms=0)  # a request under way is parked, not waited for
+        if "fits" in self._jobs:
+            self._jobs["fits"][1]()
         self._jobs.clear()
         if self._pill is not None:
             self._pill.finish()

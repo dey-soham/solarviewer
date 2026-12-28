@@ -521,17 +521,17 @@ class CombineMixin:
     def put_on_top(self, path):
         """The image in the file ``path``, or the one of its folder that is nearest in
         time, and that of the pane in one picture. Returns whether that is shown."""
-        was, path = self.composite, self._nearest_in_its_folder(path)
+        was, path = self.composite, self.nearest_in_its_folder(path)
         if path:
             self.composite_with([path])
         return not self._gone() and self.composite is not None and self.composite is not was
 
     def put_beside(self, path):
         """The same in a pane beside this one."""
-        path = self._nearest_in_its_folder(path)
+        path = self.nearest_in_its_folder(path)
         return bool(path) and bool(self.window().open_beside(self, [Placed(path)]))
 
-    def _nearest_in_its_folder(self, path):
+    def nearest_in_its_folder(self, path):
         """The image of the folder of ``path`` that is nearest in time to that of the
         pane; "" if the user cancels."""
         when = self._time_of_image()
@@ -563,33 +563,41 @@ class CombineCommandsMixin:
         ``one_range``: all in one range, else each has its own. Returns how many
         there are now, 0 if none came."""
         page = pane.page
+        room = MAX_PANES - len(page.panes)
+        own, wanted = next((n for n, image in enumerate(images) if pane.shows(image)), None) if anew else None, len(images)
+        if anew:
+            images, own = _at_most(MAX_PANES, images, own)
         if anew and len(page.panes) > 1:
             return self._open_in_new_tab(pane, images, one_range)
-        room = MAX_PANES - len(page.panes)
-        own = next((n for n, image in enumerate(images) if pane.shows(image)), None) if anew else None
+        together = anew and pane.composite_is_on()
+        if together:
+            pane.show_composite(False)  # (each is to be seen by itself)
         if own is not None:
             slots = [own, *(n for n in range(len(images)) if n != own)]
             panes = page.arrange(max(len(images), page.layout_size), slots, page.full_axes, page.colorbar)
             others = [(images[slot], panes[slot]) for slot in slots[1:]]
         else:
             others = [(image, None) for image in images[:room]]
-        there = self._open_each(pane, others)
+        there, note = self._open_each(pane, others)
         if there and one_range:
             pane.keep_range_switch.setChecked(True)  # (of this page: the user's setting stays as it is)
-        left, count = len(images) - len(others) - (own is not None), len(page.panes)
+        elif together and not there:
+            pane.show_composite(True)
+        left, count = wanted - len(others) - (own is not None), len(page.panes)
         if there:
-            said = f"{count} images side by side"
+            said = f"{count} images side by side" + (f", {note[:1].lower()}{note[1:]}" if note else "")
             self.statusBar().showMessage(said + (f", {left} left out: a tab has room for {MAX_PANES}" if left > 0 else ""))
         return count if there else 0
 
     def _open_each(self, pane, others):
         """Open each image of ``others``, [(its Placed, the empty pane it is for, or None
-        for a new one)], beside that of ``pane``. Returns how many opened. The user can
-        cancel; panes without an image go again."""
+        for a new one)], beside that of ``pane``. Returns how many opened, and what there
+        is to say of how they are shown. The user can cancel; panes without an image go
+        again."""
         from ..ui.background import one_wait
         from ..ui.busy import busy
 
-        page, files, refused, opened = pane.page, Files(), [], 0
+        page, files, refused, opened, strange, note = pane.page, Files(), [], 0, [], ""
         state = self._pane_state(pane, files)
         self._restoring, self._before = True, self.session_state(Files())  # (a session kept now is of what was there)
         try:
@@ -602,6 +610,8 @@ class CombineCommandsMixin:
                     if not self._open_pane(page, new, state_of(image, state, files), files, refused, work, (number, len(others))):
                         break
                     opened += new.current_image_data is not None
+                    if not image.like:
+                        strange.append(new)
         finally:
             self._restoring, self._before = False, None
             for _image, place in others:
@@ -612,7 +622,7 @@ class CombineCommandsMixin:
                     page.remove_pane(new)
                 elif not new.linked:
                     new.linked = True
-                    page.sync.linked(new)
+                    note = (page.sync.joined(new) if new in strange else page.sync.linked(new)) or note
             if len(page.panes) == 1:
                 page.set_layout(1)
         page.set_active_pane(pane)
@@ -621,7 +631,7 @@ class CombineCommandsMixin:
         self.open_waiting_images()
         if refused:
             self.statusBar().showMessage(refused[0][0])
-        return opened
+        return opened, note
 
     def _open_in_new_tab(self, pane, images, one_range):
         files = Files()
@@ -632,6 +642,18 @@ class CombineCommandsMixin:
         if one_range:
             page.active_pane.keep_range_switch.setChecked(True)
         return len(page.panes)
+
+
+def _at_most(most, images, own):
+    """(at most so many of the ``images``, evenly from the first to the last, that at the
+    place ``own`` among them; its place then). None: none is to be among them."""
+    if len(images) <= most:
+        return images, own
+    picked = {round(number * (len(images) - 1) / (most - 1)) for number in range(most)}
+    if own is not None and own not in picked:
+        picked = picked - {min(picked, key=lambda n: abs(n - own))} | {own}
+    picked = sorted(picked)
+    return [images[n] for n in picked], None if own is None else picked.index(own)
 
 
 def state_of(image, state, files):

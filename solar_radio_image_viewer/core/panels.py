@@ -1,7 +1,7 @@
 """
 The inspector of one image: its pages (each in a file of its own: Display in
 core/display_page.py, Measure in core/measure_page.py, Time in core/time_page.py,
-Info in core/info_page.py, a composite's Layers in core/composite_layers.py).
+Info in core/info_page.py, a composite's part of Images in core/composite_layers.py).
 What stands over the image is in core/header.py, what is under the pointer in
 core/status_line.py, the page before an image in core/start_page.py.
 """
@@ -58,7 +58,7 @@ class PanelsMixin:
         self.measure_page = ScrollPage(self._measure_page(), fades=True)
         self.time_page = ScrollPage(self._time_page(), fades=True)
         self.info_page = ScrollPage(self._info_page(), fades=True)
-        self.layers_page = ScrollPage(self._layers_page(), fades=True)
+        self.setup_layers_block()
         self.cursor_readout = PointerReadout(self)
         self.cursor_readout.follow_tools(self._tool_tips)
         self.inspector_tabs = None  # the tabs of the inspector's pages
@@ -66,9 +66,8 @@ class PanelsMixin:
         self._image_button_tips = {
             control: control.toolTip()
             for control in (
-                self.stokes_combo, self.reset_display_btn, self.rms_settings_btn, self.plot_button,
-                self.plot_style_btn, self.keep_range_switch,
-                self.stretch_combo, self.cmap_combo,
+                self.stokes_combo, self.reset_display_btn, self.plot_button, self.plot_style_btn,
+                self.keep_range_switch, self.stretch_combo, self.cmap_combo,
             )
         }
         self.init_page_menus()
@@ -120,8 +119,3 @@ class PanelsMixin:
         layout.setSpacing(SPACE_XL)
         return page, layout
 
-    def _layers_page(self):
-        page, layout = self._blank_page()
-        layout.addWidget(self.setup_layers_block())  # (where there is a composite)
-        layout.addStretch()
-        return page

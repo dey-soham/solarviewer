@@ -284,6 +284,8 @@ class _Panel:
             boxes.append(self.colorbar.ax.get_tightbbox(renderer))
         left, right = min(box.x0 for box in boxes), max(box.x1 for box in boxes)
         low, high = min(box.y0 for box in boxes), max(box.y1 for box in boxes)
+        if self.key is not None and self.key.apart:  # (it is under the image, as wide as the page lets it be)
+            low = self.key.beside.get_window_extent(renderer).y0
         out = np.array([image.x0 - left, right - image.x1, high - image.y1, image.y0 - low]) / self.part.dpi
         return np.maximum([*out, self.size_of_title(renderer)[0]], 0)
 
@@ -543,7 +545,8 @@ class _Layout:
         """How much the keys of composites say beside the images: all, but on a
         page of a width chosen no more than leaves the images half of it, or
         nearly the size they would have without. With nothing beside them the
-        names are on the images. ``out`` follows."""
+        names are on the images. That of an image alone goes under it, whole, rather
+        than say less. ``out`` follows."""
         beside = [(panel.key, takes) for panel, takes in zip(self.panels, out) if panel.key and panel.key.drawing.paints]
 
         def width_of_images(columns):
@@ -554,6 +557,12 @@ class _Layout:
         enough = min(0.98 * width_of_images(0), self.wide / 2 / self.columns) if self.wide else 0
         columns = next(columns for columns in (3, 2, 1, 0) if width_of_images(columns) >= enough)
         alone = len(self.panels) == 1
+        if alone and beside and columns < 3 and not self.tall:
+            key, page = beside[0][0], 72 * self.wide
+            if key.wide_below(page) <= page:
+                width_of_images(0)
+                key.stand(3, below=True, apart=True)
+                return
         for panel in self.panels:
             if panel.key and panel.key.drawing.paints:
                 panel.key.stand(columns)

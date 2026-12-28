@@ -40,7 +40,7 @@ LINES = {
         "end": "Click where it ends. Shift keeps it level or upright.",
         "there": "Drag an end to change it, or click for another line",
         "centre": "Click on the centre",
-        "round it": "Drag an end or the centre, or click for another centre",
+        "round it": "Drag its centre or an end, or click for another",
     },
     ANNOTATE: {
         "text": "Click where the text goes, and type",
@@ -59,6 +59,7 @@ WAYS = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, 1), Qt.Key_Do
 EDGE = 12  # pixels from the edge of the picture to the card
 NEAR = 24  # the pointer at work this close to the card has it go to the other edge
 PAD = 6  # round the controls: 28 high they make a card of 40
+WORDS = 2 + SPACE_M  # from the left of a row of segments to the words of the first
 NO_LIMIT = 16777215  # (Qt's QWIDGETSIZE_MAX)
 RISE = 4  # pixels it comes up by as the tool is taken
 RISE_MS = 160
@@ -251,6 +252,7 @@ class ToolCard(Floating):
         if taken:
             self._low = self._gave_way = False
         self._fit()
+        self._balance()
         self.place()
         if not self.isVisible():
             self.show()
@@ -282,14 +284,16 @@ class ToolCard(Floating):
         for rows, room in ((in_one, picture), (in_two, picture), (in_two, pane), (in_three, pane), (folded, pane), (silent, pane)):
             part.make_narrow(rows in (folded, silent))
             self.line.setVisible(rows is not silent)
-            self.line.setAlignment(Qt.AlignVCenter | (Qt.AlignLeft if rows is folded else Qt.AlignHCenter))
+            self.line.setAlignment(Qt.AlignVCenter | (Qt.AlignHCenter if rows is in_one else Qt.AlignLeft))
             self.line.setWordWrap(rows is folded)
-            self.line.setIndent(SPACE_S if rows is folded else 0)  # (under the words of the segments)
-            self.line.setMinimumSize(0 if rows is folded else widest, 0)
+            self.line.setIndent(0 if rows is in_one else WORDS)
+            self.line.setMinimumSize(0 if rows is folded else widest + self.line.indent(), 0)
             self.line.setMaximumSize(NO_LIMIT, NO_LIMIT)
             self._fill(rows)
-            if rows is folded:
-                self._fold(lines, max(row.sizeHint().width() for row in self._rows[:len(rows) - 1]), room - 2 * PAD)
+            if rows is folded and not self._fold(
+                lines, max(row.sizeHint().width() for row in self._rows[:len(rows) - 1]), room - 2 * PAD
+            ):
+                continue
             if self.sizeHint().width() <= room:
                 break
         self.resize(self.sizeHint())
@@ -321,18 +325,32 @@ class ToolCard(Floating):
 
     def _fold(self, lines, rest, room):
         """The line takes two rows of text beside Done, in the width of the ``rest``
-        if that will do for all the ``lines`` of the tool, or a little more of the
-        ``room``; and more rows of text where it must."""
-        letters, done = self.line.fontMetrics(), SPACE_S + SPACE_M + self.done_button.sizeHint().width()
-
-        def height(width, lines=lines):
-            box = QRect(0, 0, width, NO_LIMIT)
-            return max(letters.boundingRect(box, Qt.TextWordWrap, line).height() for line in lines)
-
-        widths, two = range(rest - done, max(rest, room) - done + 1), height(NO_LIMIT, ["A\nA"])
-        width = next((width for width in widths if height(width) <= two), widths[-1])
-        self.line.setFixedSize(SPACE_S + width, height(width))
+        if that will do for all the ``lines`` of the tool, or in a little more of the
+        ``room``. False if they would take more of them."""
+        done = WORDS + SPACE_M + self.done_button.sizeHint().width()
+        widths, two = range(rest - done, max(rest, room) - done + 1), self._height(NO_LIMIT, ["A\nA"])
+        width = next((width for width in widths if self._height(width, lines) <= two), None)
+        if width is None:
+            return False
+        self.line.setFixedSize(WORDS + width, two)
         self.layout().activate()
+        return True
+
+    def _height(self, width, lines):
+        """Of the highest of the ``lines``, folded in this ``width``."""
+        letters, box = self.line.fontMetrics(), QRect(0, 0, width, NO_LIMIT)
+        return max(letters.boundingRect(box, Qt.TextWordWrap, line).height() for line in lines)
+
+    def _balance(self):
+        """The rows of text of a line that is folded are about as long as each
+        other: no word stands alone in the last."""
+        spare = 0
+        if self.line.wordWrap():
+            width, words = self.line.width() - WORDS, [self.line.text()]
+            high = self._height(width, words)
+            while spare < width // 2 and self._height(width - spare - 1, words) <= high:
+                spare += 1
+        self.line.setContentsMargins(0, 0, spare, 0)
 
     def says_the_line(self):
         """Whether what is to be done now can be read on it."""

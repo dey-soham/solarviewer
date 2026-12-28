@@ -8,6 +8,7 @@ import re
 from PyQt5.QtCore import QEvent, Qt, pyqtSignal
 from PyQt5.QtWidgets import QLineEdit, QPushButton, QWidget
 
+from .icons import set_icon
 from .styles import CONTROL_HEIGHT, SPACE_XS
 
 NARROWEST = 27  # a chip: ten of them stand in one line of a card
@@ -27,8 +28,9 @@ class LevelChips(QWidget):
         super().__init__(parent)
         self._written, self._level_of = written, level_of
         self._chips = {}  # level -> its button
-        self._add = QPushButton("+")
+        self._add = QPushButton()
         self._add.setObjectName("LevelChip")
+        set_icon(self._add, "plus")
         self._add.setToolTip("Other levels")
         self._add.setAccessibleName("Other levels")
         self._add.setParent(self)
