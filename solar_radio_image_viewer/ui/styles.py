@@ -21,8 +21,8 @@ import logging
 from functools import lru_cache
 
 from PyQt5.QtGui import QFontDatabase, QFont
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtWidgets import QAbstractButton, QApplication
+from PyQt5.QtCore import QTimer
+from PyQt5.QtWidgets import QApplication
 
 from ..utils.saved_settings import saved
 from .icons import get_resource_path, icon_url, svg_url
@@ -125,7 +125,6 @@ ROLES = {
     "Hint": "a QLabel with a sentence that explains, in small type",
     "Caption": "a QLabel with a unit, a date, a size: the smallest and faintest",
     "SecondaryText": "a QLabel with a fact in small type, one step stronger than a Hint",
-    "Meta": "Caption, as 1.4 named it",
     "Badge": "a QLabel with a short fact on a ground of its own (\"12 files\")",
     "Key": "a QLabel drawn as a key of the keyboard",
     "Tip": "a QLabel of advice, on a ground of its own",
@@ -208,8 +207,6 @@ ROLES = {
     "RowList": "a QListView of things to go to, its rows painted by their delegate (ui/row_list.py)",
     "Console": "a QPlainTextEdit of log text, monospace",
     "QuietLog": "a QTextEdit of small log lines, no frame or ground",
-    "ThinProgress": "a QProgressBar (every one is a bar of 4px)",
-    "JobBar": "the same: how far some work is (ui/messages.py)",
     "DocumentTabs": "the QTabBar of the main window's image tabs",
     # The start page (ui/empty_canvas.py)
     "StartCard": "a QPushButton: a way in, an icon with a name and a line",
@@ -579,7 +576,7 @@ def _words(p):
         color: {p['text_2']};
         font-size: {FONT_CAPTION}pt;
     }}
-    QLabel#Hint, QLabel#Caption, QLabel#Meta {{
+    QLabel#Hint, QLabel#Caption {{
         color: {p['text_3']};
         font-size: {FONT_CAPTION}pt;
     }}
@@ -638,13 +635,13 @@ def _words(p):
         min-height: {CONTROL_HEIGHT - 2}px;
     }}
     /* (by name: a role's id would outrank the tone) */
-    {_of("QLabel, QLabel#Hint, QLabel#Caption, QLabel#Meta, QLabel#SecondaryText", '[tone="success"]')} {{
+    {_of("QLabel, QLabel#Hint, QLabel#Caption, QLabel#SecondaryText", '[tone="success"]')} {{
         color: {p['success']};
     }}
-    {_of("QLabel, QLabel#Hint, QLabel#Caption, QLabel#Meta, QLabel#SecondaryText", '[tone="warning"]')} {{
+    {_of("QLabel, QLabel#Hint, QLabel#Caption, QLabel#SecondaryText", '[tone="warning"]')} {{
         color: {p['warning']};
     }}
-    {_of("QLabel, QLabel#Hint, QLabel#Caption, QLabel#Meta, QLabel#SecondaryText", '[tone="error"]')} {{
+    {_of("QLabel, QLabel#Hint, QLabel#Caption, QLabel#SecondaryText", '[tone="error"]')} {{
         color: {p['error']};
     }}
     QLabel#Badge[tone="warning"] {{
@@ -653,7 +650,7 @@ def _words(p):
     }}
     /* (a role's own colour would outrank that of a label that is greyed: a form
        that is locked dims all its text, not all but these) */
-    {_of("QLabel, QLabel#Label, QLabel#SecondaryText, QLabel#Hint, QLabel#Caption, QLabel#Meta", ":disabled")},
+    {_of("QLabel, QLabel#Label, QLabel#SecondaryText, QLabel#Hint, QLabel#Caption", ":disabled")},
     {_of("QLabel#Badge, QLabel#Key, QLabel#PathSeparator", ":disabled")} {{
         color: {p['text_off']};
     }}
@@ -1940,7 +1937,7 @@ def _bars_of_progress(p):
     """How far something is, and the line at the window's foot."""
     return f"""
     /* ===== Progress, status ===== */
-    QProgressBar, QProgressBar#ThinProgress, QProgressBar#JobBar {{
+    QProgressBar {{
         background-color: {p['fill_hover']};
         border: none;
         border-radius: 2px;
@@ -1948,7 +1945,7 @@ def _bars_of_progress(p):
         max-height: 4px;
         color: transparent;  /* (Qt writes "40%" over it, of which 4 px are seen) */
     }}
-    QProgressBar::chunk, QProgressBar#ThinProgress::chunk, QProgressBar#JobBar::chunk {{
+    QProgressBar::chunk {{
         background-color: {p['accent_text']};
         border-radius: 2px;
     }}
@@ -2289,11 +2286,3 @@ def set_tone(widget, tone):
     widget.setProperty("tone", tone)
     widget.style().unpolish(widget)
     widget.style().polish(widget)
-
-
-def set_hand_cursor(widget):
-    """Show the pointing hand over the links under ``widget``. It says that
-    something goes somewhere: every other control has the arrow."""
-    for button in (widget, *widget.findChildren(QAbstractButton)):
-        if button.objectName() in ("LinkButton", "SmallLink"):
-            button.setCursor(Qt.PointingHandCursor)

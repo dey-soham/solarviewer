@@ -16,7 +16,7 @@ from ..tools.annotation_model import moved
 from ..tools.measuring import PROFILE, RULER
 from ..tools.ruler import LEGS
 from ..ui.controls import Glide, Switch
-from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor
+from ..ui.styles import SPACE_M, SPACE_S
 from ..ui.widgets import segmented
 from ..utils.saved_settings import saved
 from .floating import Floating
@@ -247,7 +247,6 @@ class ToolCard(Floating):
             part = self._parts[tool] = PARTS[tool](self)
             for row in (part.options, part.look, part.deeds):
                 row.setParent(self)
-            set_hand_cursor(self)
             its = [button for row in (part.options, part.look, part.deeds) for button in row.findChildren(QAbstractButton)]
             for button in (*its, self.done_button):  # (a click leaves the keys to the picture)
                 button.setFocusPolicy(Qt.FocusPolicy(button.focusPolicy() & Qt.TabFocus))

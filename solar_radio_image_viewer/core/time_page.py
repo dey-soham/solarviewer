@@ -23,6 +23,7 @@ from ..ui.icons import set_icon
 from ..ui.styles import SPACE_S, SPACE_XS
 from ..ui.timeline import Arrows
 from ..ui.widgets import FIELDS_AT, ElidedLabel, as_typed, field_row, link_button, segmented
+from ..utils.words import counted
 from .finding import how_chosen
 from .playback import APART
 
@@ -309,7 +310,7 @@ class TimePageMixin:
         folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir
         where = self.shown_name() if line.along_planes else self._folder_name()
         chosen = "" if line.along_planes else self.files_chosen()
-        what = f"{count:,} {kind}{'s' * (count != 1)}" + (f" {how_chosen(chosen)}" if chosen else "")
+        what = counted(count, kind) + (f" {how_chosen(chosen)}" if chosen else "")
         self.series_label.setMode(Qt.ElideRight if chosen else Qt.ElideMiddle)  # (which files comes first)
         self.series_label.setFullText(" · ".join(filter(None, (what, where))))
         self.series_label.setToolTip(as_typed("\n".join(filter(None, (

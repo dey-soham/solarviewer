@@ -16,6 +16,7 @@ from ..processing.fits_io import image_stem
 from ..processing.line_cut import Line, values_at
 from ..processing.stokes import product_unit
 from ..shape_annotations import pixel_scales_deg
+from ..ui.product_names import product_words
 from .measuring import ENDS, PROFILE, ends_of, point_text, take_off
 from .preview import contrast_colors, halo
 
@@ -178,7 +179,7 @@ class Profile(NamedTuple):
     @property
     def title(self):
         x1, y1, x2, y2 = self.ends
-        return f"{self.image}, Stokes {self.stokes}: pixel {point_text(x1, y1)} to {point_text(x2, y2)}"
+        return f"{self.image}, {product_words(self.stokes)}: pixel {point_text(x1, y1)} to {point_text(x2, y2)}"
 
     @property
     def short_title(self):

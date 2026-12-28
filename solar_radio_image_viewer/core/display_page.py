@@ -24,7 +24,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ..tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
-from ..ui.controls import RestOfChoice, Section, Switch
+from ..ui.controls import RestOfChoice, Section, Switch, show_state
 from ..ui.errors import ITSELF_NEEDED, say_image_needed
 from ..ui.folding_page import APART, FoldingPage
 from ..ui.geometry import fit_width_to_text
@@ -271,9 +271,7 @@ class DisplayPageMixin:
         on = self.radial_filter != "off"
         if on:
             self._radial_used = list(MODES).index(self.radial_filter)
-        self.radial_switch.blockSignals(True)
-        self.radial_switch.setChecked(on)
-        self.radial_switch.blockSignals(False)
+        show_state(self.radial_switch, on)
         self.filter_row.setVisible(on)
         self.radial_row.setVisible(self.current_image_data is not None and (on or self.is_coronagraph()))
         self.background_row.setVisible(self.has_background())
@@ -639,30 +637,28 @@ class DisplayPageMixin:
             its.cameOrWent.connect(self._say_what_is_on)
             rows.addWidget(its)
             self._overlay_rows.append(its)
-            return its.switch, its.button
+            return its.switch
 
-        self.show_beam_checkbox, self.beam_settings_button = row(
+        self.show_beam_checkbox = row(
             "Beam", "beam", BEAM_TIP, "Beam settings", self.show_beam_settings
         )
-        self.show_beam_checkbox.blockSignals(True)  # (there from the start)
-        self.show_beam_checkbox.setChecked(True)
-        self.show_beam_checkbox.blockSignals(False)
-        self.show_solar_disk_checkbox, self.solar_disk_center_button = row(
+        show_state(self.show_beam_checkbox, True)  # (there from the start)
+        self.show_solar_disk_checkbox = row(
             "Solar disk", "solar-disk", "The Sun's outline, where the image's coordinates have it",
             "Solar disk settings", self.set_solar_disk_center, self.on_disk_switched,
         )
-        self.show_sun_grid_checkbox, self.sun_grid_settings_button = row(
+        self.show_sun_grid_checkbox = row(
             "Solar grid", "solar-grid", SUN_GRID_TIP, "Solar grid settings", self.show_sun_grid_settings
         )
-        self.show_grid_checkbox, self.grid_settings_button = row(
+        self.show_grid_checkbox = row(
             "Coordinate grid", "coordinate-grid", GRID_TIP,
             "Coordinate grid settings", self.show_grid_settings,
         )
-        self.show_contours_checkbox, self.contour_settings_button = row(
+        self.show_contours_checkbox = row(
             "Contours", "contours", "Lines of equal brightness, of this image or of another",
             "Contour settings", self.show_contour_card, self.on_contours_switched,
         )
-        self.show_scale_bar_checkbox, self.scale_bar_settings_button = row(
+        self.show_scale_bar_checkbox = row(
             "Scale bar", "scale-bar", SCALE_BAR_TIP, "Scale bar settings", self.show_scale_bar_settings
         )
         return section
@@ -778,9 +774,7 @@ class DisplayPageMixin:
         if shown is None:
             # Cancelled: the image read before is still the one shown
             self.invalidate_contours()
-            self.downsample_toggle.blockSignals(True)
-            self.downsample_toggle.setChecked(not checked)
-            self.downsample_toggle.blockSignals(False)
+            show_state(self.downsample_toggle, not checked)
             return
         if begun:
             self._note_view()

@@ -469,7 +469,7 @@ def calibrate(data, header, directory=None, photons=False):
     return image, steps, cards
 
 
-def undistort(image, header, directory=None, order=1):
+def undistort(image, header, order=1):
     """A COR2 ``image`` resampled onto the undistorted grid: every output
     pixel takes the value found at its distorted radius from the Sun
     centre, as cor2_warp.pro does with a 32-pixel control grid (here at
@@ -501,7 +501,7 @@ def _finish_cor(image, header, directory, steps, warp, mask):
     distortion removed and the team's mask applied, in that order."""
     detector = _detector(header)
     if warp and detector == "COR2":
-        image = undistort(image, header, directory)
+        image = undistort(image, header)
         c = COR2_DISTORTION[_craft(header)]
         steps.append(f"Optical distortion removed (radial polynomial {c[0]:.6g} r^2 + {c[1]:.6g} r + {c[2]:.6g} full-resolution pixels)")
     if mask:

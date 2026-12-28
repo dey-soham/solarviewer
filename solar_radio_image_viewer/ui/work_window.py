@@ -20,7 +20,7 @@ who knows one of them knows them all:
             super().__init__(parent, "Save video", "Save video…", remembers="video")
             self.set_subject("59 images · 110.74 MHz · 13:22:08 to 13:29:59", self._choose_images)
             self.set_result(self.preview)             # any widget, or a YouWillGet
-            self.add_row("Speed", self.speed_combo)   # what most people set, at most MOST_ROWS
+            self.add_row("Speed", self.speed_combo)   # what most people set, seven rows at most
             block = self.add_block("Frame rate and size", "rate", says="10 fps, 1080p")
             block.add_row("Frames", self.fps_spin)    # what few people set
             self.will("59 frames, about 6 s, 1080 × 1080 pixels")
@@ -59,7 +59,7 @@ its arrows), ``add_step()`` puts its next steps at the right of the same line,
 """
 
 from PyQt5.QtCore import QEvent, QSettings, QSize, Qt
-from PyQt5.QtGui import QKeySequence
+from PyQt5.QtGui import QIcon, QKeySequence
 from PyQt5.QtWidgets import (
     QDialog,
     QFrame,
@@ -86,6 +86,7 @@ from .icons import IconLabel, set_icon
 from .messages import Banner, JobLine, job_bar
 from .saving import show_in_folder, told_path
 from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS
+from .status_line import StatusLine
 from .tab_order import ReadingOrder
 from .widgets import ElidedLabel, NameLabel, ScrollPage, as_typed, link_button, segmented
 
@@ -95,7 +96,6 @@ COLUMN = 320  # the settings, in pixels
 NAMES = 88  # and of these their names, at least
 HEAD, FOOT = 48, 52
 LEAST_PATH = 60  # px: less of the path of what was made says nothing
-MOST_ROWS = 7
 
 
 def set_role(button, role):
@@ -123,6 +123,10 @@ class Rows(QGridLayout):
         the field, about it. Returns the name's label."""
         label, row = NameLabel(name), self.rowCount()
         label.rows = self  # (whose it is: to look for it among all that is in a window takes milliseconds)
+        only_words = isinstance(field, QLabel) and not wide
+        if only_words:  # (which may be several lines: the name stands beside the first)
+            _as_in_a_field(label)
+            _as_in_a_field(field)
         if note is not None:
             label.setMinimumHeight(CONTROL_HEIGHT)  # (it stands beside the field, not between that and the note)
             label.setBuddy(field)
@@ -136,7 +140,7 @@ class Rows(QGridLayout):
             both.addWidget(label)
             (both.addLayout if isinstance(field, QLayout) else both.addWidget)(field)
         else:
-            self.addWidget(label, row, 0)
+            self.addWidget(label, row, 0, Qt.AlignTop if only_words else Qt.Alignment())
             self.setRowMinimumHeight(row, CONTROL_HEIGHT)
             (self.addLayout if isinstance(field, QLayout) else self.addWidget)(field, row, 1)
         if not isinstance(field, QLayout):
@@ -150,6 +154,13 @@ class Rows(QGridLayout):
         for widget in (label, self.itemAtPosition(row, 1).widget()):
             widget.setVisible(shown)
         self.setRowMinimumHeight(row, CONTROL_HEIGHT if shown else 0)
+
+
+def _as_in_a_field(words):
+    """The label ``words`` has as much over and under it as what is in a field."""
+    words.ensurePolished()  # (before that it has another font)
+    spare = CONTROL_HEIGHT - words.fontMetrics().height()
+    words.setContentsMargins(0, spare // 2, 0, spare - spare // 2)
 
 
 def _with_note(field, note, parent):
@@ -203,6 +214,7 @@ class WindowHead(QFrame):
         self.change_button.setAutoDefault(False)
         self.change_button.hide()
         self._changes = None
+        self._icons = []  # of the steps: (the button, set_icon's name, its ink)
         self._spare = ()
         self._row = QHBoxLayout(self)
         self._row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
@@ -226,15 +238,17 @@ class WindowHead(QFrame):
 
     def add_step(self, step, slot=None, icon=None, main=False):
         """A next step at the right end: a widget, or the words of a button
-        that does ``slot``, with an ``icon``; ``main`` for the one that most
-        people came for. Returns it."""
+        that does ``slot``, with an ``icon`` where there is room for it; ``main``
+        for the one that most people came for. Returns it."""
         if isinstance(step, str):
             button = QPushButton(step)
             button.setObjectName("PrimaryButton" if main else "")
             button.setAutoDefault(False)
             button.clicked.connect(lambda: slot())
             if icon is not None:
-                set_icon(button, icon, ink="on_accent" if main else "text_2")
+                ink = "on_accent" if main else "text_2"
+                set_icon(button, icon, ink=ink)
+                self._icons.append((button, icon, ink))
             step = button
         self._row.addWidget(step)
         return step
@@ -246,16 +260,29 @@ class WindowHead(QFrame):
 
     def event(self, event):
         done = super().event(event)
-        if event.type() in (QEvent.Resize, QEvent.LayoutRequest) and self._spare:
-            hidden = [widget for widget in self._spare if widget.isHidden()]
-            more = sum(widget.sizeHint().width() + widget.parentWidget().layout().spacing() for widget in hidden)
-            room = self.sizeHint().width() + more <= self.width()
-            if room == bool(hidden):
-                for widget in self._spare:
-                    widget.setVisible(room)
-                    widget.parentWidget().updateGeometry()
-                self._row.activate()  # (at once: else one sees the subject cut short first)
+        if event.type() in (QEvent.Resize, QEvent.LayoutRequest):
+            self._make_room()
         return done
+
+    def _make_room(self):
+        """The subject is to be read: where there is no room for all, the icons of the
+        steps go first, and then what can be spared."""
+        bare = any(button.icon().isNull() for button, *_ in self._icons)
+        hidden = [widget for widget in self._spare if widget.isHidden()]
+        # (Qt gives an icon 4 pixels beside its own)
+        icons = sum(button.iconSize().width() + 4 for button, *_ in self._icons if not button.isHidden())
+        spared = sum(widget.sizeHint().width() + widget.parentWidget().layout().spacing() for widget in hidden)
+        whole = self.sizeHint().width() + (icons if bare else 0) + spared
+        with_icons = whole <= self.width()
+        with_all = whole - (0 if with_icons else icons) <= self.width()
+        if with_icons == bare:
+            for button, name, ink in self._icons:
+                set_icon(button, name, ink=ink) if with_icons else button.setIcon(QIcon())
+        if self._spare and with_all == bool(hidden):
+            for widget in self._spare:
+                widget.setVisible(with_all)
+                widget.parentWidget().updateGeometry()
+            self._row.activate()  # (at once: else one sees the subject cut short first)
 
     def _change(self):
         self._changes()
@@ -805,7 +832,7 @@ class WorkSides(_KeepsItsSize, ReadingOrder, QDialog):
         return self.side().result_area if self.side() is not None else self
 
 
-class ViewWindow(_KeepsItsSize, QMainWindow):
+class ViewWindow(_KeepsItsSize, ReadingOrder, QMainWindow):
     """A window that shows something of its own and makes nothing: a header with
     what is open in it and its next steps, and under it the ``view``."""
 
@@ -834,6 +861,12 @@ class ViewWindow(_KeepsItsSize, QMainWindow):
         """``widget`` fills the window under its header."""
         self.view = widget
         self._place.addWidget(widget)
+
+    def add_status_line(self):
+        """``status_line`` at the foot of the window, for what is under the pointer
+        and what is said: its words begin where those of the header do."""
+        self.status_line = StatusLine(sides=SPACE_L)
+        self.setStatusBar(self.status_line)
 
     def activity_area(self):
         """Where ui.activity and ui.messages.toast say something."""

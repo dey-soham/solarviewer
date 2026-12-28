@@ -49,6 +49,7 @@ class StartPage(QFrame):
         column.addWidget(what)
         column.addSpacing(SPACE_L)
 
+        self.day = None  # that of a time typed alone
         self.time_edit = QLineEdit()
         self.time_edit.setAccessibleName("Day and time, UTC")
         self.time_edit.setPlaceholderText("YYYY-MM-DD HH:MM")
@@ -109,6 +110,7 @@ class StartPage(QFrame):
         self.box.setCurrentIndex(usual)
 
     def set_time(self, when: datetime):
+        self.day = when
         self.time_edit.setText(f"{when:%Y-%m-%d %H:%M:%S}")
 
     def refuse(self, text):

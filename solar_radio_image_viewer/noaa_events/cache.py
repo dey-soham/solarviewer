@@ -736,11 +736,6 @@ class NOAAEventsCache:
         return saved
 
     # === Check what's cached ===
-    def has_events(self, event_date: date) -> bool:
-        """Whether the events of ``event_date`` are saved; a date stepped through
-        leaves no folder behind."""
-        return _there(self.saved_path(event_date, "events.json"))
-
     def was_fetched(self, event_date: date) -> bool:
         """Whether a fetch of ``event_date`` left any list here: a date before
         NOAA's events begin has others."""
