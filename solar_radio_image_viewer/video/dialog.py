@@ -30,9 +30,10 @@ from ..ui.controls import Choice
 from ..ui.errors import ask
 from ..ui.free_dialogs import free_modal_dialogs
 from ..ui.messages import toast
-from ..ui.saving import remember_folder
+from ..ui.saving import remember_folder, told_path
 from ..ui.styles import set_hand_cursor
 from ..ui.work_window import WorkWindow
+from .creator import NOT_SHOWN
 from .lightcurve import lightcurve_csv_path, line_plot_options
 from .output import (
     cannot_save,
@@ -94,6 +95,22 @@ __all__ = [
     "PreviewPanel",
     "VideoWorker",
 ]
+
+
+def _what_is_missing(problems, frames):
+    """What could not be drawn in some of so many ``frames``, in words: ``problems``
+    has in how many of them each was found."""
+    said = []
+    for problem, count in problems.items():
+        where = f"{count:,} of {counted(frames, 'frame')}"
+        if problem.startswith(NOT_SHOWN):
+            why, shows = problem[len(NOT_SHOWN):], "shows"
+            if count > 1:
+                why, shows = why.replace("its image", "their image", 1), "show"
+            said.append(f"{where} {shows} no image: {why}")
+        else:
+            said.append(f"{problem} ({where})")
+    return "\n".join(said)
 
 
 class VideoCreationDialog(
@@ -331,17 +348,17 @@ class VideoCreationDialog(
         self.create_video()
 
     def _say_will(self):
-        """The foot says what is going to be made, or what is missing for it. (While a
-        video is being made it says how far that is, and then where it is.)"""
+        """The foot says what is going to be made, if anything is. (While a video is
+        being made it says how far that is, and then where it is.)"""
         if self._making_video() or self._said_done:
             return
-        if self._why_no_video:
-            self.cannot(self._why_no_video)
+        if self._why_no_video:  # (which stands in the place of the preview)
+            self._say("", self._why_no_video)
         elif self._preview_files:
             self.will(self._will_be())
             self.create_btn.setToolTip("Make the video (Ctrl+Enter)")
         else:
-            self._say("", why_not="The images are being looked for")
+            self._say("", "The images are being looked for")
 
     def create_video(self):
         """Make the video of what is set."""
@@ -351,8 +368,7 @@ class VideoCreationDialog(
         except Cancelled:
             return
         if problem:
-            self.cannot(problem[1])
-            return
+            return  # (it is said already)
 
         # What stops it is said before anything is asked
         self.output_file_edit.take_apart()
@@ -365,7 +381,7 @@ class VideoCreationDialog(
         output_file = with_extension(os.path.abspath(output_file), self.format_combo.currentData())
         problem = cannot_save(output_file)
         if problem:
-            self.banner.say(problem, "error", ("Choose another place", self.browse_output_file))
+            self.banner.say(problem, "error", ("Choose another place…", self.browse_output_file))
             return
         suggested = self._name_is_suggested()
         self.output_file_edit.setText(output_file)
@@ -409,7 +425,7 @@ class VideoCreationDialog(
             if free < 500e6 and not ask(
                 self,
                 "Save it on a disk that is nearly full?",
-                f"Only {free / 1e6:.0f} MB are free in {folder}, which may be too little for the video.",
+                f"Only {free / 1e6:.0f} MB are free in {told_path(folder)}, which may be too little for the video.",
                 "Save it there",
                 loses=False,
             ):
@@ -436,11 +452,12 @@ class VideoCreationDialog(
         """While the video is made the preview shows its frames as they come."""
         panel = self.preview_panel
         panel.show_problems([])
-        for widget in (panel.play_button, panel.slider, *panel.zoom_buttons.values()):
+        for widget in (panel.play_button, panel.slider, *panel.zoom_buttons.values(), self.settings_button):
             widget.setEnabled(False)
 
     def _end_watching(self):
         """The preview is of what is set again."""
+        self.settings_button.setEnabled(True)
         if self._last_preview_frame is not None:
             self.preview_panel.show_frame(self._last_preview_frame)
         self._preview_timer.start(0)  # (which also gives its buttons back)
@@ -501,11 +518,8 @@ class VideoCreationDialog(
         self.finish(said, made[0], ("Open video", lambda: self._open_video(video)) if video else None)
         self._said_done = True
         self._end_watching()
-        problems, frames = self.worker.problems, len(self.worker.files)
-        if problems:
-            self.banner.say("Some things could not be drawn: " + "; ".join(
-                f"{message} ({count:,} of {counted(frames, 'image')})" for message, count in problems.items()
-            ))
+        if self.worker.problems:
+            self.banner.say(_what_is_missing(self.worker.problems, len(self.worker.files)))
         if self._after_video is not None:  # (the window closes: it was too late to stop)
             toast(self._main_window, "Video saved", path=output_file)
 

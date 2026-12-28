@@ -37,6 +37,7 @@ from ...processing.stokes import uses_rms
 from ...processing.workers import process_pool_executor
 from ...ui.background import Cancelled
 from ...ui.product_names import product_words
+from ...ui.saving import told_path
 from ..creator import (
     file_times,
     frame_plan,
@@ -52,7 +53,7 @@ from ..frame_data import (
     why_no_unit,
 )
 from ..frame_difference import NoDifference, apply_difference, frames_of, others_of
-from ..titles import file_name, time_text
+from ..titles import file_name, span_text
 from .helpers import is_image
 
 logger = logging.getLogger(__name__)
@@ -142,9 +143,11 @@ class _NotFetched(OnServer):
 
 
 def _casa_facts(paths):
-    """The ImageFacts of each of the CASA images ``paths``, for a worker
-    process (they need its FITS export, which its frame is then drawn from)."""
-    return [image_facts(image_header(path)) for path in paths]
+    """The ImageFacts of each of the CASA images ``paths`` and where it is from,
+    for a worker process (they need its FITS export, which its frame is then
+    drawn from)."""
+    headers = [image_header(path) for path in paths]
+    return [(image_facts(header), image_source(header)) for header in headers]
 
 
 def _planes_of_casa(paths):
@@ -229,7 +232,10 @@ def _where_from(sources):
     each = {source for source in sources if source}
     if len(each) < 2:
         return "".join(each)
-    return f"{len(each):,} {'frequencies' if all(one.endswith(' MHz') for one in each) else 'instruments'}"
+    if not all(one.endswith(" MHz") for one in each):
+        return f"{len(each):,} instruments"
+    numbers = sorted((one.removesuffix(" MHz") for one in each), key=float)
+    return f"{len(each):,} frequencies, {numbers[0]}–{numbers[-1]} MHz"
 
 
 def _goes_back(times):
@@ -255,7 +261,7 @@ class FramePlanner(QObject):
         self._forget_all = False
         self._last = None  # (key, PlanResult) of the plan last made
         self._read = {}  # local path -> (signature, _Read)
-        self._casa = {}  # CASA image -> (signature, its ImageFacts or None)
+        self._casa = {}  # CASA image -> (signature, (its ImageFacts or None, where it is from))
         self._casa_planes = {}  # CASA image -> (signature, its Planes)
         self._server_read = {}  # server path -> _Read (an empty one for a failed read, too)
         self._lists = {}  # (folder, pattern) on the server -> (paths, error)
@@ -461,9 +467,8 @@ class FramePlanner(QObject):
             times_of=lambda paths: self._times_of(job, paths),
         )
         if not plan["image_files"]:
-            times = [when for when in self._times_of(job, driver) if when is not None]
-            span = f": they are from {time_text(min(times))} to {time_text(max(times))}" if times else ""
-            result.problem = ("No frames", f"No image is in the time range chosen{span}.")
+            span = span_text(self._times_of(job, driver))
+            result.problem = ("No frames", "No image was taken in these times" + (f": they are from {span}" if span else ""))
             return result
         if spec.composite:
             plan["composite_files"], plan["composite_gaps"] = self._composites_of(job, plan["image_files"])
@@ -510,7 +515,7 @@ class FramePlanner(QObject):
             return files, updates
         is_there = is_image if spec.remote is None else spec.remote.is_image
         if spec.difference_base and not is_there(spec.difference_base):
-            raise NoDifference(f"There is no image {file_name(spec.difference_base)}: choose another base under Difference.")
+            raise NoDifference(f"There is no image {file_name(spec.difference_base)}: choose another base under Difference")
         times = updates["frame_times"]
         if spec.remote is None:
             frames = frames_of(files, times, lambda: self._superseded(job))
@@ -556,8 +561,9 @@ class FramePlanner(QObject):
             else:
                 words = f"{planes[plane].label} of each".replace(planes.kind, planes.kind.lower())
             for number in each:
-                name = plane_path(path, number, planes.kind)
-                self._read[name] = _signature(name), read._replace(when=planes[number].time or read.when)
+                name, held = plane_path(path, number, planes.kind), planes[number]
+                source = held.value if held.frequency else read.source
+                self._read[name] = _signature(name), read._replace(when=held.time or read.when, source=source)
                 frames.append(name)
             result.planes = result.planes or words
         return frames
@@ -637,7 +643,9 @@ class FramePlanner(QObject):
         else:
             read = {path: known for path, (_, known) in self._read.items()}
             if is_casa_image(cube_of(paths[0])[0]):
-                read[paths[0]] = _Read(facts=self._facts_of_casa(job, paths[0]))
+                facts, source = self._facts_of_casa(job, paths[0])
+                first = read.get(paths[0]) or _Read()
+                read[paths[0]] = first._replace(facts=facts, source=first.source or (source if len(paths) == 1 else ""))
         found = [read.get(path) or _Read() for path in paths]
         result.facts = list(dict.fromkeys(one.facts for one in found if one.facts is not None))
         result.grids = list(dict.fromkeys(one.frame.grid for one in found if one.frame and one.frame.grid))
@@ -661,7 +669,7 @@ class FramePlanner(QObject):
         for title, why in checks:
             reasons = [why(one) for one in facts]
             if reasons and all(reasons):
-                return title, f"{file_name(paths[0])} {reasons[0]}."
+                return title, f"{file_name(paths[0])} {reasons[0]}"
         return None
 
     def _time_range(self, job, driver):
@@ -692,13 +700,13 @@ class FramePlanner(QObject):
         if not spec.folder:
             return [], 0, ("No folder", "Choose the folder of the images")
         if not os.path.isdir(spec.folder):
-            return [], 0, ("Folder not found", f"There is no folder {spec.folder}")
+            return [], 0, ("Folder not found", f"There is no folder {told_path(spec.folder)}")
         if not spec.pattern.strip():
             return [], 0, ("No files", "Say which files of the folder, for example *.fits or *.image")
         pattern = spec.pattern.strip()
         found = glob.glob(os.path.join(glob.escape(spec.folder), pattern))
         if not found:
-            return [], 0, ("No files found", f"No files match {pattern} in {spec.folder}")
+            return [], 0, ("No files found", f"No files match {pattern} in {told_path(spec.folder)}")
         files = self._without_spectra(job, [path for path in found if is_image(path)])
         others = len(found) - len(files)
         if not files:
@@ -811,10 +819,10 @@ class FramePlanner(QObject):
         signature = _signature(path)
         if self._casa.get(path, ("not read",))[0] != signature:
             self._say(job, f"Reading {file_name(path)} (CASA)…", at_once=True)
-            self._casa[path] = signature, None
+            self._casa[path] = signature, (None, "")
 
-            def keep(path, facts):
-                self._casa[path] = signature, facts
+            def keep(path, found):
+                self._casa[path] = signature, found
 
             self._in_worker(job, _casa_facts, [path], keep)
         return self._casa[path][1]
