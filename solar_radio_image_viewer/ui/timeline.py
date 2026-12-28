@@ -528,7 +528,7 @@ class Track(QWidget):
         painter.setBrush(QColor(palette["accent_text"]))
         for x in (left - GRIP, right):
             painter.drawRoundedRect(QRectF(x, top, GRIP, base - top), 2, 2)
-        painter.drawRect(QRectF(left, top, right - left, 1.5))
+        painter.drawRect(QRectF(left - 1, top, right - left + 2, 1.5))  # (into both grips: there was a gap at a finer screen)
 
     def text_of(self, index):
         """What names an image among the ruler's labels: its time, its day where
