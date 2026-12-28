@@ -42,7 +42,7 @@ from ..ui.plot_theme import style_figure
 from ..ui.recent_files import TABLES
 from ..ui.status_line import READ_ON_MS, Word
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
-from ..ui.widgets import ElidedLabel, FittedCombo, empty_note, segmented
+from ..ui.widgets import ElidedLabel, FittedCombo, as_typed, empty_note, segmented
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
 
@@ -470,7 +470,7 @@ class VisualizationApp(FileViewer):
             self._ways[self._over_channels] = plots.FREQUENCY if plots.FREQUENCY in offered else plots.ANTENNA
         for way, button in zip(plots.WAYS, self.way_buttons):
             button.setVisible(way in offered)
-        self.facts_label.setFullText(table.facts())
+        self._say_facts(table.facts())
         self.show_opened(path)
         self.redraw()
 
@@ -486,9 +486,13 @@ class VisualizationApp(FileViewer):
     def show_crossphase(self, path, crossphase):
         """What caltables.read_crossphase has read from ``path``."""
         self.table, self.crossphase = None, crossphase
-        self.facts_label.setFullText(caltables.crossphase_facts(crossphase))
+        self._say_facts(caltables.crossphase_facts(crossphase))
         self.show_opened(path)
         self.redraw()
+
+    def _say_facts(self, facts):
+        self.facts_label.setFullText(facts)
+        self.facts_label.setToolTip(as_typed(caltables.explained(facts)))
 
     # ------------------------------------------------------- what is chosen
     def way(self):
