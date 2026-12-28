@@ -267,6 +267,7 @@ class VideoCreationDialog(
             "colorbar": self.colorbar_check.isChecked(),
             "width": self.width_spinbox.value(),
             "height": self.height_spinbox.value(),
+            "fitted": self._fitted,
             "wcs_enabled": self.wcs_coords_check.isChecked(),
             "coordinates": self.coordinates_combo.currentData(),
             "coordinate_cache": self._coordinate_cache,

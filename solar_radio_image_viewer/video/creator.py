@@ -254,11 +254,15 @@ def frame_size(options, data_shape, beside=0):
     The Width/Height options if set; a missing one follows the image's
     aspect ratio, and with neither the longer side is 1000 pixels. ``beside``
     is how wide the key of a composite is, in points: a width that is not set is
-    so much larger, as the image would be small beside it.
+    so much larger, as the image would be small beside it. With the option
+    "fitted" the missing one is such that the image fills the frame, but for what
+    is written round it.
     """
     width, height = options.get("width", 0), options.get("height", 0)
     rows, cols = data_shape[:2]
     aspect = cols / rows if rows else 1.0
+    if options.get("fitted") and not (width > 0 and height > 0):
+        return _fitted_size(width, height, aspect, beside, options)
     if width <= 0 and height <= 0:
         height = 1000 / max(aspect, 1)
     wide = width <= 0
@@ -272,7 +276,42 @@ def frame_size(options, data_shape, beside=0):
             width = height * aspect + key
         elif options.get("height", 0) <= 0:
             height = max(width - key, width / 2) / aspect
-    return (max(2, int(round(width / 2)) * 2), max(2, int(round(height / 2)) * 2))
+    return _even(width, height)
+
+
+def _even(width, height):
+    return max(2, int(round(width / 2)) * 2), max(2, int(round(height / 2)) * 2)
+
+
+def _fitted_size(width, height, aspect, beside, options):
+    """frame_size where a side is not set, and is to be as long as the image needs,
+    which is ``aspect`` times as wide as high. A light curve under it is no
+    narrower than the image would be without its axes."""
+    settings = dict(DEFAULT_PLOT_SETTINGS, **(options.get("plot_settings") or {}))
+    lines = bool(settings["title"]) + sum(bool(options.get(line)) for line in ("timestamp", "frame_number", "filename"))
+    line_plot = line_plot_options(options)
+    of_height, neither = width <= 0, width <= 0 and height <= 0
+    height = 1000 if neither else height if of_height else width / aspect
+    width = height * aspect if of_height else width
+    for _ in range(12):  # (letters grow with the frame)
+        px = _dots_per_inch(width, height, options) / 72
+        colorbar = options.get("colorbar", False) and not paints(options)
+        margins, _, under = _margins(settings, px, options.get("wcs_enabled", False), colorbar)
+        across = margins["left"] + margins["right"]
+        if beside:  # (points: the key of a composite stands after its colorbar)
+            bar = margins["right"] / px - 12 if colorbar else 0
+            across = margins["left"] + max(margins["right"], (bar + beside + MARGIN_PT) * px)
+        down = margins["bottom"] + (title_height(settings, lines) + MARGIN_PT) * px
+        if line_plot:
+            down += under + height * line_plot["height"] / 100
+        if of_height:
+            width = max((height - down) * aspect + across, height * aspect)
+        else:
+            height = max((width - across) / aspect + down, 0.3 * width)
+        if neither:
+            longer = max(width, height)
+            width, height = 1000 * width / longer, 1000 * height / longer
+    return _even(width, height)
 
 
 def get_norm(stretch_type, vmin, vmax, gamma=1.0, data=None):
@@ -701,6 +740,25 @@ CB_GAP_PT = 9
 CB_WIDTH_PT = 13
 
 
+def _margins(settings, px, show_axes, colorbar):
+    """(what is written round the image takes to its "left" and "right" and at its
+    "bottom", what the ticks and the name of an axis take left of any axes, what under
+    them), in pixels, ``px`` to a point: worked out from the sizes of the letters."""
+    free = MARGIN_PT * px
+    tick, label = settings["axis_tick_fontsize"], settings["axis_label_fontsize"]
+    beside = (tick * 0.65 * 8 + label * 2.0) * px + free
+    under = (tick * 1.4 + label * 1.6) * px + free
+    margins = {
+        "left": beside if show_axes else free,
+        "bottom": under if show_axes else free,
+        "right": free,
+    }
+    if colorbar:
+        ticks, name = settings["colorbar_tick_fontsize"], settings["colorbar_label_fontsize"]
+        margins["right"] = (CB_GAP_PT + CB_WIDTH_PT + ticks * 0.62 * 6 + name * 1.8 + 12) * px
+    return margins, beside, under
+
+
 class _FrameFigure:
     """A frame's figure, axes, image and colorbar, kept for the next frame
     of the same layout."""
@@ -773,18 +831,7 @@ class _FrameFigure:
         width, height = self.fig.bbox.size
         px = self.fig.dpi / 72.0  # pixels per point
         free = MARGIN_PT * px
-        tick, label = settings["axis_tick_fontsize"], settings["axis_label_fontsize"]
-        # Tick labels and the axis's name, left of an axes and under it
-        beside = (tick * 0.65 * 8 + label * 2.0) * px + free
-        under = (tick * 1.4 + label * 1.6) * px + free
-        margins = {
-            "left": beside if show_axes else free,
-            "bottom": under if show_axes else free,
-            "right": free,
-        }
-        if self.cbar is not None:
-            ticks, name = settings["colorbar_tick_fontsize"], settings["colorbar_label_fontsize"]
-            margins["right"] = (CB_GAP_PT + CB_WIDTH_PT + ticks * 0.62 * 6 + name * 1.8 + 12) * px
+        margins, beside, under = _margins(settings, px, show_axes, self.cbar is not None)
         bar = margins["right"] / px - 12 if self.cbar is not None else 0  # (points: a key stands after it)
         custom = {
             side: settings[f"pad_{side}"]
@@ -1073,7 +1120,7 @@ SCANS = {
 # looks, or how the video is made of the frames
 _LOOK_OPTIONS = {
     "annotations", "beam_style", "colorbar", "colormap", "contour_options", "cpu_count",
-    "filename", "fps", "frame_number", "frame_times", "gamma", "grid_style", "height",
+    "filename", "fitted", "fps", "frame_number", "frame_times", "gamma", "grid_style", "height",
     "plot_settings", "quality", "render_in_worker", "scale_bar_style", "show_beam", "show_grid",
     "show_scale_bar", "show_solar_disk", "show_sun_grid", "solar_disk_style", "stretch",
     "sun_grid_style", "text_scale", "timestamp", "use_multiprocessing", "vmax", "vmin", "wcs_enabled",
@@ -1853,6 +1900,9 @@ def create_video(
         - quality : Low, Medium, High or Lossless
         - width, height : frame size in pixels (0: from the other, or the
           longer side 1000)
+        - fitted : one that is 0 is as long as the image needs with its axes, its
+          colorbar and its title (else as the shape of the image has it, which
+          leaves it smaller than the frame)
         - text_scale : how many times larger letters and lines are (1)
         - use_multiprocessing : draw frames in several processes
         - cpu_count : how many (default: number of cores - 1)
