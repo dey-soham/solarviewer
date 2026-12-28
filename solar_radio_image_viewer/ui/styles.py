@@ -876,7 +876,7 @@ def _buttons(p):
     QToolButton {{
         padding: 5px 4px 4px 5px;
     }}
-    QToolButton#RowButton, QToolButton#IconOnlyNBGButton {{
+    QToolButton#RowButton {{
         padding: 0px;
         min-width: {CONTROL_SMALL}px;
         min-height: {CONTROL_SMALL}px;
@@ -1275,7 +1275,7 @@ def _fields(p):
         color: {p['text']};
         border: none;
         border-radius: {RADIUS}px;
-        padding: 0px {SPACE_S}px 0px {FIELD_INSET}px;
+        padding: 0px {SPACE_S + 6}px 0px {FIELD_INSET}px;  /* (as wide as its list, which has a column of ticks) */
     }}
     QComboBox:!editable:hover {{
         background-color: {p['fill_hover']};
@@ -1577,13 +1577,13 @@ def _tabs(p):
         background-color: {p['fill_hover']};
     }}
     QTabBar#DocumentTabs::close-button {{
-        image: url({icon_url('x', p['text_2'], 14)});
+        image: url({icon_url('x', p['text_2'], 16)});
         subcontrol-position: right;
         subcontrol-origin: padding;
         margin-left: 2px;
-        width: 12px;  /* (which draws it as large as on a button) */
-        height: 12px;
-        padding: 2px;
+        width: 16px;
+        height: 16px;
+        padding: 1px;  /* (Qt draws it in a box of 20: 16 are left, as on a button) */
     }}
     QTabBar#DocumentTabs::close-button:hover {{
         background-color: {p['fill_press']};
@@ -1826,10 +1826,6 @@ def _panes(p):
     QFrame#PaneHeader {{
         border-top-left-radius: {RADIUS - 1}px;
         border-top-right-radius: {RADIUS - 1}px;
-    }}
-    QFrame#PaneHeader QToolButton {{
-        padding: {SPACE_XS}px;
-        border-radius: {RADIUS_S}px;
     }}
     QLabel#PaneBadge {{
         font-size: {FONT_CAPTION}pt;
