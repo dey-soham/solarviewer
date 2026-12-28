@@ -267,6 +267,33 @@ class IconLabel(QWidget):
 
 
 # ---------------------------------------------------------------------------
+# The logo
+# ---------------------------------------------------------------------------
+
+# With a clear ground (resources/logo.py makes them of assets/icon.png)
+_LOGO_SIZES = (16, 22, 24, 32, 48, 64, 128, 256, 512, 1024)
+
+
+def app_icon():
+    """The logo as the icon of the windows: in title bars, the task bar and
+    the list of windows, where the desktop has no entry of SolarViewer."""
+    logo = QIcon()
+    for size in _LOGO_SIZES[:7]:  # (on X11 every window sends all of them)
+        logo.addFile(get_resource_path("assets", "logo", f"{size}.png"), QSize(size, size))
+    return logo
+
+
+def logo_pixmap(size, ratio):
+    """The logo ``size`` pixels square, for a screen scaled ``ratio`` times."""
+    pixels = round(size * ratio)
+    larger = next((there for there in _LOGO_SIZES if there >= 2 * pixels), _LOGO_SIZES[-1])
+    drawn = QPixmap(get_resource_path("assets", "logo", f"{larger}.png"))
+    drawn = drawn.scaled(pixels, pixels, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    drawn.setDevicePixelRatio(ratio)
+    return drawn
+
+
+# ---------------------------------------------------------------------------
 # For the style sheet
 # ---------------------------------------------------------------------------
 
