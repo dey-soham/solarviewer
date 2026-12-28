@@ -1058,6 +1058,13 @@ def _buttons(p):
     QToolButton#FoldHeading:disabled {{
         color: {p['text_off']};
     }}
+    /* (that it is open is nothing that is on) */
+    QToolButton#FoldHeading:checked {{
+        background-color: transparent;
+    }}
+    QToolButton#FoldHeading:checked:hover {{
+        background-color: {p['fill']};
+    }}
 
     /* One order everywhere: other actions, Cancel, then the main action. None narrower than 72 */
     QDialogButtonBox {{

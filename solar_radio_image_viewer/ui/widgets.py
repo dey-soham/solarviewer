@@ -36,6 +36,7 @@ from PyQt5.QtGui import QColor, QPainter, QPalette, QRegExpValidator, QValidator
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
+    QButtonGroup,
     QComboBox,
     QDialogButtonBox,
     QDoubleSpinBox,
@@ -150,21 +151,28 @@ def kicker_row(text, aside=None, parent=None):
     return row, label
 
 
-def segmented(buttons, parent=None, stretch=False):
-    """``buttons`` (QPushButtons or QToolButtons, checkable ones for a
-    choice) in one group: words on a track, a raised thumb under the one that
-    is checked, which glides to the next. ``stretch`` gives each the same share
-    of the width (the presets row). Returns the group widget."""
+def segmented(choices, parent=None, stretch=False):
+    """``choices`` in one group: words on a track, a raised thumb under the one
+    that is chosen, which glides to the next. They are words, of which the first
+    is chosen, or buttons made before (QPushButtons or QToolButtons, checkable
+    ones for a choice). ``stretch`` gives each the same share of the width (the
+    presets row). Returns the group, a ``controls.Segments``."""
     group = Segments(parent)
     group.setObjectName("Segmented")
     group.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)  # (as high as a button, however high its bar)
     layout = QHBoxLayout(group)
     layout.setContentsMargins(2, 2, 2, 2)
     layout.setSpacing(0)
-    for button in buttons:
+    one_of_them = QButtonGroup(group)
+    for number, choice in enumerate(choices):
+        button = choice
+        if isinstance(choice, str):
+            button = QPushButton(choice)
+            button.setCheckable(True)
+            button.setChecked(not number)
+            one_of_them.addButton(button)
         if hasattr(button, "toggled"):
             group.take(button)
-        button.setCursor(Qt.PointingHandCursor)
         if stretch:
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         layout.addWidget(button, 1 if stretch else 0)

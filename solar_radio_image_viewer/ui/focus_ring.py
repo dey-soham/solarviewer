@@ -18,6 +18,7 @@ Tab to Cancel and Enter had the settings applied, or the download begun.
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QObject, QRect, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
+    QAbstractButton,
     QAbstractItemView,
     QAbstractScrollArea,
     QAbstractSpinBox,
@@ -36,6 +37,7 @@ from PyQt5.QtWidgets import (
     QToolButton,
 )
 
+from .controls import Segments
 from .field_names import name_field
 from .qt_exit import before_qt_exit
 from .styles import TAB_APART
@@ -56,7 +58,11 @@ def marks_itself(widget):
 
 def part_with_keys(widget):
     """The part of ``widget`` the keys go to: a tab, or as much as is drawn
-    of a control wider than its words."""
+    of a control wider than its words; for the one that is chosen of a few,
+    the track they are on, along which the arrow keys go."""
+    track = widget.parentWidget()
+    if isinstance(track, Segments) and isinstance(widget, QAbstractButton) and widget.isChecked():
+        return QRect(-widget.pos(), track.size())
     if isinstance(widget, QTabBar) and widget.count():
         return widget.tabRect(widget.currentIndex()).adjusted(0, 0, -TAB_APART, 0)
     if isinstance(widget, (QCheckBox, QRadioButton, QLabel)):
