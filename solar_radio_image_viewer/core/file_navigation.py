@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 
 # A key's step this soon after the last one ended (s) came in behind it
 STEP_BEHIND_S = 0.015
-SUN_AHEAD_MS = 1000  # an image is opened and drawn: time to find the Sun for whatever asks where it is
+AHEAD_MS = 1000  # an image is opened and drawn: time to find the Sun on it, and to get ready to turn it
 # What a step gets from _load_file_index for a file that holds no image to show
 PASSED_OVER = "passed over"
 KIND_ALONE = re.compile(r"\*(\.[^.*?[]+(\.[gf]z)?)?")  # *.fits, *.fits.fz or *: a filter by the kind of file
@@ -261,12 +261,12 @@ class FileNavigationMixin:
 
     ``_against``, ``canvas``, ``closed``, ``close_overview``, ``compared``,
     ``content_changed``, ``converted_to``, ``current_image_data``, ``current_rms_box``, ``dir_entry``,
-    ``display_to_hold``, ``end_passing``, ``figure``, ``_filter_btn``,
+    ``display_to_hold``, ``end_passing``, ``figure``, ``_filter_btn``, ``find_the_sun_ahead``,
     ``_first_file_btn``, ``image_frequency``, ``image_plot``, ``imagename``, ``invalidate_contours``, ``is_in_time``,
     ``_known_beside``, ``_last_file_btn``, ``load_label``, ``_load_target_size``, ``_next_file_btn``, ``not_converted``,
     ``offer_highest``, ``on_visualization_changed``, ``overview_asked``, ``own_name``, ``page``, ``place_in_list``,
     ``place_on_screen``, ``plane``, ``_plane_asked``, ``plane_count``, ``_plane_read``, ``_playlist_btn``, ``_prev_file_btn``,
-    ``_refresh_overview_button``, ``_reset_hpc_state``, ``_server_image``,
+    ``ready_for_solar_xy``, ``_refresh_overview_button``, ``_reset_hpc_state``, ``_server_image``,
     ``show_status_message``, ``show_time_page``, ``source_folder``, ``source_path``,
     ``steps_in_time``, ``stokes_combo``, ``sun_limit``, ``threshold_entry``, ``timeline``,
     ``update_tab_name_from_path``, ``_view_left``, ``window``, ``with_range_note``
@@ -328,6 +328,11 @@ class FileNavigationMixin:
             return main_window.open_path(path, tab=self, chosen=chosen)
         return self.open_image_path(path)
 
+    def _look_ahead(self):
+        """What is likely to be asked for next is made ready, beside the window's thread."""
+        self.find_the_sun_ahead()
+        self.ready_for_solar_xy()
+
     def open_image_path(self, path):
         """Show the local image ``path`` (a FITS file or CASA image) in this
         tab. Returns whether it loaded (None if the user cancelled); if so it
@@ -354,7 +359,7 @@ class FileNavigationMixin:
                 ))
                 # The other images of its folder, to step through
                 self._scan_directory_files()
-                QTimer.singleShot(SUN_AHEAD_MS, self.find_the_sun_ahead)
+                QTimer.singleShot(AHEAD_MS, self._look_ahead)
         if loaded is False:  # unreadable (None: the user cancelled)
             forget_image(path)
         if not loaded:

@@ -198,6 +198,20 @@ def import_modules(names):
         importlib.import_module(name)
 
 
+def import_beside(names):
+    """Import the modules ``names`` on a thread: the worker goes on with its jobs, and one
+    that needs them waits for what is left of that."""
+
+    def load():
+        try:
+            import_modules(names)
+        except Exception as e:  # (the job that needs them says so, then)
+            logger.info("Not loaded ahead: %s", e)
+
+    leave_removed_folder()  # (sunpy asks for it as it is imported)
+    threading.Thread(target=load, name="import-beside", daemon=True).start()
+
+
 def call_function(module, name, *args, **kwargs):
     """``module.name(*args, **kwargs)``. Sends a worker a job from a module
     the window has not imported (it imports it), sparing the window the wait."""
