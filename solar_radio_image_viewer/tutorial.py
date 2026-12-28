@@ -553,8 +553,8 @@ SECTIONS = (
             "or **Sigma from Fourier background (FNRGF)**. For such images a **Radial filter** row "
             "appears under **Gamma** too. It is centred on the Sun, where the **Solar disk** has it.",
             "In the same menu, **Subtract background** takes away the background a prepared image "
-            "of LASCO, COR1 or COR2 carries: the F corona and stray light. For such images the **Background** row "
-            "(**Subtract the F corona and stray light**) does the same.",
+            "of LASCO, COR1 or COR2 carries: the F corona and stray light. For such images the page "
+            "**Display** has a switch of that name too.",
         )),
         Heading("Overlays"),
         Para("The **Overlays** block of the **Display** tab draws on the image. The gear beside each "
@@ -1258,40 +1258,39 @@ SECTIONS = (
         Para("{File > Save video…} makes a video (MP4, WebM, GIF, AVI or PNG frames) of a series "
              "of images."),
         Steps((
-            "Open the first image of the series and set it up in the main window: colormap, stretch, "
-            "range, contours, overlays.",
-            Item("Open {File > Save video…}: the window starts with the images of that image's "
-                 "folder, shown as it is: Stokes, colormap, stretch, coordinates, unit, solar disk, "
-                 "beam, grids, scale bar, annotations and plot style, and a range found in each "
-                 "frame where a preset finds it in each image. Press **Use current view** (in **Input**) to take "
-                 "its contours, its Min and Max (as a **Fixed range**) and its zoomed area as the "
-                 "video's region too; **Copy from main window**, in the **Contours** tab, takes the "
-                 "contours only.", "File > Save video…"),
-            "**Input**: **Show** **Image series** (one frame for each image of the **Folder** whose "
-            "name matches the **Pattern**, in the order of **Sort by**; **Scan** reads the folder "
-            "again), **Single image** (the same image in every frame, the frames following the "
-            "first contour layer that is a series) or **Composite** (the main window's, at the time "
-            "of each image: [[composites]]), and the **Stokes**.",
-            "The other tabs: **Contours**, **Frames** (a time range, every n-th frame, frames left "
-            "out), **Display** (colormap, stretch, range, difference movies, frame size, "
-            "coordinates, unit), **Region**, **Overlays** (time, disk, beam, grids, scale bar, a "
-            "line plot under the image) and **Output** (the file, its format, frames per second).",
-            "The preview at the right shows a frame as it will be written; the slider under it goes "
-            "through the frames, and a click on one in the **Frames** tab shows it. Drag a box on "
-            "the preview, or use the zoom buttons above it, to set the video's region.",
-            "Press **Create video** (Ctrl+Enter).",
+            "Open an image of the series and set it up in the main window: colormap, stretch, "
+            "range, contours, what lies on the picture, and the part of it in view.",
+            Item("Open {File > Save video…}: the window begins with the images of that image's "
+                 "folder, shown as it is, and with the part of the strip that is marked. If the main "
+                 "window shows something else later, a line says so: **Take it over** brings that.",
+                 "File > Save video…"),
+            "What most videos need is in the rows at the right: **Times** (from, to, every image or "
+            "one of every few), **Shows** (**As on screen**, **Whole** or **A part**), **Brightness** "
+            "(**Same for all** or **Each its own**), **Speed**, **Size**, **In the picture** (the time, "
+            "the colorbar, a light curve) and **Save as**.",
+            "The blocks under them have the rest, and say what is set in them: **Colours**, "
+            "**Coordinates and unit**, **Part of the image**, **Overlays**, **Light curve**, "
+            "**Contours**, **Difference**, **Leave out images** and **File** (its format, quality and size).",
+            "The preview at the left shows a frame as it will be written; the slider under it goes "
+            "through the frames. Drag a box on it, or use its zoom buttons, to choose the part of the "
+            "image that the video shows.",
+            "Press **Save video** (Ctrl+Enter).",
         )),
         Bullets((
+            "**Change…**, beside the images' name at the top, chooses others: **A folder** (one frame "
+            "for each of its **Files**, **In order of** their time or name), **One image** (the same in "
+            "every frame, the frames following the first contours that are of a folder) or **The "
+            "composite** (the main window's, at the time of each image: [[composites]]), and the "
+            "**Stokes** product.",
             "Opened again on the same view, the window goes on with the settings it closed with; on "
-            "another one, with those of the text over the image, the frame size and the output. "
-            "**Reset** starts anew. **Save settings…** keeps every setting in a file, and **Load "
-            "settings…** brings them back.",
-            "For a brightness that does not change from frame to frame, choose **Global auto** as the "
-            "range **Mode** in **Display**.",
+            "another one, with those of the text over the image, the size and the file. In **Settings**, "
+            "**Save settings…** keeps every setting in a file, **Load settings…** brings them back, and "
+            "**Reset…** starts anew.",
+            "**Same for all** keeps the brightness from changing from frame to frame.",
             "A cube makes a video of its channels or its times; of several cubes each frame has the "
-            "plane shown. The line under **Sort by** says which.",
-            "**Images on** (in **Input**) can take the images from a server, over the main window's "
-            "connection ([[remote]]).",
+            "plane shown.",
+            "**On** (in the card of **Change…**) can take the images from a server, over the main "
+            "window's connection ([[remote]]).",
         )),
     )),
     # ------------------------------------------------------------ Other windows
@@ -1433,7 +1432,7 @@ SECTIONS = (
             "The path field shows where a server's image is, as %%me@server:/folder/image.fits%%. "
             "While connected, a path typed or pasted like that opens too.",
             "The downloaded copies stay until they are cleared: {Edit > Preferences…}, **Storage**.",
-            "**Create video** can take its images over the same connection (**Images on**). The "
+            "**Save video** can take its images over the same connection. The "
             "dynamic spectrum viewer's **Open from server…** and **Create dynamic spectra** connect "
             "to the same server by themselves when you sign in with a key or the SSH agent; with a "
             "password, type it again in their **Connect to remote server** window.",
