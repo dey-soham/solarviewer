@@ -234,7 +234,7 @@ ROLES = {
     "PathEdit": "the QLineEdit the path bar turns into, no frame of its own",
     "PathSuggestions": "the QFrame that drops down under it: the folders that complete what is typed, or a note",
     "PlaceRow": "a quiet row of its column of places (current=\"true\": the folder shown)",
-    "ServerRow": "a QFrame row of a saved server (selected=\"true\"; focused=\"true\": it has the keys)",
+    "ServerRow": "a QFrame card of a saved server (selected=\"true\"; focused=\"true\": it has the keys)",
 }
 
 # The panes of a compare page, A to F: (background, letter) of each badge.
@@ -1216,11 +1216,12 @@ def _fields(p):
         border-color: {p['accent_text']};
         padding: 0px {SPACE_XS - 1}px;
     }}
-    /* (the name of a region: core/region_panel.py) */
+    /* (the name of a region: core/region_panel.py; as high as the headings of the other blocks) */
     QLineEdit#HeadingField {{
         background-color: transparent;
         border-color: transparent;
         padding: 0px {SPACE_XS - 1}px;
+        min-height: {CONTROL_SMALL - 2}px;
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}
@@ -1231,6 +1232,7 @@ def _fields(p):
         background-color: {p['field']};
         border-color: {p['accent_text']};
         padding: 0px {SPACE_XS - 2}px;
+        min-height: {CONTROL_SMALL - 4}px;
     }}
     /* (whatever the palette has for a placeholder, Qt 5 draws it at half the
        strength of the colour a field has here, too faint to read. Two words
@@ -1729,6 +1731,9 @@ def _rows(p):
         background-color: transparent;
         border: none;
         border-radius: {RADIUS}px;
+    }}
+    QFrame#ServerRow {{
+        background-color: {p['window']};
     }}
     QFrame#ChoiceRow[live="true"]:hover, QFrame#LayerRow:hover,
     QFrame#ServerRow:hover, QPushButton#PlaceRow:hover {{

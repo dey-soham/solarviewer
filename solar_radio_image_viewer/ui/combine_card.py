@@ -1,7 +1,7 @@
 """
 The Combine card: the one door to every way of looking at more than one image.
 
-At its head it asks how: in one picture, side by side, or one less the other.
+At its head it asks how: in one picture, side by side, or one minus the other.
 Under it are the rows of what can be made now of the image on screen
 (ui/combine_rows.py, processing/composite_choices.py and combine_choices.py);
 what cannot be made is not there, and one grey line says why. The first row has
@@ -25,7 +25,7 @@ WORDS = {COMPOSITE: "Composite", BESIDE: "Side by side", LESS: "Difference"}
 WHAT = {
     COMPOSITE: "Several images in one picture, one on top of the other",
     BESIDE: "Each image in a picture of its own, all moved and zoomed together",
-    LESS: "What has changed: the image less another one, or divided by it",
+    LESS: "What has changed: the image minus another one, or divided by it",
 }
 
 
@@ -105,7 +105,6 @@ class CombineCard(Popover):
         self._wanted = None  # the kind of row that Enter was pressed on before it was known
         self._button = None  # it stands under
         self._offers, self._there = {}, ()  # as show_offers has them
-        self._files_note = ""  # why no images can be chosen for a composite
         self.part = COMPOSITE
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SPACE_S, SPACE_M, SPACE_S, SPACE_S)
@@ -164,13 +163,13 @@ class CombineCard(Popover):
         """What looks for the images in another folder."""
         return self.parts[self.part].folder_button
 
-    def show_offers(self, subject, offers, there=(), files_note=""):
+    def show_offers(self, subject, offers, there=()):
         """The rows of each part of ``offers`` (combine_choices.Offer), of the image
         called ``subject``; ticked those of the kinds that are ``there``, on screen
-        now. ``files_note``: why no images can be put on it by hand."""
+        now."""
         room = WIDTH - 140  # (beside the heading)
         self.subject.setText(self.subject.fontMetrics().elidedText(subject, Qt.ElideMiddle, room))
-        self._offers, self._there, self._files_note = offers, there, files_note
+        self._offers, self._there = offers, there
         focused = self.focusWidget()
         for rows in self.parts.values():
             rows.filled = False
@@ -196,7 +195,7 @@ class CombineCard(Popover):
             rows.show_offer(self._offers[self.part], self._there)
 
     def _show_files_button(self):
-        note = self._files_note if self.part == COMPOSITE else ""
+        note = self._offers[self.part].no_files if self.part in self._offers else ""
         self.files_button.setEnabled(not note)
         self.files_button.setToolTip(note or {
             COMPOSITE: "Several files with this image, put together by what their headers say",
