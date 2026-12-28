@@ -53,7 +53,7 @@ from .download_parts import (
     render_log,
 )
 from .geometry import available_size
-from .icons import launcher_icon
+from .icons import set_icon
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
 from .widgets import ScrollPage, elided_path, foot_buttons, kicker, kicker_row, link_button, rule
 
@@ -380,7 +380,6 @@ class DownloadWindow(QDialog):
 
     def _restyle(self, _palette):
         """Rich text and the log hold the theme's colours: they are written again."""
-        self._show_options_chevron()
         self.update_summary()
         if self._phase != "form":
             self._render_progress()
@@ -437,7 +436,7 @@ class DownloadWindow(QDialog):
         self.options_row.setVisible(self._options_open)
 
     def _show_options_chevron(self):
-        self.options_link.setIcon(launcher_icon("spinbox_up.png" if self._options_open else "spinbox_down.png", 10))
+        set_icon(self.options_link, "chevron-up" if self._options_open else "chevron-down", 14, ink="accent_text")
         self.options_link.setToolTip("Hide the options" if self._options_open else "Show what is done to the files, to choose")
 
     # ---------------------------------------------------------- settings
@@ -513,7 +512,7 @@ class DownloadWindow(QDialog):
         self.options_link = link_button("Options", self.toggle_options)
         self.options_link.setAutoDefault(False)
         self.options_link.setLayoutDirection(Qt.RightToLeft)  # the chevron after the word
-        self.options_link.setIconSize(QSize(10, 10))
+        self._show_options_chevron()
         self.processing_desc = _label("", "Meta")
         self.processing_desc.setWordWrap(True)
         self.processing_desc.setAlignment(Qt.AlignLeft | Qt.AlignTop)

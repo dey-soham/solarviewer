@@ -44,7 +44,6 @@ from ..processing.planes import Planes, plane_to_show
 from ..processing.stokes import uses_rms
 from ..ui.busy import busy
 from ..ui.geometry import fit_to_screen
-from ..ui.item_delegates import DisabledItemDelegate
 from ..ui.open_image import choose_image
 from ..ui.stokes_picker import PRODUCTS, offer_correlations, offer_products
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, set_tone, theme_manager, themed
@@ -263,7 +262,6 @@ class ContourSettingsDialog(QDialog):
 
         self.stokes_combo = QComboBox()
         self.stokes_combo.addItems(PRODUCTS)
-        self.stokes_combo.setItemDelegate(DisabledItemDelegate(self.stokes_combo))
         self.stokes_combo.setToolTip("The Stokes product to draw contours of; greyed: the image has no planes for it")
         self.threshold_label = _name("Threshold (σ)")
         self.threshold_spin = DecimalSpinBox()

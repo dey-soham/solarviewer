@@ -27,7 +27,7 @@ from ..dialogs.form import readable_number
 from ..processing.image_meta import flux_scale, pixel_scales_deg
 from ..processing.maps import beam_shape, flux_density, is_kelvin, kelvin_by
 from ..processing.regions import STATISTICS, region_pixels, statistics
-from ..tools.roi_stats import NO_REGION_HINT, REGION_DELETED
+from ..tools.roi_stats import NO_REGION_HINT
 from ..ui.widgets import ElidedLabel, link_button
 
 FLUX = "Flux density"
@@ -203,7 +203,6 @@ class RegionTable(QTableWidget):
             self._pane.delete_region(self._region(row))
             if self._pane.regions:  # (the next one, to go on from)
                 self._pane.select_region(self._region(min(row, len(self._pane.regions) - 1)))
-                self._pane.show_status_message(REGION_DELETED)
         else:
             super().keyPressEvent(event)
 
@@ -218,7 +217,7 @@ class RegionPanelMixin:
 
     Host attributes/methods used:
 
-    ``confirm_clear_regions``, ``current_image_data``, ``current_wcs``,
+    ``clear_regions``, ``current_image_data``, ``current_wcs``,
     ``delete_region``, ``_downsample``, ``_fit_gaussian``, ``image_frequency``,
     ``page``, ``psf``, ``regions``, ``selected_region``,
     ``_show_roi_histogram``, ``value_unit``, ``window``
@@ -229,7 +228,7 @@ class RegionPanelMixin:
         selected one, whose table ``key_value_table`` (rows) makes."""
         self._measured_of, self._measured_regions = None, {}  # the plane measured, and what is in its regions
         window = self.window
-        self.clear_regions_btn = _link("Clear all", self.confirm_clear_regions, "Delete every region on this image")
+        self.clear_regions_btn = _link("Clear all", self.clear_regions, "Delete every region on this image. Undo brings them back")
         self.regions_block = QWidget()
         layout = QVBoxLayout(self.regions_block)
         layout.setContentsMargins(0, 0, 0, 0)

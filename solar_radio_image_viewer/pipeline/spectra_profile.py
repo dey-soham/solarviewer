@@ -28,12 +28,12 @@ from ..dialogs.form import readable_number
 from ..ui.controls import Switch
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
+from ..ui.icons import set_icon
 from ..ui.plot_theme import style_plot
 from ..ui.styles import themed
 from ..ui.value_axis import ValueAxis
 from ..ui.widgets import button_bar, dialog_layout, segmented
 from .spectra_common import clock, digits_apart, utc, value_texts, write_replacing
-from .spectra_icons import icon
 from .spectrum_canvas import FrequencyAxisItem, TimeAxisItem
 
 logger = logging.getLogger(__name__)
@@ -365,6 +365,7 @@ class ProfileWindow(QWidget):
         self.readout.setToolTip("The sample under the cursor")
         head.addWidget(self.readout)
         self.wholeBtn = QToolButton()
+        set_icon(self.wholeBtn, "maximize")
         self.wholeBtn.setToolTip("Show the whole curve again (scroll to zoom, drag to move)")
         self.wholeBtn.setAccessibleName("Show the whole curve")
         head.addWidget(self.wholeBtn)
@@ -409,7 +410,6 @@ class ProfileWindow(QWidget):
     def _restyle(self, palette):
         for plot in self.plots:
             plot.restyle(palette)
-        self.wholeBtn.setIcon(icon("reset", palette))
 
     def _place(self):
         """Where the last one was; the first beside the viewer if the screen
