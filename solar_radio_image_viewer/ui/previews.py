@@ -178,10 +178,9 @@ def draw_spectrum(path):
     from ..pipeline.spectra_common import dark_in_linear, log_steepness
     from ..pipeline.spectra_range import range_of
 
-    try:
-        values, columns_are_times, upwards = _some_samples(fits.open(path, memmap=True, lazy_load_hdus=True))
-    except ValueError:  # (values that are scaled as they are read)
-        values, columns_are_times, upwards = _some_samples(fits.open(path, memmap=False))
+    # (values that are scaled as they are read, astropy reads all at once: _some_samples scales its own)
+    values, columns_are_times, upwards = _some_samples(
+        fits.open(path, memmap=True, lazy_load_hdus=True, do_not_scale_image_data=True))
     values = values if columns_are_times else values.T
     values = values[::-1] if upwards else values
     values = values[np.isfinite(values).any(axis=1)]  # (a channel with nothing in it is no black line)
@@ -215,7 +214,10 @@ def _some_samples(hdul):
         else:
             upwards = float(header.get(f"CDELT{2 if columns_are_times else 1}", 1) or 1) > 0
         steps = [max(1, length // (2 * WIDTH)) for length in data.shape]
-        values = np.array(data[:: steps[0], :: steps[1]], dtype="f4")
+        kept = data[:: steps[0], :: steps[1]]
+        values = (np.array(kept, dtype="f8") * header.get("BSCALE", 1) + header.get("BZERO", 0)).astype("f4")
+        if "BLANK" in header and kept.dtype.kind in "iu":
+            values[kept == header["BLANK"]] = np.nan
         if "NODATA" in header:
             values[values == float(header["NODATA"])] = np.nan
         return values, columns_are_times, upwards
