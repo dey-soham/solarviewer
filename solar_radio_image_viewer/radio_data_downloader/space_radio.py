@@ -352,7 +352,7 @@ MISSIONS = {
         "choices": (
             ("ahead", "STEREO-A · 2.6 kHz–16 MHz", ("ahead",)),
             ("behind", "STEREO-B · until 2014", ("behind",)),
-            ("both", "STEREO-A and STEREO-B", ("ahead", "behind")),
+            ("both", "STEREO-A and STEREO-B · 2.6 kHz–16 MHz", ("ahead", "behind")),
         ),
         "receivers": {
             "ahead": {"label": "STEREO-A", "telescope": "STEREO-A", "instrument": "WAVES",

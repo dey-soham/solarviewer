@@ -1496,42 +1496,42 @@ SECTIONS = (
         Tip("The window stays open when the tab of the image it was opened from is closed."),
     ), "other"),
     Section("downloads", "Other windows", "Downloading data", (
-        Heading("Solar images"),
+        "**Get data** is one window with two sides, **Images of the Sun** and **Radio spectra** (at its "
+        "top left, or `Ctrl+Tab`). At the right it asks what, when and where to; at the left it says "
+        "what you will get for that, before anything is downloaded.",
+        Heading("Images of the Sun"),
         Steps((
-            Item("{File > Get data > Download solar images…} opens **Download solar data**. Opened with an image "
-                 "showing, its time range is the hour round that image's time.", "File > Get data > Download solar images…"),
-            "Choose the instrument and its channel, the **Time range** (UTC) and the **Cadence**: "
-            "every image, or one a minute, every 5 or 15 minutes, or every hour.",
-            "**Archive**: **VSO** needs no account. **JSOC export** (the only source of some series, "
-            "such as HMI's 720 s and MDI's 96 min ones) needs an e-mail address registered at JSOC, "
-            "and **Download** stays greyed until one is typed.",
-            "**Save to** is the base folder (**Browse…** changes it), %%~/solar_data%% at first: each "
-            "download goes into a folder of its date and, in it, of its instrument and channel, with "
-            "its log (download.log). **Prepare for SolarViewer** brings the files to a level ready to "
-            "view (AIA level 1.5, say).",
-            "**You'll get** says how many images the archive has for it, with their size and their "
-            "times, or why there are none, and what is in the folder already.",
-            "When it is done, the first image opens by itself in a tab of its own while **Opens in "
-            "SolarViewer when done** (at the bottom left, on at first) is on. **Open in SolarViewer** "
-            "opens it again, and `[` `]` step through the others. Files that did not arrive are "
-            "counted, with the reason.",
+            Item("{File > Get data > Download solar images…} opens it. With an image showing it asks for one "
+                 "image, the one taken nearest to that time.", "File > Get data > Download solar images…"),
+            "Choose the instrument and its channel: the list says what each of them shows.",
+            "**A time range** (UTC) brings all that was taken between two times, or, under **How often**, "
+            "one every minute, 5 minutes, 15 minutes or hour.",
+            "The line of time shows when the images were taken. A click on another one takes that "
+            "in place of the nearest.",
+            "**Save in** is the base folder, %%~/solar_data%% at first: each download goes into a folder of "
+            "its date and, in it, of its instrument and channel, with its log (download.log).",
+            "**Prepare for SolarViewer** makes the files ready to view (AIA level 1.5, say). **Archive** "
+            "has the choice between the VSO, which needs no account, and JSOC, the only source of "
+            "some series (HMI's 720 s and MDI's 96 min ones), which asks for an email address that is "
+            "registered there. It opens by itself where that is needed.",
+            "Press **Download**. While **Open when done** is on (it is at first), the image nearest to "
+            "yours then opens in a tab of its own, and `[` `]` step through the others. Files that did "
+            "not arrive are counted, with the reason.",
         )),
         Heading("Radio spectra"),
         Steps((
-            Item("{File > Get data > Download dynamic spectra…} opens **Download radio spectra**.", "File > Get data > Download dynamic spectra…"),
+            Item("{File > Get data > Download dynamic spectra…} opens it on this side.", "File > Get data > Download dynamic spectra…"),
             "Choose the source, on the ground (RSTN, e-CALLISTO, OVRO-LWA) or in space (Wind/WAVES, "
-            "STEREO/WAVES, Parker Solar Probe/FIELDS, Solar Orbiter/RPW), and in the list beside it a "
-            "station, product, receiver or spacecraft.",
-            "Choose **Whole day** or **Time range**, and the folder. A click on a burst in the list "
-            "of the day's bursts sets a time range round it.",
-            "Press **Download**: the spectra are written as FITS files. With **Opens in the dynamic "
-            "spectrum viewer when done** on (as it is at first), the first one opens in the "
-            "[[spectrum-viewer|Dynamic spectrum viewer]]; **Open spectrum** opens it again, and "
-            "**Show folder** shows the folder with all of them.",
+            "STEREO/WAVES, Parker Solar Probe/FIELDS, Solar Orbiter/RPW), and under it a station, a "
+            "receiver or a spacecraft.",
+            "Choose **Around my image**, **Whole day** or **Range**. Under what you will get are the bursts "
+            "that were reported on the day, with their types: press one to have its time.",
+            "Press **Download**: the spectra are written as FITS files, and the first one opens in the "
+            "[[spectrum-viewer|Dynamic spectrum viewer]].",
         )),
-        Tip("**Run in background** (or `Esc`) hides the window and lets the download go on; the "
-            "window comes back when it is done. Closing the window, or SolarViewer's main window, "
-            "ends the download, and asks first."),
+        Tip("**Continue in the background** (or `Esc`) puts the window away and lets the download go on. "
+            "The status line of the main window shows how far it is; a click there brings the window "
+            "back. Closing the window or SolarViewer ends the download, and asks first."),
     ), "other"),
     Section("calibration-logs", "Other windows", "Calibration tables and logs", (
         Heading("Calibration tables"),

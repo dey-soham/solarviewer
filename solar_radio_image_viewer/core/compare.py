@@ -64,9 +64,10 @@ from ..tools.image_stats import IMAGE_STATISTICS, IN_A_REGION, IN_AN_IMAGE, IN_T
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
 from ..ui.controls import Switch
+from ..ui.geometry import COVERED
 from ..ui.icons import icon, set_icon
 from ..ui.indicator import paint_ring, spin_now
-from ..ui.styles import _qt_deleted, set_hand_cursor, set_tone, theme_manager
+from ..ui.styles import CONTROL_SMALL, _qt_deleted, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import (
     ScrollPage,
     as_typed,
@@ -720,6 +721,8 @@ class PaneFrame(QFrame):
         self.notice.hide()
         row.addWidget(self.notice)
         self.link_button = QToolButton()
+        self.link_button.setObjectName("RowButton")
+        self.link_button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
         self.link_button.setCheckable(True)
         self.link_button.setChecked(True)
         self.link_button.setAccessibleName("Follow the other panes")
@@ -727,9 +730,11 @@ class PaneFrame(QFrame):
         self.link_button.toggled.connect(lambda on: self._page.set_linked(self.pane, on))
         row.addWidget(self.link_button)
         self.close_button = QToolButton()
+        self.close_button.setObjectName("RowButton")
+        self.close_button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
         self.close_button.setToolTip("Close this pane")
         self.close_button.setAccessibleName("Close pane")
-        set_icon(self.close_button, "x", 14)
+        set_icon(self.close_button, "x")
         self.close_button.setAutoRaise(True)
         self.close_button.clicked.connect(lambda: self._page.remove_pane(self.pane))
         row.addWidget(self.close_button)
@@ -803,7 +808,7 @@ class PaneFrame(QFrame):
         self.link_button.blockSignals(True)
         self.link_button.setChecked(on)
         self.link_button.blockSignals(False)
-        set_icon(self.link_button, "link-2" if on else "link-2-off", 14)
+        set_icon(self.link_button, "link-2" if on else "link-2-off")
         reason, badge = unfollowed(pane, page)
         opacity = 0.45 if reason else 1.0
         if getattr(self, "_link_opacity", None) != opacity:
@@ -1036,12 +1041,22 @@ class ImagePage(QWidget):
     def _place_strip(self, alone):
         """The strip stands under the images, or, while they are ``alone``, over
         their foot when it is wanted."""
+        self._keep_foot_free()
         if alone:
             self._column.removeWidget(self._timelines)
             self._timelines.hide()
         else:
             self._column.addWidget(self._timelines)  # (which moves one that it has)
             self._timelines.setVisible(self._strip_wanted())
+
+    def _strip_height(self):
+        return self._timelines.sizeHint().expandedTo(self._timelines.minimumSizeHint()).height()
+
+    def _keep_foot_free(self):
+        """What lies over the images stands above the place where the strip comes."""
+        self._grid_host.setProperty(
+            COVERED, self._strip_height() if self.stands_alone() and self._strip_wanted() else 0
+        )
 
     def _strip_wanted(self):
         """Whether there are images to go through in any pane (so that the strip
@@ -1052,7 +1067,7 @@ class ImagePage(QWidget):
         """The strip over the foot of images that are alone, or not."""
         strip, shown = self._timelines, shown and self._strip_wanted()
         if shown:
-            room, high = strip.parentWidget().rect(), strip.sizeHint().height()
+            room, high = strip.parentWidget().rect(), self._strip_height()
             strip.setGeometry(0, room.height() - high, room.width(), high)
             strip.raise_()
         strip.setVisible(shown)
@@ -1310,6 +1325,7 @@ class ImagePage(QWidget):
         """The strip under the images comes and goes with what there is to go
         through."""
         self.refresh_pages()
+        self._keep_foot_free()
         wanted = self._strip_wanted()
         if wanted != self._timelines.isVisibleTo(self) and not self.stands_alone():
             self._timelines.setVisible(wanted)
