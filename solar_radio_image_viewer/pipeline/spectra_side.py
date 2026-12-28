@@ -390,7 +390,10 @@ class _Readout(QWidget):
             value.setTextInteractionFlags(Qt.TextSelectableByMouse)
             value.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)  # (no value moves the panel's edge)
             self.what = rows.add(name, value)  # (at last: what the value is of)
+            # (they are read, not set: as close as lines of text, and the settings over them have the room)
             rows.setRowMinimumHeight(rows.rowCount() - 1, 0)
+            for words in (self.what, value):
+                words.setContentsMargins(0, 0, 0, 0)
             self.values[name] = value
         self.show_cursor("", "", "")
 
