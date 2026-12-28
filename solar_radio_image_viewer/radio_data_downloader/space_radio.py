@@ -360,7 +360,7 @@ MISSIONS = {
                       "mb": 0.9, "note": "2.6 kHz–16 MHz, one-minute averages", "read": lambda p: read_stereo(p, "ahead")},
             "behind": {"label": "STEREO-B", "telescope": "STEREO-B", "instrument": "WAVES",
                        "folder": "stereo/combined/swaves/level2_cdf", "file": r"stereo_level2_swaves_{day}_v(\d+)\.cdf",
-                       "mb": 0.9, "note": "2.6 kHz–16 MHz, one-minute averages; contact was lost on 2014-10-01",
+                       "mb": 0.9, "note": "2.6 kHz–16 MHz, one-minute averages",
                        "last": date(2014, 10, 1), "read": lambda p: read_stereo(p, "behind")},
         },
     },
