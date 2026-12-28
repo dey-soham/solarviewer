@@ -126,6 +126,7 @@
 *   **A File Written Again** since it was opened was saved as it had become, unseen. Now you are asked whether to read it again first.
 *   **Fast Load** changed two things that it should leave alone: the noise box came back a pixel beside its place, and a fraction (Lfrac, Vfrac) was saved with some pixels more than without it.
 *   **Headers With an Odd Line**, as AIA images of level 1 have, are read. Such an image had no time and no place on the Sun.
+*   **A File That Does Not Open**: It is said what is wrong with it: cut short, and by how much; still being written; empty; or a web page that was saved under the name of an image.
 *   **Folders**: One link that leads round in a circle, or into a folder that is closed to you, no longer keeps the images beside it from opening; hidden files that macOS leaves on a disc (`._name.fits`) are not taken for images; and a CASA image can be saved as FITS where the name of a folder has brackets.
 
 ## Version 1.4.0
