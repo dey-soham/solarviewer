@@ -461,11 +461,13 @@ class PaneSync:
         return ""
 
     # --------------------------------------------------------- cursor
-    def cursor_moved(self, leader, x, y):
+    def cursor_moved(self, leader, x, y, gone=False):
         """The mouse is at pixel (x, y) of ``leader``: a crosshair there in
-        the panes following it, and the value under it in each pane."""
+        the panes following it, and the value under it in each pane. Once it
+        is ``gone`` from there, the values alone."""
         page = self.page
         world = to_world(leader, x, y)
+        crosshair = self.on["cursor"] and leader.linked and not gone
         values = {}
         for pane in page.panes:
             if pane is leader:
@@ -480,7 +482,7 @@ class PaneSync:
                 continue
             # No crosshair under the pointer itself: it is in the way of
             # what the mouse draws there (a region, say) and says nothing
-            if pane is not leader and self.on["cursor"] and leader.linked and pane.linked:
+            if pane is not leader and crosshair and pane.linked:
                 self._show_crosshair(pane, *position)
             else:
                 self._hide_crosshair(pane)
@@ -488,19 +490,24 @@ class PaneSync:
         page.cursor_values.show_values(values)
 
     def cursor_left(self):
+        """(The values can be read a while longer, as that of one image can.)"""
         for pane in self.page.panes:
             self._hide_crosshair(pane)
-        self.page.cursor_values.clear()
 
     def canvas_drawn(self, pane):
         """A pane drawn afresh: its crosshair (a picture over it) is stale,
-        and so are the values under the mouse, over whichever pane it is."""
+        and so are the values under the mouse, over whichever pane it is, or
+        where it was last."""
         self._hide_crosshair(pane)
         for leader in self.page.panes:
             at = leader.mouse_position()
             if at is not None:
                 self.cursor_moved(leader, *at)
-                break
+                return
+        for leader in self.page.panes:
+            if leader._cursor_at is not None:
+                self.cursor_moved(leader, *leader._cursor_at, gone=True)
+                return
 
     # --------------------------------------------------------- frames
     def stepping_with(self, leader, can=lambda pane: pane._file_list):

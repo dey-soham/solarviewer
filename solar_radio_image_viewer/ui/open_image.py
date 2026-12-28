@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import QApplication, QDialog
 # What the window is asked for: images and dynamic spectra, saved sessions, or whatever
 # the main window opens, regions and a folder of images among it
 IMAGES, SESSIONS, EVERYTHING = "images", "sessions", "everything"
+MANY_FILES = 12  # more than this many are not opened in a tab each without a question
 
 
 def path_from_text(text):

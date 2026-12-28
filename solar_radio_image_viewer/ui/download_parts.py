@@ -259,7 +259,7 @@ class FolderField(QFrame):
         self.button.setToolTip("Choose another folder")
         self.button.setAccessibleName("Choose another folder")
         self.button.clicked.connect(lambda: self._choose())
-        set_icon(self.button, "folder", 16)
+        set_icon(self.button, "folder-open")
         layout.addWidget(self.button)
         self.setCursor(Qt.PointingHandCursor)
 

@@ -7,7 +7,7 @@ import math
 from datetime import datetime, time, timedelta
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
+from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
 from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
 
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
@@ -582,16 +582,17 @@ class DayBand(QWidget):
         step = self.protons["step"] / 60
         origin, per_hour = self.axis.x_of(0, self), (right - left) / (self.axis.end - self.axis.start)
         run, peak = [], None
-        painter.setPen(Qt.NoPen)
-        over = QColor(palette["warning"])
-        over.setAlpha(110)
-        painter.setBrush(over)
+        over = QPainterPath()  # (in one piece: a piece for each value shows as stripes)
+        over.setFillRule(Qt.WindingFill)
         for index, flux in enumerate(self.protons["values"]):
             if flux is not None and (peak is None or flux > peak[1]):
                 peak = (index, flux)
             if flux is not None and flux >= S1_PFU:
                 x = origin + index * step * per_hour
-                painter.drawRect(QRectF(x, y_of(flux), max(step * per_hour, 1.0), y + height - 1 - y_of(flux)))
+                over.addRect(QRectF(x, y_of(flux), max(step * per_hour, 1.0), y + height - 1 - y_of(flux)))
+        shade = QColor(palette["warning"])
+        shade.setAlpha(110)
+        painter.fillPath(over, shade)
         painter.setPen(QPen(QColor(palette["text_3"]), 1))
         painter.setBrush(Qt.NoBrush)
         for index, flux in enumerate(self.protons["values"]):

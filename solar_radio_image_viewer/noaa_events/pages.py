@@ -75,7 +75,10 @@ def _keys_by_tab_alone(widget):
 
 class Pages(QWidget):
     """``names``: {the name of a page: what it shows}, in their order. Each page
-    comes with ``add``; ``changed`` tells the name of the one that is on show."""
+    comes with ``add``; ``changed`` tells the name of the one that is on show.
+
+    A page is best added empty and filled then: Qt works out the style of all
+    that is in a widget anew each time it is moved into another one."""
 
     changed = pyqtSignal(str)
 
@@ -105,17 +108,23 @@ class Pages(QWidget):
         layout.addWidget(self._bar)
         layout.addWidget(self._stack, 1)
 
-    def add(self, name, page, offers=None):
-        """``page`` is the one called ``name``; ``offers`` is a widget of its
-        own at the end of the line of names (what is listed on it, say)."""
-        self._pages[name], self._offers[name] = page, offers
+    def add(self, name, page):
+        """``page`` is the one called ``name`` from now on; returns it."""
+        self._pages[name], self._offers[name] = page, None
         self._stack.addWidget(page)
-        if offers is not None:
-            offers.setParent(self._bar)
-            offers.hide()
-            _keys_by_tab_alone(offers)
         if name == self.name():
             self._show(name)
+        return page
+
+    def give(self, name, offers):
+        """``offers``, a widget of the page ``name`` (what is listed on it, say),
+        stands at the end of the line of names while that is on show."""
+        self._offers[name] = offers
+        offers.setParent(self._bar)
+        offers.hide()
+        _keys_by_tab_alone(offers)
+        if name == self.name():
+            self._bar.offer(None if name in self._idle else offers)
 
     def offer(self, name, there):
         """Whether the page ``name`` has its own controls at the end of the line

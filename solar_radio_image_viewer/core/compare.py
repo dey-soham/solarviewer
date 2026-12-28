@@ -80,6 +80,7 @@ from .compare_sync import (
     has_steps,
 )
 from .header import PageHeader, clock_text, without_spacecraft
+from .image_range import share_anew
 from .playback import Player
 from .region_commands import is_region_file
 from .start_page import images_elsewhere
@@ -704,8 +705,8 @@ class EmptySlot(QFrame):
 
     def _fit(self):
         self.badge.adjustSize()
-        self.badge.move(8, 8)
-        self._form.fit(self.size())
+        self.badge.move(9, 7)  # (where the header of a pane has it, which would have as much room)
+        self._form.fit(self.size() - QSize(0, 1), 2 * self.badge.y() + self.badge.height())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -825,6 +826,7 @@ class ImagePage(QWidget):
             self._place_strip(alone)
         finally:
             self.layout().setEnabled(True)
+        self.cursor_values.refresh()
         if framed:
             self.header.refresh()
             self.lay_out()
@@ -1120,6 +1122,7 @@ class ImagePage(QWidget):
             self._active.canvas.setFocus()
         self._place_panes()
         self.refresh_timelines()
+        share_anew(self)
 
     def close_pane(self, pane):
         """The user closes ``pane``: the last one that is left has the page alone."""
@@ -1312,6 +1315,7 @@ class ImagePage(QWidget):
         if on:
             pane.take_range_switch()
             self.sync.linked(pane)
+        share_anew(self)
         self.refresh_sync()
 
     def sync_all(self):
@@ -1322,6 +1326,7 @@ class ImagePage(QWidget):
         for pane in self.panes:
             if pane is not self._active:
                 self.sync.linked(pane)
+        share_anew(self)
         self.refresh_sync()
 
     def refresh_sync(self):
@@ -1343,10 +1348,11 @@ class ImagePage(QWidget):
             stray = self.unfollowed_note()
             if stray:
                 said += f" · {stray}"
+            said = said if count else ""  # (there is nothing to say of panes without an image)
             status = self.window().statusBar()
             # (each drawing of a pane comes here, too: what a new one says of
             # its view stays until it, or the panes in sync, change)
-            if said != self._sync_said or status.currentMessage() != (self.sync.note or None):
+            if said != self._sync_said or said and status.currentMessage() != (self.sync.note or None):
                 status.showMessage(said)
             self._sync_said = said
 
