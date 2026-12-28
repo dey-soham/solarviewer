@@ -11,9 +11,9 @@ from PyQt5.QtWidgets import QFrame, QGraphicsOpacityEffect, QGridLayout, QLabel,
 from .activity import settle_pills
 from .controls import Glide
 from .geometry import uncovered
-from .icons import icon_pixmap, set_icon
+from .icons import IconLabel, set_icon
 from .saving import show_in_folder, told_path
-from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
+from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S
 from .widgets import ElidedLabel, link_button
 
 STAYS_MS = 6000
@@ -45,8 +45,7 @@ class Notice(QFrame):
         self._veil.setEnabled(False)  # (but while it comes and goes)
         self.setGraphicsEffect(self._veil)
 
-        self._icon = QLabel()
-        self._icon.setFixedSize(20, 20)
+        self._icon = IconLabel(size=20)
         self.text = ElidedLabel(role="NoticeText", mode=Qt.ElideRight)
         self.path = ElidedLabel(role="SecondaryText", mode="path")
         self.notes = QLabel()
@@ -79,11 +78,7 @@ class Notice(QFrame):
         layout.setColumnMinimumWidth(3, SPACE_S)
         layout.setColumnStretch(2, 1)
         set_icon(self.close_button, "x", 16)
-        themed(self, self._style)
         window.installEventFilter(self)
-
-    def _style(self, palette):
-        self._icon.setPixmap(icon_pixmap(TONE_ICONS[self._tone], 20, palette[self._tone]))
 
     # ----------------------------------------------------------- what it says
     def saved(self, what, path, *notes):
@@ -99,7 +94,7 @@ class Notice(QFrame):
         if path and link is None:
             link = "Show in folder", lambda: show_in_folder(path)
         self._tone = tone
-        self._style(theme_manager.palette)
+        self._icon.show_icon(TONE_ICONS[tone], ink=tone)
         self.text.setFullText(text)
         self.path.setFullText(told_path(path))
         self.path.setVisible(bool(path))

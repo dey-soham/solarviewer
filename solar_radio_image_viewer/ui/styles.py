@@ -140,7 +140,8 @@ ROLES = {
     "RowButton": "a small one, in a row of a list",
     "AloneButton": "an icon by itself in the main window's header (on=\"true\": part of the button that says how "
     "images are combined, tinted as that)",
-    "NavButton": "a quiet button in a bar (opens=\"true\": a menu, with an arrow after its text; "
+    "NavButton": "a quiet button in a bar (opens=\"true\": a menu, with an arrow after its text, or "
+    "after its colour, swatch=\"true\"; "
     "opens=\"bare\": without one, \"…\")",
     "PlayButton": "the round button that plays a series (playing=\"true\": while it does)",
     "StripButton": "a quiet button of the strip under the picture: words, or two lines of them",
@@ -835,6 +836,9 @@ def _buttons(p):
     QPushButton#NavButton[opens="bare"]::menu-indicator {{
         image: none;
         width: 0px;
+    }}
+    QPushButton#NavButton[swatch="true"] {{
+        text-align: left;
     }}
     /* (a push button gives its icon 4 px more: 28 by 28 round one of 16) */
     QPushButton#IconOnlyNBGButton {{
@@ -1973,6 +1977,9 @@ def _bars_of_progress(p):
     QStatusBar {{
         background-color: {p['window']};
         border-top: 1px solid {p['line']};
+    }}
+    QStatusBar[bare="true"] {{
+        border-top-color: {p['window']};
     }}
     QStatusBar, QStatusBar QLabel {{
         color: {p['text_3']};
