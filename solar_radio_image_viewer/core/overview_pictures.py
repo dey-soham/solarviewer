@@ -78,7 +78,7 @@ class PicturesMixin:
 
     ``_as_table``, ``_colour_soon``, ``grid``, ``_numbers``, ``_one_range``, ``_pane``, ``_paths``, ``_picture_size``,
     ``_placed``, ``_range_soon``, ``_settle``, ``_show_larger``, ``_steps``, ``_table``, ``_tell_again``, ``_tell_ranges``,
-    ``_told``, ``_waits``
+    ``_tell_title``, ``_told``, ``_waits``
     """
 
     def _setup_pictures(self):
@@ -91,6 +91,7 @@ class PicturesMixin:
         self._beside = None  # the differences.Beside of the images in other folders
         self._jobs = {}  # number -> what makes its picture that way (for PictureStore)
         self._line = {}  # the numbers of those in sight that are still to be made, the most urgent first
+        self._missing = self._line  # the same, while it is known that they are not there
         self._near = []  # those in sight and a view beside it, as many as are kept
         self._further, self._ahead = iter(()), {}  # those that come after them; number -> job of these that are asked for
         self._there = OrderedDict()  # the jobs whose pictures there are, the one used last at the end
@@ -130,12 +131,14 @@ class PicturesMixin:
             of_images.clear()
         self._find_all_ranges()
         self._want()
+        self._tell_title()  # (of cubes it has the channel)
         self.grid.refresh()
 
     def _forget_jobs(self):
         """The pictures are made another way from now on."""
         self._jobs.clear()
         self._fresh.clear()
+        self._missing = {}  # (the line stays till there is another: the headers wait for it)
 
     def _follow_view(self):
         """The pictures are of what the pane shows of its image, in the size
@@ -266,8 +269,12 @@ class PicturesMixin:
         those a view further, and those that the range of all is found from."""
         if self._view is None or not self.isVisible() or self._waits or self._settle.isActive():
             return  # (what is wanted is told once that is settled)
-        near = self.grid.in_sight().tolist()
-        self._line = {number: True for number in near if number not in self._fresh and not self._is_there(number)}
+        near, missing = self.grid.in_sight().tolist(), self._missing
+        self._line = self._missing = {
+            number: True
+            for number in near
+            if number not in self._fresh and (number in missing or not self._is_there(number))
+        }
         self._near = self.grid.in_sight(around=1)[: self._room(len(near))].tolist()
         self._further, self._ahead = self._come_after(), {}
         if self._line:
@@ -276,13 +283,19 @@ class PicturesMixin:
 
     def _go_on(self):
         """Have the next of them made."""
-        jobs = []
+        jobs, there = [], []
         for number in self._line:
             job = self._job(number)
-            if job is not None and not self._have(job):
+            if job is not None and self._have(job):  # (from before: what makes it was not known till now)
+                there.append(number)
+            elif job is not None:
                 jobs.append(job)
                 if len(jobs) == WANTED:
                     break
+        for number in there:
+            del self._line[number]
+        if there:
+            self.grid.refresh(*there)
         if not self._pane.page.player.playing:
             while len(jobs) + len(self._ahead) < WANTED:
                 number = next(self._further, None)
@@ -370,10 +383,10 @@ class PicturesMixin:
             self._want()
             return
         self._have(job)
-        if not self.isVisible():
-            return
         in_line = self._line.pop(number, False)
         self._ahead.pop(number, None)
+        if not self.isVisible():
+            return
         if in_line or self.grid.sees(number):
             self.grid.refresh(number)
         if number == self._told:
@@ -549,6 +562,8 @@ class PicturesMixin:
         for number in numbers:
             if number in self._fresh:
                 found.append(self._painted[number].image)
+            elif number in self._missing:
+                found.append(self._as_before(number))
             elif time.perf_counter() < until:
                 found.append(self.picture(number))
             else:
@@ -584,7 +599,7 @@ class PicturesMixin:
             return
         alike = {}
         for number in numbers:
-            job = self._job(number) if number not in self._fresh else None
+            job = self._job(number) if number not in self._fresh and number not in self._missing else None
             made = self._picture(job) if job is not None else None
             if made is not None and not made.left_out:
                 its = self._ranges.get(self._group(number, made))

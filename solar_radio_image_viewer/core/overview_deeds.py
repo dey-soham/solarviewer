@@ -223,10 +223,10 @@ class DeedsMixin:
 
     def _step_through(self):
         """The images selected are those of the folder from now on; the pane goes to
-        the one of them nearest in time, if they are of another folder."""
+        the one of them nearest in time, if it shows another."""
         pane, paths = self._pane, self.selection()
         pane.page.player.stop()
-        if os.path.dirname(paths[0].rstrip("/")) != os.path.dirname(pane.source_path().rstrip("/")):
+        if pane.source_path() not in paths:
             when = self._time_and_frequency(pane.source_path())[0]
 
             def away(path):

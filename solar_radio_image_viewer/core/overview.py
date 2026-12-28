@@ -47,7 +47,7 @@ from ..ui.messages import say
 from ..ui.picture_grid import CAPTIONED, Headings, Marks, PictureGrid
 from ..ui.popups import note
 from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
-from ..ui.timeline import Bubble, moment, time_text
+from ..ui.timeline import EPOCH, Bubble, moment, time_text
 from ..ui.widgets import as_typed, empty_note, empty_page, link_button, quiet_button, segmented
 from .figure_toolbar import _CanvasBar
 from .finding import OR, how_chosen
@@ -72,6 +72,7 @@ LEAST = 4  # px, the shorter side of a picture
 # that will not do they are so large and go on out of sight; and of a table all the frequencies
 # are in sight, if they can be, no larger than this, for many times to be
 IN_ROWS, IN_TABLE, GOES_ON, LONG_TABLE = 32, 32, 64, 64
+SAYS_IT = CAPTIONED - 8  # px, the smallest with a caption: its cell is that much wider
 LOW = 340  # px: in a lower pane there is no foot while nothing is selected
 
 SETTLE_MS = 200  # after the last change of the size, or of the view, the images are read for it
@@ -546,13 +547,13 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
 
     def _offer_ways(self):
         """By time and frequency they stand where there are several frequencies; and in an
-        order of their own by time alone."""
+        order of their own by time alone, if there is more than one."""
         there, several = self._table is not None, self._pane.timeline.several_frequencies
         self._ways_part.want(there or several)
         why_not = "" if there or self._asked is not None else self._why_no_table
         self._both.setEnabled(not why_not)
         self._both.setToolTip(why_not or "A row for each frequency, a column for each time: what drifts is a diagonal")
-        self._order_part.want(not self._both.isChecked())
+        self._order_part.want(not self._both.isChecked() and len(self._steps or ()) > 1)
         self._order_button.setToolTip(next(tip for name, _text, _what, tip in ORDERS if name == self._order))
         _fit_anew(self._bar)
 
@@ -643,14 +644,13 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             numbers = np.array([[self._number(path) if path else -1 for path in row] for row in table.paths])
             self._standing = numbers, headings, False
         else:
-            timeline = self._pane.timeline
             steps = self._in_place = self._in_order(self._steps)
             numbers = np.array([self._number(step) for step in steps], int)
-            times = [timeline.time_of(step) for step in steps]
+            times = [self._time_of(step) for step in steps]
             days = _where_days_change(times)
             self._days = np.count_nonzero(days) > 1
             self._dated = set(numbers[days].tolist()) if self._days else set()
-            self._decimals = timeline.strip.track.decimals
+            self._decimals = self._pane.timeline.strip.track.decimals
             self._standing = numbers, None, steps is self._steps and None not in times
         for of_these in (self._ranges, self._broken, self._fresh, self._outstanding):
             of_these.clear()
@@ -678,8 +678,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             what, times = f"{len(table.frequencies)} frequencies", table.seconds
         else:
             steps, frequency = self._steps or (), self._time_and_frequency(self._pane.source_path())[1]
-            what = line.frequency_name() or "".join(frequency_names([frequency] if frequency else []))
-            times = [line.time_of(step) for step in (*steps[:1], *steps[-1:])]
+            what = "".join(frequency_names([frequency] if frequency else []))
+            times = [self._time_of(step) for step in (*steps[:1], *steps[-1:])]
         said = _from_to([when for when in times if when is not None])
         named = ("only those chosen" if OR in chosen else how_chosen(chosen)) if chosen else ""
         forms = [(named, what, one) for one in said] + [(named, said[-1]), (said[-1] or named or what,)]
@@ -713,6 +713,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         seem broken: on the strip they are the same."""
         line, word, highest, apart = self._pane.timeline, "Brightest", (), ()
         if self._as_table():
+            word = word if self._pane.difference is None else "Highest"
             for row, numbers in enumerate(self.grid.cells.table):
                 if row not in self._outstanding and all(number in self._ends for number in numbers.tolist() if number >= 0):
                     self._outstanding[row] = self._stand_out(numbers[numbers >= 0].tolist())
@@ -760,14 +761,15 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         if not numbers.size:
             return SIZE[1]
 
-        def fits(side):
-            return self.grid.all_fit(self._picture_size(side), numbers, headings, named)
+        def fits(side, captioned=False):
+            return self.grid.all_fit(self._picture_size(side), numbers, headings, named, captioned)
 
         if headings is not None:
             whole = _largest(IN_TABLE, SIZES[-1], lambda side: all(fits(side)))
             return whole or _largest(SIZES[0], LONG_TABLE, lambda side: fits(side)[1]) or SIZES[0]
-        whole = _largest(CAPTIONED, SIZES[-1], lambda side: fits(side)[1])
-        return whole or named and _largest(IN_ROWS, CAPTIONED - 1, lambda side: fits(side)[1]) or GOES_ON
+        # (that each says when it was taken goes before their size)
+        whole = _largest(SAYS_IT, SIZES[-1], lambda side: fits(side, captioned=True)[1])
+        return whole or named and _largest(IN_ROWS, SIZES[-1], lambda side: fits(side)[1]) or GOES_ON
 
     def _tell_size(self):
         self._size.blockSignals(True)
@@ -853,7 +855,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
 
     def row_name(self, number):
         """(For the grid.) When the first image of a row was taken."""
-        when = self._pane.timeline.time_of(self._paths[number])
+        when = self._time_of(self._paths[number])
         if when is None:
             return ""
         day = moment(when)
@@ -863,7 +865,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         """(For the grid.) What stands under a picture: when it was taken, the
         date too where it changes."""
         path = self._paths[number]
-        when = self._pane.timeline.time_of(path)
+        when = self._time_of(path)
         if when is None:
             return (os.path.basename(path.rstrip("/")),)
         clock = time_text(when, self._decimals)
@@ -878,7 +880,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self.looked_at = self._about(number) if number >= 0 else ""
         self._pane.cursor_readout.refresh()
         self._told = number
-        if number < 0 or number != self.grid.under and not self._small():  # (the keys came to it, and it has a caption)
+        says_it = self.grid.captioned or self._as_table() and not self._small()
+        if number < 0 or number != self.grid.under and says_it:  # (the keys came to it)
             self._hide_bubble()
         elif self._bubble.isVisible():
             self._show_bubble()
@@ -915,17 +918,14 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         when, frequency = self._time_and_frequency(path)
         name = os.path.basename(path.rstrip("/"))
         said = [name if when is None else f"{moment(when):%Y-%m-%d} {time_text(when, self._decimals)} UTC"]
-        known = self._known.get(number)
-        if known is not None and known.left_out:
-            said.append(known.left_out)
-        elif known is not None and known.peak is not None:
-            said.append(f"Peak {readable_number(known.peak)} {known.unit}".strip())
+        said += self._its_peak(number)
         if frequency is not None:
             said += frequency_names([frequency])
         if number in marks.apart:
             said.append("Left out of the scale: it seems broken")
         elif number in marks.highest:
-            said.append(f"The {marks.word.lower()} at this frequency" if self._as_table() else f"The {marks.word.lower()} of these")
+            itself = " of the images themselves" if self._pane.difference is not None else " of these"
+            said.append(f"The {marks.word.lower()}{' at this frequency' if self._as_table() else itself}")
         return said + ["The image on screen"] * (number == self.grid.current)
 
     def _seen_larger(self, number):
@@ -959,6 +959,15 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._go_on()
         return job != self._jobs.get(number)
 
+    def _its_peak(self, number):
+        """[the highest value of an image, or why there is none], as far as that is known. Of a
+        difference its own: the strip has those of the images themselves."""
+        known = self._known.get(number)
+        if known is None or not known.left_out and known.peak is None:
+            return []
+        of = f"of the {self._pane.difference_name()} " if known.compared is not None else ""
+        return [known.left_out or f"Peak {of}{readable_number(known.peak)} {known.unit}".strip()]
+
     def _about(self, number):
         """An image: its name, when and at what frequency it was taken, its peak."""
         path = self._paths[number]
@@ -968,18 +977,23 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             said.append(f"{moment(when):%Y-%m-%d} {time_text(when, self._decimals)} UTC")
         if frequency is not None:
             said += frequency_names([frequency])
-        known = self._known.get(number)
-        if known is not None and known.left_out:
-            said.append(known.left_out)
-        elif known is not None and known.peak is not None:
-            said.append(f"peak {readable_number(known.peak)} {known.unit}".strip())
+        said += (text.replace("Peak", "peak", 1) for text in self._its_peak(number))
         return " · ".join(said)
 
+    def _time_of(self, path):
+        """When an image was taken, in seconds, None if that is not known."""
+        pane = self._pane
+        when = pane.timeline.time_of(path)
+        if when is None and self._steps == [path] == [pane.source_path()]:  # (the strip goes through its channels)
+            its = pane.plane_shown().time or observation_time(pane.current_header, path)
+            when = its and (its - EPOCH).total_seconds()
+        return when
+
     def _time_and_frequency(self, path):
-        """Of an image, in seconds and in Hz, each None if it is not known."""
-        timeline = self._pane.timeline
+        """Of an image, in seconds and in Hz, each None if it is not known: of a cube that of
+        the channel shown."""
         known = self._table.facts.get(path) if self._table is not None else None
-        return known or (timeline.time_of(path), timeline.frequency)
+        return known or (self._time_of(path), self._pane.plane_shown().frequency or self._pane.timeline.frequency)
 
     # ------------------------------------------------------ what the user does
     def _open(self, number):
