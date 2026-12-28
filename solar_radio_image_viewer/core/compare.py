@@ -21,6 +21,7 @@ current page's active pane.
 import logging
 import os
 import re
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 from PyQt5.QtCore import (
@@ -1101,10 +1102,11 @@ class ImagePage(QWidget):
         own.update((name, getattr(pane, attribute)) for name, attribute in PAGES)
         return [(self.stack_of(name), widget) for name, widget in own.items()]
 
-    def add_pane(self, pane, slot=None):
+    def add_pane(self, pane, slot=None, coming=False):
         """Take ``pane`` (a SolarRadioImageTab built for this page) into
         ``slot``, or the first free one (the layout grows when none is);
-        the first pane added is the active one."""
+        the first pane added is the active one. Its image is ``coming`` next,
+        or not."""
         if len(self.panes) >= MAX_PANES:
             raise ValueError(f"a page holds at most {MAX_PANES} panes")
         if slot is None or not (0 <= slot < len(self.slots)) or self.slots[slot] is not None:
@@ -1122,10 +1124,10 @@ class ImagePage(QWidget):
             self._resize_slots(self._fitting_layout(len(self.panes) + 1))
             slot = self.free_slot()
             self.slots[slot] = pane
-            self.set_layout(len(self.slots))
+            self.set_layout(len(self.slots), coming=pane if coming else None)
         else:
             self.slots[slot], self._enlarged = pane, None
-            self._place_panes()
+            self._place_panes(coming=pane if coming else None)
         # The overlays every pane draws, the new one draws too, and alike
         for name in self._compare_panel.overlay_switches:
             box = overlay_box(pane, name)
@@ -1140,15 +1142,16 @@ class ImagePage(QWidget):
             self._active.share_tool()  # (the page's tool)
         return pane
 
-    def new_pane(self, slot=None):
+    def new_pane(self, slot=None, coming=False):
         """A pane of this page, in ``slot`` or the first free one (the
-        layout grows if every slot is taken). None when the page is full."""
+        layout grows if every slot is taken). None when the page is full.
+        One whose image is ``coming`` next has its place at once."""
         if len(self.panes) >= MAX_PANES:
             return None
         from ..viewer import SolarRadioImageTab
 
         pane = SolarRadioImageTab(self, "")
-        self.add_pane(pane, slot)
+        self.add_pane(pane, slot, coming)
         pane.downsample_toggle.setChecked(self.window().fast_preview)
         return pane
 
@@ -1241,7 +1244,7 @@ class ImagePage(QWidget):
         if cancelled), as ``open_image_path``; a pane whose image did not
         load goes again. The window is about the pane there was until then, or
         it would have no image for a moment."""
-        pane = self.new_pane(slot)
+        pane = self.new_pane(slot, coming=True)
         if pane is None:
             return False
         pane.goes_again = True
@@ -1290,7 +1293,7 @@ class ImagePage(QWidget):
         from .file_navigation import FileNavigationMixin
 
         def on_image(local_path, is_remote, folder):
-            pane = self.new_pane(slot)
+            pane = self.new_pane(slot, coming=True)
             if pane is None:
                 return
             pane.goes_again = True
@@ -1648,8 +1651,9 @@ class ImagePage(QWidget):
                 return size
         return MAX_PANES
 
-    def set_layout(self, size):
-        """Show ``size`` slots (one of LAYOUTS); not fewer than there are panes."""
+    def set_layout(self, size, coming=None):
+        """Show ``size`` slots (one of LAYOUTS); not fewer than there are panes.
+        ``coming`` as in :meth:`_place_panes`."""
         if size not in self._layout_actions or size < len(self.panes):
             self._layout_actions[self.layout_size].setChecked(True)
             return
@@ -1657,7 +1661,21 @@ class ImagePage(QWidget):
         self._layout_actions[size].setChecked(True)
         self._resize_slots(size)
         self.header.refresh()  # (at once: the panes themselves are placed once the page has dimmed)
-        self._place_panes()
+        self._place_panes(coming=coming)
+
+    @contextmanager
+    def places_for(self, count):
+        """Places for ``count`` more images that open one after the other: those that
+        are there move once then, not again with each. Places that none came to go again."""
+        had, wanted = self.layout_size, self._fitting_layout(len(self.panes) + count)
+        if wanted > had:
+            self.set_layout(wanted)
+        try:
+            yield
+        finally:
+            needed = max(had, self._fitting_layout(len(self.panes)))
+            if needed < self.layout_size and not self.closed:
+                self.set_layout(needed)
 
     def arrange(self, size, slots, full_axes=False, colorbar=False):
         """Lay a new page out as a session has it, before its images are
@@ -1708,14 +1726,17 @@ class ImagePage(QWidget):
             if not waiting:
                 self._redraw_over()
 
-    def _place_panes(self, now=False):
+    def _place_panes(self, now=False, coming=None):
         """Lay the panes out in the grid, a slot offering an image where
         there is none; alone, a pane fills the grid without a header. On
         screen, the change happens under a picture of the image area as
         it was: once that has dipped to the background the panes move,
-        and the new layout fades in once they have drawn."""
+        and the new layout fades in once they have drawn. A new pane whose
+        image is ``coming`` has its place before that is read, or it would be
+        drawn in another size first; one that takes longer than the page takes
+        to dim is waited for in its place."""
         veil = self._veil()
-        if veil is not None and not now:
+        if veil is not None and not now and coming is None:
             veil.when_dimmed(lambda: self._place_panes(now=True))
             return
         # The plots first: a pane with a plot scheduled skips the draw its
@@ -1784,8 +1805,11 @@ class ImagePage(QWidget):
             self._grid.activate()  # (the canvases have their new sizes)
             veil.wait_for(  # (a pane that keeps its size has nothing to draw)
                 pane for pane in self.panes
-                if pane.imagename and pane.canvas.isVisible() and (_plot_due(pane) or pane.canvas.size() != sizes.get(pane))
+                if pane is coming or pane.imagename and pane.canvas.isVisible()
+                and (_plot_due(pane) or pane.canvas.size() != sizes.get(pane))
             )
+            if coming is not None:
+                veil.when_dimmed(lambda: coming.current_image_data is None and veil.drawn(coming))
 
     # ----------------------------------------------------------- drops
     def dragEnterEvent(self, event):
@@ -1821,7 +1845,8 @@ class ImagePage(QWidget):
         else:
             images = [path for path in paths if not is_region_file(path)]
             if images:
-                self._open_dropped(images, target)
+                with self.places_for(len(images) - isinstance(target, PaneFrame)):
+                    self._open_dropped(images, target)
             elif isinstance(target, PaneFrame) and not _qt_deleted(target):
                 self.set_active_pane(target.pane)
             self._opening_drop = False

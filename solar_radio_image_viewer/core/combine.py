@@ -610,7 +610,8 @@ class CombineCommandsMixin:
             others = [(images[slot], panes[slot]) for slot in slots[1:]]
         else:
             others = [(image, None) for image in images[:room]]
-        there, note, refused = self._open_each(pane, others)
+        with page.places_for(sum(place is None for _image, place in others)):
+            there, note, refused = self._open_each(pane, others)
         if there and one_range:
             pane.keep_range_switch.setChecked(True)  # (of this page: the user's setting stays as it is)
         elif together and not there:
@@ -626,9 +627,10 @@ class CombineCommandsMixin:
 
     def _open_each(self, pane, others):
         """Open each image of ``others``, [(its Placed, the empty pane it is for, or None
-        for a new one)], beside that of ``pane``. Returns how many opened, what there is
-        to say of how they are shown, and why some did not open (as say_unopened takes
-        it). The user can cancel; panes without an image go again."""
+        for a new one)], beside that of ``pane``: each has its place first, and says there
+        what it waits for. Returns how many opened, what there is to say of how they are
+        shown, and why some did not open (as say_unopened takes it). The user can cancel;
+        panes without an image go again."""
         from ..ui.background import one_wait
         from ..ui.busy import busy
 
@@ -638,11 +640,12 @@ class CombineCommandsMixin:
         self._restoring, self._before = True, self.session_state(Files())  # (a session kept now is of what was there)
         try:
             with busy("Opening the images…", self), one_wait(self) as work:
-                for number, (image, place) in enumerate(others, 1):
-                    new = place or page.new_pane()
-                    if new is None:
-                        break
+                others = [(image, place or page.new_pane(coming=True)) for image, place in others]
+                for image, new in others:
                     new.linked = False  # (until it is there it follows nobody)
+                    if not (image.like and "server" in state["file"]):  # (one of a server's says itself where it is)
+                        new.await_image(image.path, at_once=True)
+                for number, (image, new) in enumerate(others, 1):
                     came.append(new)
                     if not self._open_pane(page, new, state_of(image, state, files), files, refused, work, (number, len(others))):
                         break
@@ -650,9 +653,6 @@ class CombineCommandsMixin:
                         strange.append(new)
         finally:
             self._restoring, self._before = False, None
-            for _image, place in others:
-                if place is not None and place.current_image_data is None and place.session_waiting is None:
-                    page.remove_pane(place)
             for new in list(page.panes):
                 if new is not pane and new.current_image_data is None and new.session_waiting is None:
                     page.remove_pane(new)
