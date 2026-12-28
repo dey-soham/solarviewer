@@ -204,7 +204,11 @@ def row_of(row):
     if isinstance(row, Row):
         return row
     command = COMMANDS[row]
-    return Row(tuple(map(native, command.keys)), command.name.rstrip("…"), f"{command.place} {command.also}")
+    # (on many keyboards "=" is "+" without Shift: it does the same, which is said once)
+    shown, like_plus = [], []
+    for key in command.keys:
+        (like_plus if key.endswith("=") else shown).append(key)
+    return Row(tuple(map(native, shown)), command.name.rstrip("…"), " ".join((command.place, command.also, *like_plus)))
 
 
 def groups_for(window=""):

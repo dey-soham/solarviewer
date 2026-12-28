@@ -76,6 +76,12 @@ BESIDE_IT = {
     "spectrum": "multi frequency four six panels", "three": "panels series evolution", "peak": "burst evolution panels",
     "next": "compare two panes",
 }
+# What is done most: this the finder has before anything is typed, after what was used lately
+OFTEN = frozenset((
+    "open", "download images", "connect", "save figure", "save video", "copy picture", "the sun", "all images", "range 1-99",
+    "same range", "region", "fit a source", "find an image", "light curves", "composite", "two images", "running difference",
+    "spectrum viewer", "first steps", "example", "keyboard shortcuts", "where is it now",
+))
 # The page that a word means before anything else: 1.4 had a tab Statistics
 FIRST = {"Measure": ("statistics", "stats", "numbers")}
 # Menus of which every entry is listed otherwise: as a choice, or a recent file
@@ -175,7 +181,7 @@ def window_entries(window):
     page, pane = window.tab_widget.currentPage(), window.tab_widget.currentWidget()
     window.look_up_commands()
     entries = _of_commands(window)
-    named = {entry.text for entry in entries}
+    named = {text for entry in entries for text in (entry.text, entry.name)}
     entries += _of_timeline(page, pane, named)
     entries += _of_choices(pane)
     entries += _of_looks(pane)
@@ -242,9 +248,12 @@ def _of_commands(window):
             chosen = bool(action.property("one_of"))
             state = ("in use" if chosen else "on") if action.isChecked() else "" if chosen else "off"
         keys = QKeySequence(command.keys[0]).toString(QKeySequence.NativeText) if command.keys else ""
+        text, first = _plain(action.text()), command.first
+        if command.full and text == command.name:
+            text, first = command.full, (*first, command.name.lower().rstrip("…"))
         entry = Entry(
-            _plain(action.text()), command.place.rpartition(BETWEEN)[0], action.trigger, tip, keys, why_not, state,
-            also=command.also, first=command.first, name=command.name)
+            text, command.place.rpartition(BETWEEN)[0], action.trigger, tip, keys, why_not, state,
+            also=command.also, first=first, name=command.name, often=name in OFTEN)
         _give_words(entry, name)
         entries.append(entry)
     return entries
@@ -253,7 +262,7 @@ def _of_commands(window):
 def _of_what_is_shown(window, entries):
     """What 1.4 had that is none of the ``entries``: gestures, what a right click
     offers, what is about several images. These show where they are now."""
-    there = {entry.text.rstrip("…") for entry in entries}
+    there = {text.rstrip("…") for entry in entries for text in (entry.text, entry.name)}
     return [
         Entry(one.new_name, one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
               also=one.name.lower(), was=one.place.lower(), shows=True)

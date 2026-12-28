@@ -25,12 +25,14 @@ class Command(NamedTuple):
     menus, "Display > Range > Min" on a page of the inspector. The first of its
     ``keys`` is the one shown beside it. ``also``: everyday words for it.
     ``first``: those that mean it before anything else, whatever has them in its
-    name ("save" is Save figure… before Save session…)."""
+    name ("save" is Save figure… before Save session…). ``full``: what the finder
+    calls it, where its name says it only under that of its menu ("FITS…")."""
 
     place: str
     keys: tuple = ()
     also: str = ""
     first: tuple = ()
+    full: str = ""
 
     @property
     def name(self):
@@ -69,17 +71,25 @@ COMMANDS = {
                            "export plot print picture image png pdf svg tiff paper slide publication",
                            ("save", "save image", "save picture", "export", "print")),
     "save image data": Command("File > Save image data"),
-    "save fits": Command("File > Save image data > FITS…", ("Ctrl+Shift+F",), "export write file image data"),
-    "save casa image": Command("File > Save image data > CASA image…", (), "export write file image data"),
-    "save channel": Command("File > Save image data > This channel of the cube…", (), "export write file plane fits casa"),
-    "save solar xy": Command("File > Save image data > FITS in Solar XY…", ("Ctrl+H",), "export write helioprojective hpc"),
-    "save kelvin": Command("File > Save image data > FITS in K…", (), "export write brightness temperature tb kelvin"),
+    "save fits": Command("File > Save image data > FITS…", ("Ctrl+Shift+F",), "export write file",
+                         full="Save image data as FITS…"),
+    "save casa image": Command("File > Save image data > CASA image…", (), "export write file",
+                               full="Save image data as a CASA image…"),
+    "save channel": Command("File > Save image data > This channel of the cube…", (), "export write file plane image data fits casa",
+                            full="Save this channel of the cube…"),
+    "save solar xy": Command("File > Save image data > FITS in Solar XY…", ("Ctrl+H",), "export write helioprojective hpc",
+                             full="Save image data as FITS in Solar XY…"),
+    "save kelvin": Command("File > Save image data > FITS in K…", (), "export write brightness temperature tb kelvin",
+                           full="Save image data as FITS in K…"),
     "save part": Command("File > Save image data > The part in the region…", ("Ctrl+Shift+S",),
-                         "export write crop cut out sub-image fits casa"),
+                         "export write crop cut out sub-image image data fits casa", full="Save the part in the region…"),
     "save region files": Command("File > Save regions", (), "export write crtf reg ds9 casa file"),
-    "save regions": Command("File > Save regions > All regions…", (), "export write crtf reg ds9 casa file"),
-    "save region casa": Command("File > Save regions > The selected one, for CASA…", ("Ctrl+R",), "export write crtf file"),
-    "save region ds9": Command("File > Save regions > The selected one, for DS9…", (), "export write reg file saoimage"),
+    "save regions": Command("File > Save regions > All regions…", (), "export write crtf reg ds9 casa file",
+                            full="Save all regions…"),
+    "save region casa": Command("File > Save regions > The selected one, for CASA…", ("Ctrl+R",), "export write crtf file",
+                                full="Save the selected region for CASA…"),
+    "save region ds9": Command("File > Save regions > The selected one, for DS9…", (), "export write reg file saoimage",
+                               full="Save the selected region for DS9…"),
     "save video": Command("File > Save video…", (), "create export movie animation film mp4 gif avi"),
     "save session": Command("File > Save session…", (), "store workspace bookmark"),
     "read again": Command("File > Read again", (), "reload refresh file"),
@@ -119,8 +129,9 @@ COMMANDS = {
     "image information": Command("Image > Image information…", ("Ctrl+M",),
                                  "metadata header keywords wcs properties telescope instrument beam size frequency pixel"),
     "stokes": Command("Image > Stokes", (), "polarization polarisation product"),
-    "jy/beam": Command("Image > Jy/beam", (), "unit flux density"),
-    "kelvin": Command("Image > K", (), "unit brightness temperature tb kelvin", ("kelvin", "brightness temperature", "tb")),
+    "jy/beam": Command("Image > Jy/beam", (), "unit flux density", full="Values in Jy/beam"),
+    "kelvin": Command("Image > K", (), "unit brightness temperature tb kelvin", ("kelvin", "brightness temperature", "tb"),
+                      "Values in K"),
     "colormap": Command("Image > Colormap", (), "colour color map palette lut"),
     "all colormaps": Command("Image > Colormap > All colormaps…", (),
                              "search colour color map palette lut looks of instruments",
@@ -168,7 +179,7 @@ COMMANDS = {
                             "2d gaussian imfit size position centroid flux source", ("fit", "gaussian")),
     "delete": Command("Measure > Delete", ("Delete", "Backspace"), "remove region annotation"),
     "delete regions": Command("Measure > Delete all regions", (), "remove clear"),
-    "region names": Command("Measure > Names on the picture", (), "region label"),
+    "region names": Command("Measure > Names on the picture", (), "region label", full="Names of the regions on the picture"),
     "load regions": Command("Measure > Regions from a file…", (), "import open load crtf reg ds9 casa"),
     # ------------------------------------------------------------------ Time
     "play": Command("Time > Play", ("Space",), "movie animate animation start stop pause blink film"),
@@ -194,10 +205,11 @@ COMMANDS = {
     "this image alone": Command("Combine > This image alone", ("C",), "composite off hide"),
     "close composite": Command("Combine > Close the composite", (), "remove end layers"),
     "one image": Command("Combine > One image", (), "single layout pane close panes"),
-    "two images": Command("Combine > Two", (), "side by side compare split panel pane layout link sync follow together"),
-    "three images": Command("Combine > Three", (), "side by side panel pane layout row"),
-    "four images": Command("Combine > Four", (), "side by side compare split panel pane layout grid"),
-    "six images": Command("Combine > Six", (), "side by side panel pane layout grid"),
+    "two images": Command("Combine > Two", (), "compare split panel pane layout link sync follow together",
+                          full="Two images side by side"),
+    "three images": Command("Combine > Three", (), "panel pane layout row", full="Three images side by side"),
+    "four images": Command("Combine > Four", (), "compare split panel pane layout grid", full="Four images side by side"),
+    "six images": Command("Combine > Six", (), "panel pane layout grid", full="Six images side by side"),
     "image itself": Command("Combine > The image itself", (), "difference off end"),
     "running difference": Command("Combine > Less the image before", ("D",), "running difference subtract minus change",
                                   first=("subtract", "difference", "running difference")),
@@ -211,10 +223,12 @@ COMMANDS = {
     "create spectra": Command("Tools > Dynamic spectra from Measurement Sets…", (), "create make ms dynspec"),
     "calibration tables": Command("Tools > Calibration tables", (), "visualizer caltable gaintable gain bandpass selfcal"),
     "convert files": Command("Tools > Convert files", (), "conversion transform"),
-    "convert format": Command("Tools > Convert files > Format…", (), "convert image format fits casa importfits exportfits"),
-    "convert units": Command("Tools > Convert files > Units…", (), "convert jy/beam k kelvin brightness temperature flux density"),
-    "convert coordinates": Command("Tools > Convert files > Coordinates…", (),
-                                   "transform convert ra/dec solar xy helioprojective hpc"),
+    "convert format": Command("Tools > Convert files > Format…", (), "image fits casa importfits exportfits",
+                              full="Convert the format of files…"),
+    "convert units": Command("Tools > Convert files > Units…", (), "jy/beam k kelvin brightness temperature flux density",
+                             full="Convert the units of files…"),
+    "convert coordinates": Command("Tools > Convert files > Coordinates…", (), "transform ra/dec solar xy helioprojective hpc",
+                                   full="Convert the coordinates of files…"),
     "move the sun": Command("Tools > Move the Sun to its place…", ("Ctrl+P",),
                             "solar phase centre center shift align offset wrong position"),
     "calculator": Command("Tools > Solar radio calculator…", (), "plasma frequency density height ephemeris drift speed"),
