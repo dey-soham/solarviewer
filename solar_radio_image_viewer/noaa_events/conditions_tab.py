@@ -6,7 +6,7 @@ geomagnetic, solar wind and solar indices, and the GOES X-ray plot.
 import logging
 from datetime import datetime, time, timedelta
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtWidgets import (
     QDialog,
     QFrame,
@@ -126,6 +126,35 @@ def _values_card(title, keys):
     return card, cells
 
 
+class _StripsOverCards(QWidget):
+    """The ``strips`` of the indices over the cards ``below`` them. In a low
+    window the strips get lower first; then the cards scroll."""
+
+    def __init__(self, strips, below):
+        super().__init__()
+        self._strips, self._below = strips, below
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(SPACE_S)
+        layout.addWidget(strips)
+        layout.addWidget(ScrollPage(below), 1)  # (the strips keep the time column whole)
+        below.installEventFilter(self)
+
+    def _fit(self):
+        inside = self._below.layout()
+        cards = max(inside.sizeHint().height(), inside.heightForWidth(self.width()))
+        self._strips.set_compact(self._strips.full_height() + SPACE_S + cards > self.height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.LayoutRequest:  # (a card came, or a longer text)
+            self._fit()
+        return super().eventFilter(watched, event)
+
+
 class ConditionsTabMixin:
     """Builds and fills the pages Regions and Indices.
 
@@ -161,13 +190,7 @@ class ConditionsTabMixin:
 
     def _create_indices_view(self):
         """The day's indices on the time column, over the cards that sum them up."""
-        view = QWidget()
-        layout = QVBoxLayout(view)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(SPACE_S)
         self.indices = IndicesPanel(self.day_axis)
-        layout.addWidget(self.indices)
-
         below = QWidget()
         below_layout = QVBoxLayout(below)
         below_layout.setContentsMargins(0, 0, 0, 0)
@@ -230,9 +253,7 @@ class ConditionsTabMixin:
         self.index_credits_label = source_note(INDEX_CREDITS)
         self.index_credits_label.setWordWrap(True)
         below_layout.addWidget(self.index_credits_label)
-        # The strips keep the time column whole: only what is under them scrolls
-        layout.addWidget(ScrollPage(below), 1)
-        return view
+        return _StripsOverCards(self.indices, below)
 
     def display_active_regions(self, regions, fetched=True):
         """Display active regions in the AR table, with the day's flares of
