@@ -1036,7 +1036,10 @@ class SSHConnection:
                     raise ConnectionLost()
                 # Other failures (permission, disk, etc.) — SFTP channel may be bad
                 self._recover_after_transfer_failure(is_network_error=False)
-                raise SSHConnectionError(getattr(e, "strerror", None) or str(e) or type(e).__name__)
+                failed = SSHConnectionError(getattr(e, "strerror", None) or str(e) or type(e).__name__)
+                # (by which a full disk of this computer is known, and a file here from one there)
+                failed.errno, failed.filename = getattr(e, "errno", None), getattr(e, "filename", None)
+                raise failed
             finally:
                 self._waited_on = []
 

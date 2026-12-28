@@ -116,6 +116,7 @@ class AboutDialog(QDialog):
             rows.setRowMinimumHeight(row, 0)  # (words alone: no field needs the room)
         rows.setRowStretch(rows.rowCount(), 1)
         body.addWidget(self.facts)
+        body.addSpacing(SPACE_M)
         box, buttons = button_bar(
             secondary=("Close", self.accept), extras=[("Copy version details", self.copy_details)]
         )
@@ -126,6 +127,7 @@ class AboutDialog(QDialog):
         body.addWidget(box)
         layout.addWidget(content, 1)
         self.setMinimumHeight(needed_height(self, self.minimumWidth()))
+        self.resize(self.minimumSize())  # (Qt's own goes by another width, and is taller)
         buttons["Close"].setFocus()  # (not the first text that can be copied)
 
     def activity_area(self):
