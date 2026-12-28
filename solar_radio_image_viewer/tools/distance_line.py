@@ -85,6 +85,9 @@ class LineLayer(SeriesLayer):
     def hint(self):
         return HINT if self.drawing else ""
 
+    def says_the_hint(self):
+        return self.drawing and self._hint_in_lines() is not None
+
     def show_dot(self, part):
         if part != self.dot:
             self.dot = part
@@ -116,8 +119,7 @@ class LineLayer(SeriesLayer):
         self._begun, self._image = [], self._tab.imagename
         self._mouse = self._pressed = self._held = self._dragged = None
         self._tab.canvas.setCursor(Qt.CrossCursor)
-        self._tab.show_status_message(HINT)
-        self._tab.refresh_tool_card()  # (the foot of the window says it too)
+        self._tab.refresh_tool_card()  # (the foot of the window says what to do, if the picture has no room for it)
         self.refresh()
 
     def give_up(self):
@@ -327,7 +329,7 @@ class LineLayer(SeriesLayer):
         if points:
             self._paint_line(painter, points)
         if self.drawing:
-            self._paint_hint(painter, self.hint)
+            self._paint_hint(painter)
         painter.end()
 
     def _paint_line(self, painter, points):

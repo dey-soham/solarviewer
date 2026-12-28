@@ -40,7 +40,9 @@ def tool_line(pane):
     if pane.passing is not None:
         return pane.shown_name(pane.passing.path)
     card = pane.page.tool_card
-    return "" if card is not None and card.says_the_line() else pane.tool_line()
+    if card is not None and card.says_the_line() or any(layer.says_the_hint() for layer in pane.series_layers):
+        return ""
+    return pane.tool_line()
 
 
 def _signed(number):
