@@ -55,6 +55,7 @@ from ..ui.download_window import (
 from ..ui.styles import set_tone, theme_manager
 from ..ui.timeline import EPOCH
 from ..ui.widgets import segmented
+from ..utils.own_process import working_folder
 from ..utils.whole_files import UNFINISHED
 
 try:
@@ -527,7 +528,7 @@ class DownloadWorker(QThread):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 bufsize=0,
-                cwd=_launch_cwd(),
+                cwd=working_folder(),
                 start_new_session=True,  # with its worker processes, stopped as one
             )
 
@@ -663,10 +664,6 @@ def _stop_process(process):
         pass  # it had just ended
 
 
-def _launch_cwd():
-    return os.getcwd() if os.access(os.getcwd(), os.W_OK) else os.path.expanduser("~")
-
-
 def _package_parent():
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -702,7 +699,7 @@ class ArchiveCount(QThread):
                 [sys.executable, "-u", "-c", _DOWNLOAD_SCRIPT, _package_parent(), request],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
-                cwd=_launch_cwd(),
+                cwd=working_folder(),
             )
             if self.stopped:
                 self.process.kill()

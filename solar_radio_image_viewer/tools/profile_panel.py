@@ -31,6 +31,7 @@ from ..shape_annotations import pixel_scales_deg
 from ..ui.card import Card
 from ..ui.controls import Switch
 from ..ui.icons import set_icon
+from ..ui.product_names import product_words
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import DecimalSpinBox, ElidedLabel, link_button, segmented
 from ..utils.saved_settings import saved
@@ -250,7 +251,7 @@ class ProfilePanel(PlotFiles, Floating):
         self.found = found
         self.curve.show_profile(profile, found, self.kept)
         words = pane_caption(self.pane) if self.pane.shown_composite() is None else self.pane.own_label()
-        self.caption.setFullText(" · ".join(filter(None, [*reversed(words.split(" · ")), f"Stokes {profile.stokes}"])))
+        self.caption.setFullText(" · ".join(filter(None, [*reversed(words.split(" · ")), product_words(profile.stokes)])))
         self.caption.setToolTip(profile.title)
         values = profile.values[np.isfinite(profile.values)]
         text = dict.fromkeys(self.numbers, "—")

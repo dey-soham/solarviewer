@@ -52,7 +52,7 @@ class PartMixin:
         elif which == 1:
             self._set_region(None)
         else:
-            self._part_block.set_open(True)  # (where one can say which)
+            self._part_block.set_open(True, remember=False)  # (where one can say which)
             if self._region_image and self._region_boxes() != self._extent and not self._is_screen_part():
                 self.region_enabled.setChecked(True)  # (the one there was before)
             else:

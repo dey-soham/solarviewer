@@ -211,6 +211,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self.grid.selection_changed.connect(self._selected)
         self.grid.looked_at.connect(self._say)
         self.grid.moved.connect(self._want)
+        self.grid.moved.connect(self._tell_again)
         self.grid.size_turned.connect(self._resize_by)
         self.grid.copy_asked.connect(self._copy_names)
         self.grid.menu_asked.connect(self._show_menu)
@@ -310,7 +311,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._all_files_part, self._one_range_part = _Part(self._all_files), _Part(self._one_range)
         # What goes first in a narrow pane: the switch is on the page Display, too, the times and the number at the strip
         head.optional = [
-            [self._left_out], [self._all_files_part], [self._one_range_part], [self._from_to], [self._order_part], [self._title],
+            [self._left_out], [self._one_range_part], [self._all_files_part], [self._from_to], [self._order_part], [self._title],
         ]
         return head
 
@@ -709,7 +710,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         named = ("only those chosen" if OR in chosen else how_chosen(chosen)) if chosen else ""
         # (one after the other a little shorter: "All files" stands beside what is said)
         forms = [(named, what, one) for one in said] + [(named, said[-1])] if named else []
-        forms += [(what, one) for one in said] + [(one,) for one in said]
+        forms += [(what, one) for one in said] + [(one,) for one in said] + [(said[-1].removesuffix(" UTC"),)]
         texts = [text for text in dict.fromkeys(", ".join(filter(None, form)) for form in forms) if text]
         self._from_to.setTexts(*texts or [""])
         self._all_files_part.want(bool(chosen))
@@ -928,7 +929,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self._tell_soon.start()
 
     def _tell_again(self):
-        """More is known of the picture that the bubble is of, or it has other colours."""
+        """More is known of the picture that the bubble is of, or it has other colours or another place."""
         if self._bubble.isVisible():
             self._show_bubble()
 

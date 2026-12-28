@@ -105,7 +105,6 @@ FAR_S = 3600  # an image this far from the time asked for is said to be far
 SAME_TIME_S = 1  # an image this near is at the time
 SAME_SPAN_S = 60  # an image this near the middle of a range leaves it where it is
 SAME_SUN = timedelta(hours=12)  # the radio image is not drawn on a picture further from it: the Sun has turned
-CORONA_FROM = 4000  # arcsec across: an instrument with a wider field sees the corona, round an occulted disk
 DEFAULT_INSTRUMENT = "AIA 171"
 NARROW = 1080  # px wide: a window under that has a short line under the picture
 MAKE_A_MOVIE = "Make a movie"
@@ -326,6 +325,7 @@ class Request:
     at: Optional[datetime] = None  # the time of interest in the range
     field_key: object = 0  # the entry of the list of fields that it is
     movie: bool = False  # all the images of the range, or the one nearest to ``at``
+    span: object = CUSTOM  # the entry of the list of spans that the range is of
 
 
 class PlanThread(QThread):
@@ -465,7 +465,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.lwa_entry = None  # and of which of its entries
         self._lwa_known = False  # the frames of the movie load under way are known, and shown
         self.lwa_notes: List[str] = []
-        self._warned_of = ""  # what the banner is about: an "image" that did not come, a "file" that was not saved
+        self._warned_of = ""  # what the banner is about: an "image" or "flares" that did not come, a "file" that was not saved
         self._lwa_request = None  # what ``_load_lwa`` was asked for the frames shown
         self._way = 0  # the way one steps, +1 or -1: the next image that way is fetched ahead
         self._ahead = False  # what is being fetched is that one
@@ -749,6 +749,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         ))
 
         self.column.field.chosen.connect(self._field_chosen)
+        self.column.shown.switches["events"].toggled.connect(lambda on: on and self._fetch_missing_flares())
         self.column.difference.chosen.connect(self.set_diff_mode)
         self.column.difference.base_wanted.connect(self.set_base_here)
         self.column.second.chosen.connect(self._second_chosen)
@@ -1104,7 +1105,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         return start, end
 
     def _refuse(self, field, text):
-        self.column.movie.set_open(True)
+        self.column.movie.set_open(True, remember=False)
         self.say(text, tone="warning")
         field.setFocus()
         field.selectAll()
@@ -1485,7 +1486,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _fov_for_source(self, source):
         """The preset nearest the instrument's own field; a box stays, and what
         the open image has while the instrument sees the Sun as the Earth does."""
-        if self.field_key == DRAWN or (self.field_key in (AS_IMAGE, ROUND_REGION) and source.near_earth and source.fov < CORONA_FROM):
+        if self.field_key == DRAWN or (self.field_key in (AS_IMAGE, ROUND_REGION) and source.near_earth and not source.sees_corona):
             self._offer_fields()
             return
         wanted = source.fov
@@ -1668,6 +1669,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         return Request(
             source, start, end, self.step_seconds() if self.movie else None, self.request_view(), self.layers(source),
             self.request_field(), overlay=self.overlay, region=self.region, at=at, field_key=self.field_key, movie=self.movie,
+            span=self.span_seconds(),
         )
 
     def _load_helioviewer(self, source, at, start, end):
@@ -1719,17 +1721,25 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             self.one_image()
         if self.lwa_mode:
             self.select_named(self.lwa_entry[0])
-        elif self.loaded is not None:
+        elif self.frames:  # (with none, what was asked for is looked for again)
             self._back_to(self.loaded)
-        if self.frames and self._flares_missing():
-            self._fetch_events(self.plan.start, self.plan.end)
+            if self.movie:
+                self.set_range(self.loaded.start, self.loaded.end)
+            else:
+                self._focus = None
+                self._about_shown()
+        self._fetch_missing_flares()
 
     def _back_to(self, request):
         """The controls say again what is shown."""
-        self.overlay, self.region, self.field_key = request.overlay, request.region, request.field_key
-        self.select_named(request.source.name)
+        self.overlay = request.overlay
+        self.select_named(request.source.name)  # (which goes to the field that is usual for it)
+        self.region, self.field_key = request.region, request.field_key
         self._fill_second()
         self._offer_fields()
+        if self.movie:
+            self._check_span(request.span)
+            self._check_step(request.step_s)
 
     def _on_planned(self, thread, plan, error):
         if self._gone() or thread is not self.planner:
@@ -1797,7 +1807,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _warn(self, text, advice="", details=None, retry=None, about="", verb="Try again"):
         """What went wrong, over a picture that is still there; ``about`` an
         "image" it is over with the next that comes, about a "file" with the
-        next that is saved."""
+        next that is saved, about "flares" once they are asked for again."""
         self.banner.say(text, "warning", (verb, retry or self.load))
         self.banner.setToolTip("\n".join(filter(None, (advice, details))))
         self._warned_of = about
@@ -1867,6 +1877,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         elif ask and not (known and self.events_thread is not None):
             self._fetch_events(plan.start, plan.end)
         elif not ask:
+            self.events_rows = None
             self.band.set_events_note("The flares were not fetched")
             self.view.set_events([])
         self._say_movie()
@@ -1885,6 +1896,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         """Nothing after (or before) the last image of the list: once more, further."""
         if tried >= 2:
             self.say(f"Helioviewer has no {'later' if way > 0 else 'earlier'} {source.name} image within a day")
+            self._fetch_missing_flares()  # (their fetch gave way to the look for that image)
             return
         self._beyond = (way, since, tried + 1)
         half = self._range_of_one(since, source, wider=6 ** (tried + 1))
@@ -1989,7 +2001,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.strip.show()
         self.movie_btn.hide()
         self._bar_rule.hide()
-        self.column.movie.set_open(True)
+        self.column.movie.set_open(True, remember=False)
         self._say_movie()
 
     def make_movie(self, play=False):
@@ -2003,10 +2015,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             return
         start, end = self._fields()
         if self._matches(start, end) and not self._unreached:
-            self._show_look()
-            if self.planner is None and not self.loader.busy:  # (they are in the look that a movie has already)
+            if not self._show_look():  # (they are in the look that a movie has already)
                 self._download(self.plan, self.current)
                 self._load_goes(self.plan.start, self.plan.end)
+                if play:
+                    self._play_soon = False
+                    self.playback.play()
         else:
             self.load()
 
@@ -2047,16 +2061,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             self.load()
         elif self.current is not None and not self._show_look():
             self.show_frame(self.current)
+            self._fetch_missing_flares()  # (the strip that said so has gone)
 
     def _leave_movie(self):
         """Its strip goes."""
         self.playback.pause()
-        self.movie, self._before = False, None
+        self.movie, self._before, self._play_soon = False, None, False
         self._show_jobs()
         self.strip.hide()
         self.movie_btn.show()
         self._show_tools()
-        self.column.movie.set_open(False)
+        self.column.movie.set_open(False, remember=False)
         self._say_movie()
         self._refresh_controls()
         self.view.setFocus()
@@ -2153,8 +2168,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             self.load()
             return
         self.banner.hide()
-        if self._flares_missing():
-            self._fetch_events(self.plan.start, self.plan.end)
+        self._fetch_missing_flares()
         if not self.movie:
             self.show_frame(self.current if self.current is not None else 0)
             return
@@ -2273,9 +2287,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     # ------------------------------------------------------------ events and GOES
 
-    def _flares_missing(self) -> bool:
-        """Whether the range shown is without its flares, and nobody is fetching them."""
-        return self.plan is not None and self.events_rows is None and self.events_thread is None
+    def _fetch_missing_flares(self):
+        """Once more, if the images shown are without their flares and nobody is fetching them."""
+        if self.plan is not None and self.frames and self.events_rows is None and self.events_thread is None:
+            self._fetch_events(self.plan.start, self.plan.end)
 
     def _drop_events_fetch(self):
         if self.events_thread is not None:
@@ -2286,6 +2301,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _fetch_events(self, start, end):
         self.events_rows = None
         self.view.set_events([])
+        if self._warned_of == "flares":
+            self.banner.hide()
         self.band.set_events_note("Finding flares…")
         thread = EventsFetch(start, end)  # no parent: it may outlive the window, parked until it ends
         thread.done.connect(lambda rows, error, t=thread: self._events_came(t, rows, error))
@@ -2299,6 +2316,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.events_thread = None
         if error:
             self.band.set_events_note(f"The flares could not be fetched: {error}")
+            if not self.movie and self.view.overlays["events"] and self.view.earth_view and self.banner.isHidden():  # (a movie's strip has that note)
+                self._warn(f"The active regions and flares could not be fetched: {error}", retry=self._fetch_missing_flares, about="flares")
             return
         self._events_known(rows, thread.start_time, thread.end_time)
 
@@ -2736,6 +2755,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def step_flare(self, way):
         """To the image nearest the peak of the next flare, or of the one before."""
         if not self.band.flare_peaks():
+            self._fetch_missing_flares()
             self.say("Finding the flares…" if self.events_thread is not None else "No flare is known in this range")
             return
         self.band.step_flare(way, ready_only=self.movie)
@@ -2830,7 +2850,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def use_main(self):
         """What the accented button says."""
         if self._use_way == "under":
-            self._use(use.put_under, kind="corona" if self.plan.source.fov >= CORONA_FROM else "euv")
+            self._use(use.put_under, kind="corona" if self.plan.source.sees_corona else "euv")
         else:
             self._use(use.open_beside if self._use_way == "beside" else use.open_as_new_tab)
 

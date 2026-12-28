@@ -296,11 +296,12 @@ class SpectraFilesMixin:
 
     Host attributes/methods used:
 
-    ``LARGE_FILE``, ``TITLE``, ``_NOISE_NAMES``, ``_all_headers``,
-    ``_bandpass_scope``, ``_cache_page``, ``_cached_bandpass_profile``,
-    ``_channel_count``, ``_completeLoad``, ``_current_page``, ``_data_cache``,
-    ``_display_data``, ``_draw_strip``, ``_fill_job``, ``_follow_image``,
-    ``_forget_edits``, ``_forget_measurements``, ``_full_freq_axis``,
+    ``LARGE_FILE``, ``TITLE``, ``_NOISE_NAMES``, ``_active_tool``,
+    ``_all_headers``, ``_bandpass_scope``, ``_cache_page``,
+    ``_cached_bandpass_profile``, ``_channel_count``, ``_choose_pan``,
+    ``_completeLoad``, ``_current_page``, ``_data_cache``, ``_display_data``,
+    ``_draw_strip``, ``_fill_job``, ``_follow_image``, ``_forget_edits``,
+    ``_forget_measurements``, ``_forget_ranges``, ``_full_freq_axis``,
     ``_full_lowres_data``, ``_full_time_axis``, ``_get_slice_data``,
     ``_global_masked_freq_indices``, ``_goto_time``, ``_image_index``,
     ``_images``, ``_is_bandpass_enabled``, ``_is_large_file``, ``_keeps``,
@@ -315,7 +316,8 @@ class SpectraFilesMixin:
     ``_update_mask_summary``, ``_update_status_summary``, ``_working``,
     ``canvas``, ``current_filename``, ``emptyCanvas``, ``gotoEdit``, ``hdul``,
     ``imageMenu``, ``levels``, ``link``, ``loadSlice``, ``logger``, ``minimap``,
-    ``navModeCombo``, ``openField``, ``overviewAct``, ``updateHoverInfo``
+    ``navModeCombo``, ``openField``, ``overviewAct``, ``toolActs``,
+    ``updateHoverInfo``
     """
 
     @staticmethod
@@ -987,7 +989,7 @@ class SpectraFilesMixin:
             before.close()
 
         # Nothing of the one before: what was read, marked, masked or
-        # measured, nor its page (this file may be shorter)
+        # measured, nor its page (this file may be shorter) or its range
         self._data_cache.clear()
         self._cached_bandpass_profile = None
         self._goto_time = None
@@ -1001,6 +1003,7 @@ class SpectraFilesMixin:
         self._forget_edits()
         self._select_region(None)
         self._forget_measurements()
+        self._forget_ranges()
         self._update_mask_summary()
         gc.collect()  # Force memory release
 
@@ -1013,7 +1016,9 @@ class SpectraFilesMixin:
         if self.canvas.hovered is None:
             self.updateHoverInfo("", "", None)
         self.canvas.graphics_widget.setFocus()  # (for the arrow keys and the letters)
-        if self._channel_count() == 1:
+        if not self.toolActs[self._active_tool].isEnabled():
+            self._choose_pan()  # (a drift is not to be measured in it)
+        if self._channel_count() == 1 < len(self._full_time_axis):
             self.banner.say(
                 "This file has one channel, so its colours are a single strip. A curve shows more of it.",
                 "info", ("Show the light curve", self._show_light_curve),
