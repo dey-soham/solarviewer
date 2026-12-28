@@ -18,7 +18,7 @@ from functools import partial
 from typing import Callable, NamedTuple, Optional
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QCursor, QFontMetrics, QImage, QPainter, QPainterPath
+from PyQt5.QtGui import QColor, QCursor, QFontMetrics, QIcon, QImage, QPainter, QPainterPath
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..core.places import menu_path
@@ -186,7 +186,7 @@ class Picture(QWidget):
         if self.image is None:
             place = QRect(0, 0, self.ICON, self.ICON)
             place.moveCenter(self.rect().center())
-            self._icon.paint(painter, place)
+            self._icon.paint(painter, place, mode=QIcon.Normal if self.isEnabled() else QIcon.Disabled)
         else:
             painter.setClipPath(shape)
             painter.drawImage(self.rect(), self.image)
