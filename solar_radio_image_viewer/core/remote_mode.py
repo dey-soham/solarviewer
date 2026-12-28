@@ -560,7 +560,7 @@ class RemoteModeMixin:
         if "masks" in keys and not ask(
             dialog,
             "Forget the masks?",
-            "The masks drawn on every dynamic spectrum are lost. File > Save masks… in the dynamic "
+            "The masks drawn on every dynamic spectrum are lost. Clean > Save masks… in the dynamic "
             "spectrum viewer keeps those of a spectrum in a file.",
             "Forget them",
             "Keep them",
