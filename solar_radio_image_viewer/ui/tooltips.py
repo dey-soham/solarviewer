@@ -12,6 +12,9 @@ The texts stay as they are set, for a screen reader and for whoever writes them.
     Open a FITS file or CASA image (Ctrl+O)
     Load an image first          (greyed: why, then an empty line, then the rest)
 
+The name of a file or a path is not taken apart: the "(1)" of a folder "images (1)"
+is no key.
+
 Qt goes on deciding when one is shown and when it goes. Its little window for
 them, a QLabel, is taken in hand by ``ui.popups`` like every other popup, and is
 laid out and painted here.
@@ -23,7 +26,9 @@ from typing import NamedTuple
 
 from PyQt5.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PyQt5.QtGui import QColor, QCursor, QPainter, QTextLayout, QTextOption
-from PyQt5.QtWidgets import QAbstractButton, QAbstractItemView, QLabel, QMenu, QTabBar, QToolButton, QWidget
+from PyQt5.QtWidgets import (
+    QAbstractButton, QAbstractItemView, QLabel, QLineEdit, QMenu, QTabBar, QToolButton, QWidget,
+)
 
 from . import geometry
 from .item_delegates import width_of
@@ -41,6 +46,7 @@ _ONE = (
 )  # (K is the unit of a temperature)
 _KEYS = re.compile(rf"\s*\((?P<keys>{_ONE}(?:(?:, | or ){_ONE})?)(?: key)?\)(?=:|$)")
 _FACT = re.compile(r"^[^:(]{1,40}: \S")
+_PATH = re.compile(r"(?:^|\s)(?:~?/|[A-Za-z]:[\\/])\S")
 LONGEST_NAME = 48  # letters: what stands before a colon and is longer is half a sentence
 
 
@@ -64,12 +70,14 @@ def _plain(text):
 def _paragraphs(text):
     """The paragraphs of ``text``, each a list of its lines. A line that only
     goes on with the sentence of the one before belongs to that one: where it
-    was broken, the card is not."""
+    was broken, the card is not. (A path is no sentence, nor is a word alone: files
+    are listed like that.)"""
     paragraphs = []
     for block in re.split(r"\n\s*\n", text.strip()):
         lines = []
         for line in filter(None, (" ".join(line.split()) for line in block.splitlines())):
-            if lines and (line.lstrip("(“'\"")[:1].islower() or lines[-1].endswith(",")):
+            sentence = lines and " " in lines[-1] and not _PATH.match(lines[-1])
+            if sentence and (line.lstrip("(“'\"")[:1].islower() or lines[-1].endswith(",")):
                 lines[-1] += f" {line}"
             else:
                 lines.append(line)
@@ -109,23 +117,27 @@ def _names(name, shown):
     return not shown or (set(shown) <= set(name) and len(name) - len(shown) <= 4)
 
 
-def read(text, called="", offered=True, shown=""):
+def read(text, called="", offered=True, shown="", whole=""):
     """The :class:`Tip` that ``text`` is. ``called`` is the name of a control
     that shows no words, for a text that gives none, and ``shown`` the words of
-    one that does; ``offered``, whether the control can be used."""
+    one that does; ``offered``, whether the control can be used; ``whole``, all
+    that is written on the thing: a text that says the same is not taken apart."""
     paragraphs = _paragraphs(_plain(text))
     if not paragraphs:
         return Tip("", (), ())
     about = 0 if offered or len(paragraphs) == 1 else 1  # (the first says why it is greyed)
     lines = paragraphs[about]
-    found = _KEYS.search(lines[0])
+    given = lines[0] == " ".join(whole.split()) or _PATH.match(lines[0])
+    found = None if given else _KEYS.search(lines[0])
+    if found and _PATH.search(lines[0][: found.start()]):  # (it says something of a path)
+        found = None
     keys = ()
     if found:
         # (the minus is as wide as the plus, as in the menus)
         keys = tuple(re.sub("-$", "−", key) for key in re.split(r", (?=\S)| or ", found["keys"]))
         lines[0] = lines[0][: found.start()] + lines[0][found.end():]
     name = ""
-    if sum(bool(_FACT.match(line)) for line in lines) < 2:  # (several "Peak: 12.5" are a list of facts)
+    if not given and sum(bool(_FACT.match(line)) for line in lines) < 2:  # (several "Peak: 12.5" are a list of facts)
         name, rest = _name_before(lines[0])
         if keys or _names(name, shown):
             lines[0] = rest
@@ -251,9 +263,13 @@ class Card:
 
 def _control(label):
     """What the tooltip in the window ``label`` is about. (Qt leaves it there for
-    the style sheet; the window's parent is what its first tooltip was about.)"""
+    the style sheet; the window's parent is what its first tooltip was about.)
+    Of a list or a table Qt names the part that scrolls."""
     control = label.property("_q_stylesheet_parent")
-    return control if isinstance(control, QWidget) else label.parentWidget()
+    if not isinstance(control, QWidget):
+        control = label.parentWidget()
+    around = control and control.parentWidget()
+    return around if isinstance(around, QAbstractItemView) and around.viewport() is control else control
 
 
 def _called(control):
@@ -265,6 +281,17 @@ def _called(control):
         return "", ""
     pictured = isinstance(control, QToolButton) and control.toolButtonStyle() == Qt.ToolButtonIconOnly and not control.icon().isNull()
     return (control.accessibleName(), "") if pictured or not control.text() else ("", control.text().replace("&", ""))
+
+
+def _written_on(control, mouse):
+    """All that is written on what the tooltip is about, however little of it there is room for."""
+    if isinstance(control, QAbstractItemView):
+        return str(control.indexAt(control.viewport().mapFromGlobal(mouse)).data() or "")
+    if isinstance(control, QTabBar):
+        return control.tabText(control.tabAt(control.mapFromGlobal(mouse)))
+    if isinstance(control, (QAbstractButton, QLabel, QLineEdit)):
+        return getattr(control, "fullText", control.text)()
+    return ""
 
 
 def _offered(control, mouse):
@@ -307,7 +334,7 @@ def lay_out(label):
         mouse = label.pos() - QPoint(2, 16)  # (so far from it Qt puts the window)
     offered = _offered(control, mouse)
     called, shown = _called(control)
-    card = Card(read(label.text(), called, offered, shown), offered)
+    card = Card(read(label.text(), called, offered, shown, _written_on(control, mouse)), offered)
     card.text = label.text()
     wide, high = card.size.width(), card.size.height()
     thing, side = _place_of(control, mouse)

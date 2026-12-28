@@ -10,7 +10,17 @@ from types import SimpleNamespace
 from typing import NamedTuple
 
 from PyQt5.QtCore import QPoint, QRect, Qt
-from PyQt5.QtWidgets import QAction, QApplication, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import (
+    QAction,
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..core.floating import Floating
 from ..ui.busy import busy
@@ -34,8 +44,8 @@ MOVE = "pan"  # the tool that has no card
 TOOLS = {
     MOVE: Tool(
         "Move", "hand", "H",
-        "drag the spectrum, scroll to zoom; over an axis, along that axis alone. "
-        "The middle button drags it with every tool", "",
+        "drag the spectrum, scroll to zoom, double-click to go closer. With every tool the middle button "
+        "drags it and the right one draws a box to zoom to; over an axis they go along that axis alone", "",
     ),
     "roi": Tool(
         "Mask", "region-blank", "M",
@@ -352,9 +362,11 @@ class SpectraToolsMixin:
         self.toolCard.show_tool(name, line, deeds, lines)
 
     def stepBack(self):
-        """Escape, one thing at a time: a time being typed, half a drift
+        """Escape, one thing at a time: a drag, a time being typed, half a drift
         measurement, the box selected, the time held, and last the tool."""
         typed = QApplication.focusWidget()
+        if self.canvas.view.cancel():
+            return  # (a drag)
         if isinstance(typed, QLineEdit):
             if typed is self.gotoEdit:
                 typed.clear()
@@ -370,6 +382,20 @@ class SpectraToolsMixin:
         else:
             self._choose_pan()
 
+    def _show_plot_menu(self, at):
+        """What there is to do with the spectrum, by a click with the right button."""
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu.setToolTipsVisible(True)
+        menu.addActions([self.viewBeforeAct, self.resetViewAct])
+        menu.addSeparator()
+        if self._selected_region is not None:
+            menu.addActions([self.deleteRegionAct, *([self.extendSelectedAct] if self._active_tool == "roi" else [])])
+            menu.addSeparator()
+        menu.addActions([self.copyPictureAct, self.exportAct])
+        view = self.canvas.graphics_widget
+        menu.popup(view.viewport().mapToGlobal(view.mapFromScene(at)))
+
     # ----------------------------------------- what there is at a time elsewhere
     def _on_cursor_sample(self, t, f):
         """The time follows the pointer, unless a click holds one."""
@@ -381,10 +407,19 @@ class SpectraToolsMixin:
         next click, or Esc. (Not one that measures a drift.)"""
         if self._active_tool == "drift":
             return
+        self._held_before = self._image_time if self._image_time_pinned else None
         self._image_time_pinned = True
         self.canvas.mark_time(t)
         self._set_image_time(t, f)
         self.statusBar().showMessage(f"{clock(t, 0)} is held. Click elsewhere for another time, Esc lets it go", 6000)
+
+    def _take_pin_back(self):
+        """The click was the first of a double-click: what was held before it is held again."""
+        if self._held_before is None:
+            self._unpin_image_time()
+        else:
+            self._pin_image_time(*self._held_before)
+        self.statusBar().clearMessage()
 
     def _set_image_time(self, t, f):
         self._image_time = (t, f)

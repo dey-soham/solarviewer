@@ -212,6 +212,7 @@ def _look_to_save(pane, look, files):
     return {
         **look._asdict(),
         "image": look.image and [_name_image(pane, look.image[0], files), look.image[1]],
+        "opened": None,  # (1.4 asks for it, and has no difference without)
     }
 
 
@@ -293,6 +294,7 @@ def _save_display(pane, _files):
         "keep_for_next": pane.range_locked,
         "rule_for_next": pane.range_chosen,
         "by_preset": bool(getattr(pane, "_was_preset_image", False)),
+        "opened": None,  # (1.4 asks for it, and says without that this could not be read)
     }
 
 

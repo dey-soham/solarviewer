@@ -1,6 +1,8 @@
 """
 A plot that is painted by itself, small on a card or large in a window, and is gone along on
-its one axis as every plot of the program is moved (plot_moves.AxisMoves).
+its one axis as every plot of the program is moved (plot_moves.AxisMoves); and what every
+painted plot has over it, whatever it is of: the part that is being taken, and in a box what
+is under the pointer.
 """
 
 import numpy as np
@@ -12,6 +14,47 @@ from .plot_moves import AxisMoves
 from .styles import RADIUS, SPACE_S, SPACE_XS
 
 ROW = 16  # pixels of a line of small text
+AWAY = 14  # pixels from the pointer to the box with what is under it
+
+
+def paint_part(painter, palette, box, first, last):
+    """The part of the axis that a drag is taking, from the column ``first`` to ``last``
+    of a plot in the ``box``, over all else."""
+    first, last = (min(max(x, box.left()), box.right()) for x in (first, last))
+    colour = QColor(palette["accent_text"])
+    painter.setPen(QPen(colour, 1))
+    for x in (first, last):
+        painter.drawLine(QPointF(round(x) + 0.5, box.top()), QPointF(round(x) + 0.5, box.bottom()))
+    colour.setAlphaF(0.16)
+    painter.fillRect(QRectF(first, box.top(), last - first, box.height()), colour)
+
+
+def paint_pointer(painter, palette, x, top, bottom):
+    """A line down the plot at the column ``x``, whose value is told."""
+    line = QColor(palette["text"])
+    line.setAlphaF(0.3)
+    painter.setPen(QPen(line, 1))
+    painter.drawLine(QPointF(round(x) + 0.5, top), QPointF(round(x) + 0.5, bottom))
+
+
+def paint_reading(widget, painter, palette, rows, x, middle, away=AWAY):
+    """What is under the pointer: ``rows`` of text, the first the brightest, in a box
+    ``away`` pixels beside the column ``x``, on the side that has room, and its ``middle``
+    at that height."""
+    letters = QFontMetricsF(painter.font(), widget)
+    width, height = max(map(letters.horizontalAdvance, rows)) + 2 * SPACE_S, len(rows) * ROW + 2 * SPACE_XS
+    left = x + away if x + away + width <= widget.width() else x - away - width
+    top = min(max(middle - height / 2, 0.5), widget.height() - height - 0.5)
+    reading = QRectF(max(left, 0.5), top, width, height)
+    painter.setPen(QPen(QColor(palette["line"]), 1))
+    painter.setBrush(QColor(palette["overlay"]))
+    painter.drawRoundedRect(reading, RADIUS, RADIUS)
+    for number, text in enumerate(rows):
+        painter.setPen(QColor(palette["text" if number == 0 else "text_2"]))
+        painter.drawText(
+            QRectF(reading.left() + SPACE_S, reading.top() + SPACE_XS + number * ROW, width, ROW),
+            Qt.AlignLeft | Qt.AlignVCenter, text,
+        )
 
 
 class PaintedPlot(QWidget):
@@ -53,37 +96,10 @@ class PaintedPlot(QWidget):
         box, (low, high) = box or self.ground(), self.view
         return box.left() + (np.asarray(places, float) - low) / (high - low) * box.width()
 
-    # ----------------------------------------------------------- the painting
-    def paint_part(self, painter, palette, box):
-        """The part of the axis that a drag is taking, over all else."""
-        if self.moves.part is None:
-            return
-        first, last = self.across(self.moves.part, box)
-        colour = QColor(palette["accent_text"])
-        painter.setPen(QPen(colour, 1))
-        for x in (first, last):
-            painter.drawLine(QPointF(round(x) + 0.5, box.top()), QPointF(round(x) + 0.5, box.bottom()))
-        colour.setAlphaF(0.16)
-        painter.fillRect(QRectF(first, box.top(), last - first, box.height()), colour)
-
-    def paint_reading(self, painter, palette, rows, x, away, middle):
-        """What is under the pointer: ``rows`` of text, the first the brightest, in a box
-        ``away`` pixels beside the column ``x``, on the side that has room, and its ``middle``
-        at that height."""
-        letters = QFontMetricsF(painter.font(), self)
-        width, height = max(map(letters.horizontalAdvance, rows)) + 2 * SPACE_S, len(rows) * ROW + 2 * SPACE_XS
-        left = x + away if x + away + width <= self.width() else x - away - width
-        top = min(max(middle - height / 2, 0.5), self.height() - height - 0.5)
-        reading = QRectF(max(left, 0.5), top, width, height)
-        painter.setPen(QPen(QColor(palette["line"]), 1))
-        painter.setBrush(QColor(palette["overlay"]))
-        painter.drawRoundedRect(reading, RADIUS, RADIUS)
-        for number, text in enumerate(rows):
-            painter.setPen(QColor(palette["text" if number == 0 else "text_2"]))
-            painter.drawText(
-                QRectF(reading.left() + SPACE_S, reading.top() + SPACE_XS + number * ROW, width, ROW),
-                Qt.AlignLeft | Qt.AlignVCenter, text,
-            )
+    def paint_taken(self, painter, palette, box):
+        """The part of the axis that a drag is taking, if one is."""
+        if self.moves.part is not None:
+            paint_part(painter, palette, box, *self.across(self.moves.part, box))
 
     def mousePressEvent(self, event):
         """(A card that it stands on is dragged by what is round it.)"""

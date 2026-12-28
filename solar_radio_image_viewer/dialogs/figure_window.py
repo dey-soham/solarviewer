@@ -19,7 +19,6 @@ import os
 import time
 import warnings
 from dataclasses import asdict, dataclass, field, fields
-from tempfile import TemporaryDirectory
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -747,11 +746,7 @@ class FigureWindow(WorkWindow):
             of_picture = dpi if kind in OF_PIXELS else min(dpi, self.page.most_dpi())
             data.setImageData(as_image(self.page.pixels(of_picture, transparent), of_picture))
             if kind not in OF_PIXELS:
-                with TemporaryDirectory() as folder:
-                    path = os.path.join(folder, "figure")
-                    self.page.write(path, kind, dpi, transparent)
-                    with open(path, "rb") as file:
-                        data.setData(MIME[kind], file.read())
+                data.setData(MIME[kind], self.page.as_file(kind, dpi, transparent))
         QApplication.clipboard().setMimeData(data)
         self.choices.keep(self.of.setting)
         if kind in OF_PIXELS:

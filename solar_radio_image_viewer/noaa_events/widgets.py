@@ -11,6 +11,7 @@ from PyQt5.QtWidgets import (
     QGraphicsPixmapItem,
     QGraphicsScene,
     QGraphicsView,
+    QHBoxLayout,
     QLabel,
     QTableWidget,
     QTableWidgetItem,
@@ -22,10 +23,12 @@ from PyQt5.QtWidgets import (
     QToolTip,
     QWidget,
 )
-from PyQt5.QtCore import QEvent, QLineF, QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QBrush, QColor, QContextMenuEvent, QFontMetrics, QPainter, QPen, QPixmap
+from PyQt5.QtCore import QEvent, QLineF, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QBrush, QColor, QContextMenuEvent, QFontMetrics, QMouseEvent, QPainter, QPen, QPixmap
 from ..ui.activity import ActivityLabel
 from ..ui.icons import set_icon
+from ..ui.painted_plot import paint_reading
+from ..ui.plot_moves import DOUBLE_CLICK_ZOOM, MIN_ZOOM_BOX, STEP_ZOOM, WHEEL_ZOOM
 from ..ui.styles import (
     CONTROL_HEIGHT,
     DARK_TOKENS,
@@ -38,7 +41,7 @@ from ..ui.styles import (
     theme_manager,
     themed,
 )
-from ..ui.widgets import empty_note
+from ..ui.widgets import empty_note, with_widest_digits
 
 from .day_events import on_at
 from .workers import MOVIE_NO_STILL, NO_ANSWER
@@ -249,11 +252,18 @@ class _TimeLine(QGraphicsLineItem):
 
 class ImageZoomView(QGraphicsView):
     """One image on the black well: it opens fitted and stays fitted through
-    resizes until it is zoomed. The wheel zooms at the pointer, a drag pans."""
+    resizes until it is zoomed. That goes as on the picture of the main window: the
+    wheel and a pinch zoom about the pointer, a drag moves the image, one with the
+    right button shows what is in its box, and a double-click goes closer, with Shift
+    farther.
 
-    hovered = pyqtSignal(float, float)  # image pixels
+    ``told_at(x, y)`` can say in a word what is at a place of the image, in its pixels,
+    or "": that stands beside the pointer."""
+
     zoom_changed = pyqtSignal(float)  # its scale, 1.0 = one image pixel per screen pixel
+    menuRequested = pyqtSignal(QPoint)  # by a click with the right button, there on the view
     MAX_SCALE = 16.0
+    told_at = None
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -262,7 +272,6 @@ class ImageZoomView(QGraphicsView):
         self.setBackgroundBrush(QBrush(QColor("#000000")))
         self.setRenderHint(QPainter.SmoothPixmapTransform)
         self.setDragMode(QGraphicsView.ScrollHandDrag)
-        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.AnchorViewCenter)
         self.setMouseTracking(True)
         self._picture = QGraphicsPixmapItem()
@@ -270,6 +279,15 @@ class ImageZoomView(QGraphicsView):
         self.scene().addItem(self._picture)
         self._marker = self._new_line()
         self._marker_rest = []  # the lines of a figure with more than one time axis
+        edge = QPen(QColor(DARK_TOKENS["accent_text"]), 1)
+        edge.setCosmetic(True)
+        ground = QColor(edge.color())
+        ground.setAlpha(64)
+        self._taken = self.scene().addRect(QRectF(), edge, QBrush(ground))  # (to be seen on black, and on a plot's white)
+        self._taken.setZValue(3)
+        self._taken.hide()
+        self._box_from = None  # where one began that the right button draws
+        self._pointer = None  # where that is, while no button is down
         self._fitted = True
 
     def _new_line(self):
@@ -302,12 +320,17 @@ class ImageZoomView(QGraphicsView):
         self._note_zoom()
 
     def zoom_in(self):
-        self._zoom_by(1.25)
+        self._zoom_by(STEP_ZOOM, self._pointed_at())
 
     def zoom_out(self):
-        self._zoom_by(1 / 1.25)
+        self._zoom_by(1 / STEP_ZOOM, self._pointed_at())
 
-    def _zoom_by(self, factor):
+    def _pointed_at(self):
+        """Where the pointer is on the view, or None."""
+        return self.viewport().mapFromGlobal(self.cursor().pos()) if self.viewport().underMouse() else None
+
+    def _zoom_by(self, factor, about=None):
+        """What is at the place ``about`` of the view stays there (None: what is in its middle)."""
         rect = self._picture.boundingRect()
         if rect.isEmpty():
             return
@@ -317,11 +340,22 @@ class ImageZoomView(QGraphicsView):
             self.fit()  # nothing outside it left to see
             return
         self._fitted = False
+        held = None if about is None else self.mapToScene(about)
         self.scale(wanted / scale, wanted / scale)
+        if held is not None:
+            port = self.viewport()  # (smaller, if there are scroll bars now)
+            self.centerOn(held - (QPointF(about) - QPointF(port.width(), port.height()) / 2) / wanted)
         self._note_zoom()
 
     def _note_zoom(self):
         self.zoom_changed.emit(self.transform().m11())
+
+    def zoom_percent(self):
+        return self.transform().m11() * 100
+
+    def zoom_text(self):
+        """``100%``, ``36%``: image pixels to screen pixels."""
+        return f"{self.zoom_percent():.0f}%"
 
     def set_marker(self, image_x):
         """A vertical line at ``image_x``, ``None`` removes it."""
@@ -343,21 +377,122 @@ class ImageZoomView(QGraphicsView):
             middle = self.mapToScene(self.viewport().rect().center()).y()
             self.ensureVisible(QRectF(marks[0][0], middle, 1, 1))
 
-    def wheelEvent(self, event):
-        steps = event.angleDelta().y() / 120
-        if steps:
-            self._zoom_by(1.25 ** steps)
-
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if self._fitted:
             self.fit()
 
+    # ------------------------------------------------------------- the mouse
+    def wheelEvent(self, event):
+        steps = event.angleDelta().y() / 120
+        if steps:
+            self._zoom_by(WHEEL_ZOOM**steps, event.pos())
+
+    def viewportEvent(self, event):
+        if event.type() == QEvent.NativeGesture and event.gestureType() == Qt.ZoomNativeGesture:
+            self._zoom_by(max(0.1, 1 + event.value()), event.pos())
+            return True
+        if event.type() == QEvent.Leave:  # (for a scroll bar, too)
+            self._point_at(None)
+        return super().viewportEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            farther = event.modifiers() & Qt.ShiftModifier
+            self._zoom_by(1 / DOUBLE_CLICK_ZOOM if farther else DOUBLE_CLICK_ZOOM, event.pos())
+
+    def mousePressEvent(self, event):
+        self._point_at(None)
+        if event.button() == Qt.RightButton:
+            self._box_from = event.pos()
+        else:
+            super().mousePressEvent(_of_the_left(event))
+
     def mouseMoveEvent(self, event):
         super().mouseMoveEvent(event)
-        where = self.mapToScene(event.pos())
-        if self.scene().sceneRect().contains(where):
-            self.hovered.emit(where.x(), where.y())
+        self._point_at(None if event.buttons() else event.pos())
+        if self._box_from is not None:
+            self._taken.setRect(self.mapToScene(QRect(self._box_from, event.pos()).normalized()).boundingRect())
+            self._taken.show()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() != Qt.RightButton:
+            super().mouseReleaseEvent(_of_the_left(event))
+            return
+        began, box = self._box_from, self._taken.rect()
+        if not self.cancel():
+            return
+        moved = event.pos() - began
+        if min(abs(moved.x()), abs(moved.y())) > MIN_ZOOM_BOX:
+            room = self.viewport().rect()
+            scale = min(room.width() / box.width(), room.height() / box.height())
+            self._zoom_by(scale / self.transform().m11())
+            if not self._fitted:
+                self.centerOn(box.center())
+        elif max(abs(moved.x()), abs(moved.y())) <= MIN_ZOOM_BOX:
+            self.menuRequested.emit(event.pos())
+
+    def cancel(self):
+        """Give up a box that is being drawn; True if there was one."""
+        there, self._box_from = self._box_from is not None, None
+        self._taken.hide()
+        return there
+
+    # ------------------------------------------------ what is under the pointer
+    def _point_at(self, place):
+        self._pointer = place
+        if self.told_at is not None:
+            self.viewport().update()
+
+    def drawForeground(self, painter, rect):
+        if self.told_at is None or self._pointer is None:
+            return
+        where = self.mapToScene(self._pointer)
+        words = self.told_at(where.x(), where.y())
+        if words:
+            painter.save()
+            painter.setWorldMatrixEnabled(False)
+            painter.setFont(text_font(FONT_CAPTION))
+            paint_reading(
+                self.viewport(), painter, theme_manager.palette, [words], self._pointer.x(), self._pointer.y(),
+            )
+            painter.restore()
+
+
+def _of_the_left(event):
+    """What the middle button does is what the left one does."""
+    if event.button() != Qt.MiddleButton:
+        return event
+    return QMouseEvent(event.type(), event.localPos(), event.screenPos(), Qt.LeftButton, event.buttons(), event.modifiers())
+
+
+class ZoomRow(QWidget):
+    """The buttons that zoom the ImageZoomView ``view``, and between them its scale,
+    which is a button too: at 100% a pixel of the image is one of the screen."""
+
+    def __init__(self, view):
+        super().__init__()
+        self._view = view
+        self.scale = QPushButton()
+        self.scale.setObjectName("GhostButton")
+        self.scale.setAccessibleName("100%")
+        self.scale.setToolTip("One pixel of the picture to one of the screen (1)")
+        self.scale.setAutoDefault(False)
+        self.scale.clicked.connect(view.actual_size)
+        self.scale.ensurePolished()
+        self.scale.setText(with_widest_digits(self.scale.fontMetrics(), "0000%"))
+        self.scale.setFixedWidth(self.scale.sizeHint().width())  # (what is beside it stays)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(icon_button("minus", "Zoom out", "-", view.zoom_out))
+        row.addWidget(self.scale)
+        row.addWidget(icon_button("plus", "Zoom in", "+", view.zoom_in))
+        row.addWidget(icon_button("maximize", "The whole picture", "R", view.fit))
+        view.zoom_changed.connect(self._say)
+
+    def _say(self, _scale):
+        self.scale.setText(self._view.zoom_text())
 
 
 def _sort_key(text):

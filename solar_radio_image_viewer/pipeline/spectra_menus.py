@@ -27,19 +27,28 @@ from .spectra_common import ShortSpinBox, clock, folder_apart
 BETWEEN = " > "  # in the place of a command
 REMEMBERED = 20  # commands that were chosen in the finder last
 
-# Other words that somebody may look for a command with
+# Other words that somebody may look for a command with, among them those of the menus
+# and buttons that the versions before 2.0 had ("Auto-flag page", "Overview contrast")
+_OF_THE_STRIP = "overview contrast percentile percentiles"
 ALSO = {
     "Open…": "load file fits", "Open from a server…": "remote ssh sftp cluster", 
     "Spectrum information…": "metadata header keywords fits view telescope properties",
     "Save figure…": "export image picture plot png pdf svg paper print", "Save cleaned FITS…": "write store data flagged",
     "Remove interference and background": "clean rfi flag normalise normalize bandpass",
-    "Remove interference": "rfi flag flagging clean", "Remove the background": "bandpass normalise normalize median quiet",
+    "Remove interference": "rfi flag flagging clean auto-flag page", "Remove the background": "bandpass normalise normalize median quiet",
     "Interference settings…": "rfi flagging detectors convrfi sumthreshold fill",
     "Mask": "blank hide flag box", "Keep": "protect burst box", "Drift": "type iii burst speed velocity rate newkirk",
     "Profile": "light curve spectrum cross section cut plot", "Move": "pan drag hand tool",
-    "Show all": "reset view whole home fit", "Compare with the original": "before after cleaned raw",
+    "Show all": "reset view whole home fit", "Compare with the original": "before after cleaned raw vs versus",
     "Revert to the original": "reset undo all clean",
     "Create from Measurement Sets…": "make ms dynspec casa", "Download radio spectra…": "fetch callisto rstn wind stereo",
+    "Previous page": "pages", "Next page": "pages", "Remove the selected box": "delete region mask keep",
+    "Hide the selected mask's channels at all times": "extend mask to all pages",
+    "Hide all masks' channels at all times": "extend masks to all pages",
+    "SolarViewer's image at this time": "solar image at cursor open",
+    "As the spectrum": _OF_THE_STRIP, "Lowest to highest": f"{_OF_THE_STRIP} minimum to maximum", "0.1–99.9%": _OF_THE_STRIP,
+    "1–99%": _OF_THE_STRIP, "2–98%": _OF_THE_STRIP, "5–95%": _OF_THE_STRIP, "Percentiles…": f"{_OF_THE_STRIP} custom",
+    "Every sample of a server's file": "overview from every sample on server files",
 }
 
 
@@ -166,6 +175,9 @@ class SpectraMenusMixin:
             "Save figure…", self.exportFigure,
             "The part in view, for a paper, a slide or the web", "Ctrl+E",
         )
+        self.copyPictureAct = action(
+            "Copy picture", self.copyPicture, "The part in view, with its axes, on the clipboard", "Ctrl+C"
+        )
         self.exitAct = action("Exit", self.close, "Close this window and those opened from it", "Ctrl+Q")
 
         self.undoAct = action("Undo", self.undo, "Take back the last mask, Keep box or Revert", "Ctrl+Z")
@@ -182,14 +194,17 @@ class SpectraMenusMixin:
         # As in SolarViewer: + and - zoom, R shows all; [ and ] go to the page
         # before and after (its images before and after)
         self.zoomInAct = action(
-            "Zoom in", lambda: self.canvas.zoom_by(0.8), "About the middle of the view", "+", "=", QKeySequence.ZoomIn
+            "Zoom in", lambda: self.canvas.view.zoom_in(), "About the pointer, or the middle of the view",
+            "+", "=", QKeySequence.ZoomIn,
         )
         self.zoomOutAct = action(
-            "Zoom out", lambda: self.canvas.zoom_by(1.25), "About the middle of the view", "-", QKeySequence.ZoomOut
+            "Zoom out", lambda: self.canvas.view.zoom_out(), "About the pointer, or the middle of the view",
+            "-", QKeySequence.ZoomOut,
         )
         self.resetViewAct = action(
-            "Show all", lambda: self.canvas.reset_view(), "All of the file, the page or the time range", "R", "Ctrl+0"
+            "Show all", lambda: self.canvas.view.show_whole(), "All of the file, the page or the time range", "R", "Ctrl+0"
         )
+        self.viewBeforeAct = action("The view before", lambda: self.canvas.view.go_back(), "What was in view before the last zoom or move")
         self.prevPageAct = action("Previous page", self.onPrevPage, "The page before this one in time", "[")
         self.nextPageAct = action("Next page", self.onNextPage, "The page after this one in time", "]")
         self.gotoAct = action("Go to time…", self.showGoTo, "Type a time (UTC): it comes to the middle of the view", "Ctrl+G")
@@ -283,14 +298,14 @@ class SpectraMenusMixin:
             "&File",
             self.openAct, self.openRemoteAct, self._build_recent_menu, None,
             self.downloadAct, self.createAct, None,
-            self.saveAct, self.saveRemoteAct, self.exportAct, None,
+            self.saveAct, self.saveRemoteAct, self.exportAct, self.copyPictureAct, None,
             self.exitAct,
         )
         menu("&Edit", self.undoAct, self.redoAct, None, self.deleteRegionAct)
         # Where the view is; how the spectrum is drawn; the strip; the file
         menu(
             "&View",
-            tool["pan"], self.zoomInAct, self.zoomOutAct, self.resetViewAct, None,
+            tool["pan"], self.zoomInAct, self.zoomOutAct, self.resetViewAct, self.viewBeforeAct, None,
             self.prevPageAct, self.nextPageAct, self.gotoAct, self.rangeAct, None,
             self._build_image_menu, self._build_frequency_axis_menu, self.swapAct, self.smoothAct, None,
             self._build_strip_menu, self._build_image_position, None,

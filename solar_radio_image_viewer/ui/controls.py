@@ -343,6 +343,8 @@ class SliderClicks(QObject):
         if kind == QEvent.MouseMove and slider.isSliderDown():
             slider.setSliderPosition(self._value_at(slider, event.pos(), self._held))
             return True
+        if kind == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton and slider.isSliderDown():
+            slider.setSliderDown(False)  # (Qt lets go only of a handle that it has found under the pointer)
         if kind not in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick):
             return False
         if event.button() != Qt.LeftButton or not slider.isEnabled():
@@ -355,11 +357,13 @@ class SliderClicks(QObject):
         if handle.contains(event.pos()):  # (it does not jump as it is taken)
             apart = event.pos() - handle.center()
             self._held = apart.x() if slider.orientation() == Qt.Horizontal else apart.y()
-        else:
-            self._held = 0
-            slider.setSliderDown(True)
-            slider.setSliderPosition(self._value_at(slider, event.pos()))
-        return False  # (Qt finds the handle under the pointer, and has it held)
+            return False
+        self._held = 0
+        slider.setSliderDown(True)
+        slider.setSliderPosition(self._value_at(slider, event.pos()))
+        # Of a few positions the nearest may lie beside the pointer: Qt, which looks for
+        # the handle under it, would go on from there by a page
+        return not self._handle(slider, slider.sliderPosition()).contains(event.pos())
 
     @staticmethod
     def _handle(slider, position):

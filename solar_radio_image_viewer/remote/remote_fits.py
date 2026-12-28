@@ -23,7 +23,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import numpy as np
 
 from .remote_files import BLOCK, Cancelled
-from .ssh_manager import SSHConnectionError
+from .ssh_manager import SSHConnectionError, as_sent
 
 logger = logging.getLogger(__name__)
 
@@ -526,7 +526,7 @@ class RemoteArray:
             raise SSHConnectionError(connection.last_error or "Not connected to the server")
         channel = connection.transport.open_session()
         try:
-            channel.exec_command(command)
+            channel.exec_command(as_sent(command))
             out = bytearray()
             err = b""
             messages = []

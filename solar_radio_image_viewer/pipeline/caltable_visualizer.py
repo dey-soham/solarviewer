@@ -38,7 +38,7 @@ from ..ui.empty_canvas import Small, Start
 from ..ui.file_viewer import FileViewer
 from ..ui.icons import as_search_field, set_icon
 from ..ui.plot_moves import PlotMoves, place_of
-from ..ui.plot_theme import style_figure
+from ..ui.plot_theme import letters_as_drawn_by_qt, style_figure
 from ..ui.plot_window import HOW_TO_MOVE, add_moves, zoom_buttons, zoom_keys
 from ..ui.recent_files import TABLES
 from ..ui.status_line import UnderPointer
@@ -79,6 +79,7 @@ class PlotArea(QStackedWidget):
         self._settling.timeout.connect(self.settled)
         self.figure = Figure(layout=plots.PlotLayout(to_the_edge=True))
         self.canvas = FigureCanvas(self.figure)
+        self.canvas.draw = letters_as_drawn_by_qt(self.canvas.draw)
         self.moves = PlotMoves(self.canvas)
         self.note = empty_note("")
         self.addWidget(self.canvas)
@@ -92,7 +93,7 @@ class PlotArea(QStackedWidget):
         self.figure.clear()
         self.pointed.emit([])
         try:
-            draw(self.figure, theme_manager.palette)
+            letters_as_drawn_by_qt(draw)(self.figure, theme_manager.palette)
         except caltables.NotShown as reason:
             self.figure.clear()
             self._say_why_not(str(reason))
@@ -611,8 +612,10 @@ class VisualizationApp(FileViewer):
         self.canvas.draw_idle()
 
     def step_back(self):
-        """What was done last to what is seen is undone: the mark of an antenna,
-        its plot alone, then the zoom."""
+        """What was done last to what is seen is undone: a drag that is under way, the
+        mark of an antenna, its plot alone, then the zoom."""
+        if self.plot.moves.cancel():
+            return
         if self._found is not None or self.find_field.text():
             self.find_field.clear()
         elif self.grid == 1 != self._grid_before and self.table is not None and self.way().paged:
@@ -804,9 +807,11 @@ def _reason(error, is_table):
 
 def main():
     """The command viewcaltable."""
+    from ..crash_handler import look_after
     from ..ui.app import create_app
     from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command
+    from .launch import NAMES
 
     parser = command("Calibration tables: bandpasses, crossphases and self-calibration gains")
     parser.add_argument("table", nargs="?", help="A calibration table or crossphase file to open")
@@ -818,6 +823,7 @@ def main():
     if args.table:
         window.open_first(args.table)
     window.show()
+    look_after(window, NAMES["caltable_visualizer"])
     close_on_interrupt(window)
     sys.exit(app.exec_())
 
