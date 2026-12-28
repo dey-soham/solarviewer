@@ -169,6 +169,12 @@ def shift_image(task):
     return ""
 
 
+def why_not_found(shift):
+    """Why the Sun is nowhere in the image that ``shift`` was measured in, in the words of
+    the window: what is measured there is called the noise, not the RMS."""
+    return (shift["not_found"] or "nothing in the image is bright enough").replace("× RMS", "× the noise")
+
+
 def shift_by_itself(task):
     """Worker: :func:`shift_image` by what the image itself shows. Returns how far, in
     arcsec, and what has to be said of it."""
@@ -180,7 +186,7 @@ def shift_by_itself(task):
             image, use_gaussian, sigma, f"{part}.measured.fits",
             look=lambda fits, shift: (shift, _stands_out(_plane_with_the_sun(fits)[1])))
         if shift["apparent_pix_x"] is None or shift["apparent_pix_y"] is None:
-            raise ValueError(f"The Sun was not found: {shift['not_found']}")
+            raise ValueError(f"The Sun was not found: {why_not_found(shift)}")
         write_shifted(image, part, shift, stokes, centre)
     said = (
         "no date: to the middle of its coordinates" if shift["assumed"]

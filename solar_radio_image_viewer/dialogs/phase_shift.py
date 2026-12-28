@@ -421,12 +421,18 @@ class PhaseShiftDialog(BatchWindow):
         if asked != self._asked:
             return  # (another image is shown by now, or it is looked for in another way)
         self._seen = seen
-        at = (seen.place or seen.found) if isinstance(seen, sun_shift.Seen) else None
-        self.sun_page.show_sun(seen if at else None)  # (without the Sun and without its place there is nothing to show)
-        if at:
-            self.sun_page.preview.go_to(at, slide=False)  # as the image is...
+        if self._nothing_to_show():
+            self.sun_page.show_sun(None)
+        else:
+            self.sun_page.show_sun(seen)
+            self.sun_page.preview.go_to(seen.place or seen.found, slide=False)  # as the image is...
         if self._runner is None and not self._ran:
             self.refresh()  # ...from where it slides to its place
+
+    def _nothing_to_show(self):
+        """The image could not be read, or neither the Sun nor its place is in it."""
+        seen = self._seen
+        return isinstance(seen, Exception) or seen is not None and not (seen.place or seen.found)
 
     def _centre(self):
         """The pixel at which the Sun is seen, None if it was not found."""
@@ -443,7 +449,7 @@ class PhaseShiftDialog(BatchWindow):
 
     def _slide(self):
         """The image slides to where it is, or to where it will be."""
-        if isinstance(self._seen, sun_shift.Seen) and (self._seen.place or self._seen.found):
+        if self._seen is not None and not self._nothing_to_show():
             centre, place = self._centre(), self._seen.place
             self.sun_page.preview.leave_room(self._seen.found)
             at = place if self.sun_page.sides.index() == BEFORE or centre is None else centre
@@ -495,15 +501,15 @@ class PhaseShiftDialog(BatchWindow):
         if isinstance(self._seen, Exception):
             return Waits("The Sun cannot be found", f"{self._seen}", "Choose another image")
         if self._centre() is None:
-            why = self._seen.shift["not_found"] or "nothing in the image is bright enough"
+            why = sun_shift.why_not_found(self._seen.shift)
             why = f"{why[:1].upper()}{why[1:]}"
-            if self._seen.place is None:  # (its place is nowhere in the image: there is no ring to put it into)
-                return Waits("The Sun was not found", why, "Choose another image")
+            if self._nothing_to_show():  # (there is no ring to put it into)
+                return Waits("The Sun was not found", f"{why}, and its place is not in this image", "Choose another image")
             return Waits("The Sun was not found", f"{why}. Drag it into the ring", "Show where the Sun is")
         return None
 
     def _say_ready(self, files, tasks, kinds, waits):
-        known = self._only_the_sun and not isinstance(self._seen, Exception)  # which new files there will be
+        known = self._only_the_sun and not self._nothing_to_show()  # which new files there will be
         super()._say_ready(files, tasks, kinds, None if known else waits)
         if known and waits is not None:
             self.sun_page.say_sun(waits.count, waits.said, waits.tone, waits.busy)
@@ -519,6 +525,9 @@ class PhaseShiftDialog(BatchWindow):
         page.say_image("" if self.images.which == ONE else base(shown), steps, several and not self.each())
         known = isinstance(seen, sun_shift.Seen)
         page.sides.setEnabled(known and self._centre() is not None and seen.place is not None)
+        by_hand, no_ring = self.method.layout().itemAt(HAND).widget(), known and seen.place is None
+        by_hand.setEnabled(not no_ring)
+        by_hand.setToolTip("The Sun's place is not in this image: there is no ring to drag it into" if no_ring else "")
         self._warn(seen if known else None)
         if not known:
             waits = self._sun_waits()
@@ -558,7 +567,7 @@ class PhaseShiftDialog(BatchWindow):
             text = "The Gaussian fit failed: the centre of mass is taken."
         elif fitted and not seen.stands_out:
             text = "Nothing in this image stands out from the noise. What was found may be the noise and not the Sun."
-            link = "Show it by hand", partial(self.find_by, HAND)
+            link = ("Show it by hand", partial(self.find_by, HAND)) if seen.place else None
         elif fitted and shift["warning"]:
             text, link = shift["warning"], ("Take the centre of mass", partial(self.find_by, MASS))
         if text != self._warning:
