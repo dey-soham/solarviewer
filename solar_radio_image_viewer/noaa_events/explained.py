@@ -1,6 +1,6 @@
 """
 What the pages of the Solar activity window show and what their words mean, for
-"What is this?", and the window's keys.
+"What is this?".
 """
 
 from PyQt5.QtCore import Qt
@@ -69,38 +69,6 @@ EXPLAINED = {
         ("pfu", "Protons in a second on each square centimetre from each steradian. From 10 it is a radiation storm, S1 to S5."),
     )),
 }  # fmt: skip
-
-KEYS = (
-    [
-        ("The day", [
-            ("Alt+Left  or  Alt+Right", "Previous / next day"),
-            ("Ctrl+F", "Type a day, or a time: 2023-03-10 13:25"),
-            ("F5", "Fetch this day again"),
-        ]),
-        ("The pages", [
-            ("Ctrl+Tab  or  Ctrl+Shift+Tab", "Next / previous page"),
-            ("Ctrl+PgDown  or  Ctrl+PgUp", "Next / previous page"),
-        ]),
-        ("The window", [
-            ("F1", "These keys"),
-            ("Ctrl+W", "Close it"),
-        ]),
-    ],
-    [
-        ("The time marked", [
-            ("Left  or  Right", "A minute earlier / later"),
-            ("[  or  ]", "To the previous / next event"),
-            ("Enter", "On an event in the table: to its peak"),
-            ("Esc", "Leave the event, the time marked, the zoom"),
-        ]),
-        ("With the mouse, in the day", [
-            ("Click", "Mark a time, or choose an event"),
-            ("Drag", "Zoom to a part of the day"),
-            ("Double-click", "Back to the whole day"),
-            ("Right-click", "What there is to do with an event"),
-        ]),
-    ],
-)  # fmt: skip
 
 
 def explain(page, button):

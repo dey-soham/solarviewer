@@ -61,7 +61,7 @@ from .context_images_tab import ContextImagesTabMixin
 from .day_axis import DayAxis, DayBand
 from .day_events import MARKS_NOTE, band_lanes, class_order, clock, clock_hours, cme_row, day_rows
 from .day_records_view import DayRecordsMixin
-from .explained import KEYS, explain
+from .explained import explain
 from .moment import Moment, Way, fill_menu
 from .open_image import OpenImage
 from .pages import Pages
@@ -509,6 +509,7 @@ class NOAAEventsViewer(
             ("Ctrl+PgDown", lambda: self.pages.step(1)),
             ("Ctrl+PgUp", lambda: self.pages.step(-1)),
             ("F1", self.show_keys),
+            ("?", self.show_keys),
         ):
             QShortcut(QKeySequence(keys), self, slot)
 
@@ -1365,10 +1366,11 @@ class NOAAEventsViewer(
         explain(self.pages.name(), self.help_btn)
 
     def show_keys(self):
-        """The keys of this window."""
+        """The keys, those of this window first."""
+        from ..core.keys import SOLAR_ACTIVITY
         from ..dialogs.shortcuts import ShortcutsDialog
 
-        ShortcutsDialog(KEYS, self).exec_()
+        ShortcutsDialog(self, window=SOLAR_ACTIVITY).exec_()
 
 
 def _open_viewer(parent):
