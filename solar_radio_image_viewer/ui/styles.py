@@ -1567,8 +1567,9 @@ def _tabs(p):
         subcontrol-position: right;
         subcontrol-origin: padding;
         margin-left: 2px;
-        width: 16px;
-        height: 16px;
+        width: 12px;  /* (which draws it as large as on a button) */
+        height: 12px;
+        padding: 2px;
     }}
     QTabBar#DocumentTabs::close-button:hover {{
         background-color: {p['fill_press']};
