@@ -159,7 +159,7 @@ class SpectrumPage(Page):
             return missing
         if not self.mean and model.on_screen is None:
             return Missing(
-                "The image on the picture is none of these", "Go to one of them with the timeline, or look at the mean of all times.",
+                "The image on the picture is none of these", "Go to one of them in the strip under the picture, or look at the mean of all times.",
                 "Mean of all times", lambda: self._choose("mean", True),
             )
         return None

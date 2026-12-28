@@ -451,14 +451,14 @@ SECTIONS = (
                  "and if you like **Time**, to step and play together, and **Range**. The link in the line over a "
                  "picture lets it go its own way.", "Page Images > Follow each other on"),
             "{Page Images > On every picture} switches the axes, the colorbar, the grids and the like on or off in all "
-            "of them. **Apply to all panes**, at the head of the panel, gives them the colours of the one that is "
+            "of them. **Apply to all pictures**, at the head of the panel, gives them the colours of the one that is "
             "chosen, too.",
             "A region drawn in one is drawn at the same place in the others, and the page **Images** has the numbers of "
             "all of them beside each other.",
         )),
     ), also="comparing images compare layout panes pane split sync sync all link zoom & pan cursor crosshair frame stepping intensity "
             "range one two three four six images grid other frame no overlap editing",
-        places=("Page Images > Images side by side", "The head of a pane", "An empty pane", "Combine > One image", "Combine > Two",
+        places=("Page Images > Images side by side", "The head of a picture", "An empty place", "Combine > One image", "Combine > Two",
                 "Combine > Three", "Combine > Four", "Combine > Six")),
     Section("differences", "Combine images", "Difference", (
         Para("What has changed: the image minus another one, or divided by it."),
@@ -580,7 +580,7 @@ SECTIONS = (
             "along it, and its slope is the speed, in km/s.",
             "Drag an end of a speed, or a point of the line, to put it right.",
         )),
-        Para("Under **Value**, **Running difference** brings out what moves. Under **Line**, **Width** takes the mean "
+        Para("Under **Value**, **Minus the image before** brings out what moves. Under **Line**, **Width** takes the mean "
              "across it, for less noise."),
         Heading("Position of the source"),
         Steps((

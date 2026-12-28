@@ -465,7 +465,7 @@ class ContourSettingsDialog(LiveWindow):
         self.level_type_combo = QComboBox()
         self.level_type_combo.setAccessibleName("What the levels are")
         for kind, (name, tip) in NUMBERS_OF.items():
-            self.level_type_combo.addItem({"fraction": "% of the peak"}.get(kind, name), kind)
+            self.level_type_combo.addItem(name, kind)
             self.level_type_combo.setItemData(self.level_type_combo.count() - 1, tip, Qt.ToolTipRole)
         self.level_type_combo.setToolTip("What the numbers are")
         self.level_type_combo.currentIndexChanged.connect(self._type_chosen)

@@ -407,10 +407,10 @@ class RenderingMixin(ScreenPlotMixin):
                 return None
             why = NO_BACKGROUND.format(self.shown_name())
         except Cancelled:
-            why = "Filter cancelled"
+            why = "Radial filter cancelled"
         except Exception as e:
             logger.error(f"Display filter failed: {e}")
-            why = f"Filter failed ({e})"
+            why = f"Radial filter failed ({e})"
         self.set_background_subtraction(False, redraw=False)
         self.set_radial_filter("off", redraw=False)
         return f"{why}: it is off, and the image is drawn as it is"
@@ -862,7 +862,7 @@ class RenderingMixin(ScreenPlotMixin):
 
     def _view_to_keep(self, shape):
         """The limits that show, in the image of ``shape`` to be drawn now, the
-        part of it that is seen: Fast load reads it in larger or smaller pixels."""
+        part of it that is seen: at another resolution it is read in larger or smaller pixels."""
         # (where it is going, if it glides: the axes it does that on are gone)
         limits = self._view_target(self.figure.axes[0])
         drawn = self._last_rendered_state.get("shape", shape)

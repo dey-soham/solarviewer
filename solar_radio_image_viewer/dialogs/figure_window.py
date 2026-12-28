@@ -166,7 +166,7 @@ class Subject:
     choices = None
     sharp = "text and lines"  # what is so at any size in a PDF
     # What a width and a height are that nobody chose
-    auto = "Auto: as wide as on the screen", "Auto: as tall as it is on the screen for its width, or as it needs to be"
+    auto = "Automatic: as wide as on the screen", "Automatic: as tall as it is on the screen for its width, or as it needs to be"
 
     def sides(self):
         """The width and height chosen, in mm; 0 where they follow."""
@@ -266,7 +266,7 @@ class Drawn(Subject):
     shape = 9, 5  # its width to its height, until a height is chosen or it is to be as on the screen
     drawn_text = 10  # points, the size of the text as it is drawn
     called = "the plot"  # what the text may leave no room for
-    auto = "Auto: as wide as on the screen", "Auto: as on the screen, or on paper as tall as suits its width"
+    auto = "Automatic: as wide as on the screen", "Automatic: as on the screen, or on paper as tall as suits its width"
 
     def __init__(self, plot, what="", title=""):
         self._plot, self._what, self._title = plot, what, title
@@ -825,7 +825,7 @@ class SizeCard(QToolButton):
 
 
 class SideSpinBox(DecimalSpinBox):
-    """A side of the page in mm; at 0 it is "Auto". A step from there starts at
+    """A side of the page in mm; at 0 it is "Automatic". A step from there starts at
     ``present()``, the length it has then."""
 
     def __init__(self, present):
@@ -834,7 +834,7 @@ class SideSpinBox(DecimalSpinBox):
         self.setRange(0, 1000)
         self.setDecimals(1)
         self.setSuffix(" mm")
-        self.setSpecialValueText("Auto")
+        self.setSpecialValueText("Automatic")
 
     def stepBy(self, steps):
         if self.value() == 0 and self._present():

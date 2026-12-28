@@ -109,7 +109,7 @@ CONVERT = COMMANDS["convert files"].place
 PREFERENCES = COMMANDS["preferences"].place
 PANEL = "The panel at the right"
 MORE_STOKES = "an image with more than Stokes I"
-A_PANE, AN_EMPTY_PANE = "The head of a pane", "An empty pane"
+A_PICTURE, AN_EMPTY_PLACE = "The head of a picture", "An empty place"
 RIGHT_TAB = "Right click on a tab"
 
 # What to point at for places that begin so, a command or a part of the pane: the
@@ -117,7 +117,7 @@ RIGHT_TAB = "Right click on a tab"
 SHOWN_BY = {
     OVERVIEW: "all images", COMPOSITES: "composite", CONVERT: "convert files", CARD: "annotate", START: "new tab",
     PREFERENCES: "preferences", STRIP: "timeline.strip", STATUS: "window.status_line", TABS: "tabs", PANEL: "inspector",
-    IMAGES: "composite", **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PANE, AN_EMPTY_PANE), "two images"),
+    IMAGES: "composite", **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PICTURE, AN_EMPTY_PLACE), "two images"),
     RIGHT_TAB: "tabs", REGION: "draw_block",
     **dict.fromkeys((RIGHT, RIGHT_ANNOTATION, MOUSE, PICTURE, WINDOW), "canvas"),
 }
@@ -127,7 +127,7 @@ THERE_FOR = {
     "stokes_picker": MORE_STOKES, POLARIZATION: "a ratio or an angle of the polarization", REGION: "a region",
     REGIONS: "several regions",
     "timeline.strip": "the images of a folder", "Page Time": "the images of a folder",
-    **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PANE, AN_EMPTY_PANE), "several images side by side"),
+    **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PICTURE, AN_EMPTY_PLACE), "several images side by side"),
     IMAGES: "a composite", **dict.fromkeys((TABS, RIGHT_TAB), "several tabs"),
 }
 
@@ -303,7 +303,7 @@ MOVED = tuple(Moved(*one) for one in (
     ("timeline-menu", "Timeline menu (…)", "Timeline", Now("The strip's menu", STRIP, "timeline.strip")),
     ("curve-quantity", "Peak, Mean, Flux density, Peak brightness temperature, RMS", "Timeline > …", Now("Value", CURVE)),
     ("curve-region", "Of the selected region", "Timeline > …", Now("Measured: whole image or region", CURVE)),
-    ("play-order", "Loop, Back and forth, Once", "Timeline > …", Now("At the end: Loop, Back and forth, Once", PLAY)),
+    ("play-order", "Loop, Back and forth, Once", "Timeline > …", Now("Loop, Back and forth, Once", PLAY)),
     ("play-range", "One range", "Timeline > …", "same range"),
     ("follow-folder", "Follow the folder", "Timeline > …", "new images"),
     ("time-series", "Time series…", "Tools", "light curves"),
@@ -312,17 +312,17 @@ MOVED = tuple(Moved(*one) for one in (
     ("layout-two", "Two images side by side", "Bar under the image", "two images"),
     ("layout-four", "Up to four images in a grid", "Bar under the image", "four images"),
     ("layout-six", "Up to six images in two rows of three", "Bar under the image", "six images"),
-    ("pane-add", "Add image…", "Empty pane of the page", Now("Open… or drop an image here", AN_EMPTY_PANE)),
-    ("pane-choose", "Click on a pane", "Pane of the page", Now("Click on a pane", A_PANE, "frame.header")),
-    ("pane-close", "Close pane", "Header of a pane", Now("Close pane", A_PANE, "frame.close_button")),
-    ("pane-link", "Follow the other panes", "Header of a pane", Now("Follow the other panes", A_PANE, "frame.link_button")),
+    ("pane-add", "Add image…", "Empty pane of the page", Now("Open… or drop an image here", AN_EMPTY_PLACE)),
+    ("pane-choose", "Click on a pane", "Pane of the page", Now("Click on a picture", A_PICTURE, "frame.header")),
+    ("pane-close", "Close pane", "Header of a pane", Now("Close this picture", A_PICTURE, "frame.close_button")),
+    ("pane-link", "Follow the other panes", "Header of a pane", Now("Follow the other pictures", A_PICTURE, "frame.link_button")),
     ("sync", "How the panes follow each other (chain, A B)", "Bar under the image", Now("Follow each other on", FOLLOW)),
     ("sync-view", "Zoom & pan", "Panes follow each other on", Now("Place", FOLLOW)),
     ("sync-cursor", "Cursor crosshair", "Panes follow each other on", Now("Pointer", FOLLOW)),
     ("sync-frames", "Frame stepping", "Panes follow each other on", Now("Time", FOLLOW)),
     ("sync-range", "Intensity range", "Panes follow each other on", "same range"),
     ("sync-all", "Sync all", "Panes follow each other on", Now("Link all", FOLLOW)),
-    ("apply-all", "Apply to all panes", "Inspector, under its header", Now("Apply to all panes", f"{PANEL}, over its pages")),
+    ("apply-all", "Apply to all panes", "Inspector, under its header", Now("Apply to all pictures", f"{PANEL}, over its pages")),
     ("compare-axes", "Axes", "Inspector > Compare > Display", Now("Axes", ON_EVERY)),
     ("compare-colorbar", "Colorbar", "Inspector > Compare > Display", Now("Colorbar", ON_EVERY)),
     ("compare-overlays", "Solar disk, Coordinate grid, Sun grid, Scale bar", "Inspector > Compare > Display",

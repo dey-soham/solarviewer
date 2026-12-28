@@ -89,7 +89,7 @@ class TimeDistancePage(MapPage):
     tip = "What the images have along a line drawn on them, against time, and the speed of what moves along it"
     quantities = {
         AS_MEASURED: ("As measured", "The values along the line in each image"),
-        DIFFERENCE: ("Running difference", "What has changed since the image before: what moves stands out"),
+        DIFFERENCE: ("Minus the image before", "What has changed since then (a running difference): what moves stands out"),
         RATIO: (
             "Divided by the median",
             "The values over their median along time, for each place along the line:\n"

@@ -665,7 +665,7 @@ class ExportDialog(QDialog):
         the = f"The {number:,}" if number > 1 else "The one"
         if key == "All":
             return f"{the} that {'are' if number > 1 else 'is'} in"
-        return f"{the} on the part of the timeline shown" if key == "Band zoom" else f"{the} from the image shown on"
+        return f"{the} on the part of the strip shown" if key == "Band zoom" else f"{the} from the image shown on"
 
     def frames(self):
         """The images the chosen range takes."""

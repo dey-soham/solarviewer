@@ -32,7 +32,7 @@ USUAL_GAMMA = 0.5  # what Power begins with: with 1 it would do nothing
 FULL, MANUAL = "0-100%", "Manual"
 # The rules of the range with a word of their own: (rule, the word, what it does)
 RULES = (
-    (AUTO, "Auto", "So that bursts show: 0.5–99.5% of the values, without the channels that have interference"),
+    (AUTO, "Automatic", "So that bursts show: 0.5–99.5% of the values, without the channels that have interference"),
     ("0.5-99.5%", "0.5–99.5%", "From the value that 0.5% are below to the one that 0.5% are above, of all channels"),
     (FULL, "Full", "From the lowest value to the highest"),
 )
@@ -127,7 +127,7 @@ class SpectraColoursMixin:
         # The histogram of the values with the range on it; the spectrum follows
         # a handle every so often, and wholly as it is let go
         self.levels = LevelsHistogram()
-        self.levels.setToolTip("Drag a handle to set the range of the colours.\nDouble-click for Auto.")
+        self.levels.setToolTip("Drag a handle to set the range of the colours.\nDouble-click for the automatic range.")
         self.levels.rangeEdited.connect(self._on_levels_dragged)
         self.levels.rangeChanged.connect(self._on_levels_set)
         self.levels.fitRequested.connect(lambda: self.choose_range(AUTO))
