@@ -16,8 +16,10 @@ import os
 import re
 from datetime import date, datetime
 from functools import lru_cache
+from pathlib import Path
 from typing import NamedTuple, Optional
 
+from ..processing.example_data import MADE_UP, example_folder
 from ..processing.fits_io import IMAGE, SPECTRUM, fits_kind, is_casa_image, named_as_fits
 from ..processing.image_meta import (
     casa_info,
@@ -90,10 +92,12 @@ def band_text(ends):
 def folder_text(path):
     """The folder ``path`` is in, as short as it still tells something: its own name
     with that of the one it is in. A folder named for a frequency says what the file
-    says itself: the one it is in stands for it."""
+    says itself: the one it is in stands for it. Of the example it says that it is one."""
     folder = os.path.dirname(os.path.abspath(path))
     if folder == os.path.expanduser("~"):
         return "~"
+    if example_folder() in Path(path).parents:
+        return MADE_UP
     if _NAMED_FOR_A_FREQUENCY.search(os.path.basename(folder)):
         folder = os.path.dirname(folder)
     parts = [part for part in folder.split(os.sep) if part]

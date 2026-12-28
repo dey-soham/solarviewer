@@ -60,7 +60,7 @@ from ..ui.file_facts import facts_of
 from ..ui.item_delegates import MARK, ListRows
 from ..ui.open_image import choose_image
 from ..ui.recent_files import in_own_cache
-from ..ui.stokes_picker import PRODUCTS, offer_correlations, offer_products
+from ..ui.stokes_picker import PRODUCTS, ProductCombo, offer_correlations, offer_products
 from ..ui.styles import (
     CONTROL_HEIGHT,
     FONT_CAPTION,
@@ -470,8 +470,7 @@ class ContourSettingsDialog(WorkWindow):
         self.series_pattern_edit.editingFinished.connect(self._changed)
         self._pattern_row = self.add_row("Files", self.series_pattern_edit)
 
-        self.stokes_combo = QComboBox()
-        self.stokes_combo.addItems(PRODUCTS)
+        self.stokes_combo = ProductCombo()
         self.stokes_combo.setToolTip("What of its image the contours are of; greyed is what that has no planes for")
         self.stokes_combo.currentIndexChanged.connect(self._stokes_chosen)
         self._stokes_row = self.add_row("Stokes", self.stokes_combo)

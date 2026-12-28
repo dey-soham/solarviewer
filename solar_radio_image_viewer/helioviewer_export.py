@@ -40,9 +40,8 @@ from .ui.controls import Switch
 from .ui.errors import show_error
 from .ui.geometry import fit_to_screen
 from .ui.saving import ask_save_path, show_in_folder
-from .ui.segmented_control import SegmentedControl
 from .ui.styles import MONO_FAMILY, SPACE_S
-from .ui.widgets import button_bar, dialog_layout, kicker
+from .ui.widgets import button_bar, dialog_layout, kicker, segmented
 from .utils.saved_settings import saved
 from .utils.whole_files import whole_file
 from .version import __version__
@@ -558,17 +557,17 @@ class ExportDialog(QDialog):
         layout = dialog_layout(self)
 
         layout.addWidget(kicker("Format"))
-        self.kind = SegmentedControl(list(KINDS))
+        self.kind = segmented(list(KINDS))
         self.kind.setToolTip("MP4 for talks and the web, GIF where a video cannot go (256 colours), PNG frames for a folder of images")
-        self.kind.setSelectedIndex(KINDS.index(settings.kind) if settings.kind in KINDS else 0)
+        self.kind.choose(KINDS.index(settings.kind) if settings.kind in KINDS else 0)
         layout.addWidget(self.kind)
 
         speed = QHBoxLayout()
         speed.setSpacing(SPACE_S)
         self.speed_label = QLabel("Speed")
         speed.addWidget(self.speed_label)
-        self.fps = SegmentedControl([f"{n} fps" for n in FPS_CHOICES])
-        self.fps.setSelectedIndex(FPS_CHOICES.index(settings.fps) if settings.fps in FPS_CHOICES else 2)
+        self.fps = segmented([f"{n} fps" for n in FPS_CHOICES])
+        self.fps.choose(FPS_CHOICES.index(settings.fps) if settings.fps in FPS_CHOICES else 2)
         speed.addWidget(self.fps)
         speed.addStretch()
         layout.addLayout(speed)
@@ -593,9 +592,9 @@ class ExportDialog(QDialog):
         layout.addWidget(switches)
 
         layout.addWidget(kicker("Frames"))
-        self.which = SegmentedControl(self.ranges)
+        self.which = segmented(self.ranges)
         self.which.setToolTip("The frames that are in; Band zoom takes those of the part of the time band shown")
-        self.which.setSelectedIndex(self.ranges.index(settings.which) if settings.which in self.ranges else 0)
+        self.which.choose(self.ranges.index(settings.which) if settings.which in self.ranges else 0)
         layout.addWidget(self.which)
         self.count = QLabel()
         self.count.setObjectName("Hint")
@@ -603,18 +602,18 @@ class ExportDialog(QDialog):
 
         box, self.buttons = button_bar(primary=("Export", self.accept), secondary=("Cancel", self.reject), parent=self)
         layout.addWidget(box)
-        self.kind.selectionChanged.connect(lambda _i: self._refresh())
-        self.which.selectionChanged.connect(lambda _i: self._refresh())
+        self.kind.chosen.connect(lambda _i: self._refresh())
+        self.which.chosen.connect(lambda _i: self._refresh())
         self._refresh()
         fit_to_screen(self, 440, self.sizeHint().height())
 
     def frames(self):
         """The frames the chosen range exports."""
-        return list(self.candidates.get(self.which.selectedText(), []))
+        return list(self.candidates.get(self.which.text(), []))
 
     def _refresh(self):
         frames = self.frames()
-        animation = self.kind.selectedText() != "PNG frames"
+        animation = self.kind.text() != "PNG frames"
         self.fps.setEnabled(animation)
         self.speed_label.setEnabled(animation)
         self.fps.setToolTip("Frames a second: at first the speed the window plays at" if animation else "A folder of images has no speed")
@@ -631,12 +630,12 @@ class ExportDialog(QDialog):
 
     def settings(self):
         return ExportSettings(
-            kind=self.kind.selectedText(),
-            fps=FPS_CHOICES[self.fps.selectedIndex()],
+            kind=self.kind.text(),
+            fps=FPS_CHOICES[self.fps.index()],
             stamp=self.stamp.isChecked(),
             overlays=self.overlays.isChecked() and self.overlays.isEnabled(),
             difference=self.difference.isChecked() and self.difference.isEnabled(),
-            which=self.which.selectedText(),
+            which=self.which.text(),
         )
 
     @classmethod

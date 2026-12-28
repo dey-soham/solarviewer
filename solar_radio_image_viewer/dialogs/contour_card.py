@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import QButtonGroup, QComboBox, QHBoxLayout, QPushButton
 from ..processing.contour_layers import contour_layer_settings, new_contour_layer
 from ..processing.stokes import get_available_stokes
 from ..ui.level_chips import LevelChips
-from ..ui.stokes_picker import PRODUCTS, offer_correlations, offer_products
+from ..ui.stokes_picker import PRODUCTS, ProductCombo, offer_correlations, offer_products
 from ..ui.styles import CONTROL_HEIGHT, SPACE_S
 from ..ui.widgets import ElidedLabel, link_button, segmented
 from .contour_settings import (
@@ -75,8 +75,7 @@ class ContourCard(OverlayCard):
             "As you go to other images, its contours are of the one of its folder that is the nearest in time. "
             "The key says which that is, and how far from the image shown",
         )
-        self.stokes_combo = QComboBox()
-        self.stokes_combo.addItems(PRODUCTS)
+        self.stokes_combo = ProductCombo()
         self.stokes_combo.setToolTip("What of its image the contours are of")
         self.stokes_combo.currentIndexChanged.connect(self._chosen)
         self._stokes_label = self.add_row("Stokes", self.stokes_combo)

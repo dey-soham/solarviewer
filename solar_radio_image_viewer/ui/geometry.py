@@ -78,7 +78,7 @@ def fit_width_to_text(widget, sample):
     a pixel count that is wrong at another font size."""
     from PyQt5.QtWidgets import QAbstractSpinBox
 
-    extra = 44 if isinstance(widget, QAbstractSpinBox) else 20  # frame, buttons
+    extra = 44 if isinstance(widget, QAbstractSpinBox) else 24  # frame, buttons and the room the sheet leaves
     widget.setFixedWidth(widget.fontMetrics().horizontalAdvance(sample) + extra)
 
 

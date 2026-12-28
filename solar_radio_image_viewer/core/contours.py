@@ -37,6 +37,7 @@ from ..processing.contour_layers import (
     contour_legend,
     contour_levels,
     forget_loaded,
+    in_legend,
     legend_handles,
     level_words,
     merge_contour_layers,
@@ -55,8 +56,6 @@ from ..ui.file_facts import facts_of, joined, keep_facts
 from ..ui.geometry import stand_beside
 
 logger = logging.getLogger(__name__)
-
-AT_THE_SAME_TIME = "at the same time"
 
 
 def _gone(path):
@@ -111,7 +110,7 @@ class ContoursMixin:
     ``_build_display_wcs``, ``_cached_csys_record``,
     ``_cached_fits_header``, ``_cached_wcs_obj``, ``contour_layers``,
     ``contour_options``, ``current_image_data``, ``current_rms_box``,
-    ``imagename``, ``_load_target_size``,
+    ``imagename``, ``_load_target_size``, ``_observation_datetime``,
     ``on_checkbox_changed``, ``_overlay_rows``, ``own_label``, ``own_name``,
     ``_plane_read``, ``settings_window``, ``settings_windows``,
     ``show_contours_checkbox``, ``show_status_message``, ``shown_composite``,
@@ -251,7 +250,7 @@ class ContoursMixin:
         if begins is None or when is None:
             return what, ""
         offset = offset_text((begins - when).total_seconds())
-        return what, f"{offset[1:]} {'later' if offset[0] == '+' else 'earlier'}" if offset else AT_THE_SAME_TIME
+        return what, f"{offset[1:]} {'later' if offset[0] == '+' else 'earlier'}" if offset else "at the same time"
 
     def contour_unit(self, layer):
         """The unit of the values that ``layer`` has contours of."""
@@ -390,7 +389,7 @@ class ContoursMixin:
             self._contours_drawing = False
 
         if handles and options.get("show_legend", True):
-            legend = contour_legend(ax, handles, options)
+            legend = contour_legend(ax, handles, options, self._observation_datetime())
             legend._own_contour = all(self._goes_with_the_image(layer) for layer in layers)
             self._contour_artists.append(legend)
         if self._contour_notes:
@@ -418,21 +417,20 @@ class ContoursMixin:
     def _in_key(self, layer, drawn):
         """What the key has of ``layer``, of which the signs ``drawn`` are on
         the image: a line of theirs, with what they are of and their levels."""
+        if not drawn:
+            return []
         options = self.contour_options
         negative = options.get("legend_show_negative", False)
-        handles = []
-        for sign in drawn if negative or drawn == ["neg"] else drawn[:1]:
-            words = [self.contour_name_in_key(layer)]
-            if options.get("legend_levels", True):
-                above, below, scale = self._drawn_at[layer.get("id")]
-                if negative:
-                    above, below = (above, []) if sign == "pos" else ([], below)
-                words.append(level_words(layer, above, below, self._levels_of(layer, scale)))
-            elif sign == "neg":
-                words.append("below zero")
-            says = "\n".join(filter(None, words)) or product_words(layer["stokes"])
-            handles += legend_handles(layer, [sign], name=says)
-        return handles
+        drawn = drawn if negative or drawn == ["neg"] else drawn[:1]
+        levels = []
+        if options.get("legend_levels", True):
+            above, below, scale = self._drawn_at[layer.get("id")]
+            each = {"pos": (above, []), "neg": ([], below)} if negative else dict.fromkeys(drawn, (above, below))
+            levels = [level_words(layer, *each[sign], self._levels_of(layer, scale)) for sign in drawn]
+        name = None  # (of another image: which that is, and when it was taken)
+        if layer["source"] == "same" and not layer.get("label"):
+            name = self.contour_name_in_key(layer) or ("" if levels else product_words(layer["stokes"]))
+        return legend_handles(layer, drawn, name=name, levels=levels)
 
     def _levels_of(self, layer, scale):
         """What the levels of ``layer`` are parts of, for level_words: said of
@@ -446,9 +444,10 @@ class ContoursMixin:
         if layer.get("label"):
             return layer["label"]
         if layer["source"] != "same":
-            what, apart = self.contour_image_words(layer)
-            product = "" if layer["stokes"] == "I" else product_words(layer["stokes"])
-            return joined(what, product, "" if apart == AT_THE_SAME_TIME else apart)
+            try:
+                return in_legend(layer)[0]
+            except Exception:  # (no image is chosen, or it is not there any more)
+                return contour_layer_name(layer)
         composite, shown = self.shown_composite(), self.stokes_combo.currentText()
         words = []
         if composite is not None:  # (which of its images that is; its Stokes follows in any case)

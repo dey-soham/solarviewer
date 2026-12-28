@@ -105,6 +105,14 @@ def save_image(image, path, kind):
         file.write(data.data())
 
 
+def told_path(path):
+    """``path`` as a message says it: "~" for the home folder, "" for none."""
+    if not path:
+        return ""
+    whole, home = os.path.abspath(path), os.path.expanduser("~")
+    return "~" + whole[len(home):] if whole.startswith(home + os.sep) else whole
+
+
 def show_in_folder(path):
     """Open the folder holding ``path`` in the system's file manager."""
     folder = path if os.path.isdir(path) and not is_casa_image(path) else os.path.dirname(os.path.abspath(path))

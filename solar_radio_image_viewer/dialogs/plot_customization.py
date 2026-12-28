@@ -21,6 +21,7 @@ from PyQt5.QtGui import QIcon, QPixmap
 
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS
 from ..ui.controls import Switch
+from ..ui.icons import set_icon
 from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout, segmented
 from ..ui.styles import SPACE_M, set_hand_cursor, theme_manager, themed
 from .form import field_label, form_block, swatch_icon, width_spin
@@ -126,8 +127,9 @@ class PlotCustomizationDialog(QDialog):
             size = QSpinBox()
             size.setRange(4, 50)
             self._add(grid, place, name, key, size, "In points")
-        smaller, larger = QPushButton("\u2212"), QPushButton("+")
-        for button, step, tip in ((smaller, -1, "smaller"), (larger, 1, "larger")):
+        smaller, larger = QPushButton(), QPushButton()
+        for button, icon, step, tip in ((smaller, "minus", -1, "smaller"), (larger, "plus", 1, "larger")):
+            set_icon(button, icon)
             button.setToolTip(f"All font sizes one point {tip}")
             button.setAccessibleName(f"All font sizes {tip}")
             button.setAutoDefault(False)
