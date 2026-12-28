@@ -50,7 +50,7 @@ from ..utils.saved_settings import saved
 from .compare_sync import frame_kind, to_pixel
 from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
-from .finding import find
+from .finding import find, on_either_side
 from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of, standing_out
 from .marks import before_it_left
@@ -165,8 +165,7 @@ class Line:
         """The image nearest in time to ``when`` (seconds), None without times."""
         if when is None or self.times is None or not self.exact:
             return None
-        after = int(np.searchsorted(self.times, when))
-        near = [place for place in (after - 1, after) if 0 <= place < len(self.times)]
+        near = on_either_side(self.times, when, self.untimed)
         return self.steps[min(near, key=lambda place: abs(self.times[place] - when))]
 
 
@@ -1393,7 +1392,8 @@ class PaneTimeline(QObject):
     def _place_typed(self, text):
         """The place of the image that is meant by it, -1 for none."""
         strip, here = self.strip, self.place_on_screen()
-        place = find(text, len(self.steps), strip.track.times if strip.timed else None, here).place
+        times = strip.track.times if strip.timed else None
+        place = find(text, len(self.steps), times, here, untimed=strip.untimed).place
         if place < 0 and strip.named and not strip.timed:
             try:
                 place = self.place(self._pane.planes().find(text, self.steps[here]))
