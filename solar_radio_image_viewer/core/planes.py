@@ -237,21 +237,24 @@ class PlanesMixin:
 
     def show_plane(self, index, display=None):
         """Show the plane of the image with the number ``index`` (from 0), as
-        the image is looked at now: its view, marks and display stay, and a
-        range that was found from the pixels is found anew, unless ``display``
-        (a _shown_display) is the one to keep. Returns whether it is shown:
-        if it cannot be read, or the user cancels (None), the plane stays."""
+        the image is looked at now: its view, marks and display stay, and the
+        range is found anew, by the rule the one before was, unless ``display``
+        (a _shown_display) is the one to keep, or one is for all
+        (image_range.py). Returns whether it is shown: if it cannot be read, or
+        the user cancels (None), the plane stays."""
         if self.current_image_data is None or not 0 <= index < self.plane_count:
             return False
         if index == self.plane and display in (None, self._shown_display()):
             return True
-        # The range a linked pane hands over, or the one to be kept, is no
-        # longer one found from the pixels
-        rule, shown = self.range_rule, display or (self._shown_display() if self.range_locked else None)
+        rule, by_hand = before = self.range_rule, self.range_by_hand
+        shown = display or self.display_to_hold(self.source_path())
         held = self._taken_range() or (shown and shown[1:])
         if held is not None:
             self.show_range(*held)
-            self.show_range_preset(None)
+            if not self.range_locked:  # (one a movie was in, or a linked pane's, is not found by a rule)
+                self.show_range_preset(None, by_hand)
+        elif rule is None:
+            self.show_range_preset(self.range_chosen or self.usual_range())
         self._plane_asked, self._plane_range = (index, self.plane_count), held
         try:
             done = self._show_plane_asked()
@@ -260,8 +263,8 @@ class PlanesMixin:
         if done:
             self.show_status_message(self.plane_shown().label)
             QTimer.singleShot(0, self._prefetch_neighbour_files)
-        elif held is not None:
-            self.show_range_preset(rule)
+        else:
+            self.show_range_preset(*before)
         return done
 
     def _show_plane_asked(self):

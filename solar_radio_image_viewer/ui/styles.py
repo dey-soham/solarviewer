@@ -164,6 +164,7 @@ ROLES = {
     "SmallCheck": "a QCheckBox in small type",
     "Chip": "a QCheckBox on a ground of its own: one of a row where any number can be on (ui.widgets.chips)",
     "Segmented": "a QWidget holding a row of checkable buttons, one of them on (ui.widgets.segmented)",
+    "LevelChip": "a QPushButton, a level of contours that is drawn or not, and the \"+\" after them (ui/level_chips.py)",
     "SizeCard": "a QToolButton: a size of a figure to choose, drawn over its name (dialogs/export_figure.py)",
     # Grounds and lines
     "Card": "a QFrame on the surface colour, its corners round",
@@ -204,6 +205,7 @@ ROLES = {
     "NavList": "a QListWidget of the sections of a window, in a Sidebar",
     "KeyValue": "a QTableWidget of names and values, on the ground it lies on",
     "FileList": "a QTreeView of files, its rows painted by their delegate",
+    "RowList": "a QListView of things to go to, its rows painted by their delegate (ui/row_list.py)",
     "Console": "a QPlainTextEdit of log text, monospace",
     "QuietLog": "a QTextEdit of small log lines, no frame or ground",
     "ThinProgress": "a QProgressBar (every one is a bar of 4px)",
@@ -1075,10 +1077,6 @@ def _buttons(p):
         font-size: {FONT_BODY}pt;
         font-weight: {WEIGHT_MEDIUM};
     }}
-    /* (that it is open its arrow says, and what is under it) */
-    QToolButton#FoldHeading:checked {{
-        background-color: transparent;
-    }}
     QToolButton#FoldHeading:hover {{
         background-color: {p['fill']};
     }}
@@ -1088,7 +1086,7 @@ def _buttons(p):
     QToolButton#FoldHeading:disabled {{
         color: {p['text_off']};
     }}
-    /* (that it is open is nothing that is on) */
+    /* (that it is open its arrow says, and what is under it: nothing is on) */
     QToolButton#FoldHeading:checked {{
         background-color: transparent;
     }}
@@ -1148,12 +1146,20 @@ def _choices(p):
         color: {p['text_off']};
         background-color: transparent;
     }}
+    /* (words of one letter: S M L) */
+    QWidget#Segmented[letters="true"] QPushButton {{
+        padding: 0px {SPACE_S}px;
+    }}
     /* (a bar too narrow for all that is in it: pipeline/view_dynamic_spectra_GUI.py) */
     QFrame#CanvasBar[tight="true"] QWidget#Segmented QPushButton {{
         padding: 0px 5px;
     }}
     QFrame#CanvasBar[tight="true"] QWidget#Segmented QToolButton {{
         padding: 0px 6px;
+    }}
+    /* (where the buttons share the room there is: core/time_page.py) */
+    QFrame#Segmented[tight="true"] QPushButton, QFrame#Segmented[tight="true"] QToolButton {{
+        padding: 0px {SPACE_XS}px;
     }}
     QFrame#CanvasBar[tight="true"] > QPushButton {{
         padding: 0px {SPACE_S}px;
@@ -1473,6 +1479,33 @@ def _ticks(p):
         color: {p['text_off']};
         background-color: {p['fill']};
     }}
+
+    /* One of a row of levels (ui.level_chips): with a ground, and bright, while it is drawn */
+    QPushButton#LevelChip {{
+        background-color: transparent;
+        color: {p['text_3']};
+        border: none;
+        border-radius: {RADIUS}px;
+        padding: 0px;
+        min-width: 0px;
+        min-height: {CONTROL_HEIGHT}px;
+        max-height: {CONTROL_HEIGHT}px;
+        font-weight: {WEIGHT_MEDIUM};
+    }}
+    QPushButton#LevelChip:hover {{
+        color: {p['text']};
+        background-color: {p['fill_hover']};
+    }}
+    QPushButton#LevelChip:checked {{
+        color: {p['text']};
+        background-color: {p['accent_soft_over']};
+    }}
+    QPushButton#LevelChip:checked:hover, QPushButton#LevelChip:pressed {{
+        background-color: {p['accent_soft_press']};
+    }}
+    QPushButton#LevelChip:disabled {{
+        color: {p['text_off']};
+    }}
 """
 
 
@@ -1698,7 +1731,7 @@ def _lists(p):
         background-color: transparent;
         border: none;
     }}
-    QListWidget#NavList, QTableWidget#KeyValue, QTreeView#FileList {{
+    QListWidget#NavList, QTableWidget#KeyValue, QTreeView#FileList, QListView#RowList {{
         background-color: transparent;
         alternate-background-color: transparent;
         border-radius: 0px;

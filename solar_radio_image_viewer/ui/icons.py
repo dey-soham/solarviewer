@@ -42,7 +42,7 @@ DRAWINGS = {
     "house": "the home folder: lists of files",
     "file": "a file of no kind that SolarViewer opens: lists of files",
     "image": "an image: lists of files, recent files, the image at a time of a spectrum",
-    "images": "several images: a folder of them, the Open window",
+    "images": "several images: a folder of them, the example of the start page",
     "spectrum": "a dynamic spectrum: lists of files, recent files",
     "table": "a table of CASA: lists of files on a server",
     "app-window": "a session: lists of files, recent files",
@@ -92,10 +92,6 @@ DRAWINGS = {
     "ruler": "Ruler",
     "profile": "Profile",
     "pencil": "Annotate",
-    "type": "a text: Annotate",
-    "arrow-up-right": "an arrow: Annotate",
-    "rectangle": "a box: Annotate",
-    "oval": "an oval: Annotate",
     "region-blank": "Mask: dynamic spectrum",
     "region-keep": "Keep: dynamic spectrum",
     "drift": "Drift: dynamic spectrum",
@@ -268,12 +264,16 @@ class _Engine(QIconEngine):
         return _Engine(*self._what)
 
 
-@lru_cache(maxsize=None)
 def icon(name, size=16, ink="text_2", on="accent_text", over="text"):
     """A QIcon of ``name``, to be drawn ``size`` pixels large in the theme's
     colours (the names of tokens in ui.styles): ``ink``, ``over`` under the
     pointer, ``on`` while its button is checked or its row chosen, and the
     colour of greyed text while it is disabled."""
+    return _icon(name, size, ink, on, over)
+
+
+@lru_cache(maxsize=None)
+def _icon(name, size, ink, on, over):
     from .styles import theme_manager
 
     _markup(name)  # (a name there is not is told here, not while Qt paints)

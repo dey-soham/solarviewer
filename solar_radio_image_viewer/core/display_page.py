@@ -9,7 +9,6 @@ a pane reads them, by their names here.
 import logging
 import math
 
-import matplotlib.pyplot as plt
 from PyQt5.QtCore import QPoint, Qt, QTimer
 from PyQt5.QtWidgets import (
     QButtonGroup,
@@ -36,10 +35,12 @@ from ..ui.histogram import LevelsHistogram
 from ..ui.icons import set_icon
 from ..ui.looks import GAMMA_MAX, GAMMA_MIN, RADIO_COLORMAPS
 from ..ui.overlay_row import OverlayRow
+from ..ui.product_names import product_words
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import ZSCALE, StretchCombo, stretch_name
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S, SPACE_XL, set_tone
 from ..ui.widgets import inline_unit, link_button, segmented, take_comma
+from .image_range import SAME_RANGE_TIP, SAME_RANGE_WORDS
 from .loading import BEAM_TIP
 from .panels import NO_IMAGE, STATS_TO_COME
 from .presets import AUTO_RANGES, format_gamma
@@ -165,11 +166,11 @@ class DisplayPageMixin:
 
     def _follow_threshold_use(self, stokes):
         """The threshold and the limit round the Sun are there for the products
-        they act on (Lfrac, Vfrac, Q/I, U/I, U/V, PANG)."""
+        they act on: the ratios and the polarization angle."""
         loaded = self.current_image_data is not None
         used = loaded and uses_rms(stokes)
         self.polarization_block.setVisible(used)
-        note = f"Not used for {stokes}: it is shown as it is." if loaded else NO_IMAGE
+        note = f"Not used for {product_words(stokes)}: it is shown as it is." if loaded else NO_IMAGE
         for widget, tip in self._threshold_controls.items():
             widget.setEnabled(used)
             widget.setToolTip(tip if used else f"{note}\n\n{tip}")
@@ -184,7 +185,7 @@ class DisplayPageMixin:
         section = Section("Colours", action=self.reset_display_btn)
 
         # Colormap and stretch (as take_usual_look sets them)
-        self.cmap_combo = ColormapSelector(preferred_items=RADIO_COLORMAPS, all_items=sorted(plt.colormaps()))
+        self.cmap_combo = ColormapSelector(preferred_items=RADIO_COLORMAPS)
         self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
         self.cmap_combo.colormapSelected.connect(self.update_display)
@@ -198,6 +199,7 @@ class DisplayPageMixin:
         self.gamma_slider = QSlider(Qt.Horizontal)
         self.gamma_slider.setRange(round(GAMMA_MIN * GAMMA_STEPS), round(GAMMA_MAX * GAMMA_STEPS))
         self.gamma_slider.setValue(GAMMA_STEPS)
+        self.gamma_slider.setProperty("usual", GAMMA_STEPS)  # (a double click goes back to it)
         self.gamma_slider.valueChanged.connect(self.update_gamma_value)
         self.gamma_slider.sliderReleased.connect(self._on_gamma_let_go)
         self.gamma_entry = QLineEdit("1.0")
@@ -462,14 +464,12 @@ class DisplayPageMixin:
         }
         self._range_buttons = {button: button.toolTip() for button in (*buttons, self.more_ranges_button)}
 
-        self.keep_range_switch = Switch("Same range for all images")
-        self.keep_range_switch.setToolTip(
-            "On: the next images are drawn in this range, with these colours, so that their brightness can "
-            "be compared. Off: each is drawn in its own.\n"
-            "An image in another unit, or of another Stokes product, always has its own."
-        )
+        # (what it does: image_range.py)
+        self.keep_range_switch = Switch(SAME_RANGE_WORDS)
+        self.keep_range_switch.setToolTip(SAME_RANGE_TIP)
         self.keep_range_switch.toggled.connect(lambda _kept: self._light_the_rule())
         section.body.addWidget(self.keep_range_switch)
+        section.body.addWidget(self.log_offer())
         return section
 
     def _on_range_typed(self):
@@ -572,18 +572,16 @@ class DisplayPageMixin:
 
     def _light_the_rule(self):
         """The button of the rule in use is lit, and beside the heading stands
-        what no button says."""
+        what no button says: that the range is for all images, before others."""
         rule = self._rule_in_use()
         self._preset_group.setExclusive(False)
         for mode, button in zip(RANGE_PRESETS, self._preset_group.buttons()):
             button.setChecked(mode == rule)
         self._preset_group.setExclusive(True)
         self.more_ranges_button.setChecked(rule is not None and rule not in RANGE_PRESETS)
-        said = ""
-        if self.current_image_data is None:
+        said, tip = self.one_range.words() if self.current_image_data is not None else ("", "")
+        if said or self.current_image_data is None:
             pass
-        elif self.keep_range_switch.isChecked():
-            said = "One for all"
         elif rule == ZSCALE:
             said = stretch_name(ZSCALE)
         elif rule in AUTO_RANGES and rule not in RANGE_PRESETS:
@@ -593,6 +591,7 @@ class DisplayPageMixin:
         elif self.range_fixed:
             said = "Fixed"
         self.range_state_label.setText(said)
+        self.range_state_label.setToolTip(tip)
 
     def show_range_preset(self, mode, by_hand=False):
         """The range shown came from the rule ``mode`` (a compute_range mode;
@@ -640,7 +639,7 @@ class DisplayPageMixin:
         )
         self.show_contours_checkbox, self.contour_settings_button = row(
             "Contours", "contours", "Lines of equal brightness, of this image or of another",
-            "Contour settings", self.show_contour_settings, self.on_contours_switched,
+            "Contour settings", self.show_contour_card, self.on_contours_switched,
         )
         self.show_scale_bar_checkbox, self.scale_bar_settings_button = row(
             "Scale bar", "scale-bar", SCALE_BAR_TIP, "Scale bar settings", self.show_scale_bar_settings
@@ -679,6 +678,9 @@ class DisplayPageMixin:
     def show_scale_bar_settings(self):
         self._open_card("scale_bar")
 
+    def show_contour_card(self):
+        self._open_card("contours")
+
     def restyle_overlay(self, key):
         """Draw the overlay ``key`` ("beam") in the look it has now. All the
         rest of the picture stays as it was drawn, so that it follows a slider."""
@@ -688,18 +690,22 @@ class DisplayPageMixin:
         if key == "beam" and self.shown_composite() is None:
             self._update_beam_position(ax)
         elif key == "grid" and hasattr(ax, "coords"):
-            ax.coords.grid(True, **self.grid_style)
+            ax.coords.grid(True, **self.grid_lines())
         elif key == "solar_disk":
             self._draw_solar_disk(ax)
             self._draw_sun_overlays(ax)  # (the solar grid lies on the disk)
         elif key in ("sun_grid", "scale_bar"):
             self._draw_sun_overlays(ax)
+        elif key == "contours":
+            self.draw_contours_anew(ax)
         if self.shown_composite() is not None or key == "solar_disk" and self.radial_filter != "off":
             self.schedule_plot()  # (a composite has beams of its own; the filter's rings are round the disk)
             return
         # (what is drawn is of this look: the next change of the colours need not draw it all)
-        state = f"{'sun_overlay' if key in ('sun_grid', 'scale_bar') else key}_settings"
-        self._last_rendered_state[state] = self._get_render_state()[state]
+        now = self._get_render_state()
+        for state in {"sun_grid": ("sun_overlay_settings",), "scale_bar": ("sun_overlay_settings",),
+                      "contours": ("contour_settings", "contour_data_id")}.get(key, (f"{key}_settings",)):
+            self._last_rendered_state[state] = now[state]
         self.canvas.draw_idle()
 
     # -------------------------------------------------------- how it is read

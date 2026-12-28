@@ -31,7 +31,7 @@ class CanvasMenuMixin:
 
     Host attributes/methods used:
 
-    ``_annot_at``, ``annotating``, ``_cached_csys_record``,
+    ``_annot_at``, ``annotations_can_be_held``, ``_cached_csys_record``,
     ``_cached_fits_header``, ``canvas``, ``centre_view``,
     ``current_image_data``, ``current_wcs``, ``delete_region``,
     ``_in_kelvin``, ``inspector_tabs``, ``_nav_axes``,
@@ -62,7 +62,7 @@ class CanvasMenuMixin:
         away = max(abs(event.x - pressed[0]), abs(event.y - pressed[1]))
         if away > CLICK_PX * self.canvas.device_pixel_ratio:
             return
-        if not (self.annotating and self._annot_at(event)):
+        if not (self.annotations_can_be_held() and self._annot_at(event)):
             # The place that the readout is of: event.x and event.y are cut to
             # whole pixels, which a screen of 125% has more of than the mouse
             place = self.canvas.mouseEventCoords(event.guiEvent)

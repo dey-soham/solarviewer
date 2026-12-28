@@ -19,34 +19,39 @@ from PyQt5.QtWidgets import (
     QLabel,
     QMenu,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
+    QStackedWidget,
     QToolButton,
     QVBoxLayout,
-    QWidget,
 )
 
 from ..core.floating import Floating
 from ..dialogs.form import readable_number
 from ..processing.figure_files import KINDS, write_figure
 from ..processing.sky_view import position_text
+from ..processing.workers import reason
+from ..shape_annotations import pixel_scales_deg
 from ..ui.card import Card
 from ..ui.controls import Switch
 from ..ui.errors import show_error
 from ..ui.icons import set_icon
 from ..ui.messages import toast
 from ..ui.saving import ask_save_path
-from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
+from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import DecimalSpinBox, ElidedLabel, link_button, segmented
 from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
-from .measuring import PROFILE, ends_of
+from .measuring import PROFILE, ends_of, point_text
+from .place_fields import FRAMES, PlaceFields, frame_of
 from .profile import measure
-from .profile_plot import ProfileCurve, profile_figure
+from .profile_plot import Kept, ProfileCurve, profile_figure
 
 logger = logging.getLogger(__name__)
 
-GAUSSIAN, SIZE = "profile/gaussian", "profile/size"  # settings
+GAUSSIAN, SIZE, PIXELS = "profile/gaussian", "profile/size", "profile/pixels"  # settings
 USUAL, LEAST = QSize(520, 330), QSize(440, 268)
+LINES = 2  # pixels between the lines of its numbers
 GRIP = 14  # pixels at the lower right corner that change its size
 AWAY = 12  # from the edges of the picture, and what the pointer at work keeps from it
 
@@ -70,7 +75,9 @@ class ProfilePanel(Floating):
         self.setObjectName("ProfilePanel")
         self.follow(pane)
         self.profile = self.found = None
+        self.kept = None  # the profile that stays in the plot, for the next ones to be compared with
         self._of = None  # what it was measured of: the image's values, and all that makes the profile
+        self._more = 0  # pixels it is higher by, for the lines on the Gaussian and on the curve that is kept
         self._sizing = None  # its size and where the mouse was as that took its corner
         self.setMouseTracking(True)
         self.setMinimumSize(LEAST)
@@ -97,6 +104,11 @@ class ProfilePanel(Floating):
         heading = QLabel("Profile")
         heading.setObjectName("Heading")
         self.caption = ElidedLabel("", "Caption", mode=Qt.ElideRight)
+        self.keep_button = QPushButton("Keep")
+        self.keep_button.setObjectName("GhostButton")
+        self.keep_button.setCheckable(True)
+        self.keep_button.setToolTip("Keep this curve in grey, to compare the next ones with it. Once more lets it go")
+        self.keep_button.toggled.connect(self._keep)
         self.copy_button = QPushButton("Copy")
         self.copy_button.setObjectName("GhostButton")
         self.copy_button.setToolTip("Copy the values and where they are: a spreadsheet takes them as cells")
@@ -118,7 +130,7 @@ class ProfilePanel(Floating):
         head.addWidget(heading)
         head.addSpacing(SPACE_XS)
         head.addWidget(self.caption, 1)
-        for button in (self.copy_button, self.save_button, self.close_button):
+        for button in (self.keep_button, self.copy_button, self.save_button, self.close_button):
             head.addWidget(button)
         return head
 
@@ -126,7 +138,7 @@ class ProfilePanel(Floating):
         """What the values come to, three beside one another."""
         grid = QGridLayout()
         grid.setHorizontalSpacing(SPACE_S)
-        grid.setVerticalSpacing(2)
+        grid.setVerticalSpacing(LINES)
         self.numbers = {}
         for place, (name, tip) in enumerate(NUMBERS):
             key, value = QLabel(name), QLabel()
@@ -138,9 +150,10 @@ class ProfilePanel(Floating):
             self.numbers[name] = value
         for column in (1, 3, 5):
             grid.setColumnStretch(column, 1)
-        self.fit_said = ElidedLabel("", "Caption", mode=Qt.ElideRight)
-        self.fit_said.hide()
-        grid.addWidget(self.fit_said, 2, 0, 1, 6)
+        self.fit_said, self.kept_said = (ElidedLabel("", "Caption", mode=Qt.ElideRight) for _ in range(2))
+        for row, said in ((2, self.fit_said), (3, self.kept_said)):
+            said.hide()
+            grid.addWidget(said, row, 0, 1, 6)
         return grid
 
     def _build_foot(self):
@@ -218,7 +231,7 @@ class ProfilePanel(Floating):
 
         profile, found = self.profile, measure(self.profile, self.gaussian_switch.isChecked())
         self.found = found
-        self.curve.show_profile(profile, found)
+        self.curve.show_profile(profile, found, self.kept)
         words = pane_caption(self.pane) if self.pane.shown_composite() is None else self.pane.own_label()
         self.caption.setFullText(" · ".join(filter(None, [*reversed(words.split(" · ")), f"Stokes {profile.stokes}"])))
         self.caption.setToolTip(profile.title)
@@ -238,6 +251,21 @@ class ProfilePanel(Floating):
         self.numbers["FWHM"].setToolTip(f"None: {found.no_peak}" if found.no_peak else "")
         self.fit_said.setVisible(self.gaussian_switch.isChecked())
         self.fit_said.setFullText(self._fit_in_words())
+        self.kept_said.setVisible(self.kept is not None)
+        if self.kept is not None:
+            self.kept_said.setFullText(self._kept_in_words())
+        self._make_room()
+
+    def _make_room(self):
+        """The lines under the numbers take nothing from the plot: the panel is
+        so much higher."""
+        more = sum(said.sizeHint().height() + LINES for said in (self.fit_said, self.kept_said) if not said.isHidden())
+        if more != self._more:
+            height, self._more = self.height() + more - self._more, more
+            self.setMinimumHeight(LEAST.height() + more)
+            self.resize(self.width(), height)
+            if self.isVisible():
+                self.place()
 
     def _fit_in_words(self):
         gaussian, profile = self.found.gaussian, self.profile
@@ -250,6 +278,18 @@ class ProfilePanel(Floating):
                 ("height", gaussian.height, profile.value_unit),
             )
         )
+
+    def _kept_in_words(self):
+        """What the grey curve is of, and what its peak comes to."""
+        profile, found = self.kept.profile, self.kept.found
+        if not self.kept.goes_with(self.profile):
+            own = profile.quantity + (f" in {profile.value_unit}" if profile.value_unit else "")
+            return f"Kept, of other axes ({own}): {self.kept.words}"
+        values = profile.values[np.isfinite(profile.values)]
+        numbers = [f"peak {readable_number(values.max())}"] if len(values) else []
+        if found.peak is not None:
+            numbers.append(f"FWHM {readable_number(found.peak[2] - found.peak[1])} {profile.unit}")
+        return ", ".join([f"Kept, in grey: {self.kept.words}", *numbers])
 
     def log_full_width(self):
         """The width measured, as a table in the log console."""
@@ -270,6 +310,12 @@ class ProfilePanel(Floating):
     # ------------------------------------------------------- what is done with it
     def _gaussian_wanted(self, on):
         QSettings("SolarViewer", "SolarViewer").setValue(GAUSSIAN, on)
+        if self.profile is not None:
+            self._show_values()
+
+    def _keep(self, on):
+        """The curve as it is now stays in the plot, or no longer does."""
+        self.kept = Kept(self.profile, self.found, self.caption.fullText()) if on and self.profile is not None else None
         if self.profile is not None:
             self._show_values()
 
@@ -335,7 +381,7 @@ class ProfilePanel(Floating):
                 writer.writerow([name for name, _title, _values in columns])
                 writer.writerows(zip(*(values.tolist() for _name, _title, values in columns)))
         except OSError as e:
-            show_error(self, "Save failed", f"Could not save the profile:\n{e}")
+            show_error(self, "Could not save the profile", reason(e))
             return
         toast(self, "Profile saved", path=path)
 
@@ -353,15 +399,15 @@ class ProfilePanel(Floating):
         kind = next(kind for ending, kind in endings.items() if path.lower().endswith(ending))
         try:
             with look(False), whole_file(path) as unfinished:
-                write_figure(profile_figure(self.profile, self.found), unfinished, kind, 1.0, 300)
+                write_figure(profile_figure(self.profile, self.found, self.kept), unfinished, kind, 1.0, 300)
         except (OSError, ValueError) as e:
-            show_error(self, "Save failed", f"Could not save the figure:\n{e}")
+            show_error(self, "Could not save the figure", reason(e))
             return
         toast(self, "Figure saved", path=path)
 
     def show_position(self):
         """Where the cut is, to be typed."""
-        PositionCard(self.pane, self).open_at(self.place_button, "above")
+        PositionCard(self).open_at(self.place_button, "above")
 
     # ------------------------------------------------------------ where it stands
     def _room(self):
@@ -382,14 +428,11 @@ class ProfilePanel(Floating):
             return
         room = self._room()
         if self.height() > room.height():
-            self.resize(self.width(), max(room.height(), LEAST.height()))
+            self.resize(self.width(), room.height())
         if self._free is not None:
             self.put(self.free_place())
             return
-        line, layer, cut = QRect(), self.pane._measure_layer, self.pane._profile_cut
-        if cut is not None and layer is not None and self.pane._nav_axes() is not None:
-            begin, end = layer.to_widget([(cut["x1"], cut["y1"]), (cut["x2"], cut["y2"])])
-            line = self.over_canvas(QRect(begin.toPoint(), end.toPoint()).normalized().adjusted(-8, -8, 8, 8))
+        line = self.cut_on_picture()
 
         def corner(right, low):
             return self.kept_in(QPoint(
@@ -402,6 +445,14 @@ class ProfilePanel(Floating):
             return max(both.width(), 0) * max(both.height(), 0)
 
         self.put(corner(*min(((True, True), (False, True), (True, False), (False, False)), key=covered)))
+
+    def cut_on_picture(self):
+        """The rectangle round the cut, in what the panel stands on; an empty one without."""
+        layer, cut = self.pane._measure_layer, self.pane._profile_cut
+        if cut is None or layer is None or self.pane._nav_axes() is None:
+            return QRect()
+        begin, end = layer.to_widget([(cut["x1"], cut["y1"]), (cut["x2"], cut["y2"])])
+        return self.over_canvas(QRect(begin.toPoint(), end.toPoint()).normalized().adjusted(-8, -8, 8, 8))
 
     def put_back(self):
         self.place()
@@ -432,7 +483,7 @@ class ProfilePanel(Floating):
         size, start = self._sizing
         moved, host = event.globalPos() - start, self.parentWidget()
         most = QSize(host.width() - SPACE_S - self.x(), host.height() - SPACE_S - self.y())
-        self.resize((size + QSize(moved.x(), moved.y())).boundedTo(most).expandedTo(LEAST))
+        self.resize((size + QSize(moved.x(), moved.y())).boundedTo(most).expandedTo(self.minimumSize()))
         self.repaint_picture()
 
     def mouseReleaseEvent(self, event):
@@ -440,7 +491,7 @@ class ProfilePanel(Floating):
             super().mouseReleaseEvent(event)
             return
         self._sizing = None
-        QSettings("SolarViewer", "SolarViewer").setValue(SIZE, self.size())
+        QSettings("SolarViewer", "SolarViewer").setValue(SIZE, self.size() - QSize(0, self._more))
         self.stay_here()
 
     def keyPressEvent(self, event):
@@ -462,97 +513,185 @@ class ProfilePanel(Floating):
 
 
 class PositionCard(Card):
-    """Where the cut is, in pixels of the image, to be typed: it goes there at once."""
+    """Where the cut of ``panel`` is, to be typed: in the coordinates of the axes,
+    or in pixels. It goes there at once; Esc takes that back."""
 
-    def __init__(self, pane, parent):
-        super().__init__("Position", parent, width=308)
+    def __init__(self, panel):
+        super().__init__("Position", panel, width=340)
         self.setAttribute(Qt.WA_DeleteOnClose)
-        self._pane = pane
-        self._before, self._changed = dict(pane._profile_cut), False
-        self.radial = self._before["radial"]
-        x1, y1, x2, y2 = ends_of(self._before)
-        self.spins, self._places = [], []
+        self._panel, self._pane = panel, panel.pane
+        pane = panel.pane
+        self._before, self._changed = pane._profile_cut, False
+        self._ends, self.radial = ends_of(self._before), self._before["radial"]
+        frame, self.places, self.frame_buttons = frame_of(pane), {}, []
+        self._in_pixels, self._per_pixel = frame == "pixels" or saved(PIXELS, False), None
+        if frame != "pixels":
+            self._per_pixel = [scale * 3600 for scale in pixel_scales_deg(pane.current_wcs)]  # (arcsec, along either side)
+            for name, pixels in ((frame, False), ("pixels", True)):
+                button = QPushButton(FRAMES[name])
+                button.setCheckable(True)
+                button.setAutoExclusive(True)
+                button.setChecked(pixels == self._in_pixels)
+                button.clicked.connect(lambda _on, pixels=pixels: self._give_in(pixels))
+                self.frame_buttons.append(button)
+            self.add_row("Given in", segmented(self.frame_buttons))
+        for name, of in (
+            (("Centre", "the centre"),) if self.radial else (("Begins at", "its first end"), ("Ends at", "its other end"))
+        ):
+            self._add_place(name, of)
         if self.radial:
-            self._pair("Centre", (x1 + x2) / 2, (y1 + y2) / 2)
-            angle = math.degrees(math.atan2(y2 - y1, x2 - x1)) % 360
-            self.angle = self._spin(angle if angle <= 180 else angle - 180, 0, 180, "°")
-            self.angle.setToolTip("From the image's rows, anticlockwise: 90° runs up a column")
-            self.add_row("Angle", self.angle)
-            quick = []
-            for turn in (0, 45, 90, 135):
-                button = QPushButton(f"{turn}°")
-                button.setToolTip(f"Set the angle to {turn}°")
-                button.clicked.connect(lambda _on, turn=turn: self.angle.setValue(turn))
-                quick.append(button)
-            self.add_row("", segmented(quick, stretch=True))
-            self.reach = self._spin(math.hypot(x2 - x1, y2 - y1) / 2, 1, 100000, " px")
-            self.reach.setToolTip("How far the cut runs from the centre, both ways")
-            self.add_row("Reach", self.reach)
-        else:
-            self._pair("Begins at", x1, y1)
-            self._pair("Ends at", x2, y2)
-        self.note = QLabel()
-        self.note.setObjectName("Caption")
-        self.note.setWordWrap(True)
-        self.body.addWidget(self.note)
-        self._say()
+            self._add_turn()
+        self.note = self.add_note("")
+        self._fill()
 
-    def _spin(self, value, least, most, suffix="", prefix=""):
+    def place_at(self, widget, side="left", apart=SPACE_S):
+        """Beside the panel, whose plot goes with what is typed, and where it leaves
+        the cut on the picture in sight."""
+        super().place_at(widget, side, apart)
+        size, room = self.size(), self._room() & self._pane.window().geometry()
+        panel = QRect(self._panel.mapToGlobal(QPoint(0, 0)), self._panel.size())
+        cut = self._panel.cut_on_picture().translated(panel.topLeft() - self._panel.pos())
+        left, right = panel.left(), panel.right() + 1 - size.width()
+        top, foot = panel.top(), panel.bottom() + 1 - size.height()
+        before, after = panel.left() - apart - size.width(), panel.right() + 1 + apart
+        over, under = panel.top() - apart - size.height(), panel.bottom() + 1 + apart
+
+        def in_the_way(place):
+            card = QRect(QPoint(*place), size)
+            inside, both = card & room, card & cut
+            hidden = size.width() * size.height() - max(inside.width(), 0) * max(inside.height(), 0)
+            return hidden, max(both.width(), 0) * max(both.height(), 0)
+
+        places = (right, over), (left, over), (before, foot), (before, top), (after, foot), (after, top), (right, under)
+        self._move_to(QPoint(*min(places, key=in_the_way)), size.height())
+
+    # ----------------------------------------------------------- its fields
+    def _add_place(self, name, of):
+        """A place on the image, in both ways to give it; a cut may start off it."""
+        stack = self.places[name] = QStackedWidget()
+        stack.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        for pixels in (False, True):
+            fields = PlaceFields(self._pane, of, pixels)
+            fields.placed.connect(lambda x, y: self._go_to(name, x, y))
+            fields.refused.connect(self._say)
+            stack.addWidget(fields)
+        self.add_row(name, stack)
+
+    def _add_turn(self):
+        """How a cut through a centre lies, and how long it is."""
+        self.angle = self._spin(0, 180, "From the image's rows, anticlockwise: 90° runs up a column", self._turned)
+        self.angle.setSuffix("°")
+        self.angle.setSingleStep(5)
+        self.angle.setWrapping(True)
+        self.add_row("Angle", self.angle)
+        quick = []
+        for turn in (0, 45, 90, 135):
+            button = QPushButton(f"{turn}°")
+            button.setToolTip(f"Set the angle to {turn}°")
+            button.clicked.connect(lambda _on, turn=turn: self.angle.setValue(turn))
+            quick.append(button)
+        self.add_row("", segmented(quick, stretch=True))
+        self.reach = self._spin(0.1, 1e6, "How far the cut runs from the centre, both ways", self._reached)
+        self.add_row("Reach", self.reach)
+
+    def _spin(self, least, most, tip, changed):
         spin = DecimalSpinBox()
         spin.setRange(least, most)
         spin.setDecimals(1)
-        spin.setValue(value)
-        spin.setPrefix(prefix)
-        spin.setSuffix(suffix)
-        spin.valueChanged.connect(self._typed)
-        self.spins.append(spin)
+        spin.setToolTip(tip)
+        spin.setKeyboardTracking(False)  # (a number half typed changes nothing)
+        spin.valueChanged.connect(changed)
         return spin
 
-    def _pair(self, name, x, y):
-        """A place on the image; a cut may start off it."""
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_S)
-        pair = [self._spin(value, -100000, 100000, prefix=prefix) for value, prefix in ((x, "X "), (y, "Y "))]
-        for spin in pair:
-            spin.setToolTip("In pixels of the image")
-            row.addWidget(spin, 1)
-        holder = QWidget()
-        holder.setLayout(row)
-        row.setContentsMargins(0, 0, 0, 0)
-        self.add_row(name, holder)
-        self._places.append(pair)
+    def _give_in(self, pixels):
+        self._in_pixels = pixels
+        QSettings("SolarViewer", "SolarViewer").setValue(PIXELS, pixels)
+        self._fill()
 
-    def ends(self):
-        """Both ends of the cut, as typed."""
-        places = [tuple(spin.value() for spin in pair) for pair in self._places]
-        if not self.radial:
-            return (*places[0], *places[1])
-        (x, y), angle, reach = places[0], math.radians(self.angle.value()), self.reach.value()
-        dx, dy = reach * math.cos(angle), reach * math.sin(angle)
-        return x - dx, y - dy, x + dx, y + dy
+    def _distance(self, x, y):
+        """How far so many pixels along the rows and the columns are, in what the
+        places are given in: arcsec, or pixels."""
+        across, up = (1.0, 1.0) if self._in_pixels else self._per_pixel
+        return math.hypot(x * across, y * up)
 
-    def _typed(self, _value):
+    def _fill(self):
+        """Every field shows what is so."""
+        x1, y1, x2, y2 = self._ends
+        places = {"Centre": ((x1 + x2) / 2, (y1 + y2) / 2), "Begins at": (x1, y1), "Ends at": (x2, y2)}
+        for name, stack in self.places.items():
+            stack.setCurrentIndex(int(self._in_pixels))
+            stack.currentWidget().show_place(*places[name])
+        if self.radial:
+            angle = math.degrees(math.atan2(y2 - y1, x2 - x1)) % 360
+            for spin, value in (
+                (self.angle, angle if angle < 180 else angle - 180), (self.reach, self._distance(x2 - x1, y2 - y1) / 2),
+            ):
+                spin.blockSignals(True)
+                spin.setValue(value)
+                spin.blockSignals(False)
+            self.reach.setSuffix(" px" if self._in_pixels else "″")
+        self._say()
+
+    def _say(self, problem=""):
+        """How long the cut is, and where that is in the other of the two ways; or
+        what is wrong with what was typed."""
+        set_tone(self.note, "error" if problem else None)
+        if problem:
+            self.note.setText(problem)
+            return
+        x1, y1, x2, y2 = self._ends
+        lines = [f"Length {self._pane._distance_text(*self._ends)}"]
+        if self.frame_buttons:
+            wcs = self._pane._nav_axes().wcs
+            first, *last = (
+                (position_text(wcs, *place) or "off the sky") if self._in_pixels else f"pixel {point_text(*place)}"
+                for place in ([((x1 + x2) / 2, (y1 + y2) / 2)] if self.radial else [(x1, y1), (x2, y2)])
+            )
+            lines += [f"Centre at {first}"] if self.radial else [f"From {first}", f"to {last[0]}"]
+        self.note.setText("\n".join(lines))
+
+    # ------------------------------------------------------------- changing
+    def _go_to(self, name, x, y):
+        """The place ``name`` of the cut is (x, y) on the image."""
+        x1, y1, x2, y2 = self._ends
+        if name == "Centre":
+            dx, dy = (x2 - x1) / 2, (y2 - y1) / 2
+            self._put((x - dx, y - dy, x + dx, y + dy))
+        else:
+            self._put((x, y, x2, y2) if name == "Begins at" else (x1, y1, x, y))
+
+    def _turned(self, angle):
+        x1, y1, x2, y2 = self._ends
+        self._lie(math.radians(angle), math.hypot(x2 - x1, y2 - y1) / 2)
+
+    def _reached(self, reach):
+        x1, y1, x2, y2 = self._ends
+        angle = math.atan2(y2 - y1, x2 - x1)
+        self._lie(angle, reach / self._distance(math.cos(angle), math.sin(angle)))
+
+    def _lie(self, angle, reach):
+        """The cut goes ``reach`` pixels either way from its centre at that ``angle``."""
+        x1, y1, x2, y2 = self._ends
+        (x, y), dx, dy = ((x1 + x2) / 2, (y1 + y2) / 2), reach * math.cos(angle), reach * math.sin(angle)
+        self._put((x - dx, y - dy, x + dx, y + dy))
+
+    def _put(self, ends):
         if not self._changed:
             self._changed = True
             self._pane.remember_change("Profile", self._before)
-        self._pane.put_cut(self.ends(), self.radial, done=False)
-        self._say()
+        self._ends = ends
+        self._pane.put_cut(ends, self.radial, done=False)
+        self._fill()
 
-    def _say(self):
-        """How long the cut is, and where its places are on the sky."""
-        x1, y1, x2, y2 = self.ends()
-        lines = [f"Length {self._pane._distance_text(x1, y1, x2, y2)}"]
-        wcs, places = self._pane.current_wcs, [((x1 + x2) / 2, (y1 + y2) / 2)] if self.radial else [(x1, y1), (x2, y2)]
-        if wcs is not None:
-            try:
-                sky = [position_text(wcs, *place) for place in places]
-                lines += [f"Centre at {sky[0]}"] if self.radial else [f"From {sky[0]}", f"to {sky[1]}"]
-            except Exception:
-                logger.debug("A place of the cut is off the sky", exc_info=True)
-        self.note.setText("\n".join(lines))
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape and self._changed:
+            self._changed = False
+            self._pane.restore_cut(self._before)
+            self._pane.forget_change(self._before)
+        super().keyPressEvent(event)  # (which puts it away)
 
     def hideEvent(self, event):
         super().hideEvent(event)
         if self._changed:
-            self._pane.put_cut(self.ends(), self.radial)
+            self._pane.put_cut(self._ends, self.radial)
         self.deleteLater()

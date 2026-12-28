@@ -664,6 +664,7 @@ class ExportFigureDialog(WorkWindow):
         return self._steps is not None or self._page_timer.isActive() or self._pixels_timer.isActive()
 
     def done(self, result):
+        self.preview.blockSignals(True)  # (laid out once more as it goes, it would ask to be drawn again)
         self._page_timer.stop()
         self._pixels_timer.stop()
         self._stop_drawing()

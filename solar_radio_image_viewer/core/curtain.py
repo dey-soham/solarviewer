@@ -391,9 +391,10 @@ class Curtain:
 
     def _draw_legend(self):
         """The legend of contours of other images: these stay, but it says how
-        long before or after the image on screen they were taken."""
+        long before or after the image on screen they were taken. (Those that follow
+        go with the pane's own image: they are of others for this one.)"""
         pane, legend = self._pane, self._pane.image_plot.axes.get_legend()
-        if getattr(legend, "_of", ()):
+        if getattr(legend, "_of", ()) and not legend._own_contour:
             say_times(legend, time_on_screen(pane))
             legend.draw(pane.canvas.get_renderer())
             say_times(legend, pane._observation_datetime())

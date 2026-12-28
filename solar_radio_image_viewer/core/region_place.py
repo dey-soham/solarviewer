@@ -5,7 +5,6 @@ what is typed before it holds.
 """
 
 import math
-import re
 
 import numpy as np
 from PyQt5.QtCore import Qt
@@ -15,7 +14,8 @@ from ..processing.region_files import degrees_text, hours_text
 from ..processing.regions import region_pixels
 from ..ui.controls import Choice
 from ..ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS, set_tone
-from ..ui.widgets import inline_unit, take_comma, with_point
+from ..ui.typed_position import angle_in, both_in, number_in
+from ..ui.widgets import inline_unit, take_comma
 from .region_commands import region_image
 
 # What the place is given in, and the names of its two coordinates
@@ -34,35 +34,6 @@ TIPS = (
     "Across the region, as it is turned",
     "How far it is turned on the image, anticlockwise",
 )
-_NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
-# Between the two coordinates of a position pasted as one text (a comma between
-# digits may be the decimal sign), and the frame that may be named before them
-_BETWEEN = re.compile(r"\s*[;\t]\s*|,\s+|,(?=[+-]|\d+[:hd°])|(?<=[\d.smd″\"])\s+(?=[+-])")
-_FRAME = re.compile(r"\s*(J2000|ICRS|FK5)\s+", re.IGNORECASE)
-
-
-def _number(text):
-    """The one number in ``text``, which may name its unit."""
-    (found,) = _NUMBER.findall(with_point(text, 0)[0])
-    return float(found)
-
-
-def _sky_angle(text, hours):
-    """The degrees that ``text`` says: "23:19:49.6", "23h19m49.6s" or "23 19
-    49.6" (``hours``, else degrees), or a number of degrees."""
-    from astropy.coordinates import Angle
-
-    if "." not in text:  # (a comma is the decimal sign: nothing here goes into the thousands)
-        text = text.replace(",", ".")
-    if _NUMBER.fullmatch(text):
-        return float(text)
-    return float(Angle(text, unit="hourangle" if hours else "deg").deg)
-
-
-def _pair(text):
-    """The two coordinates of a position in one ``text``, or None."""
-    parts = _BETWEEN.split(_FRAME.sub("", text.replace("−", "-"), count=1).strip())
-    return parts if len(parts) == 2 and all(parts) else None
 
 
 class _Field(QLineEdit):
@@ -259,7 +230,7 @@ class RegionPlace(QWidget):
         """The fields say another place: shown on the image, if it is one."""
         self._pane.page.player.stop()  # (it is of the image on screen)
         field = self.sender()
-        position = _pair(field.text()) if field in self.fields[:2] and field.pasted() else None
+        position = both_in(field.text()) if field in self.fields[:2] and field.pasted() else None
         if position is not None:  # (as Copy coordinates has it: both fields)
             for one, text in zip(self.fields, position):
                 one.setText(text)
@@ -287,9 +258,9 @@ class RegionPlace(QWidget):
     def _read(self, frame):
         """The place the fields say; ValueError, with what is wrong."""
         said = *SAID[frame], *SIZES
-        reads = [_number] * 5
+        reads = [number_in] * 5
         if frame == "radec":
-            reads[:2] = (lambda text: _sky_angle(text, True)), (lambda text: _sky_angle(text, False))
+            reads[:2] = (lambda text: angle_in(text, True)), (lambda text: angle_in(text, False))
         values = []
         for index, (field, read) in enumerate(zip(self.fields, reads)):
             try:
