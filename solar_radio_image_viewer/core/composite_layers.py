@@ -327,7 +327,7 @@ class CompositeLayersMixin:
         waits = self.fetching_words(image)
         if waits is not None:
             return One(number, line.name, why=waits[1], take_words=waits[2])
-        took = {} if line.own else dict(zip(("take_words", "take_tip"), self._taking(number)))
+        took = {} if line.own or drawn.error else dict(zip(("take_words", "take_tip"), self._taking(number)))
         one = One(number, line.name, when_text(drawn.time, facts.time), line.offset, line.far, why=drawn.error, **took)
         steps = self.timeline.wanted and not line.own and bool(image.path)
         if steps and (number >= count or image.like):

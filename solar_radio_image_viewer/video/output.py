@@ -73,13 +73,15 @@ def existing_files(output_file, frames=0, csv=False):
 def cannot_save(output_file):
     """Why a video can't be saved as ``output_file`` (an absolute path), or
     None. Its folder need not be there yet."""
+    from ..ui.saving import told_path  # (widgets: not for the processes that draw)
+
     if os.path.isdir(output_file):
-        return f"{output_file} is a folder. Add the video's file name to it."
+        return f"{told_path(output_file)} is a folder"
     folder = existing_folder(output_file)
     if not os.path.isdir(folder):
-        return f"{folder} is a file, not a folder. Choose another folder."
+        return f"{told_path(folder)} is a file, not a folder"
     if not os.access(folder, os.W_OK | os.X_OK):
-        return f"Files cannot be written in {folder}. Choose another folder."
+        return f"Files cannot be written in {told_path(folder)}"
     return None
 
 
@@ -94,11 +96,13 @@ def existing_folder(output_file):
 def replace_question(files):
     """(title, text) asking whether ``files`` (see existing_files) may be
     replaced; numbered frames are named by the first and the last."""
+    from ..ui.saving import told_path
+
     names = [os.path.basename(path) for path in files]
     frames = [name for name in names if name.lower().endswith(".png")]
     if len(frames) > 2:
         names = [f"{frames[0]} to {frames[-1]} ({len(frames):,} frames)", *names[len(frames):]]
-    folder = os.path.dirname(files[0])
+    folder = told_path(os.path.dirname(files[0]))
     if len(files) == 1:
         return "Replace the file?", f"{names[0]} is already in {folder}. It stays as it is until the new video is complete."
     listed = "\n".join(names)

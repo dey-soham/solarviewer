@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import QComboBox, QLineEdit
 from ...ui.indicator import pill_text
 from ...ui.messages import toast
 from ...ui.widgets import as_typed
+from ..creator import NOT_SHOWN
 from ..titles import has_tenths, of_one_day, time_text
 from .colours import GLOBAL, PER_FRAME
 from .preview import AT_ONCE, frame_point_to_region, zoom_region
@@ -196,7 +197,7 @@ class PreviewMixin:
             why = self._preview_renderer.failure
             panel.show_message(reason or "\n".join(filter(None, ("This frame could not be drawn", why))))
             return
-        panel.show_problems(problems)
+        panel.show_problems([said for said in problems if not said.startswith(NOT_SHOWN)])  # (that the frame says itself)
         if not self._making_video():  # (it shows the frames of that as they are made)
             panel.show_frame(frame)
         self._last_preview_frame = frame
