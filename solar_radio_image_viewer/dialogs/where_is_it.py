@@ -215,7 +215,7 @@ class WhereIsItDialog(QDialog):
         one = index.data(Qt.UserRole) if index.isValid() else None
         if one is None:
             return
-        if self._main.show_place(one, ("Back to the list", self._back)):
+        if self._main.show_place(one, self._back):
             self.hide()
             self._main.activateWindow()
         else:

@@ -292,7 +292,7 @@ class WhatsNewDialog(_KeepsItsSize, ReadingOrder, QDialog):
         record = Moved("", thing.name, "", thing.at)
         if self._takes_the_example(thing) and looks:  # (still opening)
             QTimer.singleShot(COMES_MS, lambda: self._point_at(thing, looks - 1))
-        elif not self._main.show_place(record, ("Back to What's new", self._back)):
+        elif not self._main.show_place(record, self._back, "Back to What's new"):
             self._back()
             name = record.new_name.rstrip("…")
             toast(self, f"{name} is not to be seen now", f"{self._main.why_no_place(record)}.", tone="warning")

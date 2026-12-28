@@ -34,6 +34,7 @@ from ..ui.widgets import key_caps, link_button
 from .moved import PAGE
 from .places import BETWEEN
 
+TO_THE_LIST = "Back to the list"  # of "Where is it now?"
 # What takes it away
 ENDS = (QEvent.MouseButtonPress, QEvent.KeyPress, QEvent.Wheel, QEvent.Resize)
 
@@ -71,9 +72,9 @@ class _Picture(QWidget):
 
 class _Card(QFrame):
     """What it is called, where, its keys; ``said``: why it cannot act now, or
-    what brings it; and the way ``back``: (what it is called, what it does), or None."""
+    what brings it; and the way ``back``, which the link ``returns`` names."""
 
-    def __init__(self, window, name, place, keys, said, back):
+    def __init__(self, window, name, place, keys, said, back, returns):
         super().__init__(window)
         self.setObjectName("OverlayCard")
         layout = QVBoxLayout(self)
@@ -96,7 +97,7 @@ class _Card(QFrame):
             layout.addWidget(line)
         if back is not None:
             layout.addSpacing(SPACE_XS)
-            layout.addWidget(link_button(*back, flush=True), 0, Qt.AlignLeft)
+            layout.addWidget(link_button(returns, back, flush=True), 0, Qt.AlignLeft)
         set_hand_cursor(self)
 
 
@@ -108,7 +109,7 @@ class Pointer(QObject):
         self._window, self._shown, self._shades = window, [], []
         self.card = self._ring = self._watched = None
 
-    def point_at_command(self, action, name, place, keys, said="", back=None):
+    def point_at_command(self, action, name, place, keys, said="", back=None, returns=TO_THE_LIST):
         """Show the entry ``action`` in its menu. False if it is not in one now."""
         self.leave()
         path = _menus_of(action)
@@ -144,14 +145,14 @@ class Pointer(QObject):
         around = self._shown[1].geometry()
         for picture in self._shown[2:]:
             around |= picture.geometry()
-        self._say(name, place, keys, said, back)
+        self._say(name, place, keys, said, back, returns)
         below = QPoint(around.left(), around.bottom() + SPACE_M)
         if below.y() + self.card.height() > room.bottom() - SPACE_S:
             below = QPoint(around.right() + SPACE_M, around.top())
         self._show_at(below)
         return True
 
-    def point_at_part(self, widget, name, place, keys=(), said="", back=None):
+    def point_at_part(self, widget, name, place, keys=(), said="", back=None, returns=TO_THE_LIST):
         """Put a ring round ``widget``, on whatever page it is. False if it is
         not to be seen now."""
         self.leave()
@@ -163,7 +164,7 @@ class Pointer(QObject):
         self._ring = FocusRing(self._window, SPACE_S if _is_section(widget) else REACH)
         self._ring.go_round(widget)
         self._shown = [self._ring]
-        self._say(name, place, keys, said if widget.isEnabled() else widget.toolTip(), back)
+        self._say(name, place, keys, said if widget.isEnabled() else widget.toolTip(), back, returns)
         self._ring.installEventFilter(self)  # (it follows the control as the page takes its place)
         self._beside_ring()
         return True
@@ -183,16 +184,12 @@ class Pointer(QObject):
         self.card = self._ring = None
 
     # ------------------------------------------------------------------ inside
-    def _say(self, name, place, keys, said, back):
-        if back is not None:
-            words, to = back
+    def _say(self, name, place, keys, said, back, returns):
+        def leave_and_return():
+            self.leave()
+            back()
 
-            def go_back():
-                self.leave()
-                to()
-
-            back = words, go_back
-        self.card = _Card(self._window, name, place, keys, said, back)
+        self.card = _Card(self._window, name, place, keys, said, None if back is None else leave_and_return, returns)
         self.card.adjustSize()
         self._shown.append(self.card)
 
