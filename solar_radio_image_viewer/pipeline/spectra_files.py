@@ -440,7 +440,7 @@ class SpectraFilesMixin:
             self._check_shown_image()
             self._could_not(f"The file's image {name} could not be read", e, lambda: self.showImage(index))
             return
-        self.statusBar().showMessage(f"Showing: {shown}", 5000)
+        self.statusBar().showMessage(f"{shown} is shown", 5000)
 
     def _read_view(self, label, image, time_dim=None):
         """``read_view`` of ``image`` (all of it in Full Spectrum mode) off
@@ -1030,8 +1030,11 @@ class SpectraFilesMixin:
 
         self._forget_edits()  # (the masks kept for the file are no change of it)
         gc.collect()  # Force memory release
-        said = [f"{os.path.basename(fileName)} is open", *file.notes, *([restored] if restored else [])]
-        self.statusBar().showMessage(" · ".join(said), 5000 if len(said) == 1 else 12000)
+        notes = [*file.notes, *([restored] if restored else [])]
+        if notes:  # (that it is open is seen)
+            self.statusBar().showMessage(" · ".join([f"{os.path.basename(fileName)} is open", *notes]), 12000)
+        else:
+            self.statusBar().clearMessage()
         if remote is None:
             remember_spectrum(fileName)
             keep_picture(fileName, self.minimap.drawer())

@@ -393,13 +393,14 @@ class MainWindow(
         if paths:
             self._open_first([os.path.abspath(path) for path in paths], "copied")
         else:
-            self.statusBar().showMessage("There is no path on the clipboard", 8000)
+            toast(self, "There is no path on the clipboard", "Copy that of a spectrum first, in a terminal or a file manager.",
+                  tone="warning")
 
     def _open_first(self, paths, how):
         """Open the first of the files that were dropped or copied."""
         self.openFile(paths[0])
         if len(paths) > 1 and self.current_filename == paths[0]:
-            said = self.statusBar().currentMessage()
+            said = self.statusBar().currentMessage() or f"{os.path.basename(paths[0])} is open"
             self.statusBar().showMessage(f"{said} · the first of the {len(paths)} files {how}", 8000)
 
     # ----------------------------------------------------------- the window
@@ -755,7 +756,7 @@ class MainWindow(
         samples, channels = max(1, (stop - start) // times), max(1, self._channel_count() // channels)
         said = f"{part}, {counted(samples, 'sample')} of {step}, {counted(channels, 'channel')}"
         if self._previewing():
-            said += " · loading full resolution…" if self._pending_page >= 0 else " · preview only"
+            said += " · preview" if self._pending_page >= 0 else " · preview only"
         return said
 
     def _cleaning_words(self):
