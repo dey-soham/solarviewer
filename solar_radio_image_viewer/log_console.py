@@ -314,15 +314,13 @@ class LogConsole(ViewWindow):
     def _foot(self):
         log = app_logging.current_log()
         self.add_status_line()
-        self.new_button = link_button("New messages below", self._to_the_end)
-        self.new_button.setObjectName("SmallLink")
+        self.new_button = link_button("New messages below", self._to_the_end, small=True)
         self.new_button.setToolTip("Go to them (End)")
         self.new_button.hide()
         self.path_label = ElidedLabel(f"Also in {told_path(log)}", "Caption")
         self.path_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.path_label.setToolTip(f"{log} has the messages of earlier days too")
-        self.folder_button = link_button("Show in folder", lambda: show_in_folder(log))
-        self.folder_button.setObjectName("SmallLink")
+        self.folder_button = link_button("Show in folder", lambda: show_in_folder(log), small=True)
         self.folder_button.setToolTip("The log files, also those of earlier days and of the tools, to send with a report")
         self.status_line.add(self.new_button, self.path_label, self.folder_button)
 

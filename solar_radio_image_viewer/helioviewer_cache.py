@@ -24,11 +24,12 @@ from typing import Dict, List, Optional, Tuple
 
 from . import helioviewer_api as hv
 from .noaa_events.cache import _write_whole, keep
+from .utils.sizes import size_text
 from .version import __version__
 
 logger = logging.getLogger(__name__)
 
-CACHE_BYTES = 2 * 1024 ** 3  # the frames and FITS files kept, at most
+CACHE_BYTES = 2 * 10 ** 9  # the frames and FITS files kept, at most
 STAMP = "%Y%m%dT%H%M%S"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 STALE_PART_S = 24 * 3600  # a partial file this old was left by a run that ended badly
@@ -246,7 +247,7 @@ class FrameCache:
                 total -= size
                 freed += size
         if freed:
-            logger.info("Helioviewer cache trimmed by %.1f MB", freed / 1024 ** 2)
+            logger.info("Helioviewer cache trimmed by %s", size_text(freed))
         return freed
 
     def trim_in_background(self) -> Optional[threading.Thread]:

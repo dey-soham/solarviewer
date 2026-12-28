@@ -392,7 +392,7 @@ class MeasuringMixin:
         self._put_line(name, (x1 + dx, y1 + dy, x2 + dx, y2 + dy), done=True)
 
     def _log_line(self, name):
-        """What the line has measured, for the log console."""
+        """What the line has measured, for Messages of SolarViewer."""
         if name == RULER:
             self._log_distance(*ends_of(self._ruler_ends))
         elif self.profile_panel is not None:
@@ -596,8 +596,6 @@ class MeasuringMixin:
     def redraw_measurements(self):
         """The tools' lines with the image as it is drawn now. A line begun on
         another image is given up, and what lies off this one goes."""
-        if getattr(self, "_passing_image", False):
-            return  # (as RoiStatsMixin.init_region_editor)
         if self._measured_image != self.imagename and self._on_screen():
             self.give_up_measuring()
         nx, ny = self.current_image_data.shape[:2]

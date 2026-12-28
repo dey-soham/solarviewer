@@ -1543,16 +1543,17 @@ def compute(infos, args, rep):
         if stats["autocorr"] and not stats["autorows"]:
             raise EngineError("no autocorrelations in the data (no row has the same antenna twice): the spectrum "
                               "can only be made from the baselines (without --autocorr; in the window, "
-                              "\"Use only autocorrelations\" unticked)" + extra)
+                              "another choice of \"Baselines\")" + extra)
         if stats["autocorr"]:
             raise EngineError("no valid samples (every autocorrelation is flagged)" + extra)
         if stats["autorows"] and not stats["rows"]:
             raise EngineError("the data holds autocorrelations only (no row has two different antennas): make the "
-                              "spectrum from them with --autocorr (in the window, \"Use only autocorrelations\")" + extra)
+                              "spectrum from them with --autocorr (in the window, \"Baselines\", \"None: autocorrelations\")"
+                              + extra)
         raise EngineError("no valid samples (everything flagged or outside the uv range)" + extra)
     if stats["autorows"] and not stats["autocorr"]:
         rep.log("left out %d autocorrelation rows (an antenna with itself); --autocorr, in the window "
-                "\"Use only autocorrelations\", makes the spectrum from them instead" % stats["autorows"])
+                "\"Baselines\", \"None: autocorrelations\", makes the spectrum from them instead" % stats["autorows"])
     times = t0 + (np.arange(nbins) + 0.5) * args["binwidth"]
     return times, finalize(S, N), col_freq, stats
 

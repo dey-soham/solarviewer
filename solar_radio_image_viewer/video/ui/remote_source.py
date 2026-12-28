@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import QComboBox
 from ...core.file_navigation import _own_pattern
 from ...ui.background import Cancelled, run_in_thread
 from ...ui.widgets import link_button
+from ...utils.sizes import progress_text
 from .helpers import beside
 from .progress import run_with_dialog
 
@@ -222,8 +223,7 @@ class RemoteSourceMixin:
         def work(progress, cancelled):
             def report(done, total, files, count):
                 progress(
-                    f"Fetching {what}: {files:,} of {count:,} "
-                    f"({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)",
+                    f"Fetching {what}: {files:,} of {count:,} ({progress_text(done, total)})",
                     int(done / 1e6),
                     int(total / 1e6),
                 )

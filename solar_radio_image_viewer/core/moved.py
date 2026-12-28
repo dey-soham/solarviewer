@@ -1,18 +1,20 @@
 """
 Where the commands of the versions before 2.0 are now, for "Where is it now?"
 (dialogs/where_is_it.py) and for the finder, which knows them by their old names
-too (core/window_commands.py): all 239 of 1.4, and what 1.3 had under another
-name.
+too (core/window_commands.py): all 239 of the main window of 1.4, what 1.3 had
+under another name, and the buttons, menus and settings of the other windows.
 
 tests/test_nothing_is_lost.py holds this against the lists of what 1.4 and 1.3
 had, and against the window: every one of them has its place, and its keys.
 """
 
+import re
 from typing import NamedTuple
 
 from .places import BETWEEN, COMMANDS, CONVERSIONS
 
 PAGE = "Page "  # what the place of something in the panel at the right begins with
+_BETWEEN_NAMES = re.compile(r", | \(|\)|: | \| ")
 
 
 class Now(NamedTuple):
@@ -27,9 +29,9 @@ class Now(NamedTuple):
 
 
 class Moved(NamedTuple):
-    """``key`` is what the list of 1.4's commands calls it, ``name`` what it was
-    called there, ``place`` where it was; ``now``: a command of core.places, by
-    its name there, or a Now."""
+    """``key`` is what the list of 1.4's commands calls it ("" for what is in
+    another window), ``name`` what it was called there, ``place`` where it was;
+    ``now``: a command of core.places, by its name there, or a Now."""
 
     key: str
     name: str
@@ -71,6 +73,21 @@ class Moved(NamedTuple):
         return [self.now.part, self.now.place if self.now.place.startswith(PAGE) else ""]
 
     @property
+    def window(self):
+        """The command that opens the window it is in, "" for the main window."""
+        if not isinstance(self.now, Now):
+            return ""
+        return next((WINDOWS[title] for title in WINDOWS if self.now.place.startswith(title)), "")
+
+    @property
+    def names(self):
+        """What it was called; choices by each of them too ("Jy/beam | K"), and what was in
+        another window, where a row can have several things: "Scale (Linear, Log)", "Scale",
+        "Linear" and "Log"."""
+        several = self.name.split(" | ") if self.key else (one for one in _BETWEEN_NAMES.split(self.name) if one.strip("…"))
+        return tuple(dict.fromkeys((self.name, *several)))
+
+    @property
     def there_for(self):
         """What it is there for, if it is not always there."""
         if not isinstance(self.now, Now):
@@ -86,7 +103,7 @@ STATUS = "The status line"
 MOUSE = "Mouse on the picture"
 RIGHT = "Right click on the picture"
 RIGHT_ANNOTATION = "Right click on an annotation"
-CARD = "The card of the tool Annotate, over the picture"
+CARD, PROFILE_CARD = (f"The card of the tool {tool}, over the picture" for tool in ("Annotate", "Profile"))
 TABS = "The tabs"
 OVERVIEW = "All images (O)"
 START = "The start page"
@@ -109,15 +126,28 @@ CONVERT = COMMANDS["convert files"].place
 PREFERENCES = COMMANDS["preferences"].place
 PANEL = "The panel at the right"
 MORE_STOKES = "an image with more than Stokes I"
-A_PANE, AN_EMPTY_PANE = "The head of a pane", "An empty pane"
+A_PICTURE, AN_EMPTY_PLACE = "The head of a picture", "An empty place"
 RIGHT_TAB = "Right click on a tab"
+
+# The other windows, each called as its command is, and that command
+WINDOWS = {
+    COMMANDS[name].name.rstrip("…"): name for name in (
+        "spectrum viewer", "create spectra", "calibration tables", "log files", "solar activity", "helioviewer", "save video",
+        "light curves", "convert files", "move the sun", "image information", "title and labels", "connect", "messages",
+    )
+}
+(SPECTRUM, FROM_SETS, CALIBRATION, LOGS, ACTIVITY, SUN_IMAGES, VIDEO, CURVES,
+ FILES, SUN_PLACE, INFORMATION, TITLES, SERVER, MESSAGES) = WINDOWS
+GET_IMAGES, GET_SPECTRA, SERVER_FILES = "Get data > Solar images", "Get data > Dynamic spectra", "Open, the files of the server"
+WINDOWS |= {GET_IMAGES: "download images", GET_SPECTRA: "download spectra", SERVER_FILES: "open from server"}
 
 # What to point at for places that begin so, a command or a part of the pane: the
 # way to what is not there now, as a page that comes with several images
 SHOWN_BY = {
-    OVERVIEW: "all images", COMPOSITES: "composite", CONVERT: "convert files", CARD: "annotate", START: "new tab",
-    PREFERENCES: "preferences", STRIP: "timeline.strip", STATUS: "window.status_line", TABS: "tabs", PANEL: "inspector",
-    IMAGES: "composite", **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PANE, AN_EMPTY_PANE), "two images"),
+    **WINDOWS,
+    OVERVIEW: "all images", COMPOSITES: "composite", CONVERT: "convert files", CARD: "annotate", PROFILE_CARD: "profile",
+    START: "new tab", PREFERENCES: "preferences", COMMANDS["storage"].place: "storage", STRIP: "timeline.strip", STATUS: "window.status_line", TABS: "tabs", PANEL: "inspector",
+    IMAGES: "composite", **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PICTURE, AN_EMPTY_PLACE), "two images"),
     RIGHT_TAB: "tabs", REGION: "draw_block",
     **dict.fromkeys((RIGHT, RIGHT_ANNOTATION, MOUSE, PICTURE, WINDOW), "canvas"),
 }
@@ -127,7 +157,7 @@ THERE_FOR = {
     "stokes_picker": MORE_STOKES, POLARIZATION: "a ratio or an angle of the polarization", REGION: "a region",
     REGIONS: "several regions",
     "timeline.strip": "the images of a folder", "Page Time": "the images of a folder",
-    **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PANE, AN_EMPTY_PANE), "several images side by side"),
+    **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PICTURE, AN_EMPTY_PLACE), "several images side by side"),
     IMAGES: "a composite", **dict.fromkeys((TABS, RIGHT_TAB), "several tabs"),
 }
 
@@ -181,7 +211,7 @@ MOVED = tuple(Moved(*one) for one in (
      Now("Display | Measure | Time | Images | Info", PANEL)),
     ("fast-load", "Fast load", "Inspector > Display > Image", Now("Read large images at a lower resolution", READING, "downsample_toggle")),
     ("reload", "Reload", "Inspector > Display > Image", "read again"),
-    ("redraw", "Enter: redraw the image", "Image", Now("Enter: draw the picture again", PICTURE)),
+    ("redraw", "Enter: redraw the image", "Image", Now("Enter: draw the picture again", f"{PICTURE} (Space plays the images)")),
     ("fullscreen", "Toggle fullscreen", "View", "full screen"),
     # ------------------------------------------------------- how it is shown
     ("colormap", "Colormap", "Bar over the image", "colormap"),
@@ -303,7 +333,7 @@ MOVED = tuple(Moved(*one) for one in (
     ("timeline-menu", "Timeline menu (…)", "Timeline", Now("The strip's menu", STRIP, "timeline.strip")),
     ("curve-quantity", "Peak, Mean, Flux density, Peak brightness temperature, RMS", "Timeline > …", Now("Value", CURVE)),
     ("curve-region", "Of the selected region", "Timeline > …", Now("Measured: whole image or region", CURVE)),
-    ("play-order", "Loop, Back and forth, Once", "Timeline > …", Now("At the end: Loop, Back and forth, Once", PLAY)),
+    ("play-order", "Loop, Back and forth, Once", "Timeline > …", Now("Loop, Back and forth, Once", PLAY)),
     ("play-range", "One range", "Timeline > …", "same range"),
     ("follow-folder", "Follow the folder", "Timeline > …", "new images"),
     ("time-series", "Time series…", "Tools", "light curves"),
@@ -312,17 +342,17 @@ MOVED = tuple(Moved(*one) for one in (
     ("layout-two", "Two images side by side", "Bar under the image", "two images"),
     ("layout-four", "Up to four images in a grid", "Bar under the image", "four images"),
     ("layout-six", "Up to six images in two rows of three", "Bar under the image", "six images"),
-    ("pane-add", "Add image…", "Empty pane of the page", Now("Open… or drop an image here", AN_EMPTY_PANE)),
-    ("pane-choose", "Click on a pane", "Pane of the page", Now("Click on a pane", A_PANE, "frame.header")),
-    ("pane-close", "Close pane", "Header of a pane", Now("Close pane", A_PANE, "frame.close_button")),
-    ("pane-link", "Follow the other panes", "Header of a pane", Now("Follow the other panes", A_PANE, "frame.link_button")),
+    ("pane-add", "Add image…", "Empty pane of the page", Now("Open… or drop an image here", AN_EMPTY_PLACE)),
+    ("pane-choose", "Click on a pane", "Pane of the page", Now("Click on a picture", A_PICTURE, "frame.header")),
+    ("pane-close", "Close pane", "Header of a pane", Now("Close this picture", A_PICTURE, "frame.close_button")),
+    ("pane-link", "Follow the other panes", "Header of a pane", Now("Follow the other pictures", A_PICTURE, "frame.link_button")),
     ("sync", "How the panes follow each other (chain, A B)", "Bar under the image", Now("Follow each other on", FOLLOW)),
     ("sync-view", "Zoom & pan", "Panes follow each other on", Now("Place", FOLLOW)),
     ("sync-cursor", "Cursor crosshair", "Panes follow each other on", Now("Pointer", FOLLOW)),
     ("sync-frames", "Frame stepping", "Panes follow each other on", Now("Time", FOLLOW)),
     ("sync-range", "Intensity range", "Panes follow each other on", "same range"),
     ("sync-all", "Sync all", "Panes follow each other on", Now("Link all", FOLLOW)),
-    ("apply-all", "Apply to all panes", "Inspector, under its header", Now("Apply to all panes", f"{PANEL}, over its pages")),
+    ("apply-all", "Apply to all panes", "Inspector, under its header", Now("Apply to all pictures", f"{PANEL}, over its pages")),
     ("compare-axes", "Axes", "Inspector > Compare > Display", Now("Axes", ON_EVERY)),
     ("compare-colorbar", "Colorbar", "Inspector > Compare > Display", Now("Colorbar", ON_EVERY)),
     ("compare-overlays", "Solar disk, Coordinate grid, Sun grid, Scale bar", "Inspector > Compare > Display",
@@ -412,6 +442,7 @@ MOVED = tuple(Moved(*one) for one in (
 PRESETS, OVERLAYS = "Image > Display presets", "Inspector > Display > Overlays"
 IN_1_3 = tuple(Moved(key, name, place, {one.key: one.now for one in MOVED}[key]) for name, place, key in (
     ("Open file…", "Start page", "open-image"),
+    ("Space: redraw the image", "Image", "redraw"),
     ("Solar activity viewer", "Apps", "solar-activity"),
     ("1° × 1° Zoom", "Bar under the image", "zoom-1deg"),
     ("Interactive scroll zoom", "View", "scroll-zoom-switch"),
@@ -451,8 +482,351 @@ KNOWN_BY = {
     "annotate-circles": "1 R☉ 1.5 R☉ 2 R☉ 2.5 R☉ 3 R☉ 5 R☉ 10 R☉",
     "stokes-more": "derived L Lfrac Vfrac Q/I U/I U/V PANG",
     "zoom-1deg": "1°×1°",
+    "stretch": "linear sqrt log arcsinh power zscale histeq histogram equalization",
+    "connect": "not connected ssh", "updates": "update available", "annotate-edit": "edit text properties",
     **dict.fromkeys(("previous-file", "next-file"), "directory"),
 }
 
+# What was in the other windows, by their titles then: what belongs together in one row
+VIEWER, CREATE, TABLES, LOG_VIEWER = (
+    "Dynamic spectrum viewer", "Create dynamic spectra", "Calibration table visualizer", "Log viewer")
+BROWSER, CREATE_VIDEO, SERIES = "Helioviewer browser", "Create video", "Time series"
+SOLAR_DATA, RADIO_SPECTRA = "Download solar data", "Download radio spectra"
+CONTOUR_SETTINGS, STYLE, OLD_SERVER, OLD_FILES = (
+    "Contour settings", "Plot style", "Connect to remote server", "Open remote image")
+CONVERTERS = "Convert units, Convert image format, Transform coordinates"
+CONTOURS, DISK, BEAM, GRID = (
+    f"{ON_PICTURE}, the mark of {overlay}" for overlay in ("Contours", "Solar disk", "Beam", "Coordinate grid"))
+ALL_OF_CONTOURS = f"{CONTOURS} > All settings…"
+_ROWS = {
+    CONTOURS: "show_contours_checkbox", DISK: "show_solar_disk_checkbox", BEAM: "show_beam_checkbox", GRID: "show_grid_checkbox"}
+
+
+def _row_of(place):
+    return next((part for mark, part in _ROWS.items() if place.startswith(mark)), "")
+
+
+IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(keys))) for name, place, now, where, *keys in (
+    ("Open FITS…, Open from server…", f"{VIEWER} > File", "Open…, Open from a server…", f"{SPECTRUM} > File", "Ctrl+O"),
+    ("Open file, Paste path", f"{VIEWER}, while it is empty", "Open…, Paste a path", f"{SPECTRUM}, while it is empty"),
+    ("Save FITS…", f"{VIEWER} > File", "Save cleaned FITS…", f"{SPECTRUM} > File", "Ctrl+S"),
+    ("Save to server…", f"{VIEWER} > File", "Save cleaned FITS to a server…", f"{SPECTRUM} > File"),
+    ("Export figure…", f"{VIEWER} > File", "Save figure…", f"{SPECTRUM} > File", "Ctrl+E"),
+    ("Save masks…, Load masks…", f"{VIEWER} > File", "Save masks…, Load masks…", f"{SPECTRUM} > Clean"),
+    ("Delete region", f"{VIEWER} > Edit", "Remove the selected box", f"{SPECTRUM} > Edit", "Delete"),
+    ("View metadata…", f"{VIEWER} > View", "Spectrum information…", f"{SPECTRUM} > View", "Ctrl+M"),
+    ("Go to time…, Time range…", f"{VIEWER} > View", "Go to time…, Time range…", f"{SPECTRUM} > View", "Ctrl+G"),
+    ("Previous page, Next page", f"{VIEWER} > View", "Previous page, Next page", f"{SPECTRUM} > View", "["),
+    ("Frequency axis, Data shown", f"{VIEWER} > View", "Frequency axis, Data shown", f"{SPECTRUM} > View"),
+    ("Swap time and frequency", f"{VIEWER} > View", "Swap time and frequency", f"{SPECTRUM} > View"),
+    ("Average samples when zoomed out", f"{VIEWER} > View", "Average samples when zoomed out", f"{SPECTRUM} > View"),
+    ("Reset view", f"{VIEWER} > View", "Show all", f"{SPECTRUM} > View", "R"),
+    ("Overview contrast", f"{VIEWER} > View", "Strip of the whole file", f"{SPECTRUM} > View"),
+    ("Overview from every sample on server files", f"{VIEWER} > View", "Every sample of a server's file",
+     f"{SPECTRUM} > View > Strip of the whole file"),
+    ("Compare original vs cleaned", f"{VIEWER} > Tools", "Compare with the original", f"{SPECTRUM} > Clean", "Ctrl+Shift+C"),
+    ("Revert to original", f"{VIEWER} > Tools", "Revert to the original", f"{SPECTRUM} > Clean"),
+    ("Colormap", f"{VIEWER} > Display", "Colormap", f"{SPECTRUM} > Colours"),
+    ("Scale (Linear, Log, Sqrt, Gamma)", f"{VIEWER} > Display", "Stretch", f"{SPECTRUM} > Colours"),
+    ("Limits: Auto", f"{VIEWER} > Display", "Full", f"{SPECTRUM} > Colours > Range"),
+    ("Limits: Custom (Min, Max)", f"{VIEWER} > Display", "By hand", f"{SPECTRUM} > Colours > Range > More"),
+    ("Average", f"{VIEWER} > Display", "Times, Channels", f"{SPECTRUM} > Averaging and axis"),
+    ("RFI flagging, Auto-flag page", f"{VIEWER} > Clean", "Remove interference", f"{SPECTRUM} > Clean"),
+    ("RFI flagging: Settings…", f"{VIEWER} > Clean", "Interference settings…", f"{SPECTRUM} > Clean"),
+    ("Background (Whole file, Page, Divide, Subtract)", f"{VIEWER} > Clean", "Remove the background",
+     f"{SPECTRUM} > Clean; how: its Steps, at the right"),
+    ("Extend to all pages", f"{VIEWER} > Clean > Masks", "Hide at all times", f"{SPECTRUM} > Clean > Steps, at the right"),
+    ("Extend the selected mask, Extend all masks on this page", f"{VIEWER} > Clean > Masks",
+     "Hide the selected mask's channels at all times", f"{SPECTRUM} > Clean"),
+    ("Clear", f"{VIEWER} > Clean > Masks", "Clear masks", f"{SPECTRUM} > Clean"),
+    ("All, Pages, Range", f"{VIEWER}, under the spectrum", "Whole file, Pages, Time range", f"{SPECTRUM}, under the spectrum"),
+    ("Pan", f"{VIEWER}, its toolbar", "Move", f"{SPECTRUM}, its tools at the left", "H"),
+    ("Mask, Keep, Profile, Drift", f"{VIEWER}, its toolbar", "Mask, Keep, Profile, Drift", f"{SPECTRUM}, its tools at the left"),
+    ("Image at cursor", f"{VIEWER}, its toolbar", "SolarViewer's image at this time", f"{SPECTRUM} > Measure"),
+    ("Drift: Fundamental, Harmonic", f"{VIEWER} > Drift", "Speed (F), Speed (H)", f"{SPECTRUM} > Measured"),
+    ("Cursor (Time, Frequency, Intensity)", VIEWER, "Time, Frequency, Value", f"{SPECTRUM}, the foot of its panel"),
+
+    ("Run on, Connect to a server…", f"{CREATE} > Data", "Run on, Connect…", FROM_SETS),
+    ("Folder of Measurement Sets…, One or more MS…", f"{CREATE} > Data", "Choose a folder…, Several Measurement Sets…",
+     f"{FROM_SETS} > Data"),
+    ("Output", f"{CREATE} > Data", "Save as", FROM_SETS),
+    ("Also save a plot (PNG)", f"{CREATE} > Data", "Save a plot too, as PNG", f"{FROM_SETS} > Files"),
+    ("Download the result to this computer when done", f"{CREATE} > Data", "Copy the result to this computer", f"{FROM_SETS} > Files"),
+    ("Time bin", f"{CREATE} > Spectrum", "Time bin", FROM_SETS),
+    ("Columns (One column per subband, Every channel)", f"{CREATE} > Spectrum", "Frequency bin", FROM_SETS),
+    ("Average, Frequency, Time (UTC)", f"{CREATE} > Spectrum", "Average, Frequency (MHz), Time (UTC)", f"{FROM_SETS} > Range and averaging"),
+    ("Product (Stokes I, XX, YY)", f"{CREATE} > Visibilities", "Product", FROM_SETS),
+    ("UV range", f"{CREATE} > Visibilities", "By their length", f"{FROM_SETS} > Baselines"),
+    ("Use all baselines (no UV cut)", f"{CREATE} > Visibilities", "All of them", f"{FROM_SETS} > Baselines"),
+    ("Use only autocorrelations", f"{CREATE} > Visibilities", "None: autocorrelations", f"{FROM_SETS} > Baselines"),
+    ("Overwrite existing FITS and PNG files without asking", f"{CREATE} > Processing", "Replace files without asking",
+     f"{FROM_SETS} > Files"),
+    ("Run as (Run now, Slurm job), CPUs, Read block, Container", f"{CREATE} > Processing", "Run as, CPUs, Read block, Container",
+     f"{FROM_SETS} > How it runs"),
+    ("Slurm partition, Slurm memory, Slurm time limit", f"{CREATE} > Processing", "Partition, Memory, Time limit",
+     f"{FROM_SETS} > How it runs"),
+    ("Create dynamic spectrum, Stop, Keep checking", CREATE, "Create dynamic spectrum, Stop, Keep checking", f"{FROM_SETS}, its foot"),
+    ("Hide log", CREATE, "Log", f"{FROM_SETS}, over its foot"),
+    ("Re-attach, Forget job", CREATE, "Follow it, Forget the job", f"{FROM_SETS}, the card of an earlier job"),
+    ("Open in dynamic spectrum viewer, Retry download", CREATE, "Open it, Copy it again", f"{FROM_SETS}, its foot"),
+
+    ("Load…", TABLES, "Open…", f"{CALIBRATION}, its first line", "Ctrl+O"),
+    ("Bandpass, Selfcal", f"{TABLES}, its tabs", "Open…", f"{CALIBRATION}: it finds the kind of table by itself"),
+    ("Crossphase", f"{TABLES}, its tabs", "Open a crossphase file…", f"{CALIBRATION} > ⋯"),
+    ("Show phase, Show amplitude", TABLES, "Amplitude, Phase, Both", f"{CALIBRATION}, over the plots", "T"),
+    ("Per antenna", f"{TABLES} > View", "Over frequency", f"{CALIBRATION}, over the plots", "1"),
+    ("Gain vs time, Gain vs antenna, Waterfall", f"{TABLES} > View", "Over time, By antenna, Waterfall", f"{CALIBRATION}, over the plots"),
+    ("Median difference", f"{TABLES} > View", "Δ amplitude, Δ phase", f"{CALIBRATION} > More"),
+    ("SNR heatmap, RMS per antenna", f"{TABLES} > View", "Signal to noise, Scatter", f"{CALIBRATION} > More"),
+    ("Unwrapped phase", f"{TABLES} > View", "Unwrapped phase", f"{CALIBRATION} > More"),
+    ("Closure phases", f"{TABLES} > View", "X − Y phase", f"{CALIBRATION} > More (the closure phases of gains are always zero)"),
+    ("Plots per page (2x2, 3x3, 4x4, 5x5)", TABLES, "As many as fit", f"{CALIBRATION}, its foot"),
+    ("Help", f"{TABLES}, {LOG_VIEWER}", "Keyboard shortcuts", f"{CALIBRATION} > ⋯; {LOGS} > ⋯", "F1"),
+    ("Home, Back, Forward", f"{TABLES}, Matplotlib's buttons", "Whole plot, The view before, The view after",
+     f"{CALIBRATION}, right click on a plot", "R"),
+    ("Pan, Zoom", f"{TABLES}, Matplotlib's buttons", "Drag, Scroll, Right-drag", f"{CALIBRATION}, on a plot"),
+    ("Save, Subplots, Customize", f"{TABLES}, Matplotlib's buttons", "Save figure…", f"{CALIBRATION}, its first line", "Ctrl+S"),
+
+    ("Search in logs", LOG_VIEWER, "Search the lines", f"{LOGS}, over the lines", "Ctrl+F"),
+    ("Minimum level (DEBUG, INFO, WARNING, ERROR, CRITICAL)", LOG_VIEWER, "All, Info, Warnings, Errors, Critical", f"{LOGS}, over the lines"),
+    ("Copy selected", f"{LOG_VIEWER}, right click on a line", "Copy lines", f"{LOGS}, right click on a line", "Ctrl+C"),
+    ("Regular expression, Only the last", LOG_VIEWER, "Regular expressions, Only the last", f"{LOGS} > More"),
+    ("Auto-scroll, Auto-refresh", LOG_VIEWER, "Go to new lines, Follow", f"{LOGS} > More"),
+    ("Clear filters", LOG_VIEWER, "Show all", f"{LOGS}, there while lines are hidden", "Esc"),
+    ("Export…", LOG_VIEWER, "Save as CSV…", f"{LOGS}, its first line", "Ctrl+S"),
+    ("Refresh", LOG_VIEWER, "Read again", f"{LOGS} > ⋯", "F5"),
+    ("Top, Bottom, Previous error, Next error", LOG_VIEWER, "First line, Last line, Previous error, Next error", f"{LOGS}, over the lines"),
+
+    ("Fetch", ACTIVITY, "Fetch again", f"{ACTIVITY}, at the upper right: a day is fetched as soon as it is chosen", "F5"),
+    ("From image", ACTIVITY, "Back to 13:25:00", f"{ACTIVITY}, over the day: the time of your image"),
+    ("Events (Day's events, Flare lists)", f"{ACTIVITY}, its tabs", "Events, Flare lists", f"{ACTIVITY}, its pages"),
+    ("X-ray, H-alpha, Radio, CME, Other", f"{ACTIVITY} > Events", "X-ray, H-alpha, Radio, CME, Other", f"{ACTIVITY} > Events"),
+    ("Radio spectra", f"{ACTIVITY}, its tabs", "Dynamic spectra", f"{ACTIVITY}, its pages"),
+    ("Context images", f"{ACTIVITY}, its tabs", "Images", f"{ACTIVITY}, its pages"),
+    ("STIX, HEK", f"{ACTIVITY} > Flare lists", "STIX, HEK", f"{ACTIVITY} > Flare lists"),
+    ("Regions and indices", f"{ACTIVITY}, its tabs", "Regions, Indices", f"{ACTIVITY}, its pages"),
+    ("CMEs", f"{ACTIVITY}, its tabs", "CMEs", f"{ACTIVITY}, its pages"),
+    ("Geomagnetic activity (daily), Solar wind (daily), Solar indices (daily)", f"{ACTIVITY} > Regions and indices",
+     "Geomagnetic activity (daily), Solar wind (daily), Solar indices (daily)", f"{ACTIVITY} > Indices"),
+    ("SWPC forecast, today only", f"{ACTIVITY} > Regions and indices", "SWPC forecast, today only", f"{ACTIVITY} > Indices"),
+    ("Open plot", ACTIVITY, "X-ray curve", f"{ACTIVITY}, beside the day"),
+    ("Whole day", ACTIVITY, "Whole day", f"{ACTIVITY}, beside the day", "R"),
+    ("Aligned, Originals", f"{ACTIVITY} > Radio spectra", "One time axis, As published", f"{ACTIVITY} > Dynamic spectra"),
+    ("Lanes, Sources…", f"{ACTIVITY} > Radio spectra", "Observatories…", f"{ACTIVITY} > Dynamic spectra"),
+    ("Save stack…, Save all…", f"{ACTIVITY} > Radio spectra", "Save picture…, Save all…", f"{ACTIVITY} > Dynamic spectra"),
+    ("Get e-CALLISTO FITS…", f"{ACTIVITY} > Radio spectra", "Get e-CALLISTO spectra…", f"{ACTIVITY} > Dynamic spectra"),
+    ("Open large, Save…, Copy image, Open source page", f"{ACTIVITY} > Radio spectra, right click on a spectrum",
+     "Open large, Save…, Copy picture, Open source page", f"{ACTIVITY} > Dynamic spectra, right click on a spectrum"),
+    ("Open the day's imaging movie, Save the day's FITS…, Open EOVSA browser", f"{ACTIVITY} > Radio spectra, right click on a spectrum",
+     "Open the day's imaging movie, Save the day's FITS, Open EOVSA browser",
+     f"{ACTIVITY} > Dynamic spectra, right click on the spectrum of OVRO-LWA or EOVSA"),
+    ("Show spectrum of the burst at 13:25", f"{ACTIVITY} > Radio spectra, right click on a burst", "Show spectrum of the burst at 13:25",
+     f"{ACTIVITY} > Dynamic spectra, right click on a burst"),
+    ("Play in the Helioviewer browser, Open in web browser, View high resolution, Save high-res…",
+     f"{ACTIVITY} > Context images, right click on an image", "Play in Images of the Sun, Open in the web browser, Open large, Save image…",
+     f"{ACTIVITY} > Images, right click on an image"),
+    ("EUV and X-ray, Chromosphere and magnetic, Coronagraphs, Other viewpoints", f"{ACTIVITY} > Context images",
+     "EUV and X-ray, Chromosphere and magnetic, Coronagraphs, Other viewpoints", f"{ACTIVITY} > Images"),
+    ("Show images at 12:00", f"{ACTIVITY} > Context images", "Show images at 12:00", f"{ACTIVITY} > Images"),
+    ("Browse around 13:25", f"{ACTIVITY} > Context images", "Images of the Sun", f"{ACTIVITY}, over the day"),
+
+    ("Instrument", SOLAR_DATA, "Instrument", GET_IMAGES),
+    ("Cadence (Every image, 1 min, 5 min, 15 min)", SOLAR_DATA, "How often", GET_IMAGES),
+    ("Time range (Start, End)", SOLAR_DATA, "From, To", f"{GET_IMAGES} > When, UTC"),
+    ("Source (VSO, JSOC export, Email registered at JSOC)", SOLAR_DATA, "Archive", GET_IMAGES),
+    ("Processing, Options", SOLAR_DATA, "Prepare for SolarViewer", GET_IMAGES),
+    ("PSF deconvolution", f"{SOLAR_DATA} > Options", "Sharpen, about a minute per image", f"{GET_IMAGES} > Prepare for SolarViewer"),
+    ("Degradation correction", f"{SOLAR_DATA} > Options", "Make up for sensitivity lost since launch",
+     f"{GET_IMAGES} > Prepare for SolarViewer"),
+    ("Normalise to counts/s", f"{SOLAR_DATA} > Options", "Counts per second", f"{GET_IMAGES} > Prepare for SolarViewer"),
+    ("Keep downloaded files", f"{SOLAR_DATA} > Options", "Keep the files as downloaded, too", f"{GET_IMAGES} > Prepare for SolarViewer"),
+    ("Save to", f"{SOLAR_DATA}, {RADIO_SPECTRA}", "Save in", GET_IMAGES),
+    ("Run in background", f"{SOLAR_DATA}, {RADIO_SPECTRA}", "Continue in the background", f"{GET_IMAGES}, while it downloads"),
+    ("Show folder, Open in SolarViewer, Open spectrum", f"{SOLAR_DATA}, {RADIO_SPECTRA}", "Show in folder, Open",
+     f"{GET_IMAGES}, once it is done"),
+    ("Source", RADIO_SPECTRA, "Source, Station", GET_SPECTRA),
+    ("Time range, Whole day", RADIO_SPECTRA, "Range, Whole day", GET_SPECTRA),
+    ("Processing (Clean the spectrum), Options", RADIO_SPECTRA, "Processing", GET_SPECTRA),
+    ("Flag bad channels", f"{RADIO_SPECTRA} > Options", "Fill in bad channels", f"{GET_SPECTRA} > Processing"),
+    ("Flag calibration periods", f"{RADIO_SPECTRA} > Options", "Blank the spectra of the daily calibrations", f"{GET_SPECTRA} > Processing"),
+    ("Divide by each channel's median", f"{RADIO_SPECTRA} > Options", "Divide by each channel's median", f"{GET_SPECTRA} > Processing"),
+    ("Use its observing day", RADIO_SPECTRA, "Take its observing day", f"{GET_SPECTRA}, where a time has no data"),
+
+    ("Load", BROWSER, "Look again, for newer images too", f"{SUN_IMAGES}: what you choose is shown at once", "Ctrl+L"),
+    ("From image", BROWSER, "Back to it", f"{SUN_IMAGES}, beside the time: the image nearest to yours"),
+    ("Start, End, Span, Step", BROWSER, "From, To, Span, Images", f"{SUN_IMAGES} > Movie"),
+    ("Play", BROWSER, "Make a movie", f"{SUN_IMAGES}, under the picture", "Space"),
+    ("Field of view, Radio map, Reframe, Full field", BROWSER, "Field", f"{SUN_IMAGES} > View", "G"),
+    ("None, Running, Base, Base = radio time", BROWSER, "Nothing, The image before, The first image, The image at my time",
+     f"{SUN_IMAGES} > Difference > Subtract"),
+    ("Set base here", BROWSER, "The image shown now", f"{SUN_IMAGES} > Difference > Subtract"),
+    ("Overlays: Limb, Axes, Events, Radio map", BROWSER, "Solar disk, Axes and scale bar, Active regions and flares, Field of my image",
+     f"{SUN_IMAGES} > On the picture"),
+    ("Overlay (Ctrl+click another instrument)", BROWSER, "Lay over it", f"{SUN_IMAGES} > Second instrument"),
+    ("Save frame", BROWSER, "Picture…", f"{SUN_IMAGES} > Save", "Ctrl+S"),
+    ("Export…", BROWSER, "Movie…, Every image as a picture…", f"{SUN_IMAGES} > Save", "Ctrl+E"),
+    ("Save FITS…, Science-data script (sunpy/VSO)…", f"{BROWSER} > Use in viewer", "FITS file…, Script for the science data (SunPy)…",
+     f"{SUN_IMAGES} > Save"),
+    ("Copy Helioviewer link", BROWSER, "Copy the link to helioviewer.org", f"{SUN_IMAGES} > Save"),
+    ("Open beside the radio image", f"{BROWSER} > Use in viewer", "Beside it", f"{SUN_IMAGES}, its first line"),
+    ("Open as new tab, Add as contour layer", f"{BROWSER} > Use in viewer", "In a tab of its own, As contours on my image",
+     f"{SUN_IMAGES}, the arrow at Put under my image"),
+
+    ("Full size (4096 px)", f"{BROWSER} > Use in viewer", "Full size", f"{SUN_IMAGES}, the arrow at Put under my image"),
+
+    ("Use current view", CREATE_VIDEO, "Take it over", f"{VIDEO}: it begins so; there once the main window shows something else"),
+    ("Image series, Single image", f"{CREATE_VIDEO} > Input", "Video of", f"{VIDEO}, its first line: Change…"),
+    ("Folder, Pattern, Sort by, Scan", f"{CREATE_VIDEO} > Input", "Folder, Files, In order of, Read again", f"{VIDEO}, its first line: Change…"),
+    ("From, To, Use every … frame", f"{CREATE_VIDEO} > Frames", "Times", VIDEO),
+    ("Include all frames", f"{CREATE_VIDEO} > Frames", "Take all again", f"{VIDEO} > Leave out images"),
+    ("Colormap, Stretch, Gamma", f"{CREATE_VIDEO} > Display", "Colormap, Stretch, Gamma", f"{VIDEO} > Colours"),
+    ("Show colorbar", f"{CREATE_VIDEO} > Display", "Colorbar", f"{VIDEO} > Around the image"),
+    ("Display presets (Auto min/max, AIA 171Å preset, HMI preset)", f"{CREATE_VIDEO} > Display", "Range, Colormap", f"{VIDEO} > Colours"),
+    ("Reference image", f"{CREATE_VIDEO} > Display", "By hand, Min, Max", f"{VIDEO} > Colours (the image is the one in the preview)"),
+    ("Range scaling (Fixed range, Auto per frame, Global auto)", f"{CREATE_VIDEO} > Display", "Brightness", VIDEO),
+    ("Values (Min, Max), Percentiles", f"{CREATE_VIDEO} > Display", "Range", f"{VIDEO} > Colours"),
+    ("Difference (Running, Base)", f"{CREATE_VIDEO} > Display", "Minus the image before, Minus the base", f"{VIDEO} > Difference"),
+    ("Coordinate system", f"{CREATE_VIDEO} > Display", "Coordinates", f"{VIDEO} > Coordinates and unit"),
+    ("Show WCS coordinates in video", f"{CREATE_VIDEO} > Display", "Coordinates on the axes", f"{VIDEO} > Coordinates and unit"),
+    ("Frame settings (Size, Preset)", f"{CREATE_VIDEO} > Display", "Size", VIDEO),
+    ("Edit layers…, Remove all, Levels from", f"{CREATE_VIDEO} > Contours", "Add contours…, Remove all, Levels of", f"{VIDEO} > Contours"),
+    ("Enable region selection, X range, Y range", f"{CREATE_VIDEO} > Region", "A part", f"{VIDEO} > Part of the image"),
+    ("Quick presets (Center 25%, Center 50%, Center 75%)", f"{CREATE_VIDEO} > Region", "The middle", f"{VIDEO} > Part of the image"),
+    ("Follow solar rotation", f"{CREATE_VIDEO} > Region", "Go with the Sun's rotation", f"{VIDEO} > Part of the image"),
+    ("Solar disk, Beam, Coordinate grid, Style…", f"{CREATE_VIDEO} > Overlays", "Solar disk, Beam, Coordinate grid",
+     f"{VIDEO} > On the picture, the mark in their rows"),
+    ("Add timestamp", f"{CREATE_VIDEO} > Overlays", "Time", f"{VIDEO} > Around the image"),
+    ("Add frame number, Add filename", f"{CREATE_VIDEO} > Overlays", "Frame number, Name of the file", f"{VIDEO} > On the picture"),
+    ("Main window annotations, Copy from main window", f"{CREATE_VIDEO} > Overlays", "Annotations", f"{VIDEO} > On the picture"),
+    ("Plot appearance", f"{CREATE_VIDEO} > Overlays", "Labels, fonts", f"{VIDEO} > On the picture"),
+    ("Line plot, Add curve", f"{CREATE_VIDEO} > Overlays", "Light curve, Add a curve", VIDEO),
+    ("X axis, Y axis, Log scale", f"{CREATE_VIDEO} > Overlays > Line plot", "Along, Values, Log", f"{VIDEO} > Light curve"),
+    ("Choose on preview, Show the box in the video", f"{CREATE_VIDEO} > Overlays > Line plot",
+     "Choose…, Outline the box in the video", f"{VIDEO} > Light curve"),
+    ("Save the values as a CSV file next to the video", f"{CREATE_VIDEO} > Overlays > Line plot",
+     "Save the numbers too, as a CSV file", f"{VIDEO} > Light curve"),
+    ("Output file", f"{CREATE_VIDEO} > Output", "Save as", VIDEO),
+    ("Format (MP4, WebM, GIF, AVI, PNG frames), Quality", f"{CREATE_VIDEO} > Output", "Format, Quality", f"{VIDEO} > File"),
+    ("Width, Height", f"{CREATE_VIDEO} > Display", "Width, Height", f"{VIDEO} > File"),
+    ("Frames per second", f"{CREATE_VIDEO} > Output", "Speed", VIDEO),
+    ("Performance (Use multiprocessing, CPU cores)", f"{CREATE_VIDEO} > Output", "At a time", f"{VIDEO} > File"),
+    ("Render all frames", f"{CREATE_VIDEO}, under the preview", "Fetch all", f"{VIDEO}, under the picture"),
+    ("Save settings…, Load settings…", CREATE_VIDEO, "Save settings…, Load settings…", f"{VIDEO} > Settings, in its foot"),
+
+    ("Time–distance", f"{SERIES}, its pages", "Along a line", f"{CURVES}, its pages"),
+    ("Source position", f"{SERIES}, its pages", "Position of the source", f"{CURVES}, its pages"),
+    ("From, To", SERIES, "From, To", f"{CURVES} > Change…"),
+    ("As measured | ÷ median", SERIES, "Divided by the median", CURVES),
+    ("Export figure…, Save data…", SERIES, "Save figure…, Save numbers…", f"{CURVES}, its first line", "Ctrl+S"),
+    ("Whole range", SERIES, "Show all times", CURVES),
+    ("Running difference", f"{SERIES} > Time–distance", "Minus the image before", f"{CURVES} > Along a line"),
+
+    ("Host, Port, Username", OLD_SERVER, "Address, Port, User name", f"{SERVER} > New server"),
+    ("SSH agent, Key file, Password", f"{OLD_SERVER} > Sign in with", "Password, Use a key instead", SERVER),
+    ("Import (Hosts in ~/.ssh/config)", OLD_SERVER, "Add servers of ~/.ssh/config…", SERVER),
+    ("Remember in system keyring, Save to list, Name", OLD_SERVER, "Remember it on this computer, Save this server, Name", SERVER),
+    ("Saved servers, Test connection", OLD_SERVER, "Saved servers, Test connection", SERVER),
+    ("Read header, Full header…", OLD_FILES, "Whole header…", f"{SERVER_FILES}, at the right"),
+    ("Pin to Places, Recent", OLD_FILES, "Pin to Places, Recent", f"{SERVER_FILES}, at the left"),
+    ("Copy path, Unpin from Places, Remove from Recent, Clear Recent", f"{OLD_FILES}, right click",
+     "Copy path, Unpin from Places, Remove from Recent, Clear Recent", f"{SERVER_FILES}, right click"),
+    ("Connect, Rename, Duplicate, Copy ssh command, Delete…", f"{OLD_SERVER}, right click on a server",
+     "Connect, Rename…, Duplicate, Copy ssh command, Delete…", f"{SERVER}, right click on a saved server"),
+
+    ("Observation, Spectral, Beam, Image, Processing, All", "Image metadata, its tabs",
+     "Observation, Spectral, Beam, Image, Processing, Header", f"{INFORMATION}, side by side"),
+    ("Filter headers…, Copy to clipboard", "Image metadata", "Find a name or a value, Copy all", INFORMATION),
+
+    ("Title, X axis, Y axis, Colorbar", f"{STYLE} > Text", "Title, X axis, Y axis, Colorbar", TITLES),
+    ("Scale all", f"{STYLE} > Text", "Text size", TITLES),
+    ("Axis labels, Axis ticks, Colorbar ticks", f"{STYLE} > Text", "Axis names, Axis numbers, Its numbers", f"{TITLES} > Each text by itself"),
+    ("Plot background, Figure background, Text", f"{STYLE} > Style", "Behind image, Around image, Text", f"{TITLES} > Colours"),
+    ("Tick marks (Direction, Length, Width), Border, Border width", f"{STYLE} > Style", "Ticks, Frame", f"{TITLES} > Ticks and frame"),
+    ("Fit margins automatically, Left, Right, Top, Bottom", f"{STYLE} > Padding",
+     "As much as the text needs, Left, Right, Top, Bottom", f"{TITLES} > Margins"),
+    ("Horizontal gap, Vertical gap", f"{STYLE} > Padding", "Margins", f"{TITLES} (the gaps are between images, and changed nothing)"),
+    ("Reset to defaults", STYLE, "Reset", TITLES),
+
+    ("Layers (Add, Duplicate, Remove)", CONTOUR_SETTINGS, "Sets of contours", ALL_OF_CONTOURS),
+    ("Current image, External, Series", f"{CONTOUR_SETTINGS} > Source", "This image, Another image…", CONTOURS),
+    ("Path, Folder, Pattern", f"{CONTOUR_SETTINGS} > Source", "Image, Folder, Files", ALL_OF_CONTOURS),
+    ("Threshold (σ)", f"{CONTOUR_SETTINGS} > Source", "Blank where weaker than", ALL_OF_CONTOURS),
+    ("Level type (Fraction, Sigma, Absolute)", f"{CONTOUR_SETTINGS} > Levels", "% of peak, × noise, Values", CONTOURS),
+    ("5 levels, 3 levels, Dense", f"{CONTOUR_SETTINGS} > Levels", "Levels", CONTOURS),
+    ("Colour, Style, Width", f"{CONTOUR_SETTINGS} > Appearance", "Colour, Line", ALL_OF_CONTOURS),
+    ("Contour labels", f"{CONTOUR_SETTINGS} > Appearance", "Values on the lines", ALL_OF_CONTOURS),
+    ("Negative contours", f"{CONTOUR_SETTINGS} > Appearance", "The same below zero", CONTOURS),
+    ("Show legend, Include negative contours", CONTOUR_SETTINGS, "Shown on the picture, Those below zero too", f"{ALL_OF_CONTOURS} > Key"),
+    ("Label, Font size", CONTOUR_SETTINGS, "Name, Text", f"{ALL_OF_CONTOURS} > Key"),
+    ("Use default region, X min, X max, Y min, Y max", f"{CONTOUR_SETTINGS} > RMS", "The image's noise box, A box of its own",
+     f"{ALL_OF_CONTOURS} > Noise"),
+    ("Full extent, Downsample", CONTOUR_SETTINGS, "As far as they go, Every other pixel", f"{ALL_OF_CONTOURS} > Large images"),
+    ("Compute from the FITS header, Centre X, Centre Y, Diameter", "Solar disk settings > Position",
+     "By the image, By hand, Centre, Diameter", f"{DISK} > Place"),
+    ("Colour, Line style, Line width, Opacity", "Solar disk settings > Style", "Colour, Line, Opacity", DISK),
+    ("Show centre marker (+)", "Solar disk settings > Style", "Cross at its centre", DISK),
+    ("Edge colour, Edge width, Fill colour, Opacity", "Beam settings", "Edge, Fill, Opacity", BEAM),
+    ("Colour, Line style, Opacity", "Grid settings", "Colour, Line, Opacity", GRID),
+
+    ("X1, X2, Y1, Y2", "RMS box settings", "Move the box…", f"{WHOLE} > Noise"),
+    ("Bins, Log scale, Fit", "Region histogram", "Bars, Logarithmic counts, Compare with", f"{REGION} > Histogram > Large…"),
+    ("Line, Radial", "Profile cut method", "Along a line, Through a centre", PROFILE_CARD),
+    ("Start X, Start Y, End X, End Y, Centre, Angle, Length, Extract profile", "Profile cut coordinates, Radial profile settings",
+     "Position…", PROFILE_CARD),
+    ("UI scale", "Preferences", "Size of text and controls", f"{PREFERENCES} > Look"),
+    ("Window system (Automatic, X11, Wayland)", "Preferences", "Window system", f"{PREFERENCES} > Advanced, on Linux"),
+    ("Check for updates when SolarViewer starts", "Preferences", "Look for a new version of SolarViewer", f"{PREFERENCES} > Starting"),
+    ("Clear selected", "Cache manager", "Clear, Clear all…", COMMANDS["storage"].place),
+    ("Clear, Auto-scroll", "Log console", "Clear, Go to new messages", f"{MESSAGES} > ⋯"),
+    ("Copy all", "Log console", "Copy all", MESSAGES),
+
+    ("Folder, Matching", CONVERTERS, "Folder, Files named", f"{FILES}, its first line: Change…"),
+    ("Convert to (Brightness temperature, Flux density)", "Convert units", "Unit", FILES),
+    ("Convert to (FITS, CASA image)", "Convert image format", "File format", FILES),
+    ("Convert to (Helioprojective, RA/Dec)", "Transform coordinates", "Coordinates", FILES),
+    ("Save to, Names", CONVERTERS, "Save in, Names", FILES),
+    ("Several images at once", CONVERTERS, "Images worked on at once", f"{PREFERENCES} > Work"),
+    ("Show folder", CONVERTERS, "Show in folder", f"{FILES}, once it is done"),
+    ("Stokes: All four", "Transform coordinates", "Stokes", FILES),
+    ("One image, A folder, Matching", "Solar phase centre shift", "This image, This folder, Files named",
+     f"{SUN_PLACE}, its first line: Change…"),
+    ("Names, Save to, Stokes, Show folder", "Solar phase centre shift", "Names, Save in, Stokes, Show in folder", SUN_PLACE),
+    ("Gaussian fit, Centre of mass, Threshold", "Solar phase centre shift > Method", "Gaussian fit, Centre of mass, Threshold",
+     f"{SUN_PLACE} > Find the Sun by"),
+    ("Reference", "Solar phase centre shift", "This image", f"{SUN_PLACE} > Find it in"),
+    ("Move the Sun to the image centre", "Solar phase centre shift", "Put the Sun in the middle", SUN_PLACE),
+    ("Apply shift", "Solar phase centre shift", "Move the Sun", SUN_PLACE),
+))
+
 # All that anything was called, the names of 1.3 after those of 1.4 for the same
-BEFORE = tuple(one for then in MOVED for one in (then, *(older for older in IN_1_3 if older.key == then.key)))
+BEFORE = (*(one for then in MOVED for one in (then, *(older for older in IN_1_3 if older.key == then.key))), *IN_WINDOWS)
+
+# The headings that the list has them under, and what the places begin with that they had
+PLACES_BEFORE = {
+    **{f"The menu {menu}": (menu,) for menu in ("File", "Image", "View", "Tools", "Apps", "Download", "Help")},
+    "The bars over and under the image": ("Bar over", "Bar under", "Strip over"),
+    "The inspector": ("Inspector",),
+    "The timeline": ("Timeline",),
+    "The mouse on the image": ("Mouse on", "Right click on the image", "Right click on an annotation", "Right click on a layer"),
+    "Images side by side": ("Pane", "Empty pane", "Header of a pane"),
+    "The overview": ("Overview",),
+    "The start page, the tabs and the window": ("Start page", "Tab strip", "Right click on a tab", "Window"),
+}
+SMALL_WINDOWS, FEW = "Smaller windows", 4  # those that have fewer rows are under one heading
+
+
+def by_place():
+    """``BEFORE`` by the places that they had: [(heading, its records), ...], what was in
+    another window under the title of that."""
+    under, of_windows = {heading: [] for heading in PLACES_BEFORE}, {}
+    for one in BEFORE:
+        if one.key:
+            heading = next(heading for heading, begins in PLACES_BEFORE.items() if one.place.startswith(begins))
+            under[heading].append(one)
+        else:
+            of_windows.setdefault(re.split(" > |, ", one.place)[0], []).append(one)
+    under |= {title: rows for title, rows in of_windows.items() if len(rows) >= FEW}
+    under[SMALL_WINDOWS] = [one for rows in of_windows.values() if len(rows) < FEW for one in rows]
+    # (what was in one menu stands together, in the order of the table)
+    places = {place: at for at, place in reversed(list(enumerate(one.place for one in BEFORE)))}
+    return [(heading, sorted(rows, key=lambda one: places[one.place])) for heading, rows in under.items()]

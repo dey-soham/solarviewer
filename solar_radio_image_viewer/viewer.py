@@ -96,14 +96,14 @@ from .core.region_commands import RegionCommandsMixin
 from .core.region_panel import RegionPanelMixin
 from .core.screen_plot import SIZES_THERE
 from .core.remote_mode import RemoteModeMixin
-from .core.session import KeptSessions
+from .core.session import Files, KeptSessions
 from .core.session_window import SessionsMixin, sessions_folder
 from .core.window_commands import CommandPaletteMixin
 from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
-from .ui.busy import busy, is_busy, is_showing, show_now, waiting
+from .ui.busy import busy, delete_after_work, is_busy, is_showing, show_now, waiting
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE, NO_CASA
 from .processing.prefetch import image_prefetcher
@@ -164,13 +164,8 @@ class CheckUpdateThread(QThread):
             pass  # Silently fail for updates
 
 
-def update_matplotlib_theme():
-    """Update matplotlib rcParams based on current theme."""
-    rcParams.update(theme_manager.matplotlib_params)
-
-
 leave_users_settings()
-update_matplotlib_theme()
+rcParams.update(theme_manager.matplotlib_params)  # (apply_theme did not, if Matplotlib was not there yet)
 mplstyle.use("fast")
 
 
@@ -244,11 +239,11 @@ class SolarRadioImageTab(
         # Grid style properties
         self.grid_style = default_style(DEFAULT_GRID_STYLE)
 
-        # The Sun grid's and the scale bar's
+        # The solar grid's and the scale bar's
         self.sun_grid_style = default_style(DEFAULT_SUN_GRID_STYLE)
         self.scale_bar_style = default_style(DEFAULT_SCALE_BAR_STYLE)
 
-        # Initialize RMS box values
+        # Initialize noise box values
         self.current_rms_box = [0, 200, 0, 130]
         self._boxes_in_full = {}  # {(downsample factor, a box in its pixels): what it was made of, in all pixels}
 
@@ -285,6 +280,7 @@ class SolarRadioImageTab(
         self.file_unit = None  # "jy" or "k", that of the file shown, whatever is shown of it
         self._converted = {}  # The temporary copies in others, by (frame, unit)
         self._converted_from = None  # The file they are copies of
+        self._copies_before = []  # Those of the image before, till this one is on screen
         self._factor = 1.0  # What those in the other unit multiplied it by
         self._converting = None  # What is kept while one is loaded (Kept)
 
@@ -496,9 +492,8 @@ class SolarRadioImageTab(
 
     def _display_to_keep(self, path):
         """The display the image about to be loaded, at ``path``, keeps: the one
-        a movie was in or, where one range is for all, a file step started from
-        (the views a converted image passes through on the way are not the
-        user's); that of the image shown, if it is only converted (show_view)
+        a movie was in or, where one range is for all, a file step started
+        from; that of the image shown, if it is only converted (show_view)
         or has the same range; else none."""
         if self._step_display is not None:
             return self._step_display
@@ -632,7 +627,7 @@ class SolarRadioImageTab(
         self.on_visualization_changed(colormap_name=colormap_name, reload_data=False)
 
     def on_visualization_changed(
-        self, colormap_name=None, dir_load=False, reload_data=True, path=None, said="Display updated"
+        self, colormap_name=None, dir_load=False, reload_data=True, path=None, said="Display updated", view=None
     ):
         """
         Handle visualization parameter changes.
@@ -646,6 +641,9 @@ class SolarRadioImageTab(
                 ``dir_load``). The tab goes over to it once it is read: if it
                 cannot be, or the user cancels, the tab is as it was.
             said: What the status line says then of the image shown before
+            view: Of a step to ``path``: the sky frame and the unit it is
+                converted to first, each None for its own. The same part of
+                the sky stays in view
 
         Returns True once shown, False if loading or drawing failed (after
         saying why), None if the user cancelled loading.
@@ -657,18 +655,29 @@ class SolarRadioImageTab(
             return False
 
         label = self.load_label(path) if reload_data else "Updating the display…"
-        with busy(label, self), disk_asked_once():
-            return self._update_visualization(colormap_name, dir_load, reload_data, path, said)
+        try:
+            with busy(label, self), disk_asked_once():
+                return self._update_visualization(colormap_name, dir_load, reload_data, path, said, view)
+        finally:
+            if path:
+                self.read_as_it_is = self.state_before = None
+                self.canvas.setUpdatesEnabled(True)
+            self.drop_copies_before()
 
-    def _update_visualization(self, colormap_name, dir_load, reload_data, path, said):
+    def _update_visualization(self, colormap_name, dir_load, reload_data, path, said, view):
         """on_visualization_changed's work, run with the wait cursor."""
         # Whether the tab is the new image's, or still that of the one before
         gone_over = path is None
 
-        def go_over():
+        def go_over(coming):
             nonlocal gone_over
             gone_over = True
-            self._go_over_to(path)
+            # Till it is drawn, which may wait for its composite or for contours, the one
+            # before is seen, and a session is of that: not half the one and half the other
+            if hasattr(main_window, "_pane_state"):
+                self.state_before = main_window._pane_state(self, Files())
+            self.canvas.setUpdatesEnabled(False)
+            self._go_over_to(path, coming, view)
 
         main_window = self.window()
         if main_window:
@@ -746,10 +755,9 @@ class SolarRadioImageTab(
                     and not (self._converting is not None and self._converting.pixels),
                     fallback_stokes="I" if dir_load else None,
                     on_read=go_over if path else None,
+                    view=view or (None, None),
                 )
                 self._range_stokes = stokes
-                if self._step_given is not None:
-                    self.give_again(*self._step_given)
                 another_look, kept = self.go_over_to_look(kept)
                 if another_look:
                     stretch, cmap = self.stretch_combo.currentText(), self.cmap_combo.currentText()
@@ -780,12 +788,8 @@ class SolarRadioImageTab(
                     # filters (no preset)
                     vmin_val, vmax_val = self._taken_range() or held
                     self.show_range(vmin_val, vmax_val)
-                    if kept is self._step_display:
-                        # (as it was found before the step, which may have passed through
-                        # the file as it is; that of a movie was given, by no rule)
-                        found = self._step_rule[0] if self.range_locked else None, self._step_rule[1]
-                        if found != (self.range_rule, self.range_by_hand):
-                            self.show_range_preset(*found)
+                    if kept is self._step_display and not self.range_locked:
+                        self.show_range_preset(None, self.range_by_hand)  # (that of a movie was given, by no rule)
                     self.plot_image(
                         vmin_val,
                         vmax_val,
@@ -803,7 +807,7 @@ class SolarRadioImageTab(
             elif vmin_val is None or vmax_val is None:
                 self.apply_auto_range(self.usual_range())
             elif reload_data and self.range_rule:
-                # Other pixels may be there now (another threshold, RMS box
+                # Other pixels may be there now (another threshold, noise box
                 # or resolution): a range found from them is found again
                 self.apply_auto_range(self.range_rule)
             else:
@@ -826,6 +830,8 @@ class SolarRadioImageTab(
                 QTimer.singleShot(0, self._prefetch_neighbour_files)
             return True
         except Exception as e:
+            if self.closed:
+                return None
             import traceback
 
             name = self.shown_name(path)
@@ -856,6 +862,7 @@ class SolarRadioImageTab(
         if not for_now:
             self.forget_composite()
             self._reset_hpc_state()
+            self.drop_copies_before()
             self.forget_difference()
             self.imagename = None
             self.current_wcs = self.psf = self.current_header = None
@@ -896,7 +903,10 @@ class SolarRadioImageTab(
             if given is None:
                 rule = self.range_chosen or self.usual_range()
                 vmin_val, vmax_val, _note = self.range_by(rule)
-                self.set_range(vmin_val, vmax_val)
+                if self.read_as_it_is is None:
+                    self.set_range(vmin_val, vmax_val)
+                else:
+                    self.show_range(vmin_val, vmax_val)  # (that of its file, whatever the values it was converted to)
                 self.show_range_preset(rule)
             else:
                 vmin_val, vmax_val = given
@@ -1095,6 +1105,7 @@ class SolarRadioImageTab(
         self.forget_composite()
         self.leave_composite_server()
         self._drop_copies()
+        self.drop_copies_before()
         zoom_box, self._zoom_box = getattr(self, "_zoom_box", None), None
         if zoom_box is not None:  # (matplotlib keeps the canvas, and so the tab, for as long as this is there)
             zoom_box.disconnect_events()
@@ -1337,7 +1348,7 @@ class SolarRadioImageViewerApp(
             # A removed page is not deleted by Qt: free it and its images
             page.cleanup()
             theme_manager.forget_with(page)
-            page.deleteLater()
+            delete_after_work(page)
             # (closing the current tab moves on without always saying so)
             self.update_window_title()
             if has_keys:  # (or what comes next in the window would have them)
@@ -1417,7 +1428,7 @@ class SolarRadioImageViewerApp(
         """Toggle between dark and light themes."""
         with busy("Applying the theme…", self):
             new_theme = theme_manager.toggle_theme()
-        self.statusBar().showMessage(f"Switched to {new_theme} mode")
+        self.statusBar().showMessage(f"Switched to the {new_theme} theme")
 
     def _open_preferences_dialog(self, page="", setting=""):
         """Open the preferences (not modal), at a ``page`` of theirs and one ``setting`` there."""
@@ -1428,16 +1439,12 @@ class SolarRadioImageViewerApp(
             dialog.show_page(page, setting)
 
     def _on_theme_changed(self, new_theme):
-        """Handle theme change events."""
-        # Update matplotlib rcParams
-        update_matplotlib_theme()
-
-        # The tools' windows follow
+        """The application, its plots and the tools' windows follow."""
         link = getattr(self, "_tool_link", None)
         if link is not None:
             link.broadcast({"theme": new_theme})
 
-        self._update_application_palette()
+        apply_theme(QApplication.instance())
 
         for pane in self.all_panes():
             pane.recolour()
@@ -1449,10 +1456,6 @@ class SolarRadioImageViewerApp(
         tabs = getattr(self, "tab_widget", None)
         page = tabs.currentPage() if tabs is not None else None
         return page._grid_host if page is not None else None
-
-    def _update_application_palette(self):
-        """Restyle the application (palette and stylesheet) for the theme."""
-        apply_theme(QApplication.instance())
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
@@ -1574,7 +1577,7 @@ class SolarRadioImageViewerApp(
         self._drop_connection()  # (what still fetches from a server ends, not the process after it)
         super().closeEvent(event)
 
-        # Ensure the entire application (including the log console) quits
+        # Ensure the entire application (including Messages of SolarViewer) quits
         if self._restarting:
             start_again_at_exit()
         QApplication.instance().quit()

@@ -157,7 +157,7 @@ class Subjects:
         if line is None:
             return None
         # Where it was drawn it still is after a step, or in another view: only
-        # Fast load, which gives the image other pixels, has it begin anew
+        # another resolution, which gives the image other pixels, has it begin anew
         if line.away and line.drawn is None:
             return None
         seen, size = line.points, pane.reading().target_size

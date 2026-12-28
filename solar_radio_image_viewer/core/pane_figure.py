@@ -63,19 +63,19 @@ def there_is(pane):
     )
 
 
-def draw_pane(pane, figure, dark=False, shown=AS_ON_SCREEN, compact=False):
+def draw_pane(pane, figure, dark=False, shown=AS_ON_SCREEN):
     """Draw what ``pane`` shows on ``figure``, an empty Figure or SubFigure: its
     image in its range, colours and view, and of the rest what ``shown`` says.
-    ``compact``: as a pane of a compare page has it, if it is one. The pane has
-    to have drawn its image, or to be an Unopened. Returns the stand-in that
-    drew: a pane of its own, with its ``figure``, ``image_plot`` and
-    ``colorbar``."""
+    The pane has to have drawn its image, or to be an Unopened. Returns the
+    stand-in that drew: a pane of its own, with its ``figure``, ``image_plot``
+    and ``colorbar``."""
     with busy(), look(dark):  # (a plot of the pane that is due is drawn on the way in)
-        return draw_in_look(pane, figure, dark, shown, compact)
+        return draw_in_look(pane, figure, dark, shown)
 
 
-def draw_in_look(pane, figure, dark, shown, compact):
-    """The same, for who has set the ``look`` and drew the pane."""
+def draw_in_look(pane, figure, dark, shown, compact=False):
+    """The same, for who has set the ``look`` and drew the pane. ``compact``: as a
+    pane of a compare page has it, if it is one."""
     drawing = _StandIn(pane, figure, dark, shown, compact)
     norm, *how = pane.as_drawn() if isinstance(pane, Stead) else _as_drawn(pane)
     # (a norm of its own: it tells its image of every change; and a PDF or

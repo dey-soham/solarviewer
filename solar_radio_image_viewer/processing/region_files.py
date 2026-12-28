@@ -77,7 +77,7 @@ def program_of(path):
 class Image:
     """The image regions are of, or are put on: its pixels, and where they are
     on the sky. ``shape`` [x, y] are the pixels shown, every ``step``-th of the
-    file's (Fast load); ``place`` is their layer_geometry.Place, or None and
+    file's (at a lower resolution); ``place`` is their layer_geometry.Place, or None and
     ``why`` ("has no coordinates"), and ``header`` that of a FITS file. With
     ``converted`` they are not the file's: it is shown in another sky frame."""
 

@@ -23,6 +23,7 @@ from typing import NamedTuple
 import numpy as np
 
 from ..utils.network import plain_reason
+from ..utils.words import counted
 from . import radio_data_downloader as rdd
 from .radio_data_downloader import _check, _say
 
@@ -538,7 +539,7 @@ def spacecraft_spectra(
         return []
     urls = list(dict.fromkeys(f["url"] for f in files))  # (STEREO's two spacecraft share a file)
     total = len(urls)
-    _say(progress, f"Found {total} file{'s' if total > 1 else ''}: {', '.join(os.path.basename(u) for u in urls)}")
+    _say(progress, f"Found {counted(total, 'file')}: {', '.join(os.path.basename(u) for u in urls)}")
     os.makedirs(output_dir, exist_ok=True)
     raw_paths, fetched = [], 0
     for url in urls:

@@ -284,9 +284,9 @@ def _job():
 def _let_go():
     """What is kept goes: the images of the last composite, and the memory
     they were worked on in. Of images of 4096 x 4096 pixels that is 0.8 GB."""
-    composites = sys.modules.get(f"{__package__}.composite_images")
-    if composites is not None:
-        composites.forget()
+    forget = getattr(sys.modules.get(f"{__package__}.composite_images"), "forget", None)
+    if forget is not None:  # (it is not there yet while the first job for it, just come, imports the module)
+        forget()
     give_memory_back()
 
 

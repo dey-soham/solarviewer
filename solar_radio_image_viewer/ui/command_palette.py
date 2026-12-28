@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from PyQt5.QtCore import QAbstractListModel, QEvent, QModelIndex, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath
+from PyQt5.QtGui import QColor, QCursor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath
 from PyQt5.QtWidgets import (
     QApplication,
     QFrame,
@@ -96,6 +96,7 @@ class Entry:
     lasting: bool = True  # whether it comes first once used: not a file or a tab
     name: str = ""  # what it is always called, if its text changes ("Undo", of "Undo delete region")
     shows: bool = False  # where it is, and does nothing: after what does something
+    elsewhere: bool = False  # in another window: after all that is in this one
     often: bool = False  # among the first before anything is typed
     low: str = field(init=False, repr=False)
     begins: tuple = field(init=False, repr=False)  # where its words start
@@ -292,12 +293,22 @@ def found(query, entries, used=(), files=None):
     given, is a ``FolderFiles`` to look in too. Where nothing is called that,
     those that say it of what they do ("theme"), and those of which it is a slip
     ("contuors") or a form ("subtraction"), come before those that merely have its
-    letters, which are left out where something is, and for several words."""
+    letters, which are left out where something is, and for several words. What is in
+    another window comes after all that, unless it alone was called what is typed."""
     words = _low(query).split()
     lately = {key: rank for rank, key in enumerate(used)}
     if not words:
         return _once_each(sorted(entries, key=lambda entry: (
             lately.get(entry.key, len(lately)), bool(entry.why_not), not entry.often)))
+    here, called_so = _ranked(words, [entry for entry in entries if not entry.elsewhere], lately, files)
+    elsewhere, _called_so = _ranked(words, [
+        entry for entry in entries if entry.elsewhere and (not here or _points(words, entry)[1] == AS_TYPED)], lately)
+    first = not called_so and any(" ".join(words) in entry.once for entry in elsewhere)
+    return elsewhere + here if first else here + elsewhere
+
+
+def _ranked(words, entries, lately, files=None):
+    """(those of the ``entries`` that the ``words`` find, the best first; whether any is called so)."""
     fits = [_points(words, entry) for entry in entries]
     in_folder = list(files.found(words)) if files is not None else []
     is_called_so = bool(in_folder) or any(how == AS_TYPED for _points, how in fits)
@@ -327,7 +338,7 @@ def found(query, entries, used=(), files=None):
         ranked.append((-points, index, entry))
     ranked += [(-points, len(entries) + n, entry) for n, (points, entry) in enumerate(in_folder)]
     ranked.sort(key=lambda item: item[:2])
-    return _once_each(entry for _points, _index, entry in ranked)
+    return _once_each(entry for _points, _index, entry in ranked), is_called_so
 
 
 def nearest(query, entries):
@@ -342,7 +353,7 @@ def nearest(query, entries):
         for index, points in has_it or ((index, 40) for index, entry in enumerate(entries) if _mistyped(word, entry)):
             entry = entries[index]
             points_of.setdefault(index, {})[word] = (
-                points * (0.6 if entry.colormap else 1) - 10 * bool(entry.why_not) - AFTER * entry.shows)
+                points * (0.6 if entry.colormap else 1) - 10 * bool(entry.why_not) - AFTER * (entry.shows + entry.elsewhere))
     most = max(map(len, points_of.values()), default=0)
     lists = {}
     for index, points in points_of.items():
@@ -472,6 +483,33 @@ class _Found(QAbstractListModel):
         if role in (Qt.DisplayRole, Qt.AccessibleTextRole):
             return f"{entry.text}, {entry.place}"
         return None
+
+
+class _List(QListView):
+    """What is found. The row that the mouse goes to is marked, or that its wheel brings
+    under it. Not by "entered", which Qt also says of a row that comes to lie under a
+    mouse at rest, as the keys move the list on or something is typed: it would then be
+    marked in place of theirs, while Qt is still at that one."""
+
+    def __init__(self):
+        super().__init__()
+        self.setMouseTracking(True)
+        self._pointer = QCursor.pos()
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        if event.globalPos() != self._pointer:
+            self._pointer = event.globalPos()
+            self._mark(event.pos())
+
+    def wheelEvent(self, event):
+        super().wheelEvent(event)
+        self._mark(event.position().toPoint())
+
+    def _mark(self, place):
+        index = self.indexAt(place)
+        if index.isValid():
+            self.setCurrentIndex(index)
 
 
 class _Row(QStyledItemDelegate):
@@ -668,15 +706,13 @@ class CommandPalette(QWidget):
         layout.addWidget(self.field)
         layout.addWidget(rule())
 
-        self.list = QListView()
+        self.list = _List()
         self.list.setFocusPolicy(Qt.NoFocus)
         self.list.setUniformItemSizes(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.list.setMouseTracking(True)
         self.model = _Found(self.list)
         self.list.setModel(self.model)
         self.list.setItemDelegate(_Row(self.list))
-        self.list.entered.connect(self.list.setCurrentIndex)
         self.list.clicked.connect(lambda _index: self._run())
         self.list.selectionModel().currentChanged.connect(lambda now, _before: self._say(now))
         layout.addWidget(self.list)

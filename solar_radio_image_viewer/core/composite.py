@@ -174,7 +174,6 @@ class CompositeMixin:
 
     composite = None  # the Composite, None where the image is shown alone
     composite_on = True  # it is on screen; False: "One image" is chosen
-    composite_waits = False  # the image is about to be converted: the composite is made for that
     composite_images = None  # its images, as they were read
     composite_around = None  # the companions.Around of the image
     composite_folder = None  # the folder its other images are looked for in, None: beside the image
@@ -211,11 +210,6 @@ class CompositeMixin:
         for once, and not alone."""
         return self.composite is not None and self.composite_on
 
-    def composite_to_come(self):
-        """Whether the image is drawn as the file is, and has its composite once
-        it is converted (to Solar X/Y, or to K)."""
-        return self.composite_is_on() and self.composite_waits
-
     def painted_composite(self):
         """The same, but None for contours alone: the image is drawn under
         them as ever."""
@@ -244,6 +238,13 @@ class CompositeMixin:
     def composite_note(self):
         """Why the composite is not on screen, "" if nothing kept it off."""
         return self._composite_note
+
+    def why_not_drawn(self, path):
+        """Why the composite on screen lacks the picture in the file ``path``, which it
+        is made of; "" if it does not."""
+        facts = self.facts_on_screen()
+        pictures = zip(facts.composite.pictures, facts.pictures) if facts is not None else ()
+        return next((_within(drawn.error) for picture, drawn in pictures if picture.path == path), "")
 
     # ------------------------------------------------------- changing it
     def set_composite(self, composite, around=None, anew=False):
@@ -520,7 +521,8 @@ class CompositeMixin:
         self.composite_on = on
         if on:
             self._composite_note = ""
-            self.settle_composite(draw=False)
+            if self._composite_drawing is None:  # (the pane went to the image with that alone)
+                self.follow_composite()
         self.plot_from_controls()
         what = "Composite" if self.shown_composite() is not None else "One image"
         self.show_status_message(" · ".join(filter(None, (what, self._composite_note))))
@@ -573,7 +575,7 @@ class CompositeMixin:
             around = None  # (that other image is of another series)
         if self.compared is not None:
             self._composite_note = "a difference has no composite: D shows the image, and its composite with it"
-        if not self.composite_on or self.composite_waits or self._composite_note:
+        if not self.composite_on or self._composite_note:
             return  # (it is made when it is to be seen)
         gone = any(not layer.path and not layer.source for layer in self.composite.layers)
         gone = gone and not isinstance(files, Away)
@@ -598,16 +600,6 @@ class CompositeMixin:
         else:
             if made is not None:
                 self._take_composite(made)
-
-    def settle_composite(self, draw=True):
-        """The composite of an image that was to be converted, and was not, or
-        that was shown alone when the pane went to it."""
-        made = self._composite_drawing is not None or self._composite_note
-        if self.composite is None or not self.composite_on or made:
-            return
-        self.follow_composite()
-        if draw and self.shown_composite() is not None:
-            self.plot_from_controls()
 
     def composite_files(self):
         """(where the images of its series are: companions.HERE, OnServer, or

@@ -21,7 +21,7 @@ OVERLAYS = (
     ("show_sun_grid_check", "Solar grid", "solar-grid", "sun_grid", SUN_GRID_TIP),
     ("show_grid_check", "Coordinate grid", "coordinate-grid", "grid", GRID_TIP),
     ("show_scale_bar_check", "Scale bar", "scale-bar", "scale_bar", SCALE_BAR_TIP),
-    ("show_annotations_check", "Drawings", "pencil", None,
+    ("show_annotations_check", "Annotations", "pencil", None,
      "Shapes, text and arrows drawn in the main window, at the same\n"
      "places in the sky (and sizes in arcsec) in every frame, or at the same\n"
      "pixels in cut-outs that follow the Sun's rotation"),
@@ -72,10 +72,10 @@ class OverlaysMixin(DiskSwitchMixin):
             setattr(self, name, check)
         self.timestamp_check.setChecked(True)
         self.colorbar_check.setChecked(True)
-        self.add_row("In the picture", chips((self.timestamp_check, self.colorbar_check, self.line_plot_check)), wide=True)
+        self.add_row("Around the image", chips((self.timestamp_check, self.colorbar_check, self.line_plot_check)), wide=True)
 
     def _make_overlays_block(self):
-        block = self._overlays_block = self.add_block("Overlays", "overlays")
+        block = self._overlays_block = self.add_block("On the picture", "overlays")
         self._overlay_rows = {}
         for name, text, icon, key, tip in OVERLAYS:
             row = OverlayRow(
@@ -110,7 +110,7 @@ class OverlaysMixin(DiskSwitchMixin):
         self.reset_look_btn.setToolTip("Back to the video's own look")
         self.appearance_label = QLabel()
         self.appearance_label.setObjectName("Label")
-        self.appearance_label.setToolTip("“auto” colours are those of the light theme: black on white")
+        self.appearance_label.setToolTip("“Automatic” colours are those of the light theme: black on white")
         block.add_row("Labels, fonts", beside((self.appearance_label, 1), self.reset_look_btn, self.plot_look_button))
         self._set_annotations(None)
         self._set_plot_settings(None, OWN_LOOK)

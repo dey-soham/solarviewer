@@ -33,6 +33,7 @@ from ..ui.geometry import bring_forward
 from ..ui.messages import toast
 from ..ui.saving import remember_folder, told_path
 from ..ui.work_window import WorkWindow
+from ..utils.sizes import size_text
 from ..utils.words import counted
 from .creator import NOT_SHOWN
 from .lightcurve import lightcurve_csv_path, line_plot_options
@@ -44,22 +45,13 @@ from .output import (
     with_extension,
 )
 
-# The window is put together from these (moved here from this module,
-# whose names still import from it)
+# The window is put together from these
 from .ui.colours import FIXED, ColoursMixin
 from .ui.composite_source import CompositeSourceMixin
 from .ui.contours import ContoursMixin
 from .ui.file import VIDEO_FOLDER, FileMixin
 from .ui.frames import FramesMixin
-from .ui.helpers import (
-    OUTPUT_FORMATS,
-    SIZE_PRESETS,
-    _format_duration,
-    is_image,
-    reason_of,
-    viewer_image,
-    viewer_tab,
-)
+from .ui.helpers import reason_of, viewer_tab
 from .ui.images import ImagesMixin
 from .ui.light_curve import LightCurveMixin
 from .ui.main_window import MainWindowMixin
@@ -67,35 +59,13 @@ from .ui.overlays import OverlaysMixin
 from .ui.part import PartMixin
 from .ui.planner import FramePlanner
 from .ui.presets import PresetsMixin
-from .ui.preview import (
-    PreviewImage,
-    PreviewPanel,
-    PreviewRenderer,
-    frame_point_to_region,
-    zoom_region,
-)
+from .ui.preview import PreviewPanel, PreviewRenderer
 from .ui.preview_control import PreviewMixin
 from .ui.remote_source import RemoteSourceMixin
 from .ui.start import StartMixin
 from .ui.worker import VideoWorker
 
 logger = logging.getLogger(__name__)
-
-
-__all__ = [
-    "VideoCreationDialog",
-    "OUTPUT_FORMATS",
-    "SIZE_PRESETS",
-    "_format_duration",
-    "is_image",
-    "viewer_image",
-    "PreviewRenderer",
-    "PreviewImage",
-    "frame_point_to_region",
-    "zoom_region",
-    "PreviewPanel",
-    "VideoWorker",
-]
 
 
 def _what_is_missing(problems, frames):
@@ -436,7 +406,7 @@ class VideoCreationDialog(
             if free < 500e6 and not ask(
                 self,
                 "Save it on a disk that is nearly full?",
-                f"Only {free / 1e6:.0f} MB are free in {told_path(folder)}, which may be too little for the video.",
+                f"Only {size_text(free)} are free in {told_path(folder)}, which may be too little for the video.",
                 "Save it there",
                 loses=False,
             ):
@@ -451,8 +421,8 @@ class VideoCreationDialog(
         return ask(
             self,
             "Go on with little memory?",
-            f"Only {available / 1024**3:.1f} GB of memory are free, and the video may need "
-            f"{needed / 1024**3:.1f} GB"
+            f"Only {size_text(available)} of memory are free, and the video may need "
+            f"{size_text(needed)}"
             + (f" with {cores} frames at a time. Fewer need less: that is set under File" if cores > 1 else "")
             + ".",
             "Go on",

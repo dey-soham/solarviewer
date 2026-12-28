@@ -379,7 +379,7 @@ class PaneRow(_Row):
         self.close_button = _RowButton(
             self, "x", "Close it", lambda: self.rows.remove_wanted.emit(self.line.number), at_hand=True
         )
-        self.close_button.setToolTip("Close this pane (Delete)")
+        self.close_button.setToolTip("Close this picture (Delete)")
         self._layout.setContentsMargins(LINE, 0, SPACE_XS, 0)
         self._layout.addWidget(self.badge)
         self._layout.addSpacing(SPACE_XS)

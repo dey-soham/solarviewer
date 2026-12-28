@@ -14,11 +14,14 @@ Runs from the command line too:
 ``python -m solar_radio_image_viewer.coordinates.helioprojective convert in.fits out.fits``
 """
 
+import importlib.util
 import logging
 import os
 import re
 import sys
 from contextlib import contextmanager
+from functools import cache
+from typing import NamedTuple
 
 import astropy.units as u
 import numpy as np
@@ -32,7 +35,6 @@ from ..processing.dependencies import CASA_AVAILABLE, CASA_ERROR
 # casatasks (immath, exportfits) are now run via subprocess to avoid memory issues
 
 try:
-    import sunpy.map
     from sunpy.coordinates import Helioprojective
 
     sunpy_imported = True
@@ -78,6 +80,42 @@ logger = logging.getLogger(__name__)
 def _need_sunpy():
     if not sunpy_imported:
         raise RuntimeError("Converting coordinates needs SunPy, which is not installed")
+
+
+@cache
+def _header_writers():
+    """SunPy's ``make_fitswcs_header`` and ``header_to_fits``, without its maps: with those
+    comes all that reads, turns and draws them, which takes longer to load than an image
+    takes to be converted, in each process that converts some."""
+    import sunpy
+
+    try:
+        from sunpy.io._fits import header_to_fits
+
+        path = os.path.join(sunpy.__path__[0], "map", "header_helper.py")
+        spec = importlib.util.spec_from_file_location("sunpy_header_helper", path)
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        return helper.make_fitswcs_header, header_to_fits
+    except (ImportError, OSError, AttributeError) as e:  # (another SunPy may have them elsewhere)
+        logger.info("SunPy's maps are loaded for their headers: %s", e)
+        from sunpy.map import make_fitswcs_header, mapbase
+
+        return make_fitswcs_header, mapbase.header_to_fits
+
+
+class SolarImage(NamedTuple):
+    """An image in Solar X/Y: its pixels, and its header. A file of it has the header that
+    SunPy's map of it would have."""
+
+    data: np.ndarray
+    header: fits.Header
+
+    @property
+    def fits_header(self):
+        from sunpy.util import MetaDict
+
+        return _header_writers()[1](MetaDict(self.header))
 
 
 @contextmanager
@@ -135,10 +173,14 @@ def convert_to_hpc(
     ``observatory`` (one of KNOWN_OBSERVATORIES) or ``lat``, ``long`` and
     ``height`` say otherwise.
     """
-    maps, csys, psf = convert_to_hpc_planes(
+    images, csys, psf = convert_to_hpc_planes(
         fits_file, [Stokes], thres, lat, long, height, observatory, rms_box, sun_radius_arcmin
     )
-    return maps[0], csys, psf
+    import sunpy.map
+
+    # Not Map(), whose class for the instrument may want what's not here:
+    # AIA's a wavelength, which an RA/Dec image from before may not have
+    return sunpy.map.GenericMap(*images[0]), csys, psf
 
 
 def convert_to_hpc_planes(
@@ -154,9 +196,9 @@ def convert_to_hpc_planes(
 ):
     """
     Like :func:`convert_to_hpc`, for several Stokes products of one image,
-    whose file is read and whose geometry is worked out once: ``(maps, csys,
-    psf)`` with one map per entry of ``stokes_list``. Of a cube, the first
-    channel.
+    whose file is read and whose geometry is worked out once: ``(images, csys,
+    psf)`` with a :class:`SolarImage` per entry of ``stokes_list``. Of a cube,
+    the first channel.
     """
     _need_sunpy()
     if not CASA_AVAILABLE:
@@ -216,7 +258,7 @@ def convert_to_hpc_planes(
         else:
             planes.append(product)
     planes = iter(resample(planes, source, grid, axes, shape))
-    maps = []
+    images = []
     for stokes in stokes_list:
         plane = next(planes)
         if stokes == "PANG":
@@ -227,10 +269,8 @@ def convert_to_hpc_planes(
             plane_header["BUNIT"] = product_unit(stokes, None)
         elif "BUNIT" in header:
             plane_header["BUNIT"] = header["BUNIT"]
-        # Not Map(), whose class for the instrument may want what's not here:
-        # AIA's a wavelength, which an RA/Dec image from before may not have
-        maps.append(sunpy.map.GenericMap(plane, plane_header))
-    return maps, csys, psf
+        images.append(SolarImage(plane, plane_header))
+    return images, csys, psf
 
 
 def _beam(header, psf=None):
@@ -260,7 +300,7 @@ def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_
     frequency = plane_frequency(header)
     lon, lat = grid.wcs.crval
     solar_header = fits.Header(
-        sunpy.map.make_fitswcs_header(
+        _header_writers()[0](
             shape,
             SkyCoord(
                 lon * u.deg, lat * u.deg, frame=Helioprojective(observer=observer, obstime=obstime)
@@ -380,9 +420,9 @@ def convert_and_save_hpc(
         input is a converted copy of that. Default is the input's.
     """
     with _as_fits(input_fits_file, f"temp_hpc{temp_suffix}", plane, original) as image:
-        solar, _, _ = convert_to_hpc(
+        (solar,), _, _ = convert_to_hpc_planes(
             image,
-            Stokes=Stokes,
+            [Stokes],
             thres=thres,
             lat=lat,
             long=long,
@@ -417,7 +457,7 @@ def convert_and_save_hpc_all_stokes(
         header = fits.getheader(image)
         # The planes by their labels: an image may hold I and V, or LL alone
         labels = fits_stokes_labels(header) or ["I"]
-        maps, _, _ = convert_to_hpc_planes(
+        images, _, _ = convert_to_hpc_planes(
             image,
             labels,
             thres=thres,
@@ -426,9 +466,9 @@ def convert_and_save_hpc_all_stokes(
             height=height,
             observatory=observatory,
         )
-    data, solar_header = maps[0].data, maps[0].fits_header
-    if len(maps) > 1:
-        data = np.stack([solar.data for solar in maps])
+    data, solar_header = images[0].data, images[0].fits_header
+    if len(images) > 1:
+        data = np.stack([solar.data for solar in images])
         del solar_header["STOKES"]  # (of one plane)
         solar_header["CTYPE3"] = "STOKES"
         axis = fits_stokes_axis(header)

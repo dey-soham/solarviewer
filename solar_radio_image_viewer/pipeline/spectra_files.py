@@ -22,7 +22,6 @@ from PyQt5.QtWidgets import QActionGroup, QDialog
 from PyQt5.QtCore import QSettings
 
 from ..processing.fits_io import mend_header
-from ..remote.browser_parts import progress_text, size_text
 from ..ui.activity import begin_activity, track_thread
 from ..ui.background import Cancelled, on_thread, wait_for
 from ..ui.busy import busy
@@ -38,6 +37,7 @@ from ..ui.recent_files import (
     remember_spectrum,
 )
 from ..utils.own_process import own_environment
+from ..utils.sizes import progress_text, size_text
 from .spectra_common import _RemoteRead, _local_block_stats, read_view
 
 logger = logging.getLogger(__name__)
@@ -1282,11 +1282,14 @@ class SpectraFilesMixin:
         if self._rfi_job is not None:
             stop(self._rfi_job)
             self._rfi_job = None
-        if wait and self._overview_job is not None:
-            stop(self._overview_job)
         for read in list(self._remote_reads.values()):
             stop(read)
         self._remote_reads.clear()
+        if wait:
+            # (The strip's too, and those of a file that was left in the middle of a long read: Qt
+            # ends the whole program if a window goes before a thread of its own has ended)
+            for job in self.findChildren(_RemoteRead):
+                stop(job)
         self._pending_page = -1  # (nor is one read that was about to be)
 
     def _close_file(self):

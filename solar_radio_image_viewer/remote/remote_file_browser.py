@@ -28,8 +28,9 @@ from ..ui.open_window import (
 )
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
 from ..ui.widgets import WrappedLabel, kicker, link_button, rule, segmented
+from ..utils.sizes import size_text
 from ..utils.words import counted
-from .browser_parts import size_text, waited
+from .browser_parts import waited
 from .download_thread import DownloadThread
 from .file_cache import RemoteFileCache
 from .server_files import Question, ServerDisk, base_finished
@@ -124,7 +125,6 @@ class _Copies(QFrame):
         row.setSpacing(SPACE_S)
         self.text = WrappedLabel(role="Label")
         self.clear_link = link_button("Clear…", flush=True)
-        self.clear_link.setAutoDefault(False)
         row.addWidget(self.text, 1)
         row.addWidget(self.clear_link, 0, Qt.AlignTop)
         column.addLayout(row)

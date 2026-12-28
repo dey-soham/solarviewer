@@ -21,6 +21,7 @@ from ..dialogs.form import name_in_title, readable_number
 from ..processing.fits_io import image_stem
 from ..processing.regions import put_on_pixels, region_pixels
 from ..processing.sky_view import OFF, snap
+from ..ui.product_names import product_words
 from ..ui.styles import DARK_TOKENS
 from ..ui.value_rows import true_minus
 from ..utils.words import counted
@@ -768,7 +769,7 @@ class RoiStatsMixin:
             return None
         shape = "ellipse in " if region.shape == "ellipse" else "turned rectangle in " if region.angle else ""
         title, short = (
-            f"{image}, Stokes {self.stokes_combo.currentText()}: {shape}pixel {x1}, {y1} to {x2 - 1}, {y2 - 1}"
+            f"{image}, {product_words(self.stokes_combo.currentText())}: {shape}pixel {x1}, {y1} to {x2 - 1}, {y2 - 1}"
             for image in (name, name_in_title(self, name, 380))
         )
         stem = f"{image_stem(self.source_path())}{self.shown_suffix()}_{region.name.replace(' ', '_')}_histogram"
@@ -1009,11 +1010,6 @@ class RoiStatsMixin:
         """After a plot or a change of tool: the regions painted again, and
         measured again if the image changed under them. (One that is off this
         image stays: the next may reach there, as the last one did.)"""
-        if getattr(self, "_passing_image", False):
-            # A file loaded as it is on the way to its conversion, unseen
-            # (a step through converted images): the regions are placed
-            # on, and measured in, the image it becomes
-            return
         if self.regions and self._measured_data is not self.current_image_data:
             self._measure_selected()
         self.region_tool_changed()

@@ -261,6 +261,8 @@ class TimeSeriesWindow(ViewWindow):
         self._say_progress()
 
     def _page_changed(self):
+        if self._closed:  # (a field says what was typed as the window goes, whose picture is let go by then)
+            return
         self._show_head()
         self._say_progress()
 
@@ -289,7 +291,7 @@ class TimeSeriesWindow(ViewWindow):
         letter = model.pane.page.letter(model.pane) if model.series is not None and len(model.pane.page.panes) > 1 else ""
         self.badge.setText(letter)
         self.badge.setVisible(bool(letter))
-        self.badge.setToolTip(f"The images of pane {letter}: click another to have its images here")
+        self.badge.setToolTip(f"The images of picture {letter}: click another picture to have its images here")
         if self.badge.property("letter") != letter:
             self.badge.setProperty("letter", letter)
             self.badge.style().unpolish(self.badge)

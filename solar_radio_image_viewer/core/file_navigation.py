@@ -29,7 +29,7 @@ from ..processing.fits_io import (
     named_as_fits,
     still_being_written,
 )
-from ..processing.image_meta import file_signature
+from ..processing.image_meta import file_signature, own_view
 from ..processing.plot_style import clear_figure
 from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
@@ -43,13 +43,13 @@ from ..utils.words import counted
 from .finding import OR, how_chosen, lets_through
 from .places import menu_path
 from .region_commands import REGIONS, is_region_file
-from .session import SESSION, SUFFIX, Files
+from .session import SESSION, SUFFIX
 
 logger = logging.getLogger(__name__)
 
 # A key's step this soon after the last one ended (s) came in behind it
 STEP_BEHIND_S = 0.015
-SUN_AHEAD_MS = 1000  # an image is opened and drawn: time to find the Sun for whatever asks where it is
+AHEAD_MS = 1000  # an image is opened and drawn: time to find the Sun on it, and to get ready to turn it
 # What a step gets from _load_file_index for a file that holds no image to show
 PASSED_OVER = "passed over"
 KIND_ALONE = re.compile(r"\*(\.[^.*?[]+(\.[gf]z)?)?")  # *.fits, *.fits.fz or *: a filter by the kind of file
@@ -259,17 +259,17 @@ class FileNavigationMixin:
 
     Host attributes/methods used:
 
-    ``_against``, ``canvas``, ``closed``, ``close_overview``, ``compared``, ``composite_waits``,
+    ``_against``, ``canvas``, ``closed``, ``close_overview``, ``compared``,
     ``content_changed``, ``converted_to``, ``current_image_data``, ``current_rms_box``, ``dir_entry``,
-    ``display_to_hold``, ``end_passing``, ``figure``, ``_filter_btn``,
-    ``_first_file_btn``, ``given_in_unit``, ``image_frequency``, ``image_plot``, ``imagename``, ``invalidate_contours``, ``is_in_time``,
-    ``_known_beside``, ``_last_file_btn``, ``load_label``, ``_load_target_size``, ``_next_file_btn``,
+    ``display_to_hold``, ``end_passing``, ``figure``, ``_filter_btn``, ``find_the_sun_ahead``,
+    ``_first_file_btn``, ``image_frequency``, ``image_plot``, ``imagename``, ``invalidate_contours``, ``is_in_time``,
+    ``_known_beside``, ``_last_file_btn``, ``load_label``, ``_load_target_size``, ``_next_file_btn``, ``not_converted``,
     ``offer_highest``, ``on_visualization_changed``, ``overview_asked``, ``own_name``, ``page``, ``place_in_list``,
     ``place_on_screen``, ``plane``, ``_plane_asked``, ``plane_count``, ``_plane_read``, ``_playlist_btn``, ``_prev_file_btn``,
-    ``range_by_hand``, ``range_rule``, ``_refresh_overview_button``, ``_reset_hpc_state``, ``_server_image``, ``settle_composite``, ``_settle_marks``,
-    ``show_status_message``, ``show_time_page``, ``show_view``, ``source_folder``, ``source_path``,
+    ``ready_for_solar_xy``, ``_refresh_overview_button``, ``_reset_hpc_state``, ``_server_image``,
+    ``show_status_message``, ``show_time_page``, ``source_folder``, ``source_path``,
     ``steps_in_time``, ``stokes_combo``, ``sun_limit``, ``threshold_entry``, ``timeline``,
-    ``update_tab_name_from_path``, ``_view_kind``, ``_view_left``, ``window``, ``with_range_note``
+    ``update_tab_name_from_path``, ``_view_left``, ``window``, ``with_range_note``
     """
 
     # Remote folder listings still running (one replaced by a newer listing
@@ -281,13 +281,10 @@ class FileNavigationMixin:
     _ending_download = None
     _arriving = None  # the ServerImage whose copy is being opened (_open_from)
     _folder_unlisted = False  # the server's folder could not be listed
-    _step_view = None  # what the pane showed when the step under way began (a sky_view.KeptView)
+    _step_view = None  # what the pane showed when it went over to the image of a step (a sky_view.KeptView)
     _step_display = None  # the display that a step under way keeps (a _shown_display)
-    _step_rule = None, False  # ...and how its range was found: range_rule, range_by_hand
-    _step_given = None  # the unit it began in, and what was given in that (given_in_unit)
-    _view_due = None  # (the file shown, the sky frame and unit it could not be converted to: the next ones are)
-    _passing_image = False  # the marks wait for the converted image (MarksMixin._carry_marks)
-    state_before = None  # ...and all of it, as a session has it, if that ends in a converted view
+    _view_due = None  # (the image a step led to, the sky frame and unit asked for: the next step's, though it may lack them)
+    state_before = None  # the pane as a session has it, until the image it went over to is drawn
     _last_step_end = 0.0  # when the last step ended
     _step_settling = False  # ...with the keys pressed during it yet to come
     _folder_look = None  # the FolderLook under way (refresh_file_list)
@@ -331,6 +328,11 @@ class FileNavigationMixin:
             return main_window.open_path(path, tab=self, chosen=chosen)
         return self.open_image_path(path)
 
+    def _look_ahead(self):
+        """What is likely to be asked for next is made ready, beside the window's thread."""
+        self.find_the_sun_ahead()
+        self.ready_for_solar_xy()
+
     def open_image_path(self, path):
         """Show the local image ``path`` (a FITS file or CASA image) in this
         tab. Returns whether it loaded (None if the user cancelled); if so it
@@ -357,7 +359,7 @@ class FileNavigationMixin:
                 ))
                 # The other images of its folder, to step through
                 self._scan_directory_files()
-                QTimer.singleShot(SUN_AHEAD_MS, self.find_the_sun_ahead)
+                QTimer.singleShot(AHEAD_MS, self._look_ahead)
         if loaded is False:  # unreadable (None: the user cancelled)
             forget_image(path)
         if not loaded:
@@ -365,29 +367,35 @@ class FileNavigationMixin:
             self._name_unopened(path)
         return loaded
 
-    def _go_over_to(self, path):
+    def _go_over_to(self, path, coming=None, view=None):
         """The image at ``path`` is read, and takes the place of the one the
         tab shows: its name everywhere, and nothing kept of what was made of
-        the one before. Its pixels and header follow at once (load_data)."""
-        # What is marked stays where it is if the new image is in the other
-        # sky frame, as the file of an image shown in Solar XY can be
+        the one before. Its pixels and header follow at once (load_data).
+        ``coming``: the Coming of one that was converted. ``view``: that of a
+        step, as on_visualization_changed has it."""
+        # What is marked stays where it is on the sky, and in a step what is in view
         arriving = path if self._arriving is None else self._arriving.path
-        view = self._view_left(arriving)
-        self._marks_from = view and view._replace(another=path != self.source_path())
-        self._reset_hpc_state()
-        self.imagename, self._zoomed = path, None
+        left = self._view_left(arriving, turned=view is not None and view[0] is not None)
+        if view is None:
+            self._marks_from = left and left._replace(another=path != self.source_path())
+        else:
+            self._step_view = left
+        self._reset_hpc_state(own_view(path)[1] if coming is None else coming.view[1], coming)
+        self.imagename, self._zoomed = path if coming is None else coming.shown, None
         self.session_waiting = None
         self.end_passing()
         if self.page is not None:
             self.page.player.went_over(self)
         if self._arriving is not None:
             self._note_server_image(self._arriving)
+            self._file_list_index = self.place_in_list(arriving)
         else:
             self._leave_server()
             self.dir_entry.setText(path)
+            self._file_list_index = self._place_of(path)
         self.invalidate_contours()
-        # Cleared, so that the view of the image before is not put back (a
-        # step does that itself where the new image fits it: _step_view)
+        # Cleared, so that the view of the image before is not put back (that
+        # of a step is, where the new image fits it: _step_view)
         clear_figure(self.figure)
         self.update_tab_name_from_path(path)
 
@@ -1038,8 +1046,6 @@ class FileNavigationMixin:
             if stepping and self._would_not_open(listed_path, new_path):
                 return PASSED_OVER
             server_image = ServerImage.of(connection, listed_path, new_path)
-            # (the list may have changed under the download)
-            new_index = self._file_list.index(listed_path) if listed_path in self._file_list else -1
         try:
             kind = kind or run_in_thread(self, self.load_label(new_path), fits_kind, new_path)
         except Cancelled:
@@ -1052,62 +1058,23 @@ class FileNavigationMixin:
             if hasattr(main_window, "open_spectrum"):
                 return main_window.open_spectrum(new_path)
             return False
-        before = (self._file_list_index, self.imagename)
-        self._file_list_index = new_index
-
-        # What the step keeps of how the image is looked at: the view (zoom
-        # and pan, and with it where the regions and annotations lie), the
-        # sky frame and unit it was converted to, and with the range lock
-        # on the display (read here: a converted image is loaded twice, as
-        # the file is and then converted)
+        # What the step keeps of how the image is looked at: the sky frame and
+        # unit it was converted to, the display with the range lock on, and the
+        # view (zoom and pan, and with it where what is marked lies: _go_over_to)
         due = self._view_due
-        frame, unit = view or (due[1:] if due and due[0] == self.imagename else self.converted_to())
-        self._step_view = self._view_left(listed_path, turned=frame is not None)
+        view = view or (due[1] if due and due[0] == self.imagename else self.converted_to())
         self._step_display = display or self.display_to_hold(listed_path)
-        self._step_rule = self.range_rule, self.range_by_hand
-        self._step_given = self._view_kind()[1], self.given_in_unit()
-        # The file as it is stays unseen when a converted view follows it
-        held = (frame or unit) and self.canvas.updatesEnabled()
-        if held:
-            self.canvas.setUpdatesEnabled(False)
-        self.composite_waits = bool(frame or unit)
-        # Till it is converted the pane has the file as it is, with the marks of
-        # the image before: a session of what is open is of that one still
-        window = self.window()
-        if (frame or unit) and hasattr(window, "_pane_state"):
-            self.state_before = window._pane_state(self, Files())
         try:
-            shown = self._open_from(new_path, server_image, keep_plane=True)
-            self.composite_waits = False
-            if frame is not None and not self._passing_image:
-                # (the image before is in its own frame, too: the view and what is marked go on from this one)
-                self._step_view = None
-            converted = not shown or self.show_view(frame, unit, quiet=True)
-            if shown:
-                self._view_due = (self.imagename, frame, unit) if converted is False else None
-            if not shown and self.imagename == before[1]:
-                self._file_list_index = before[0]  # the image stayed
-            self._note_readable(listed_path, shown, new_path)
-            if server_image is None and self._file_list[new_index : new_index + 1] != [new_path]:
-                # (the folder was looked at meanwhile: other places)
-                self._file_list_index = self._place_of(new_path if shown else self._shown_path())
+            shown = self._open_from(new_path, server_image, view)
         finally:
-            self.composite_waits, self.state_before = False, None
-            view, self._step_view = self._step_view, None
-            self._step_display = self._step_given = None
-            self._marks_carried = None
-            # (still on the file as it is: its conversion did not come)
-            unconverted, self._passing_image = self._passing_image, False
-            if held:
-                self.canvas.setUpdatesEnabled(True)
-                self.canvas.update()
-
-        if unconverted and shown:
-            self._settle_marks(view)
-        self.settle_composite()
+            self._step_view = self._step_display = self._marks_carried = None
+        if shown:
+            self._view_due = self.imagename, view
+        self._note_readable(listed_path, shown, new_path)
         self._update_nav_buttons()
-        if shown and converted:  # (else it says why not)
-            self.show_status_message(self.with_range_note(f"{done} {os.path.basename(new_path)}"))
+        if shown:
+            loaded = f"{done} {os.path.basename(new_path)}"
+            self.show_status_message(self.not_converted or self.with_range_note(loaded))
         return shown
 
     def go_to_file(self, path, view=None):
@@ -1153,20 +1120,20 @@ class FileNavigationMixin:
         kept = self._file_filter_pattern
         return kept if lets_through(kept)(os.path.basename(path)) else _own_pattern(path)
 
-    def _open_from(self, path, server_image=None, keep_plane=False):
+    def _open_from(self, path, server_image=None, view=None):
         """Show the image at ``path``, the copy of ``server_image`` if it is
         one of a server's, in the place of the one shown; returns what
-        on_visualization_changed does. A cube opens at its first plane, or
-        with ``keep_plane``, as in a step, at that of the one shown, if it has
-        as many (or at the one a session asks for). And the rule chosen for the
-        range holds in a step alone."""
+        on_visualization_changed does. ``view``: that of a step, as it has it.
+        A cube opens at its first plane, or in a step at that of the one shown,
+        if it has as many (or at the one a session asks for). And the rule
+        chosen for the range holds in a step alone."""
         self._arriving, chosen, shown = server_image, self.range_chosen, None
-        if not keep_plane:
+        if view is None:
             self.range_chosen = None
             if self._plane_asked is None:
                 self._plane_asked = 0, 1
         try:
-            shown = self.on_visualization_changed(dir_load=True, path=path)
+            shown = self.on_visualization_changed(dir_load=True, path=path, view=view)
         finally:
             self._arriving = self._plane_asked = None
             if not shown:

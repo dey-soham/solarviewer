@@ -90,26 +90,6 @@ def kind_of(entry):
     return OTHER
 
 
-_UNITS = (("GB", 1024 ** 3), ("MB", 1024 ** 2), ("KB", 1024))
-
-
-def size_text(size):
-    """``size`` bytes as "6.3 MB", "380 MB"."""
-    for unit, scale in _UNITS:
-        if size >= scale:
-            value = size / scale
-            return f"{value:.1f} {unit}" if value < 10 else f"{value:.0f} {unit}"
-    return f"{size} B"
-
-
-def progress_text(done, total):
-    """``done`` of ``total`` bytes as "142 of 380 MB", or "1.2 of 11.7 GB"
-    (a whole GB can take minutes to come)."""
-    unit, scale = next(((u, s) for u, s in _UNITS if total >= s), ("B", 1))
-    digits = 1 if scale >= 1024**3 or (total / scale < 10 and scale > 1) else 0
-    return f"{done / scale:.{digits}f} of {total / scale:.{digits}f} {unit}"
-
-
 def waited(text, since, after=3):
     """``text``, with how long it has gone on (since ``since``, a
     time.monotonic()) once that is worth saying: "Connecting to x… 7 s"."""
@@ -337,19 +317,6 @@ class ScrollColumn(QScrollArea):
     def _make_room_for_bar(self, low, high):
         bar = self.verticalScrollBar().sizeHint().width() if high > low else 0
         self.column.setContentsMargins(0, 0, max(0, self._gap - bar), 0)
-
-
-class SmallLink(QPushButton):
-    """A link in the smallest type (the SmallLink role): "Reconnect"."""
-
-    def __init__(self, text, slot=None, parent=None):
-        super().__init__(text, parent)
-        self.setObjectName("SmallLink")
-        self.setCursor(Qt.PointingHandCursor)
-        self.setAutoDefault(False)
-        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        if slot is not None:
-            self.clicked.connect(slot)
 
 
 # -------------------------------------------------------------- path bar ----

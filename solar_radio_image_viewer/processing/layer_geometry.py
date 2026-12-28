@@ -159,7 +159,7 @@ class Place:
 
     def every(self, n):
         """The place of the image with only every ``n``-th of its pixels, as
-        Fast load has it."""
+        it is read at a lower resolution."""
         if n == 1:
             return self
         ctype, crpix, crval, cdelt, *rest = _numbers(self.wcs)
@@ -209,8 +209,8 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     Header; {} for a CASA image, with its coordsys ``record``).
 
     ``wcs`` is the 2D WCS an image is drawn with and ``shape`` (nx, ny) its
-    pixels, where these are not the header's: of a CASA image, and in Fast
-    load. ``path`` is its file, for CASA to say where the telescope was if the
+    pixels, where these are not the header's: of a CASA image, and at a
+    lower resolution. ``path`` is its file, for CASA to say where the telescope was if the
     header does not; without it the Sun is then as seen from the Earth's
     centre, up to 9 arcsec away. Raises ValueError, saying why in words, for an
     image that is in neither RA/Dec nor Solar X/Y."""

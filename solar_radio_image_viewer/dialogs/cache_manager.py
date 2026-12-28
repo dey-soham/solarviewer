@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidg
 from ..ui.activity import ActivityLabel
 from ..ui.styles import SPACE_M, set_tone
 from ..ui.widgets import discard, link_button
+from ..utils.sizes import size_text
 from ..utils.words import counted
 from .settings_page import SettingRow, SettingsPage
 
@@ -30,14 +31,13 @@ class Kept(NamedTuple):
 
 
 class StoragePage(SettingsPage):
-    """``show_kept`` fills it; ``size_text(bytes)`` writes a size. What is to be
-    cleared goes out in ``clearRequested``, as the keys of what is kept."""
+    """``show_kept`` fills it. What is to be cleared goes out in ``clearRequested``, as the
+    keys of what is kept."""
 
     clearRequested = pyqtSignal(list)
 
-    def __init__(self, size_text, measure, parent=None):
+    def __init__(self, measure, parent=None):
         super().__init__("Storage", "What SolarViewer keeps on this computer, to have it at once the next time.", parent)
-        self._size_text = size_text
         self.kept = []  # what is on the page
         self.buttons = {}  # key: the button that clears it
         self._groups = []  # the widgets that show it
@@ -73,7 +73,7 @@ class StoragePage(SettingsPage):
         self.all_button.setVisible(bool(kept) and len(kept) > 1)
         self.total.stop(
             "It could not be measured" if kept is None
-            else f"{self._size_text(sum(one.size for one in kept))} in all" if kept
+            else f"{size_text(sum(one.size for one in kept))} in all" if kept
             else "Nothing is kept now"
         )
         for lost, heading in ((False, "Comes back when it is needed"), (True, "Gone for good once it is cleared")):
@@ -87,7 +87,7 @@ class StoragePage(SettingsPage):
             list(self.buttons.values())[min(at, len(self.buttons) - 1)].setFocus(Qt.OtherFocusReason)
 
     def _row(self, one):
-        size = QLabel(self._size_text(one.size))
+        size = QLabel(size_text(one.size))
         clear = QPushButton("Clear")
         clear.setAutoDefault(False)
         clear.setAccessibleName(f"Clear: {one.name}")
