@@ -76,6 +76,7 @@ from .helioviewer_start import StartPage
 from .helioviewer_strip import MovieStrip
 from .helioviewer_timeline import YOUR_IMAGE, EventsFetch, HelioAxis, offset_text
 from .noaa_events import cache as noaa_cache
+from .noaa_events.widgets import ZoomRow
 from .ui.activity import begin_activity
 from .ui.app import SETTINGS
 from .ui.busy import is_busy
@@ -644,7 +645,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.message = QFrame(self.well)
         self.well.addWidget(self.message)
         self._build_message(self.message)
-        view.zoom_changed.connect(lambda _scale: self._zoom_changed(view))
         view.reframe_requested.connect(self._reframe_requested)
         view.frame_step.connect(lambda step: self.step_frame(step))
 
@@ -664,26 +664,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         policy = self.readout.sizePolicy()
         policy.setRetainSizeWhenHidden(True)  # (what is beside it stays at its side)
         self.readout.setSizePolicy(policy)
-        self.zoom_row = QWidget()
-        zoom = QHBoxLayout(self.zoom_row)
-        zoom.setContentsMargins(0, 0, 0, 0)
-        zoom.setSpacing(0)
-        self.zoom_label = QPushButton()
-        self.zoom_label.setObjectName("GhostButton")
-        self.zoom_label.setAccessibleName("100%")
-        self.zoom_label.setToolTip("One pixel of the picture to one of the screen (1)")
-        self.zoom_label.setAutoDefault(False)
-        self.zoom_label.clicked.connect(lambda: self.actual_size())
-        self.zoom_label.ensurePolished()
-        self.zoom_label.setText(with_widest_digits(self.zoom_label.fontMetrics(), "0000%"))
-        self.zoom_label.setFixedWidth(self.zoom_label.sizeHint().width())  # (what is beside it stays)
-        self.zoom_buttons = [
-            self._icon_button("minus", "Zoom out (-)", self.zoom_out),
-            self._icon_button("plus", "Zoom in (+)", self.zoom_in),
-            self._icon_button("maximize", "The whole picture (R)", self.fit),
-        ]
-        for widget in (self.zoom_buttons[0], self.zoom_label, *self.zoom_buttons[1:]):
-            zoom.addWidget(widget)
+        self.zoom_row = ZoomRow(view)
         self._bar_rule = vrule()
         for widget, stretch in ((self.movie_btn, 0), (self._bar_rule, 0), (self.readout, 1), (self.zoom_row, 0)):
             row.addWidget(widget, stretch)
@@ -2528,7 +2509,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.view.set_frame(frame if frame.pixmap is shown else dataclasses.replace(frame, pixmap=shown), difference=shown is not pixmap)
         self.well.setCurrentWidget(self.view)
         self._show_tools()
-        self._zoom_changed(self.view)
         self._refresh_controls()
         self._fetch_ahead()
 
@@ -2774,9 +2754,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def actual_size(self):
         self.view.actual_size()
 
-    def _zoom_changed(self, view):
-        self.zoom_label.setText(view.zoom_text())
-
     def _show_tools(self):
         """What the pointer is at and the zoom are there with a picture, and
         rest while a message has its place."""
@@ -2806,12 +2783,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _escape(self):
         if self.view.reframing:
             self.view.cancel_reframe()
-        elif self.band.cancel_drag():
+        elif self.band.axis.moves.cancel():
             pass
         elif self.list.clear_field():
             pass
         elif self.band.axis.zoomed:
-            self.band.axis.whole_range()
+            self.band.axis.whole_day()
 
     # ------------------------------------------------------------ into the viewer, and to other windows
 

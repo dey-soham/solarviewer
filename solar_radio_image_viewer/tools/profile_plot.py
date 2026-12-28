@@ -12,7 +12,7 @@ from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
 
 from ..dialogs.form import readable_number
-from ..ui.painted_plot import ROW, PaintedPlot
+from ..ui.painted_plot import ROW, PaintedPlot, paint_pointer, paint_reading
 from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS, palette_for, text_font, theme_manager
 
 ALL = 0.0, 1.0  # of a cut
@@ -211,7 +211,7 @@ class ProfileCurve(PaintedPlot):
                 pen.setDashPattern([4, 2.5])
                 painter.setPen(pen)
                 painter.drawPolyline(_polygon(*place(at, found.gaussian.at(at))))
-            self.paint_part(painter, palette, box)
+            self.paint_taken(painter, palette, box)
             painter.setClipping(False)
             if self.at is not None and self.moves.part is None:
                 self._paint_reading(painter, palette, box, place)
@@ -315,10 +315,7 @@ class ProfileCurve(PaintedPlot):
         value, distance = float(profile.values[which]), float(profile.distances[which])
         (x,), (y,) = place([distance], [value])
         x = min(max(x, box.left()), box.right())  # (the nearest one may lie beside a small part of the cut)
-        line = QColor(palette["text"])
-        line.setAlphaF(0.3)
-        painter.setPen(QPen(line, 1))
-        painter.drawLine(QPointF(round(x) + 0.5, box.top()), QPointF(round(x) + 0.5, box.bottom()))
+        paint_pointer(painter, palette, x, box.top(), box.bottom())
         if math.isfinite(value):
             painter.setPen(QPen(QColor(palette["overlay"]), 1.5))
             painter.setBrush(QColor(palette["curve"]))
@@ -333,7 +330,7 @@ class ProfileCurve(PaintedPlot):
             there = float(np.interp(distance, of.distances, of.values, left=np.nan, right=np.nan))
             if math.isfinite(there):
                 rows.insert(1, f"Kept: {number_shown(there)} {of.value_unit}".rstrip())
-        self.paint_reading(painter, palette, rows, x, 14, self._pointer.y())
+        paint_reading(self, painter, palette, rows, x, self._pointer.y())
 
     # ----------------------------------------------------------- the pointer
     def _point_at(self, part):

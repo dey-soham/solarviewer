@@ -934,7 +934,7 @@ def crossphase(figure, result, palette):
 
     def reading(x, _y):
         channel = np.nanargmin(np.abs(freq - x))
-        said = f"{phase[channel]:.4g}°" if np.isfinite(phase[channel]) else "no value"
+        said = f"{phase[channel]:.4g}°" if np.isfinite(phase[channel]) else "no data"
         if result["flagged"][channel]:
             said += " (flagged)"
         elif not used[channel]:
