@@ -56,7 +56,7 @@ from ..ui.styles import CONTROL_SMALL, SPACE_L, SPACE_M, SPACE_S, set_hand_curso
 from ..ui.tab_order import ReadingOrder
 from ..ui.value_rows import ValueRows, true_minus
 from ..ui.widgets import NumberEdit, ScrollPage, inline_unit, link_button, segmented
-from ..ui.work_window import REACH, Block, Rows, _KeepsItsSize
+from ..ui.work_window import Block, Rows, _KeepsItsSize
 from .form import readable_number
 from .overlay_cards import density_model_combo, density_times_spin
 
@@ -65,7 +65,7 @@ logger = logging.getLogger(__name__)
 TITLE = "Solar radio calculator"
 NAMES, FIELDS = 132, 302  # px: the longest name of a value, and what the values stand in
 INSIDE = 11  # px: from the edge of a field to its text, with which the results are in line
-WIDE = SPACE_L + REACH + NAMES + SPACE_M + FIELDS + SPACE_L
+WIDE = SPACE_L + NAMES + SPACE_M + FIELDS + SPACE_L
 HIGH = 570  # px: the first of the sums open, and the names of the others
 LOOK_MS = 150  # an image has been there for so long: it is not one of many gone through
 LATE_MS = 400  # then what is said of the time before is greyed until the Sun is worked out
@@ -887,7 +887,6 @@ class RadioCalculatorDialog(_KeepsItsSize, ReadingOrder, QDialog):
         self.page = ScrollPage(column, fades=True)
         whole.addWidget(self.page)
         self.says = _note()
-        self.says.setContentsMargins(REACH, 0, 0, 0)
         blocks.addWidget(self.says)
 
         pane = viewer.tab_widget.currentWidget()
