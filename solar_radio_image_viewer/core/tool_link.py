@@ -19,8 +19,8 @@ viewer {"images": [{"time": "<UTC ISO time>", "freq_mhz": f, "bandwidth_mhz":
 b, "exposure_s": s, "letter": "A"}, ...]}: the images on screen here, the
 active pane's first (on_screen.py), whenever they change, at most ten times a
 second, and {"no_image": "<why>"}, where none is shown for the time it asked
-for, as all are of other times. What an end does not know of a message it
-leaves alone.
+for (as all are of another day, say), with "" once one is again. What an end
+does not know of a message it leaves alone.
 """
 
 import functools
@@ -114,6 +114,7 @@ class ToolLink(QObject):
         self._listings = {}  # (what lists it, remote, folder) -> (stamp, listing)
         self._request = 0  # the latest request (earlier ones are dropped)
         self._asker = None  # the socket of the tool it came from
+        self._refused = ""  # why no image was shown for the time asked for last, "" if one was
         self._looking = None  # the request of a time dragged along whose image is looked for
         self._waits = None  # the last time it was dragged to since then, which is asked for after that
         self._showing = False  # an image is being opened for one, waiting in an event loop
@@ -327,6 +328,7 @@ class ToolLink(QObject):
             dragged = self._drag(tab, plane, bool(passing))
             if not dragged:
                 tab.go_to_plane(plane)
+            self._answer()
             if tab.plane == plane or dragged and passing:  # (else it was said why not)
                 shown = tab.planes()[plane]
                 self._say_shown(shown.label, abs((shown.time - target).total_seconds()), target)
@@ -336,15 +338,13 @@ class ToolLink(QObject):
             return  # (asked again once the server's folder is listed)
         files = list(getattr(tab, "_file_list", None) or [])
         if not files:
-            self._status(
-                "To see the image at a spectrum's time, open an image from its folder first"
-            )
+            self._refuse("SolarViewer has no image open. Open one of that time there first")
             return
         # (the server's name, also in what is kept: another may have a folder
         # of the same path)
         remote = tab._server_image.server if getattr(tab, "_is_remote_mode", False) else ""
         if remote and tab._server_connection() is None:
-            self._status(tab._why_away())
+            self._refuse(tab._why_away())
             return
         current = getattr(tab, "_file_list_index", -1)
         reference = files[current] if 0 <= current < len(files) else files[0]
@@ -417,7 +417,7 @@ class ToolLink(QObject):
             if tab._file_list:
                 self.show_time(iso, freq_mhz, passing)
             else:
-                self._status(f"Could not list {folder} on the server")
+                self._refuse(f"Could not list {folder} on the server")
 
         tab._populate_remote_file_list(listed)
         return True
@@ -523,18 +523,24 @@ class ToolLink(QObject):
             QTimer.singleShot(50, functools.partial(self._show_nearest, *again))
             return
         if isinstance(result, Exception):
-            self._status(f"Could not find the image: {result}")
+            self._refuse(f"Could not find the image: {result}")
             return
         if sip.isdeleted(tab) or tab.closed or getattr(tab, "_file_list", None) != files:
             return  # the tab moved on meanwhile, or was closed (a session opened in its place)
         folder, images, found = result
         if found is None:
-            self._status(f"The images in {folder} have no observation times")
+            self._refuse(f"The images in {folder} have no observation times")
             return
-        if found.span is not None and passing is None:
-            self._say_none(tab, found.span, target)
-            return
-        index, gap, freq, _span = found
+        if found.span is not None:
+            self._answer(self._why_none(tab, found.span, target))
+            # (a time dragged past the last image of its day stays at that one)
+            if passing is None or found.when.date() != target.date():
+                if passing is False and self._dragged is not None:
+                    self._let_go()  # (at the image that passed last)
+                return
+        else:
+            self._answer()
+        index, gap, freq = found[:3]
         freq = f", {freq:.2f} MHz" if freq is not None else ""
         self._showing = True
         dragged = shown = False
@@ -565,10 +571,23 @@ class ToolLink(QObject):
         away = f"{gap:.0f} s" if gap <= FAR else offset_text(gap)[1:]
         self._status(f"{name}: {away} from {target:%H:%M:%S}{freq}")
 
-    def _say_none(self, tab, span, target):
-        """To the tool that asked: no image is shown, as those of ``tab``'s
-        folder (the first and the last time in ``span``), and of the cube in it,
-        are of other times."""
+    def _refuse(self, why):
+        """No image can be shown for a time, and ``why``: said here, and in the
+        tool that asked, where the user looks."""
+        self._status(why)
+        self._answer(why)
+
+    def _answer(self, why=""):
+        """To the tool that asked: ``why`` no image is shown, or, after that,
+        that one is again."""
+        if (why or self._refused) and self._asker in self._sockets():
+            self._write(self._asker, {"no_image": why})
+        self._refused = why
+
+    @staticmethod
+    def _why_none(tab, span, target):
+        """That the images of ``tab``'s folder (the first and the last time in
+        ``span``), and of the cube in it, are of other times."""
         times = [*span, *filter(None, tab.planes().series_of(tab.plane)[1])]
         first, last = min(times), max(times)
         those = "image open in SolarViewer is" if first == last else "images open in SolarViewer are"
@@ -578,8 +597,7 @@ class ToolLink(QObject):
             to = f" to {last:%H:%M}" if (first.hour, first.minute) != (last.hour, last.minute) else ""
             when = f"{first:%Y-%m-%d, %H:%M}{to}"
         gap = f", but none is of about {target:%H:%M}" if first < target < last else ""
-        if self._asker in self._sockets():
-            self._write(self._asker, {"no_image": f"The {those} of {when} UTC{gap}"})
+        return f"The {those} of {when} UTC{gap}"
 
     def _come_forward(self, passing):
         """The window is in front, unless a time is dragged along in the tool."""
@@ -608,8 +626,9 @@ class ToolLink(QObject):
         return True
 
     def _let_go(self):
-        """The time dragged along rests, or the tool is gone that would say
-        where it was let go."""
+        """The time dragged along rests, or was let go where there is no image,
+        or the tool is gone that would say where."""
+        self._rests.stop()
         tab, step = self._dragged
         if sip.isdeleted(tab) or not tab.page.player.scrubbing:
             return  # (the user has gone on here)
