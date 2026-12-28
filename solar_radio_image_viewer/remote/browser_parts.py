@@ -1280,8 +1280,18 @@ class PlacesPanel(QFrame):
 
 
 class ColumnHandle(QSplitterHandle):
-    """The handle of a ColumnSplitter: dragged, it moves; double-clicked, it
-    asks for the column's usual width."""
+    """The handle of a ColumnSplitter: a line, which can be gripped two pixels
+    beside it, too. Dragged, it moves; double-clicked, it asks for the
+    column's usual width."""
+
+    def mousePressEvent(self, event):
+        self._grip = event.x() - self.contentsRect().x()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        # (Qt forgets those two pixels: the line would jump to the left when it is taken)
+        if event.buttons() & Qt.LeftButton:
+            self.moveSplitter(self.mapToParent(event.pos()).x() - self._grip)
 
     def mouseDoubleClickEvent(self, event):
         self.splitter().resetRequested.emit()
