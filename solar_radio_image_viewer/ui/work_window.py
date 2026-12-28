@@ -82,10 +82,10 @@ from ..utils.saved_settings import saved
 from .controls import Section
 from .errors import ask
 from .geometry import fit_to_screen
-from .icons import icon_pixmap, set_icon
+from .icons import IconLabel, set_icon
 from .messages import Banner, JobLine, job_bar
 from .saving import show_in_folder, told_path
-from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, themed
+from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS
 from .widgets import ElidedLabel, ScrollPage, link_button, segmented
 
 OPENS_AT = QSize(1200, 760)  # the largest it opens
@@ -288,8 +288,6 @@ class _Foot(QFrame):
         self.job = JobLine(bar=self.bar)
 
         self.done = QWidget()
-        sign = QLabel()
-        themed(sign, lambda palette: sign.setPixmap(icon_pixmap("circle-check", 16, palette["success"])))
         self.said = ElidedLabel(role="Strong")
         self.where = ElidedLabel(role="Label", mode="path")
         for label in (self.said, self.where):
@@ -307,7 +305,7 @@ class _Foot(QFrame):
         done = QHBoxLayout(self.done)
         done.setContentsMargins(0, 0, 0, 0)
         done.setSpacing(SPACE_S)
-        for widget in (sign, self.said, self.where, self.folder_link, self.close_line):
+        for widget in (IconLabel("circle-check", ink="success"), self.said, self.where, self.folder_link, self.close_line):
             done.addWidget(widget)
         done.addStretch(1)
 
