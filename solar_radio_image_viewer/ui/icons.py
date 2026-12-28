@@ -275,12 +275,18 @@ class IconLabel(QWidget):
 _resources = {}
 
 
-def icon_url(name, colour, size=16, stroke=None):
+def icon_url(name, colour, size=16, stroke=None, box=None):
     """The address a style sheet has the icon ``name`` from, in ``colour``
     ("#rrggbb"): ``image: url({icon_url("check", palette["on_accent"])})``. It
-    is one of Qt's resources, in memory: no file of its own for each colour."""
+    is one of Qt's resources, in memory: no file of its own for each colour.
+    ``box``: the picture is so many pixels square, the icon in its middle."""
     stroke = stroke or _stroke(size)
-    return svg_url(f"icon-{name}-{colour.lstrip('#')}-{stroke:g}", _drawing(name, colour, stroke))
+    address, drawing = f"icon-{name}-{colour.lstrip('#')}-{stroke:g}", _drawing(name, colour, stroke)
+    if box:
+        rim = 12 * (box / size - 1)  # (of the drawing's grid of 24)
+        address = f"{address}-{size}-in-{box}"
+        drawing = drawing.replace('viewBox="0 0 24 24"', f'viewBox="{-rim:g} {-rim:g} {24 + 2 * rim:g} {24 + 2 * rim:g}"')
+    return svg_url(address, drawing)
 
 
 def svg_url(name, markup):
