@@ -51,6 +51,7 @@ from PyQt5 import QtWidgets
 from PyQt5.QtCore import QEvent, Qt, pyqtSlot, QSettings, QSize, QTimer
 from PyQt5.QtGui import QKeySequence
 
+from ..core.places import menu_path
 from ..processing.plasma import drift_rate, speed_text
 from ..ui.app import apply_theme
 from ..ui.busy import busy
@@ -1717,7 +1718,8 @@ class MainWindow(
             set_usable(act, none)
         if not none and not self.link.connected:
             set_usable(
-                self.imageAtTimeBtn, "Shows the image at a time in SolarViewer: open this viewer from its Apps menu"
+                self.imageAtTimeBtn,
+                f"Shows the image at a time in SolarViewer: open this viewer from there ({menu_path('spectrum viewer')})"
             )
         set_usable(
             self.driftBtn,
