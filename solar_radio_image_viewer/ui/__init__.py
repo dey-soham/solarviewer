@@ -16,7 +16,8 @@ Shared UI building blocks for SolarViewer.
 - ``cursor_readout``: the readout pinned at the inspector's foot
 - ``empty_canvas``: the start page, in the place of an image: the ways in, the recent files
 - ``file_facts``: when a file was taken and at which frequency, for the lists of files
-- ``previews``: the small pictures of the recent files
+- ``open_image``, ``open_window``: asking for files to open, and the window that does it
+- ``previews``: the small pictures of the recent files, and of the one chosen to open
 - ``item_delegates``: the rows of lists: tick, icon, name, a word more
 - ``searchable_combobox``: the choice of a colormap, by its colours
 - ``free_dialogs``: modal dialogs that move apart from their window

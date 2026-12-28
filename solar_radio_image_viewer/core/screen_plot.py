@@ -13,12 +13,15 @@ import re
 from functools import lru_cache
 
 import numpy as np
+from matplotlib.colors import to_rgba
+from matplotlib.contour import ContourSet
 from matplotlib.ticker import ScalarFormatter
 from matplotlib.transforms import ScaledTranslation
 
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS, ground_is_dark, title_height
 from ..processing.sky_view import wcs_kind
-from ..ui.styles import FONT_BODY, FONT_CAPTION, palette_for, theme_manager
+from ..processing.sun_artists import casing, shade
+from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS, palette_for, theme_manager
 
 # In points, of which the canvas has 100 pixels to 72: a pixel of a screen that is not scaled
 PIXEL = 0.72
@@ -34,6 +37,12 @@ STRIP_GAP, STRIP_HEIGHT = 5, 6  # of that over the image of a pane among others
 # beside its colorbar: a wider one pushes the name of the axis out
 WIDEST = {"radec": "−00°00′", "solar": "−0000", None: "0000"}
 WIDEST_VALUE = "−0,000"
+
+# How loud it is what lies over the image, the louder the more it says of the
+# data: a grid stands back, white at half its strength at a third. All lines have
+# a thin dark one beside them, so strong, by which they are seen on every colormap
+GRID_SHADE, LIMB_SHADE, CONTOUR_CASING, BEAM_CASING = 0.25, 0.5, 0.6, 0.8
+LEGEND_GROUND, LEGEND_EDGE = 0.6, 8 * PIXEL  # how dark that of the contours is, and how far from the frame
 
 SIZES = tuple(name for name in DEFAULT_PLOT_SETTINGS if name.endswith("_fontsize"))
 INK = {  # the colours of the plot that nobody has chosen, by the names of ui/styles.py
@@ -105,7 +114,7 @@ class ScreenPlotMixin:
 
     Host attributes/methods used:
 
-    ``compact_plot``, ``figure``, ``image_plot``, ``pane_axes``,
+    ``compact_plot``, ``figure``, ``grid_style``, ``image_plot``, ``pane_axes``,
     ``pane_colorbar``, ``plot_settings``, ``plot_style``, ``_size_of_strip``
     """
 
@@ -124,6 +133,61 @@ class ScreenPlotMixin:
         style = self.plot_style()
         return screen_style(style, self.plot_is_dark, self.figure.dpi / 100) if self.on_screen else style
 
+    # ---------------------------------------------- what lies over the image
+    def with_shade(self, style, strength=LIMB_SHADE):
+        """The ``style`` of lines, on the screen with their shade."""
+        return {**style, "shade": strength} if self.on_screen else dict(style)
+
+    def as_a_grid(self, style):
+        """The ``style`` of a grid: on the screen it stands back."""
+        return self.with_shade({**style, "alpha": style["alpha"] ** 1.5} if self.on_screen else style, GRID_SHADE)
+
+    def grid_lines(self):
+        """What the lines of the coordinate grid are drawn with."""
+        style = self.as_a_grid(self.grid_style)
+        strength = style.pop("shade", 0)
+        if strength:
+            style.update(linewidth=PIXEL, path_effects=shade(style["color"], strength))
+        return style
+
+    def give_shade(self, artist, color):
+        """Give the ``artist``, a line in ``color``, its shade on the screen."""
+        if self.on_screen:
+            artist.set_path_effects(shade(color, LIMB_SHADE))
+
+    def case_contours(self, ax):
+        """On the screen a casing for the contours on ``ax`` (those of a
+        composite have one in any case) and for the lines of their legend: that has
+        a dark ground of its own, in either theme, a little away from the frame."""
+        if not self.on_screen:
+            return
+        for drawn in ax.collections:
+            if isinstance(drawn, ContourSet) and not getattr(drawn, "_of_composite", False) and len(drawn.get_edgecolor()):
+                look = drawn.get_edgecolor()[0], max(drawn.get_linewidth()), CONTOUR_CASING
+                drawn.set_path_effects(casing(*look))
+                for text in getattr(drawn, "labelTexts", ()):
+                    text.set_path_effects(casing(*look))
+        legend = ax.get_legend()
+        if legend is None:
+            return
+        for line in legend.get_lines():
+            line.set_path_effects(casing(line.get_color(), line.get_linewidth(), CONTOUR_CASING))
+        for text in legend.get_texts():
+            text.set_color("white")
+        ground = legend.get_frame()
+        ground.set(facecolor="black", edgecolor="none", alpha=LEGEND_GROUND)
+        ground.set_boxstyle("round", pad=0, rounding_size=RADIUS * PIXEL / legend._fontsize)  # (as the notes: picture_notes.py)
+        legend.borderaxespad = LEGEND_EDGE / legend._fontsize
+
+    @staticmethod
+    def sharpen(beam):
+        """Have the ``beam`` seen: its casing in full, however faint the beam is."""
+        faint = beam.get_alpha()
+        beam.set(alpha=None, facecolor=to_rgba(beam.get_facecolor(), faint))
+        beam.set_edgecolor(to_rgba(beam.get_edgecolor(), max(faint, BEAM_CASING)))
+        return beam
+
+    # ------------------------------------------------------------- its place
     def _rooms(self, style):
         """(what the numbers, the name and the ticks take at the left of the
         image, under it and beside its colorbar), each as (to the middle of the
