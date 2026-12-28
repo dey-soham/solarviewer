@@ -14,7 +14,7 @@ from PyQt5.QtWidgets import QAction, QActionGroup, QHBoxLayout, QMenu, QWidget
 from ..ui.busy import busy
 from ..ui.card import Card
 from ..ui.command_palette import CommandPalette, Entry, FindField
-from ..ui.errors import show_error
+from ..ui.messages import not_opened
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.stretch_combo import STRETCHES
 from ..ui.styles import SPACE_XS
@@ -494,8 +494,8 @@ class SpectraMenusMixin:
         when = self._middle_of_view()
         try:
             launch_gui(self, when)
-        except Exception as e:
-            show_error(self, "Could not open Get data", "Its window could not be made.", e)
+        except Exception:
+            not_opened(self, "Get data")
 
     def createSpectra(self):
         """Dynamic spectra from Measurement Sets, a program of its own: SolarViewer starts
@@ -510,8 +510,8 @@ class SpectraMenusMixin:
                      "create_dynamic_spectra", self.current_theme],
                     start_new_session=True, env=own_environment(), cwd=os.path.expanduser("~"),
                 )
-        except OSError as e:
-            show_error(self, "Could not open the window that makes dynamic spectra", "The program could not be started.", e)
+        except OSError:
+            not_opened(self, "The window that makes dynamic spectra")
             return
         self.statusBar().showMessage("The window that makes dynamic spectra is opening", 8000)
 

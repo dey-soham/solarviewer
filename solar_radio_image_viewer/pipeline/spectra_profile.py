@@ -16,12 +16,10 @@ from PyQt5.QtWidgets import QApplication, QButtonGroup, QPushButton, QStackedWid
 
 from ..processing.figure_colours import figure_palette
 from ..ui.controls import Switch
-from ..ui.errors import show_error
-from ..ui.messages import toast
+from ..ui.messages import NOT_SAVED, not_saved, toast
 from ..ui.moved_plot import MovedPlot
 from ..ui.plot_theme import style_plot
 from ..ui.plot_window import MovesOnTop, PlotWindow
-from ..ui.saving import not_written
 from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, themed
 from ..ui.value_axis import ValueAxis
 from ..ui.widgets import segmented
@@ -517,7 +515,7 @@ class ProfileWindow(PlotWindow):
         """The values of the curve shown, as the cells of a spreadsheet."""
         rows = [line.rstrip("\n").replace(",", "\t") for line in table(self._plot().profile)]
         QApplication.clipboard().setText("\n".join(rows) + "\n")
-        toast(self, f"Copied {len(rows) - 1:,} rows")
+        toast(self, f"{len(rows) - 1:,} rows copied")
 
     def save_numbers(self):
         """The values of the curve shown as a file, off the GUI thread."""
@@ -535,10 +533,9 @@ class ProfileWindow(PlotWindow):
             )
         except Exception as e:
             if type(e).__name__ == "Cancelled":
-                self.status_line.showMessage("Stopped: nothing was saved", 5000)
+                self.status_line.showMessage(NOT_SAVED, 5000)
             else:
-                logger.error(f"Could not save {path}: {e}")
-                show_error(self, f"Could not save the {kind}", not_written(path, e), e)
+                not_saved(self, path, e, self.save_numbers)
             return
         toast(self, f"{profile.kind} saved", path=path)
 

@@ -36,7 +36,7 @@ import time
 from contextlib import contextmanager
 
 from ..core.places import menu_path
-from ..utils.words import duration
+from ..utils.words import duration, told_path
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +125,7 @@ def why_no_start(error):
         return ""
     from casaconfig import config
 
-    folder = config.measurespath
+    folder = _place_of_tables(config)
     kind = type(error).__name__
     if kind in ("AutoUpdatesNotAllowed", "NotWritable"):
         return (
@@ -138,7 +138,7 @@ def why_no_start(error):
             "Connect to the internet and start SolarViewer again."
         )
     if kind in ("NoReadme", "BadReadme", "BadLock"):
-        if _lock_says(os.path.expanduser(folder)) is None:
+        if _lock_says(os.path.expanduser(config.measurespath)) is None:
             return (
                 f"Another program is downloading the tables CASA computes with, to {folder}. "
                 "Start SolarViewer again when it has finished."
@@ -149,12 +149,16 @@ def why_no_start(error):
     return f"CASA cannot use the tables it computes with, in {folder}. The details say what is wrong with them."
 
 
+def _place_of_tables(config):
+    return told_path(os.path.expanduser(config.measurespath or ""))
+
+
 def _broken_off(config):
     # (CASA fills an empty folder as it loads only with both of its switches on)
     looks = config.measures_auto_update and config.data_auto_update
     then = "start SolarViewer again" if looks else "run python -m casaconfig --update-all"
     return (
-        f"CASA cannot use the tables it computes with, in {config.measurespath}: a download of them seems to have "
+        f"CASA cannot use the tables it computes with, in {_place_of_tables(config)}: a download of them seems to have "
         f"been broken off. Empty that folder and {then}: CASA then downloads them anew, about 870 MB."
     )
 
@@ -218,7 +222,7 @@ def until_replaced():
     from casaconfig import config
 
     return (
-        f"CASA has replaced its tables. Ctrl+\\ ends it now, but then {config.measurespath} has to be emptied, "
+        f"CASA has replaced its tables. Ctrl+\\ ends it now, but then {_place_of_tables(config)} has to be emptied, "
         "and CASA downloads them all anew, about 870 MB"
     )
 

@@ -52,6 +52,7 @@ from ..processing.ranges import about_no_change, display_range, range_found
 from ..processing.sky_view import label_sky_axes
 from ..processing.sun_artists import remove_from
 from ..processing.workers import process_pool_executor
+from ..utils.reasons import why_failed
 from .composite import (
     draw_beams,
     draw_composite,
@@ -588,7 +589,7 @@ def _draw_frame(
             )
         except Exception as e:
             logger.exception("Error drawing contours")
-            report(f"Contours not drawn: {e}")
+            report(f"Contours not drawn: {why_failed(e)}")
 
     # Solar disk, beam, grids and scale bar, styled as in the main window
     beams = options.get("show_beam") and drawing is not None  # (of all its images, once the axes are placed)
@@ -1351,7 +1352,7 @@ def process_image_wrapper(args):
         return idx, result, problems, geometry
     except Exception as e:
         logger.error(f"Error processing frame {idx} ({file_path}): {e}")
-        return idx, None, [*problems, f"Frame left out: {e}"], geometry
+        return idx, None, [*problems, f"Frame left out: {why_failed(e)}"], geometry
 
 
 def _frames_in_order(files, options, global_stats, frame_contours, executor=None, workers=1):

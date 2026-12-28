@@ -38,9 +38,12 @@ from ..processing.nearest import nearest_to
 from ..processing.planes import plane_to_show
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import say_image_needed
+from ..ui.messages import THE_IMAGE, fault
 from ..ui.open_image import choose_folder, choose_image, choose_images
+from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
 from .compare import MAX_PANES
+from .composite import NO_COMPOSITE
 from .header import of_cube, without_spacecraft
 from .session import Files
 
@@ -92,7 +95,7 @@ class Look(QObject):
             self.around = look_around(self.path, self.files, self.folder, self.known, self._stop.is_set)
         except Exception as e:
             logger.exception("The images of the other frequencies could not be looked for")
-            self.why = f"The folder could not be read: {e}"
+            self.why = f"The folder could not be read: {why_failed(e)}"
         self.done.set()
         self.ended.emit(self)
 
@@ -279,10 +282,10 @@ class CombineMixin:
             return True
         except Cancelled:
             stop.set()
-            self.show_status_message("Composite cancelled")
+            self.show_status_message(NO_COMPOSITE)
         except Exception as e:
             logger.exception("The images of the other frequencies could not be looked for")
-            self.show_status_message(f"No composite: the folder could not be read: {e}")
+            fault(self, "The images of the same time could not be looked for", e, about=THE_IMAGE)
         return False
 
     # ------------------------------------------------- what is known for it
@@ -572,7 +575,7 @@ class CombineMixin:
         try:
             return run_in_thread(self, "Looking for the image of the same time…", nearest_to, when, path).path
         except Cancelled:
-            self.show_status_message("Cancelled: nothing is changed")
+            self.show_status_message("Stopped: nothing was changed")
             return ""
 
     def _gone(self):
@@ -623,8 +626,8 @@ class CombineCommandsMixin:
             said = f"{count} images side by side" + (f", {note[:1].lower()}{note[1:]}" if note else "")
             self.statusBar().showMessage(said + (f", {left} left out: a tab has room for {MAX_PANES}" if left > 0 else ""))
         if refused:
-            which = f"{len(refused)} of {len(others)} images" if len(others) > 1 else "the image"
-            self.say_unopened(refused, len(others), f"Could not open {which}")
+            title = f"{len(refused)} of {len(others)} images could not be opened" if len(others) > 1 else None
+            self.say_unopened(refused, len(others), title)
         return count if there else 0
 
     def _open_each(self, pane, others):

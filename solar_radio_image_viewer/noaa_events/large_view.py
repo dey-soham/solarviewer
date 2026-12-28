@@ -19,15 +19,14 @@ them, whatever it shows.
 from PyQt5.QtCore import QEvent, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QImage, QKeySequence
 from PyQt5.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QShortcut, QStackedWidget, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QLabel, QMenu, QShortcut, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from ..ui.activity import ActivityLabel
 from ..ui.app_keys import show_keys_of
 from ..ui.download_parts import abandon
-from ..ui.errors import show_error
-from ..ui.messages import toast
-from ..ui.saving import ask_save_path, not_written
+from ..ui.messages import copy_picture, not_saved, toast
+from ..ui.saving import ask_save_path
 from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS
 from ..ui.widgets import link_button
 from ..ui.work_window import ViewWindow
@@ -38,7 +37,7 @@ from .workers import ImageLoader, ImageUrlResolver
 
 BAR = 40  # pixels: the line under the picture
 LEAST_SPECTRUM = QSize(720, 440)  # of a window whose head has more in it
-NO_PICTURE = "Could not find the full image"
+NO_PICTURE = "The full image could not be found"
 UNREADABLE = "The image could not be read"
 
 
@@ -190,8 +189,7 @@ class LargeView(OwnWindow):
     def copy(self):
         """The picture as it came, on the clipboard."""
         if not self.image.isNull():
-            QApplication.clipboard().setImage(self.image)
-            toast(self, "Copied the picture")
+            copy_picture(self, self.image)
 
     # -------------------------------------------------------- for the subclasses
     def try_again(self):
@@ -257,7 +255,7 @@ class FullImageViewer(LargeView):
             with whole_file(target) as unfinished, open(unfinished, "wb") as file:
                 file.write(self._data)
         except OSError as e:
-            show_error(self, "Could not save the image", not_written(target, e), e)
+            not_saved(self, target, e, self.save)
             return
         toast(self, "Image saved", path=target)
 

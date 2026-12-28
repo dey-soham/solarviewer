@@ -15,6 +15,11 @@ With ``done`` and ``total`` it says how far the work is, and, once it can be
 told, how long it still takes. ``stop`` is what ends it early, for work that
 leaves the window usable: the pill has a Stop for it.
 
+One that is begun by hand, as the second, ends with the widget that it was begun
+for, if nobody has finished it: who would have may have gone with that. The block
+of a ``with`` always ends, so the pill of what goes on in it after its window has
+closed moves to the one in front.
+
 ``over`` is the part of the window that the work is about, such as a preview
 that is being drawn: the pill lies low in that part instead. A window can name
 the part for all of its work, as the main window does the images: the widget
@@ -167,6 +172,7 @@ class Activity:
         self.begun = time.monotonic()
         self.window = weakref.ref(window) if window is not None else None
         self._over = weakref.ref(over) if over is not None else None
+        self._owner = None  # the widget that it ends with, if any
 
     @property
     def place(self):
@@ -219,9 +225,25 @@ class Activity:
     def finish(self):
         if not self.finished:
             self.finished = True
+            self._leave_owner()
             _hub().finish(self)
 
+    def end_with(self, widget):
+        """It is finished at the latest when ``widget`` goes."""
+        self._owner = weakref.ref(widget)
+        widget.destroyed.connect(self._owner_gone)
+
+    def _owner_gone(self, _widget=None):
+        self.finish()
+
+    def _leave_owner(self):
+        owner = self._owner() if self._owner is not None else None
+        self._owner = None
+        if _alive(owner):
+            owner.destroyed.disconnect(self._owner_gone)
+
     def __enter__(self):
+        self._leave_owner()
         return self
 
     def __exit__(self, *exc):
@@ -452,6 +474,8 @@ class _Hub(QObject):
             return _Part(self.activities[-1])
         window = _window_of(parent)
         activity = Activity(label, window, blocking, over, stop)
+        if not blocking and isinstance(parent, QWidget) and _alive(parent):
+            activity.end_with(parent)
         self.activities.append(activity)
         self.ids[activity] = self.next_id
         self.pipe.send(
@@ -646,10 +670,11 @@ def stop_indicator():
 
 
 def begin_activity(label=None, parent=None, blocking=True, over=None, stop=None):
-    """Announce work until the returned :class:`Activity` is finished.
+    """Announce work until the returned :class:`Activity` is finished, or
+    ``parent`` is gone.
 
-    ``parent`` is any widget of the window it belongs to (by default the one
-    in front); ``blocking`` is whether it holds up that window, in which case
+    ``parent`` is the widget it belongs to, whose window it is shown in (by default
+    the one in front); ``blocking`` is whether it holds up that window, in which case
     :func:`ui.busy.begin_busy` is the usual way in, for the cursor. ``over``
     is the widget in that window to show it over, if not the whole window.
     ``stop()`` is what its Stop does, if it can be ended early: the work still

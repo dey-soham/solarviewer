@@ -499,13 +499,15 @@ class _Foot(QFrame):
         self._deed()
 
 
-def _under(banner, rest):
-    """``rest`` (a layout) under the ``banner``, with a space between them only
-    while that says something."""
+def _under(rest, *banners):
+    """``rest`` (a layout) under the ``banners``, with a space between them only
+    while those say something."""
     column, above = QVBoxLayout(), QVBoxLayout()
     column.setSpacing(SPACE_M)
     above.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
-    above.addWidget(banner)
+    above.setSpacing(SPACE_S)
+    for banner in banners:
+        above.addWidget(banner)
     column.addLayout(above)
     column.addLayout(rest, 1)
     return column
@@ -574,7 +576,7 @@ class _WorkParts:
         middle.setSpacing(SPACE_XL)
         middle.addWidget(self.result_area, 1)
         middle.addWidget(self.settings)
-        whole.addLayout(_under(self.banner, middle), 1)
+        whole.addLayout(_under(middle, self.banner), 1)
         whole.addWidget(self.foot)
 
     # ------------------------------------------------------------ to fill it
@@ -682,11 +684,12 @@ class _WorkParts:
         self._job_over()
         self.foot.finished(text, path, next).setFocus()
 
-    def fail(self, text, link=None):
+    def fail(self, text, link=None, stays=False):
         """The job failed: ``text`` says what happened and what to do, ``link``
-        is (a verb, what it does). What was set is as it was."""
+        is (a verb, what it does), and with ``stays`` that only shows something
+        (as in Banner.say). What was set is as it was."""
         self._not_done()
-        self.banner.say(text, "error", link)
+        self.banner.say(text, "error", link, stays)
 
     def stopped(self, text="Stopped"):
         """The job has been stopped: ``text`` says what is left of it."""
@@ -847,15 +850,17 @@ class ViewWindow(_KeepsItsSize, ReadingOrder, QMainWindow):
         self.head = WindowHead()
         self.head.setProperty("bar", "true")
         self.set_subject, self.add_step = self.head.set_subject, self.head.add_step
-        self.banner = Banner()
-        self.banner.setProperty("under", "line")
+        # What there is to say of what the window shows, and what went wrong with something else in it
+        self.banner, self.faults = Banner(), Banner()
+        for banner in (self.banner, self.faults):
+            banner.setProperty("under", "line")
         body = QWidget()
         whole = QVBoxLayout(body)
         whole.setContentsMargins(0, 0, 0, 0)
         whole.setSpacing(0)
         whole.addWidget(self.head)
         self._place = QVBoxLayout()
-        beneath = _under(self.banner, self._place)
+        beneath = _under(self._place, self.banner, self.faults)
         beneath.setSpacing(0)  # (a view keeps away from what is over it by itself)
         whole.addLayout(beneath, 1)
         self.setCentralWidget(body)

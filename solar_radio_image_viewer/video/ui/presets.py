@@ -23,8 +23,9 @@ from ...processing.plot_style import (
 )
 from ...ui.background import Cancelled
 from ...ui.errors import ask
-from ...ui.messages import toast
-from ...ui.saving import ask_save_path, why_not_written
+from ...ui.messages import not_saved, toast
+from ...ui.saving import ask_save_path
+from ...utils.reasons import why_failed
 from ...utils.whole_files import whole_file
 from ..lightcurve import default_line_plot
 from .colours import FIXED, PER_FRAME, RANGE_MODES
@@ -265,8 +266,8 @@ class PresetsMixin:
         elif server:
             self._use_server(None)
             self.banner.say(
-                f"These settings use images on {server.get('label', server.get('host'))}. "
-                "Connect to it, then load them again.", "warning", ("Connect…", self._connect_server),
+                f"These settings are for images on {server.get('label', server.get('host'))}, which is not connected",
+                "warning", ("Connect…", lambda: self._connect_for(state)),
             )
         elif self.remote is not None:
             self._use_server(None)
@@ -394,6 +395,14 @@ class PresetsMixin:
             logger.warning(f"The video settings of last time could not all be used: {e}")
         self._went_on_with = _as_chosen(self._settings_state())
 
+    def _connect_for(self, state):
+        """Connect to the server that the images of the settings ``state`` are on,
+        and show them with those. Returns whether that was done."""
+        connected = self._connect_server()
+        if connected:
+            self._apply_settings_state(state)
+        return connected
+
     def _take_kept_settings(self, opened, settings):
         of_1_4 = "range_rule" not in settings
         if not of_1_4:
@@ -436,7 +445,8 @@ class PresetsMixin:
     def save_settings(self, *_):
         """Save all settings, and the frames they give, as a JSON preset:
         load it here again, or make the same video with
-        python -m solar_radio_image_viewer.video.creator --preset FILE OUTPUT"""
+        python -m solar_radio_image_viewer.video.creator --preset FILE OUTPUT
+        Returns True once they are saved."""
         path, _ = ask_save_path(
             self,
             "Save video settings",
@@ -465,17 +475,17 @@ class PresetsMixin:
             with whole_file(path) as unfinished, open(unfinished, "w") as f:
                 f.write(text)
         except (OSError, TypeError, ValueError) as e:
-            why = why_not_written(e, path)
-            self.banner.say(f"The settings could not be saved: {why}", "error", ("Save elsewhere…", self.save_settings))
+            not_saved(self, path, e, self.save_settings)
             return
         without = ()
         if problem:
             why = ". ".join(problem[1].splitlines()).rstrip(".")
             without = (f"Without the images, so not for the command line: {why}",)
         toast(self, "Settings saved", *without, path=path)
+        return True
 
     def load_settings(self, *_):
-        """Show the settings of a file that save_settings wrote."""
+        """Show the settings of a file that save_settings wrote. Returns True once they are."""
         path, _ = QFileDialog.getOpenFileName(
             self,
             "Load video settings",
@@ -488,7 +498,7 @@ class PresetsMixin:
             with open(path) as f:
                 state = json.load(f)
         except (OSError, ValueError) as e:
-            self._say_not_loaded(path, f"could not be read: {getattr(e, 'strerror', None) or e}")
+            self._say_not_loaded(path, f"could not be read: {why_failed(e)}")
             return
         if not isinstance(state, dict) or not isinstance(state.get("widgets"), dict):
             self._say_not_loaded(path, "is not a file of video settings")
@@ -502,6 +512,7 @@ class PresetsMixin:
             self._say_not_loaded(path, "is damaged: some of its values are not those of video settings")
             return
         toast(self, "Settings loaded", path=path)
+        return True
 
     def _say_not_loaded(self, path, why):
         self.banner.say(

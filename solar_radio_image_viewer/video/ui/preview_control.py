@@ -7,7 +7,7 @@ from datetime import datetime
 from PyQt5.QtWidgets import QComboBox, QLineEdit
 
 from ...ui.indicator import pill_text
-from ...ui.messages import toast
+from ...ui.messages import fault, toast
 from ...ui.widgets import as_typed
 from ...processing.image_meta import plane_frequency
 from ...processing.plot_style import RADIO_SUN, SUN_RADII
@@ -15,6 +15,7 @@ from ..creator import NOT_SHOWN
 from ..overlays import solar_disk_pixels
 from ..titles import has_tenths, of_one_day, time_text
 from .colours import GLOBAL, PER_FRAME
+from .helpers import FOLDER_UNREAD, IMAGES_UNREAD
 from .preview import AT_ONCE, frame_point_to_region, zoom_region
 
 
@@ -118,7 +119,7 @@ class PreviewMixin:
             panel.set_zoomable(False)
             panel.show_place()
             panel.show_idle()
-            panel.show_message(problem[1], again=problem[0].startswith("Could not read"))
+            panel.show_message(problem[1], again=problem[0] in (IMAGES_UNREAD, FOLDER_UNREAD))
             panel.show_problems([])
             self._say_of_range(None)
             return
@@ -199,7 +200,7 @@ class PreviewMixin:
             why = self._preview_renderer.failure
             if why and self._preview_renderer.render_all and not self._preview_renderer.all_fetched:
                 # (the images that are here stay in sight)
-                self.banner.say(f"Could not fetch all images. {why}.", "error", ("Try again", self._render_all_frames))
+                fault(self, "Not all images could be fetched", why, ("Try again", self._render_all_frames))
                 self._stop_render_all()
                 return
             self._last_preview_frame = None

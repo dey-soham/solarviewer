@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
 from ..ui.widgets import DecimalSpinBox, to_type_over
+from ..utils.reasons import why_failed
 
 logger = logging.getLogger(__name__)
 
@@ -347,7 +348,8 @@ class _RemoteRead(QThread):
                 result = self._work()
         except Exception as e:
             if not self.stopped:
-                self.failed.emit(str(e))
+                logger.error("Work on the spectrum failed: %r", e)
+                self.failed.emit(why_failed(e))
             return
         if not self.stopped:
             self.done.emit(result)

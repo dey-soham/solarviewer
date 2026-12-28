@@ -3,10 +3,10 @@ Main-window remote (SSH) mode: connection, browser, status, cache.
 """
 
 import logging
+import math
 import shutil
 import threading
 import time
-import traceback
 from pathlib import Path
 
 from PyQt5.QtCore import QObject, QPoint, Qt, QThread, QTimer, pyqtSignal
@@ -16,13 +16,13 @@ from PyQt5.QtWidgets import QMenu, QMessageBox
 from ..processing import fits_io
 from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import OPEN_FAILED, ask, show_error, show_warning
+from ..ui.errors import ask
 from ..ui.geometry import bring_forward
-from ..ui.messages import toast
+from ..ui.messages import fault, not_opened, toast
 from ..ui.previews import previews_folder
 from ..utils.sizes import size_text
 from ..utils.words import counted
-from .places import COMMANDS, menu_path
+from .places import COMMANDS
 
 logger = logging.getLogger(__name__)
 
@@ -345,21 +345,8 @@ class RemoteModeMixin:
             dialog.show()
             return dialog
 
-        except ImportError as e:
-            show_error(
-                self,
-                "Could not open the window that connects to a server",
-                "Connecting to a server needs the Python package paramiko. Install it with:\n\n"
-                "pip install paramiko",
-                str(e),
-            )
         except Exception:
-            show_error(
-                self,
-                "Could not open the window that connects to a server",
-                OPEN_FAILED,
-                traceback.format_exc(),
-            )
+            not_opened(self, "The window that connects to a server")
 
     def _on_remote_connected(self, connection):
         """``connection`` is the window's from now on, in place of any
@@ -451,6 +438,14 @@ class RemoteModeMixin:
         if dialog is not None:
             dialog.sign_in_again(self.remote_connection)
 
+    def stop_reconnecting(self):
+        """The lost connection is not made again until the user asks for it."""
+        thread, self._reconnect_thread = self._reconnect_thread, None
+        if thread is not None:
+            thread.task.finish()
+            self._reconnect_not_before = math.inf
+            self._show_connection_state()
+
     def _connection_state(self):
         """"" with no connection, else "connected", "lost", "refused" (lost,
         and the server refused the login when it was made again) or, while it
@@ -504,7 +499,7 @@ class RemoteModeMixin:
         text, tip = {
             "": ("", ""),
             "connected": (server, f"Signed in to {server}{f' as {name}' if name else ''}. Click for what can be done there"),
-            "lost": ("Connection lost", f"The connection to {server} is lost. It is tried again now and then"),
+            "lost": ("Connection lost", f"The connection to {server} is lost. Click for what can be done now"),
             "refused": ("Not signed in", f"{server} did not accept the sign-in. Click to sign in again"),
             "reconnecting": ("Connecting again…", f"The connection to {server} was lost, and is being made again"),
         }[state]
@@ -551,7 +546,7 @@ class RemoteModeMixin:
             )
             return
         wait = max(0, self._reconnect_not_before - time.monotonic())
-        again = f" It is tried again in {_wait_text(round(wait))}." if wait >= 1 else ""
+        again = f" It is tried again in {_wait_text(round(wait))}." if 1 <= wait < math.inf else ""
         banner.say(
             f"The connection to {server} is lost. What is open stays open.{again}",
             "warning", ("Connect again", self.reconnect_remote),
@@ -671,17 +666,16 @@ class RemoteModeMixin:
         self._measure_again()
         self.refresh_welcome()
         said = ", ".join(cleared.values())
-        if len(cleared) == 1:
-            toast(window, f"Cleared: {said}")
-        elif cleared:
-            toast(window, "Cleared", said)
         left = [_CACHES[key][0] for key in keys if key not in cleared]
+        if len(cleared) == 1 and not left:
+            toast(window, f"{said} cleared")
+        elif cleared and not left:
+            toast(window, "Cleared", said)
         if left:
-            show_warning(
-                window,
-                "Not everything could be cleared",
-                f"Some of it is left: {', '.join(left)}. Close the windows that use it and try again. "
-                f"{menu_path('messages')} says what stood in the way.",
+            fault(
+                window, "Not everything could be cleared", f"some of it is left ({', '.join(left)})",
+                ("Show the messages", self.show_log_console), "Close the windows that use it, then clear it again.",
+                stays=True,
             )
 
     def measure_caches(self, tell):
@@ -782,6 +776,8 @@ class RemoteModeMixin:
                 # (disconnected meanwhile, or another server connected to)
                 threading.Thread(target=_disconnect, args=(connection,), daemon=True).start()
                 return
+            if thread is not self._reconnect_thread and not ok:
+                return  # (it was stopped)
             self._reconnect_thread = None
             if ok:
                 logger.info("[SSH] Health check: Reconnected successfully")
@@ -801,6 +797,6 @@ class RemoteModeMixin:
         if self._reconnect_failures:
             self.statusBar().clearMessage()  # (when the next try would be: now)
         self._reconnect_thread = thread
-        thread.task = track_thread(thread, f"Connecting to {server} again…", self)
+        thread.task = track_thread(thread, f"Connecting to {server} again…", self, stop=self.stop_reconnecting)
         self._show_connection_state()
         thread.start()

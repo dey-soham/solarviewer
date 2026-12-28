@@ -16,23 +16,7 @@ Tools included:
 import sys
 from importlib.util import find_spec
 
-_PACKAGES = {"casacore": "python-casacore"}  # modules whose package has another name
-
-
-def install_hint(missing, platform=None) -> str:
-    """The commands that install the ``missing`` modules here, one to a line.
-    python-casacore has no wheels for macOS: pip would compile it there,
-    which needs the casacore C++ libraries, so on a Mac it is taken from
-    conda-forge, which has it built."""
-    names = [_PACKAGES.get(module, module) for module in missing]
-    lines = []
-    if (platform or sys.platform) == "darwin" and "python-casacore" in names:
-        names.remove("python-casacore")
-        lines.append("conda install -c conda-forge python-casacore")
-    if names:
-        lines.append("pip install " + " ".join(names))
-    return "\n".join(lines)
-
+from ..utils.reasons import install_hint, package_of
 
 # Check dependencies for each tool: finding them, not importing them, which
 # would take every tool over a second before it can show anything (and load
@@ -50,7 +34,7 @@ if CALTABLE_MISSING:
 
 
 def _missing_text(modules, platform=None, needs="It needs"):
-    names = [_PACKAGES.get(module, module) for module in modules]
+    names = [package_of(module) for module in modules]
     return (
         f"{needs} {' and '.join(names)}, which {'is' if len(names) == 1 else 'are'} not installed. "
         f"Install {'it' if len(names) == 1 else 'them'} and try again:\n{install_hint(modules, platform)}"
@@ -89,9 +73,9 @@ def launch_dynamic_spectrum_viewer(parent=None, fits_file=None):
         The viewer window instance
     """
     if not DYNAMIC_SPECTRUM_AVAILABLE:
-        from PyQt5.QtWidgets import QMessageBox
+        from ..ui.errors import show_warning
 
-        QMessageBox.warning(parent, "The dynamic spectrum viewer cannot start", _missing_text(_missing))
+        show_warning(parent, "The dynamic spectrum viewer cannot start", _missing_text(_missing))
         return None
 
     from .view_dynamic_spectra_GUI import MainWindow

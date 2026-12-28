@@ -30,6 +30,8 @@ from ..processing.display_resolution import draw_at_screen_resolution
 from ..processing.plot_style import beam_ellipse, clear_figure, recolour, title_height
 from ..processing.radial_filter import range_through
 from ..processing.ranges import display_range
+from ..ui.messages import AS_BEFORE, THE_IMAGE, fault
+from ..utils.reasons import clause, why_failed
 from .canvas import READOUT_HINT
 from .loading import why_in_short
 from ..processing.sky_view import label_sky_axes, wcs_kind
@@ -400,23 +402,28 @@ class RenderingMixin(ScreenPlotMixin):
 
     def keep_display_filters(self):
         """After the image changed: prepare the filters that are on for it.
-        Cancelling or a failure turns them off (the image they were on has
-        gone). Returns None, or then what to tell the user when the drawing
-        has ended, as its own messages would cover it."""
+        A stop or a failure turns them off (the image they were on has gone).
+        Returns None, or then what to tell the user when the drawing has ended,
+        as its own messages would cover it (why it failed is in the banner)."""
         wanted = self.background_subtracted and self.has_background()
         try:
             self.prepare_display_data()
             if not wanted or self.has_background():
                 return None
-            why = NO_BACKGROUND.format(self.shown_name())
+            said = f"{NO_BACKGROUND.format(self.shown_name())}: it is not subtracted"
         except Cancelled:
-            why = "Radial filter cancelled"
+            said = "Stopped: the image is drawn without its filter"
         except Exception as e:
-            logger.error(f"Display filter failed: {e}")
-            why = f"Radial filter failed ({e})"
+            said = "The image is drawn without its filter"
+            self._not_filtered(e)
         self.set_background_subtraction(False, redraw=False)
         self.set_radial_filter("off", redraw=False)
-        return f"{why}: it is off, and the image is drawn as it is"
+        return said
+
+    def _not_filtered(self, error):
+        logger.error("The image could not be filtered: %s", error)
+        name = self.shown_name()
+        fault(self, f"{name} could not be filtered", why_in_short(name, error), about=THE_IMAGE)
 
     def value_unit(self):
         """The unit of the image's values: the file's for a Stokes plane,
@@ -456,11 +463,10 @@ class RenderingMixin(ScreenPlotMixin):
                     self.show_status_message(NO_BACKGROUND.format(self.shown_name()))
                     on = redraw = False
             except Cancelled:
-                self.show_status_message("Background subtraction cancelled")
+                self.show_status_message(AS_BEFORE)
                 on, redraw = self.background_subtracted, False
             except Exception as e:
-                logger.error(f"Background subtraction failed: {e}")
-                self.show_status_message(f"Background subtraction failed: {why_in_short(self.shown_name(), e)}")
+                self._not_filtered(e)
                 on, redraw = self.background_subtracted, False
         self._subtract_background = on
         box = getattr(self, "background_checkbox", None)
@@ -498,11 +504,10 @@ class RenderingMixin(ScreenPlotMixin):
             try:
                 self.prepare_display_data(radial=mode)
             except Cancelled:
-                self.show_status_message("Radial filter cancelled")
+                self.show_status_message(AS_BEFORE)
                 mode, redraw = self.radial_filter, False
             except Exception as e:
-                logger.error(f"Radial filter failed: {e}")
-                self.show_status_message(f"Radial filter failed: {why_in_short(self.shown_name(), e)}")
+                self._not_filtered(e)
                 mode, redraw = self.radial_filter, False
         self._radial_filter = mode
         combo = getattr(self, "radial_combo", None)
@@ -812,7 +817,7 @@ class RenderingMixin(ScreenPlotMixin):
     def _say_unread(self, what, error):
         """``error`` kept ``what`` of the image from being read. (What CASA says of a file
         that is gone begins with its whole path and ends with a line of its code.)"""
-        why = reason(error) if os.path.exists(self.imagename) else "the file is not there any more"
+        why = clause(reason(error)) if os.path.exists(self.imagename) else "the file is not there any more"
         self.show_status_message(f"The image's {what} could not be read: {why}")
 
     def _update_transposed_cache(self, data):
@@ -958,7 +963,7 @@ class RenderingMixin(ScreenPlotMixin):
                     ]
                 except Exception as e:
                     logger.error(f"Error getting projection: {e}")
-                    self.show_status_message(f"The image's projection could not be read: {e}")
+                    self.show_status_message(f"The image's projection could not be read: {why_failed(e)}")
                     wcs_obj = None
             elif (csys.projection()["type"] == "SIN") and (
                 "Right Ascension" in summary["axisnames"]
@@ -983,7 +988,7 @@ class RenderingMixin(ScreenPlotMixin):
 
         except Exception as e:
             logger.error(f"Error getting projection: {e}")
-            self.show_status_message(f"The image's projection could not be read: {e}")
+            self.show_status_message(f"The image's projection could not be read: {why_failed(e)}")
             wcs_obj = None
         rotation = _pixel_rotation(csys_tool)
         if wcs_obj is not None and rotation is not None:
@@ -1030,7 +1035,7 @@ class RenderingMixin(ScreenPlotMixin):
                 ax.tick_params(axis="both", which="major", labelsize=10)
             except Exception as e:
                 logger.error(f"Error setting up WCS axes: {e}")
-                self.show_status_message(f"Coordinates not drawn: {e}")
+                self.show_status_message(f"Coordinates not drawn: {why_failed(e)}")
                 clear_figure(self.figure)  # (the WCS axes may have been made)
                 ax = self.figure.add_subplot(111)
                 im = ax.imshow(
@@ -1400,7 +1405,7 @@ class RenderingMixin(ScreenPlotMixin):
                 }
             except Exception as e:
                 logger.error(f"Error drawing beam: {e}")
-                self.show_status_message(f"Beam not drawn: {e}")
+                self.show_status_message(f"Beam not drawn: {why_failed(e)}")
 
     def _update_beam_position(self, ax):
         """The beam again, as it looks now, in the corner of the view."""

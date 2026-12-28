@@ -42,6 +42,7 @@ from ..ui.styles import (
     themed,
 )
 from ..ui.widgets import empty_note, with_widest_digits
+from ..utils.network import refused
 
 from .day_events import on_at
 from .workers import MOVIE_NO_STILL, NO_ANSWER
@@ -95,7 +96,7 @@ def follow_cell_tones(table):
     themed(table, style)
 
 
-NOT_LOADED = "Could not load this image"
+NOT_LOADED = "This image could not be fetched"
 
 
 def image_problem(error):
@@ -103,10 +104,8 @@ def image_problem(error):
     says in words as it is, a server's number put in words."""
     if error == "HTTP 404":
         return "Not in the archive for this date"
-    if error.startswith("HTTP 5"):
-        return f"The archive had a fault ({error})"
     if error.startswith("HTTP "):
-        return f"The archive refused ({error})"
+        return refused("The archive", int(error.split()[1]))
     if error.startswith(("Google Drive", "Not shown", "The archive sent", "The connection", NO_ANSWER, MOVIE_NO_STILL)):
         return error
     return NOT_LOADED
