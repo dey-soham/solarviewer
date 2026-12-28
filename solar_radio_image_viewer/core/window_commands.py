@@ -87,7 +87,7 @@ ALSO = {
     "Read again": "refresh reload",
     "Read large images at a lower resolution": "fast load preview downsample",
     "Reset the display": "usual look colours range",
-    "Title and labels…": "plot style font text size axis background margins ticks",
+    "Title and labels…": "plot style font text size axis colorbar background margins ticks",
     "Solar grid": "sun heliographic stonyhurst carrington longitude latitude",
     "Image metadata…": "wcs info properties",
     "Solar phase centre shift…": "center",
