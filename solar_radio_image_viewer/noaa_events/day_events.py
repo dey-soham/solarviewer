@@ -136,6 +136,17 @@ def _class_and_detail(event):
     return first or "—", " ".join(rest) or "—"
 
 
+def place_of(text):
+    """The latitude and longitude on the Sun, in degrees with north and west
+    positive, of a place as the lists write it, "S18W84"; ``None`` for anything
+    else."""
+    found = re.fullmatch(r"([NS])(\d\d)([EW])(\d{2,3})", text or "")
+    if found is None:
+        return None
+    north, latitude, side, longitude = found.groups()
+    return (1 if north == "N" else -1) * int(latitude), (1 if side == "W" else -1) * int(longitude)
+
+
 def class_order(kind, text):
     """What the Class column sorts by: one kind after the other, so that the
     largest X-ray flare comes first or last of all, ``None`` for no class."""
@@ -341,6 +352,28 @@ def list_row(flare, day):
         "label": kind,
         "title": kind if kind and not flare_size(kind) else f"{flare['class']} flare" if kind else "Flare",
         "meaning": LISTS_SEE.get(flare["list"], "") + class_meaning(kind),
+    }
+
+
+def region_row(name, place, meaning, day, rows):
+    """The active region ``name`` ("AR13664"), there all of the ``day``, at
+    ``place`` ("S18W83", "—" for one not told), with what of the day's ``rows``
+    was of it, its largest flare first."""
+    own = [row for row in rows if f"AR{row['values'][6]}" == name]
+    own.sort(key=lambda row: (-flare_size(row["label"]), 24.0 if row["begin"] is None else row["begin"]))
+    facts = [Fact(f"{row['title']} {row['words'][1] or row['words'][0]}".strip(), row["meaning"], row) for row in own]
+    return {
+        "kind": "Region",
+        "day": day,
+        "begin": None,
+        "end": None,
+        "peak": None,
+        "words": ["", "", ""],
+        "rows": own,
+        "facts": facts or [Fact("Nothing that is listed for this day was of it")],
+        "label": name,
+        "title": name if place == "—" else f"{name} at {place}",
+        "meaning": meaning,
     }
 
 
