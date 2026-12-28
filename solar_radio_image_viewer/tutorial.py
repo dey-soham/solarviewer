@@ -809,7 +809,7 @@ SECTIONS = (
             "With either tool, click a region to select it: drag it to move it, drag its handles to "
             "resize it and the round handle to turn it (`Shift`: in 15° steps).",
             "To type where it is, its size and its angle, in RA/Dec, Solar XY or pixels, choose "
-            "{Page Measure > Region > Name, place, size and angle}, or **Edit…** beside its name in the **Statistics** tab.",
+            "**Name, place, size and angle** on the page Measure of the inspector.",
             "With **Rectangle** or **Ellipse** chosen, `Delete` or `Backspace` removes the selected "
             "region and `Esc` deselects it; **Delete**, beside its name, does the same, and "
             "{Measure > Delete all regions} removes every region (Undo brings them back).",

@@ -18,7 +18,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..core.keys import native
-from ..core.moved import MOVED
+from ..core.moved import MOVED, Now
 from ..core.places import COMMANDS, Command
 from ..core.pointing import Pointer, part_of
 from ..ui.command_palette import Entry, found
@@ -218,7 +218,7 @@ class WhereIsItDialog(QDialog):
             self.hide()
             self._main.activateWindow()
         else:
-            self.said.setFullText(f"{one.new_name}: {one.new_place}. {self._why_not(one)}")
+            self.said.setFullText(f"{one.new_name}: {one.new_place}. {self._why_not(one)}".rstrip())
 
     def point_at(self, one):
         """Whether the place of ``one``, a record of MOVED, can be shown."""
@@ -232,11 +232,11 @@ class WhereIsItDialog(QDialog):
         return part is not None and self._pointer.point_at_part(part, one.new_name, one.new_place, self._back)
 
     def _why_not(self, one):
-        """Why it cannot be shown."""
+        """Why it cannot be shown; "" for what is nothing to point at, a gesture."""
         action = self._main.commands.get(one.now) if isinstance(one.now, str) else None
         if action is not None and action.statusTip():
             return f"Not in the menu now: {action.statusTip()[:1].lower()}{action.statusTip()[1:]}"
-        return "It is not to be seen just now."
+        return "" if isinstance(one.now, Now) and not one.now.part else "It is not to be seen just now."
 
     def _back(self):
         self.show()

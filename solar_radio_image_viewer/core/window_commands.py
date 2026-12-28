@@ -17,7 +17,7 @@ import re
 import matplotlib
 from PyQt5.QtCore import QSettings
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAbstractButton, QCheckBox, QLabel, QPushButton
+from PyQt5.QtWidgets import QAbstractButton, QCheckBox, QLabel, QPushButton, QWidget
 
 from ..processing.series import QUANTITIES
 from ..ui.command_palette import CommandPalette, Entry, FindField, FolderFiles
@@ -30,17 +30,27 @@ from .compare import PAGES, PANES
 from .light_curve import CURVES
 from .moved import MOVED, Now
 from .places import BETWEEN, COMMANDS, menu_path
+from .pointing import bring_up
 from .presets import INSTRUMENTS
 from .session import SUFFIX
+from .timeline import SCALINGS
 
 # The settings' name of what was used last, by the entries' keys, and how many
 LAST_USED = "palette/last_used"
 REMEMBERED = 30
 
-# What else what is in no menu may be looked for as, by what it is called here
+# What else what is in no menu may be looked for as, by what it is called here:
+# the sections of the pages, their numbers, the tabs and the products
 ALSO = {
     "Rename tab…": "title caption",
-    "Whole image and region": "statistics",
+    "Display": "colours brightness histogram contrast range overlays",
+    "Measure": "statistics numbers mean average rms sum std minimum maximum peak position brightest pixel",
+    "Info": "header metadata file path",
+    "Range": "brightness scale histogram contrast levels limits intensity vmin vmax min max gamma",
+    "Colours": "colormap stretch palette contrast brightness",
+    "On the picture": "overlays beam grid disk contours scale bar",
+    "Reading": "units brightness temperature kelvin flux frame coordinates solar xy",
+    "Whole image": "statistics numbers mean average rms sum std minimum maximum peak position where brightest pixel",
     "Min": "minimum lowest range level limit colour",
     "Max": "maximum highest range level limit colour",
     "Gamma": "contrast faint brightness power",
@@ -48,7 +58,7 @@ ALSO = {
     "Vfrac · the part circularly polarized": "v/i fraction",
 }
 # In the timeline's menu, but the menus of the window have them by other names
-ELSEWHERE = ("Create video from these images…", "Hide timeline", "Time series…", "Follow the folder", "One range")
+ELSEWHERE = ("Hide timeline", "One range")
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py). (The commands
 # of the menus see to it themselves.)
@@ -146,10 +156,11 @@ def window_entries(window):
     entries += _of_looks(pane)
     entries += _of_fields(page, pane)
     entries += _of_inspector_tabs(page)
+    entries += _of_sections(page, pane)
     of_pages = []
     for index, (name, attribute) in enumerate(PAGES):
         if page.inspector_tabs.isTabVisible(index):
-            of_pages += _of_inspector(getattr(pane, attribute), name)
+            of_pages += _of_inspector(getattr(pane, attribute), f"Page {name}")
     if page.layout_size > 1:
         of_pages += _of_inspector(page._compare_panel, PANES)
         entries += _of_synced(page)
@@ -157,9 +168,10 @@ def window_entries(window):
     entries += _of_tabs(window)
     entries += _of_recent_files(window)
     for entry in entries:
-        names, places = _BEFORE.get(entry.text, ("", ""))
-        entry.also = " ".join(filter(None, (entry.also, ALSO.get(entry.text, ""), names)))
-        entry.was = entry.was or places
+        if not entry.name:  # (a command has its own words)
+            names, places = _BEFORE.get(entry.text, ("", ""))
+            entry.also = " ".join(filter(None, (entry.also, ALSO.get(entry.text, ""), names)))
+            entry.was = entry.was or places
     return entries + _of_colormaps(pane)
 
 
@@ -237,19 +249,26 @@ def _of_timeline(page, pane, named):
     strip = pane.timeline.strip
     if not strip.isVisibleTo(page):
         return []
-    entries = _of_menu(strip.speed_button.menu(), f"Timeline{BETWEEN}Speed")
+    entries = _of_menu(strip.speed_menu, f"Timeline{BETWEEN}Speed")
     for entry in entries:
         entry.also = "faster slower"
     if strip.frequency_button.isVisibleTo(strip):
         entries += _of_menu(strip.frequency_menu, f"Timeline{BETWEEN}Frequency")
     # ("Mean" alone does not say of what)
-    curves = {QUANTITIES[name].label for name in CURVES} | {"Of the selected region"}
+    curves = {QUANTITIES[name].label for name in CURVES} | {"Of the whole image", "Of the selected region"}
+    scales = {text for _name, text, _tip in SCALINGS}
     for entry in _of_menu(strip.more_button.menu(), "Timeline"):
         if entry.text in curves:
             entry.place, entry.also = f"Timeline{BETWEEN}Curve", "light"
+        elif entry.text in scales:
+            entry.place = f"Timeline{BETWEEN}Scale of the curve"
         if entry.text not in ELSEWHERE and entry.text not in named:
             entries.append(entry)
-    return entries
+    return entries + [
+        Entry(button.text(), f"Page Time{BETWEEN}At the end", button.click, button.toolTip(),
+              state="in use" if button.isChecked() else "", also="play movie")
+        for button in pane._goes_group.buttons()
+    ]
 
 
 def _why_greyed(pane, widget, line=-1):
@@ -308,14 +327,14 @@ def _of_fields(page, pane):
         field.setFocus()
         field.selectAll()
 
-    levels = f"Display{BETWEEN}Range"
+    weak, levels = f"Page Display{BETWEEN}Polarization", f"Page Display{BETWEEN}Range"
     return [
         # (a composite has its own ranges: those of the image are not even shown then)
         Entry(name, place, lambda field=field: type_in(field), " ".join(_said(field.toolTip())),
               why_not=_why_greyed(pane, field, 0) or pane.why_no_colours(), state=f"{field.text()}{unit}")
         for name, place, field, unit in (
-            ("Blank where weaker than", f"Display{BETWEEN}Polarization", pane.threshold_entry, " σ"),
-            ("Blank further from the Sun than", f"Display{BETWEEN}Polarization", pane.sun_limit_entry, "′"),
+            ("Blank where weaker than", weak, pane.threshold_entry, " σ"),
+            ("Blank further from the Sun than", weak, pane.sun_limit_entry, "′"),
             ("Min", levels, pane.vmin_entry, ""), ("Max", levels, pane.vmax_entry, ""),
             ("Gamma", levels, pane.gamma_entry, ""),
         )
@@ -330,6 +349,30 @@ def _of_inspector_tabs(page):
               f"The page {tabs.tabText(index)}, at the right of the picture", state="shown" if index == tabs.currentIndex() else "")
         for index in range(tabs.count()) if tabs.isTabVisible(index)
     ]
+
+
+def _of_sections(page, pane):
+    """The sections of the inspector's pages, which show several things at once:
+    their numbers, a histogram. The page is shown, opened and scrolled to them."""
+    entries = []
+    for index, (name, attribute) in enumerate(PAGES):
+        root = getattr(pane, attribute)
+        if not page.inspector_tabs.isTabVisible(index):
+            continue
+        for heading in root.findChildren(QWidget):
+            if heading.objectName() in ("Heading", "FoldHeading") and heading.isVisibleTo(root) and heading.text():
+                entries.append(Entry(
+                    heading.text(), f"Page {name}", lambda heading=heading: _go_to(page, heading),
+                    f"On the page {name}, at the right of the picture"))
+    return entries
+
+
+def _go_to(page, heading):
+    """Show the section under ``heading``, opened, as much of it as there is room for."""
+    if isinstance(heading, QAbstractButton):  # (it folds the section away)
+        heading.setChecked(True)
+    bring_up(page, heading.parentWidget())
+    bring_up(page, heading)
 
 
 def _of_synced(page):

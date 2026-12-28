@@ -283,7 +283,7 @@ class FolderFiles:
     def pointed_at(self, query):
         """(points, Entry) of the image that ``query`` gives the number or the
         time of, None if it is neither."""
-        query, count = " ".join(query.split()), len(self._paths)
+        query, count, nearest = " ".join(query.split()), len(self._paths), ""
         number, time = self._NUMBER.fullmatch(query), self._TIME.fullmatch(query)
         if number and 1 <= int(number[1]) <= count:
             at, text = int(number[1]) - 1, f"Image {int(number[1]):,} of {count:,}"
@@ -294,12 +294,14 @@ class FolderFiles:
                     for index, when in enumerate(self._times) if when is not None]
             if not away:
                 return None
-            at = min(away)[1]
+            far, at = min(away)
             text = f"{_clock(self._times[at])} UTC, image {at + 1:,} of {count:,}"
+            nearest = f"The nearest to {query} of this folder: " if far > 60 else ""
         else:
             return None
         path = self._paths[at]
-        return 120, Entry(text, "Go to", lambda: self._open(path), tip=self._name_of(path), path=path, lasting=False)
+        return 120, Entry(
+            text, "Go to", lambda: self._open(path), tip=nearest + self._name_of(path), path=path, lasting=False)
 
     def found(self, words):
         """(points, Entry) of those that have all the ``words``."""
@@ -650,9 +652,11 @@ class CommandPalette(QWidget):
             self.list.setCurrentIndex(self.model.index(row))
 
     def _leave_for(self, open_it):
-        """One of the links: once the window has the keyboard back."""
+        """One of the links, for what was typed here: once the window has the
+        keyboard back."""
+        typed = self.field.text().strip()
         self.close()
-        QTimer.singleShot(0, open_it)
+        QTimer.singleShot(0, lambda: open_it(typed))
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:  # (on a link)

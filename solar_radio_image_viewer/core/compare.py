@@ -1304,6 +1304,8 @@ class ImagePage(QWidget):
         pane.page_controls_slot.addWidget(self._layout_group)
         pane.page_tools_slot.addWidget(self._sync_button)
         pane.refresh_tool_card()  # (it stands over this one)
+        for other in self.panes:
+            other.refresh_annotation_bar()  # (so does the strip of the Annotate tool)
         self._show_editing()
         self.refresh_pages()
         for other, frame in self.frames.items():

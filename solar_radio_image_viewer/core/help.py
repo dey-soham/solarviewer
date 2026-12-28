@@ -69,14 +69,19 @@ class HelpMixin:
         self._show_one(WhatsNewDialog)
         self.refresh_welcome()  # (which points to it till it has been opened)
 
-    def show_keyboard_shortcuts(self):
-        """Every key and mouse gesture, those of the main window first."""
-        self._show_one(ShortcutsDialog, lambda: ShortcutsDialog(
+    def show_keyboard_shortcuts(self, words=""):
+        """Every key and mouse gesture, or those for ``words``."""
+        dialog = self._show_one(ShortcutsDialog, lambda: ShortcutsDialog(
             self, card=(self.settings.value(KEYS_ON_PICTURE, False, type=bool), self.show_keys_card)))
+        if words:
+            dialog.search.setText(words)
 
-    def show_where_is_it(self):
-        """The commands of 1.4 beside what they are called now, and where."""
-        self._show_one(WhereIsItDialog)
+    def show_where_is_it(self, words=""):
+        """The commands of 1.4 beside what they are called now, and where; or
+        those for ``words``."""
+        dialog = self._show_one(WhereIsItDialog)
+        if words:
+            dialog.search.setText(words)
 
     def show_keys_card(self, on):
         """Have a few keys on the picture, or not; kept for the next start."""

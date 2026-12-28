@@ -152,7 +152,7 @@ class Pointer(QObject):
         not to be seen now."""
         self.leave()
         page = self._window.tab_widget.currentPage()
-        _bring_up(page, widget)
+        bring_up(page, widget)
         if not widget.isVisible():
             return False
         self._ring = FocusRing(self._window)
@@ -257,7 +257,7 @@ def part_of(pane, path):
     return found if isinstance(found, QWidget) else None
 
 
-def _bring_up(page, widget):
+def bring_up(page, widget):
     """Have the ``page`` show ``widget``: its tab of the inspector, unfolded,
     scrolled to where it is."""
     tabs = page.inspector_tabs

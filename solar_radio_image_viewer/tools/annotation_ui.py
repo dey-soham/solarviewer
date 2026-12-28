@@ -106,7 +106,7 @@ class AnnotationLayer(CanvasOverlay):
             self._dashed(painter, QPolygonF(self.to_widget(box_outline(corners, angle))), line, halo)
         even = shape.get("type") in EVEN
         self.draw_handles(
-            painter, corners, angle, line, halo,
+            painter, corners, angle, line,
             indexes=(0, 1, 2, 3) if even else None,
             knob=shape.get("type") in TURNS,
         )

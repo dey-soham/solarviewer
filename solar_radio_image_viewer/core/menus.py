@@ -162,15 +162,6 @@ def why_no_step(pane, kind):
     return f"This is the {'last' if ahead else 'first'} image"
 
 
-def why_not_follow(pane):
-    """Why images that are written into the folder cannot be shown as they come."""
-    if pane.timeline.along_planes:
-        return "These are the channels of a cube: a folder of images can be followed"
-    if pane.timeline.following or pane._can_look_again():
-        return ""
-    return "These images are on a server, whose folder is not watched: Next image (]) at the end of it looks for newer ones"
-
-
 def difference_kind(pane):
     """Which of DIFFERENCES the ``pane`` shows."""
     difference = pane.difference
@@ -836,14 +827,14 @@ class MenusMixin:
         add("go to channel", self._with_pane(lambda pane: pane.plane_stepper.ask()),
             "Type its number, its frequency or its time", CUBE_NEEDED)
         menu.addSeparator()
-        for name, button, tip in (
-            ("find an image", "_playlist_btn", "By its time, its number, its frequency or a part of its name"),
-            ("which files", "_filter_btn", "Which files of the folder to go through, by a part of their names"),
-        ):
-            add(name, self._with_pane(lambda pane, button=button: getattr(pane, button).click()), tip, IMAGE_NEEDED)
+        add("find an image", self._with_pane(lambda pane: pane.find_image()),
+            "By its time, its number, its frequency or a part of its name", IMAGE_NEEDED)
+        add("which files", self._with_pane(lambda pane: pane.which_files()),
+            "Which files of the folder to go through, by a part of their names", IMAGE_NEEDED)
         add("new images", self._with_pane(lambda pane: pane.timeline.follow(not pane.timeline.following)),
             "Go on to each new image as it is written into the folder", IMAGE_NEEDED,
-            tick=lambda pane: pane.timeline.following, why=why_not_follow)
+            tick=lambda pane: pane.timeline.following,
+            why=lambda pane: "" if pane.timeline.following else pane.timeline.why_not_follow())
         menu.addSeparator()
         self._add(menu, "light curves", self.show_time_series,
                   "The flux, the peak, the size and the place of a source through the folder, spectra, time–distance maps")
