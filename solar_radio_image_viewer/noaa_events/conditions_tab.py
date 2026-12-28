@@ -24,14 +24,15 @@ from ..ui.busy import busy
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
+from ..ui.messages import toast
 from ..ui.plot_theme import figure_toolbar, follow_theme
-from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, themed
+from ..ui.styles import CONTROL_HEIGHT, CONTROL_SMALL, SPACE_M, SPACE_S, SPACE_XS, themed
 from ..ui.widgets import ScrollPage, section
 
-from .day_records_view import view_switch
 from .indices_view import IndicesPanel, kp_text, storm_tone
 from .widgets import EventTable, follow_cell_tones, set_cell_tone, set_source_note, source_note
 from .workers import GOESPlotWorker
+
 logger = logging.getLogger(__name__)
 
 CELL_INSET = SPACE_XS + 3  # how far in the text of a card's rows sits, its title with it
@@ -39,23 +40,22 @@ NOT_IN_LIST = "not in the day's region list"
 LEAST_ROWS = 6  # of the regions table, header included
 RISK_TONES = {"Very high": "error", "High": "warning"}
 REGION_COLUMNS = [
-    "AR#", "Location", "Area (MSH)", "McIntosh", "Mag type", "Flares", "C%", "M%", "X%", "Forecast",
+    "Region", "Location", "Area (MSH)", "McIntosh", "Magnetic class", "Flares", "C flare", "M flare", "X flare", "Forecast",
 ]
 CHANCE_TIP = "The chance of a flare of this class from the region, in SolarMonitor's forecast for the day"
 REGION_TIPS = {
     "Area (MSH)": "The area of its spots, in millionths of the solar hemisphere",
     "McIntosh": "The class of its group of spots. Hold the pointer over one for what the letters say",
-    "Mag type": "The magnetic class of its group of spots",
+    "Magnetic class": "How the two polarities lie in its group of spots. Beta-Gamma-Delta is the most tangled",
     "Flares": "How many X-ray flares of the day the event list gives to the region",
-    "C%": CHANCE_TIP,
-    "M%": CHANCE_TIP,
-    "X%": CHANCE_TIP,
+    "C flare": CHANCE_TIP,
+    "M flare": CHANCE_TIP,
+    "X flare": CHANCE_TIP,
     "Forecast": "The three chances in a word: Very high from X 10%, High from M 50%, Moderate from M 20%, "
                 "Low from C 50%, Quiet below",
 }
-REGIONS_NOT_FETCHED = "The regions of this date have not been fetched yet. Press Fetch."
-CONDITIONS_VIEWS = ("Regions", "Indices")
-CONDITIONS_TIPS = ("The sunspot groups on the disk that day", "Geomagnetic activity, solar wind, radio flux and sunspots")
+REGIONS_NOT_FETCHED = "The regions of this day are not fetched"
+NO_FORECAST = "The flare forecast could not be fetched. Fetch again (F5) asks for it"
 INDEX_CREDITS = (
     'Data sources: <a href="https://kp.gfz-potsdam.de/">GFZ Potsdam</a> (Kp, Hp30, Ap, CC BY 4.0), '
     '<a href="https://wdc.kugi.kyoto-u.ac.jp/dstdir/">WDC Kyoto</a> (Dst), '
@@ -103,7 +103,7 @@ def _values_card(title, keys):
     table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
     table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    row_height = table.fontMetrics().height() + SPACE_S
+    row_height = max(CONTROL_SMALL, table.fontMetrics().height() + SPACE_XS)
     cells = []
     for row, key in enumerate(keys):
         table.setItem(row, 0, QTableWidgetItem(key))
@@ -127,7 +127,7 @@ def _values_card(title, keys):
 
 
 class ConditionsTabMixin:
-    """Builds and fills the Regions and indices tab.
+    """Builds and fills the pages Regions and Indices.
 
     Mixed into :class:`NOAAEventsViewer`; relies on its attributes via ``self``.
 
@@ -135,37 +135,16 @@ class ConditionsTabMixin:
 
     ``_cleanup_viewer``, ``begin_job``, ``day_axis``, ``end_job``, ``events``,
     ``goes_worker``, ``image_viewers``, ``plot_goes_btn``, ``selected_date``,
-    ``shown_date``, ``tabs``, ``update_job``
+    ``shown_date``, ``update_job``
     """
 
-    def _create_regions_tab(self):
-        """The day's regions over the cards of its indices."""
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, SPACE_M, 0, 0)
-        layout.setSpacing(SPACE_S)
-
-        regions, indices = ScrollPage(self._create_regions_view()), self._create_indices_view()
-        switch, self.conditions_views = view_switch(CONDITIONS_VIEWS, (regions, indices), self, CONDITIONS_TIPS)
-        row = QHBoxLayout()
-        row.addWidget(switch)
-        row.addStretch()
-        layout.addLayout(row)
-        layout.addWidget(regions, 1)
-        layout.addWidget(indices, 1)
-        self.tabs.addTab(page, "Regions and indices")
-
     def _create_regions_view(self):
-        """The day's regions."""
+        """The day's regions, a page that scrolls in a low window."""
         view = QWidget()
         layout = QVBoxLayout(view)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
-        self.ar_table = EventTable(
-            REGION_COLUMNS,
-            empty_text="Fetch a date to see its active regions and flare probabilities",
-            tips=REGION_TIPS,
-        )
+        self.ar_table = EventTable(REGION_COLUMNS, tips=REGION_TIPS)
         self.ar_table.setMinimumHeight(LEAST_ROWS * CONTROL_HEIGHT)
         layout.addWidget(self.ar_table, 1)
 
@@ -178,7 +157,7 @@ class ConditionsTabMixin:
             'Data sources: <a href="https://solarmonitor.org/">SolarMonitor.org</a> '
             "(NOAA/SWPC Solar Region Summary &amp; ARM Flare Forecasts)"
         ))
-        return view
+        return ScrollPage(view)
 
     def _create_indices_view(self):
         """The day's indices on the time column, over the cards that sum them up."""
@@ -188,11 +167,6 @@ class ConditionsTabMixin:
         layout.setSpacing(SPACE_S)
         self.indices = IndicesPanel(self.day_axis)
         layout.addWidget(self.indices)
-
-        self.records_status = QLabel()
-        self.records_status.setObjectName("Hint")
-        self.records_status.setWordWrap(True)
-        layout.addWidget(self.records_status)
 
         below = QWidget()
         below_layout = QVBoxLayout(below)
@@ -249,6 +223,10 @@ class ConditionsTabMixin:
         below_layout.addLayout(cards)
         below_layout.addStretch()
 
+        self.records_status = QLabel()  # which of an archive's versions the strips are drawn from
+        self.records_status.setObjectName("Hint")
+        self.records_status.setWordWrap(True)
+        below_layout.addWidget(self.records_status)
         self.index_credits_label = source_note(INDEX_CREDITS)
         self.index_credits_label.setWordWrap(True)
         below_layout.addWidget(self.index_credits_label)
@@ -264,21 +242,19 @@ class ConditionsTabMixin:
 
         if not regions:
             if regions is None:
-                text = "Could not fetch the active regions for this date." if fetched else REGIONS_NOT_FETCHED
+                text = "Could not fetch the active regions" if fetched else REGIONS_NOT_FETCHED
             elif isinstance(regions, NotCovered):
                 text = f"{regions.said}."
             else:
-                text = "No regions with sunspots on this date."
+                text = "No regions with sunspots on this day"
             self.ar_table.set_empty_text(text)
             self.ar_info_label.setText(text)
             self.ar_info_label.hide()
             return
 
-        text = f"{len(regions)} active region{'' if len(regions) == 1 else 's'}."
-        if getattr(regions, "forecast_failed", False):
-            text += " The flare forecast could not be fetched. Press Fetch to try again."
-        self.ar_info_label.setText(text)
-        self.ar_info_label.show()
+        failed = getattr(regions, "forecast_failed", False)
+        self.ar_info_label.setText(NO_FORECAST if failed else "")
+        self.ar_info_label.setVisible(failed)
 
         flares = region_flares(self.events)
         rows = []
@@ -526,4 +502,6 @@ class ConditionsTabMixin:
         if self.goes_worker is None:
             return  # cancelled
         self._goes_ended()
-        show_error(self, "Could not fetch the GOES data", message, detail)
+        logger.warning("The GOES data of %s could not be fetched: %s", self.goes_worker.event_date, detail or message)
+        again = ("Try again", self.plot_goes_xray) if detail else None  # (without, the archive has none)
+        toast(self, "Could not fetch the X-ray curve", message, link=again, tone="error")

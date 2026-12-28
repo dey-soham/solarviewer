@@ -103,7 +103,7 @@ class LogConsole(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Log console")
+        self.setWindowTitle("Messages of SolarViewer")
         fit_to_screen(self, 800, 600)
         # A window that can be maximised, on every desktop
         self.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)

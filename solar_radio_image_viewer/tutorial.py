@@ -127,9 +127,10 @@ _MAIN_WINDOW_LEGEND = (
     ("The image", "With its colorbar. Drop files here to open them. See [[navigation]]."),
     (
         "Bar under the image",
-        "The tools (**Pan**, **Rectangle**, **Ellipse**, **Ruler**, **Profile**, **Annotate**), the "
-        "files of the folder, the zoom, the layouts for [[comparing|comparing images]] and the button "
-        "for [[composites]]. With several images in the folder, the [[timeline|timeline]] is above it.",
+        "The files of the folder, the layouts for [[comparing|comparing images]] and the button "
+        "for [[composites]]. With several images in the folder, the [[timeline|timeline]] is above it. "
+        "The tools (**Move**, **Region**, **Ruler**, **Profile**, **Annotate**) and the zoom are at the "
+        "left of the image.",
     ),
     (
         "Inspector header",
@@ -158,9 +159,9 @@ _IMAGE_KEYS = (
     (("+", "="), "Zoom in"),
     ("-", "Zoom out"),
     ("Arrow keys", "Move the view"),
-    ("H", "Pan tool"),
-    ("B", "Rectangle tool: draw a region"),
-    ("E", "Ellipse tool: draw a region"),
+    ("H", "Move tool"),
+    ("B", "Region tool: draw a rectangle"),
+    ("E", "Region tool: draw an ellipse"),
     ("L", "Ruler tool: measure a distance"),
     ("P", "Profile tool: the values along a line"),
     ("A", "Annotate tool: text, arrows and shapes"),
@@ -214,7 +215,7 @@ _MENU_KEYS = (
 # before a plus ("Shift+Drag") is drawn as a key
 _MOUSE = (
     (("Scroll", "Pinch"), "Zoom about the pointer (**Images** in {Edit > Preferences…} turns this off)"),
-    ("Middle-drag", "Move the image; with the **Pan** tool, a left drag too"),
+    ("Middle-drag", "Move the image; with the **Move** tool, a left drag too"),
     ("Right-drag", "Zoom to the box drawn"),
     ("Double-click", "Zoom in, with the **Move** tool (with `Shift`: out); on an annotation, change it"),
     ("Shift+Drag", "A square or a circle (**Rectangle**, **Ellipse**); 15° steps when turning"),
@@ -277,7 +278,7 @@ SECTIONS = (
             "stretch in the top bar. More in [[display]].",
             "Look closer: scroll over the image to zoom at the pointer, drag with the middle button to "
             "move it, and press `R` to see all of it again. More in [[navigation]].",
-            "Measure a source: press `B` for the **Rectangle** tool and drag a box round it, then "
+            "Measure a source: press `B` for the **Region** tool and drag a box round it, then "
             "click the **Statistics** tab of the inspector: it gives the Min, Max, Mean, Std dev, Sum "
             "and RMS of the pixels inside. More in [[regions]].",
             "Go through the folder: `]` opens the next image of the same folder and `[` the one "
@@ -780,13 +781,14 @@ SECTIONS = (
             ("R", "Reset the view: the whole image"),
             ("1", "Zoom to 1° × 1° about the middle of the view (an image with sky coordinates)"),
             ("Arrow keys", "Move the view"),
-            ("H", "The Pan tool"),
+            ("H", "The Move tool"),
         ), "image"),
         Heading("With the buttons"),
-        Para("Near the right end of the bar under the image, before the layout buttons, are the "
-             "buttons to zoom in (`+`) and out (`-`), the zoom level between them, and those for the "
-             "whole image (`R`) and 1° × 1° of it (`1`). In a narrow window some buttons give way; "
-             "their keys still work."),
+        Para("At the left of the image, under the tools: **Whole image** (`R`), **The Sun** (its whole "
+             "disk with a margin, wherever it is on the image), and the buttons to zoom out (`-`) and in "
+             "(`+`) with the zoom level between them. A click on that offers more: 1° × 1° (`1`), the "
+             "pixels one to one, and the view before. In a low window some buttons give way; their keys "
+             "still work."),
         Bullets((
             "Scrolling, a middle-drag and a right-drag move the view whichever tool is chosen: also "
             "between the two clicks of the **Ruler** or the **Profile**.",
@@ -799,18 +801,20 @@ SECTIONS = (
     Section("regions", "Measure and annotate", "Regions and statistics", (
         Para("A region is a rectangle or an ellipse drawn on the image to measure what is inside it."),
         Steps((
-            "Choose **Rectangle** (`B`) or **Ellipse** (`E`) in the bar under the image and drag on "
-            "the image. Hold `Shift` for a square or a circle.",
+            "Choose **Region** (`B`) at the left of the image, and on its card **Rectangle** or "
+            "**Ellipse** (`E`), and drag on the image. Hold `Shift` for a square or a circle. Then the "
+            "tool goes back to **Move**, unless **Keep drawing** is on.",
             "The **Statistics** tab of the inspector shows the region's Min, Max, Mean, Std dev, Sum "
             "and RMS, of the pixels whose middles it holds, its flux density where the image says "
             "enough for it, and above them its centre and size on the sky and how many pixels that "
             "is; the status bar repeats the main ones.",
-            "With either tool, click a region to select it: drag it to move it, drag its handles to "
-            "resize it and the round handle to turn it (`Shift`: in 15° steps).",
+            "Click a region to select it: drag its line to move it, its handles to resize it and the "
+            "round handle to turn it (`Shift`: in 15° steps). With **Region** in the hand the arrow keys "
+            "move it by a pixel, with `Shift` by ten.",
             "To type where it is, its size and its angle, in RA/Dec, Solar XY or pixels, choose "
             "**Name, place, size and angle** on the page Measure of the inspector.",
-            "With **Rectangle** or **Ellipse** chosen, `Delete` or `Backspace` removes the selected "
-            "region and `Esc` deselects it; **Delete**, beside its name, does the same, and "
+            "`Delete` or `Backspace` removes the selected region and `Esc` deselects it; **Delete**, "
+            "beside its name, does the same, and "
             "{Measure > Delete all regions} removes every region (Undo brings them back).",
             "`Ctrl+Z` undoes the last change to the regions, a deletion too, and `Ctrl+Shift+Z` "
             "makes it again.",
@@ -881,7 +885,9 @@ SECTIONS = (
             "The panel **Profile** plots the values along the cut. It follows while you drag an end, and "
             "from image to image, and says the **FWHM** where there is one clear peak. **Gaussian** fits "
             "one, **Width** takes the mean across so many pixels, and **Position…** is for typing where "
-            "the cut is.",
+            "the cut is, on the sky or in pixels.",
+            "**Keep** leaves the curve in the plot, in grey, for the next ones to be compared with: of "
+            "another cut, or of another image.",
             "**Copy**, or **Save** and **Data…**, gives the values with the pixel and the sky position of "
             "each point; **Figure…** saves the plot. **Over time…** shows the same line in all images of "
             "the folder ([[speeds]]).",
@@ -1130,8 +1136,8 @@ SECTIONS = (
             "of the window. **Transparent background** is for a slide of another colour.",
             "**Shown**: what is over and round the image can be left out, and the **Regions** put in, "
             "which are off at first. **Overlays** are the grids, the solar disk, the scale bar, the "
-            "contours, the annotations, and the ruler's and the profile's lines while their tool is "
-            "chosen ([[measuring]]). A composite ([[composites]]) has its key beside it: all of it, or in a "
+            "contours, the annotations, and the ruler's and the profile's lines "
+            "([[measuring]]). A composite ([[composites]]) has its key beside it: all of it, or in a "
             "narrow column what leaves room for the picture.",
             "**File**: PDF for a paper and SVG for a drawing program, where text stays text and the "
             "image keeps its own pixels; PNG or TIFF with a **Resolution**. A name ending in .eps, "
@@ -1522,28 +1528,28 @@ SECTIONS = (
             "ends the download, and asks first."),
     ), "other"),
     Section("calibration-logs", "Other windows", "Calibration tables and logs", (
-        Heading("Calibration table visualizer"),
+        Heading("Calibration tables"),
         Bullets((
-            Item("{Tools > Calibration tables} opens a window with three tabs, each with its "
-                 "own **Open…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder) "
-                 "and show it in the one it belongs in, **Crossphase** takes a SIMPL crossphase file "
-                 "(.kcross or .npy). A table or file can also be dropped on the window. It needs "
-                 "python-casacore.",
+            Item("{Tools > Calibration tables} shows the gains with which CASA corrects each antenna: open the "
+                 "folder of a table that bandpass or gaincal has written, or drop it on the window. What kind of "
+                 "table it is it finds out by itself. **Open a crossphase file…** takes one of the SIMPL pipeline "
+                 "(.kcross or .npy). Tables need python-casacore.",
                  "Tools > Calibration tables"),
-            "**Bandpass** shows the gains against frequency, a plot for each antenna, a page of them "
-            "at a time. `[` and `]` turn the pages, `{` and `}` go to the first and the last, and "
-            "**Plots per page** sets 1 × 1 to 5 × 5. **View** has other ways of looking at them: all "
-            "antennas and channels at once, each antenna against the median of them all, the signal "
-            "to noise, the phase between X and Y.",
-            "**Selfcal** shows the gains of all antennas in one plot or, with **View**, those of each "
-            "antenna over time.",
+            "The line under the path says what the table holds, and how much of it is flagged. Flagged solutions "
+            "are left blank, or grey in a map with white in it.",
+            "**Amplitude**, **Phase** and **Both** (`T`, `B`) choose what is shown, and **More** has what else "
+            "can be worked out: the signal to noise, the phase between X and Y, how far each antenna is from the "
+            "median of them all. X and Y are the first and the second polarization of the table: R and L with "
+            "circular feeds, which the table does not say.",
+            "**Over frequency** and **Over time** have a plot for each antenna, a page of them at a time (`[` and "
+            "`]` turn the pages); **By antenna** has them side by side in one plot, and **Waterfall** shows all "
+            "antennas and channels at once, as colours. The keys `1` to `4` choose among them.",
+            "**Find an antenna** (`Ctrl+F`) goes to one by its name or number and marks it. A right click on a "
+            "plot shows its antenna alone, and has the exact limits of its axes; `Esc` goes back.",
+            "The plots zoom and move as the images do: scroll, drag, double-click, a box with the right button, "
+            "and `R` for the whole plot.",
             "**Spectral window** and **Time (UTC)** choose a part of a table that has several. "
-            "Solutions appended at a time that the table had already are numbered (1 of 2). Flagged "
-            "solutions are left blank, or grey in a map with white in it.",
-            "**Show phase** or **Show amplitude** (or `T`) switches the Bandpass and Selfcal plots; "
-            "the toolbar under the plots zooms, pans and saves them.",
-            "`1`, `2` and `3` switch the tabs, `Ctrl+O` is **Open…**, and **Help** (`F1`) lists the "
-            "views and the keys.",
+            "Solutions appended at a time that the table had already are numbered (1 of 2).",
         )),
         Heading("Log viewer"),
         Bullets((
@@ -1587,7 +1593,7 @@ SECTIONS = (
             "SolarViewer; CASA's data then stay as they are until something else updates them, such as "
             "%%python -m casaconfig --update-all%%.",
             "**A window says a package is missing.** Some parts need packages that are not always "
-            "installed: python-casacore for the [[calibration-logs|Calibration table visualizer]], "
+            "installed: python-casacore for [[calibration-logs|Calibration tables]], "
             "and for reading Measurement Sets on this computer in **Create dynamic spectra** (a server "
             "can read them instead); paramiko for servers. The message says what to install. Without "
             "the keyring package, **Remember in system keyring** is greyed (its tooltip says so).",
@@ -1605,9 +1611,9 @@ SECTIONS = (
             "which the [[calibration-logs|Log viewer]] can open. "
             "After an unexpected error a message says where the crash report is "
             "(%%~/.solarviewer/crash_reports%%) and how to send it.",
-            "Four of the **Apps** windows (Dynamic spectrum viewer, Create dynamic spectra, Calibration table "
-            "visualizer, Log viewer) are programs of their own: their messages are not in the Log "
-            "console, but in log files beside SolarViewer's (**Show folder** in the Log console).",
+            "Four of the **Tools** (the dynamic spectrum viewer, dynamic spectra from Measurement Sets, "
+            "calibration tables and log files) are programs of their own: their messages are not in this "
+            "window, but in log files beside SolarViewer's (**Show folder** there).",
             Item("**The disk fills up.** {Edit > Preferences…}, **Storage**, "
                  "says how much SolarViewer keeps, and lists it: server files, spectrum slices, the masks "
                  "drawn on dynamic spectra (clearing them forgets the masks), solar activity data, "

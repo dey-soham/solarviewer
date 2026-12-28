@@ -42,7 +42,7 @@ from PyQt5.QtWidgets import (
 from .helioviewer_api import RSUN_ARCSEC, earth_correction
 from .helioviewer_catalog import FAR_OBSERVATORIES
 from .noaa_events.widgets import ImageZoomView
-from .processing.figure_colours import figure_palette
+from .processing.figure_colours import MARKS_TEXT, figure_palette
 from .ui.controls import Switch
 from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, mono_font, palette_for, themed
 from .ui.widgets import kicker, link_button
@@ -488,11 +488,12 @@ class _Labels:
         return QRectF(at.x(), at.y() - self.metrics.ascent(), self.width(text), self.metrics.height())
 
 
-def draw_overlays(painter: QPainter, scene: Scene, canvas: Canvas, clip: QRectF, palette=None):
+def draw_overlays(painter: QPainter, scene: Scene, canvas: Canvas, clip: QRectF, palette=None, text=FONT_CAPTION):
     """Draw the overlays over the image: ``painter`` in device coordinates,
     ``canvas`` placing the image on it, ``clip`` the part of the device in
     view. The same call paints the view and an exported frame. They lie on
-    the image's black in either theme, so they take the dark theme's colours."""
+    the image's black in either theme, so they take the dark theme's colours.
+    ``text``: how large they are written, in points."""
     palette = palette or palette_for("dark")
     g = scene.geometry
     frame = canvas.rect(0, 0, g.width, g.height).intersected(clip)
@@ -501,7 +502,7 @@ def draw_overlays(painter: QPainter, scene: Scene, canvas: Canvas, clip: QRectF,
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing)
     painter.setClipRect(frame)
-    painter.setFont(mono_font(FONT_CAPTION))
+    painter.setFont(mono_font(text))
     show = scene.show
     labels = _Labels(painter, frame)
     if show.get("axes", True):  # (first: the other labels keep off its numbers)
@@ -1246,12 +1247,12 @@ class Readout(QFrame):
 def overlay_painter(view: FrameView) -> Callable[[QPainter, QRectF], None]:
     """A painter for an exported frame at the image's own size: draws the
     overlays as the view shows them (``draw_overlays`` with a unit canvas), in
-    the colours that all files have. Call it with a painter on the frame's
-    QImage and that image's rect."""
+    the colours and the text that all files have. Call it with a painter on the
+    frame's QImage and that image's rect."""
 
     def paint(painter: QPainter, rect: QRectF, scene: Optional[Scene] = None):
         scene = scene or view.overlay_scene()
         if scene is not None:
-            draw_overlays(painter, scene, Canvas(), rect, figure_palette(dark=True))
+            draw_overlays(painter, scene, Canvas(), rect, figure_palette(dark=True), MARKS_TEXT)
 
     return paint

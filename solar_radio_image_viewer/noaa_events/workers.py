@@ -903,9 +903,7 @@ class GOESPlotWorker(GoesWorker):
         except NoGoesData as e:
             self.error.emit(f"{e}.", "")
         except Exception as e:
-            self.error.emit(
-                "The GOES data for this date could not be fetched. Check the connection and try again.", str(e)
-            )
+            self.error.emit("Check the connection to the internet.", str(e) or type(e).__name__)
 
     def fetch(self):
         """The archive's file, or SWPC's flux of a recent date where that has

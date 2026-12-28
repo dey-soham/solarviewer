@@ -562,13 +562,13 @@ def events_note(events, day):
     if is_snapshot(events):
         made = f" of {events.created}" if events.created else ""
         return (
-            f"SolarMonitor's same-day snapshot{made}: it can miss the day's later events and "
-            "their regions. Press Fetch for SWPC's final list."
+            f"SolarMonitor's copy of the list as it was on the day itself{made}: later events and their regions "
+            "can be missing. Fetch again (F5) asks for NOAA's final one."
         )
     made = f", as of {events.created}" if events.created else ""
     if _utc_today() < settles:
-        return f"SWPC's list so far{made}: it is edited until {settles}."
-    return f"An early copy of SWPC's list{made}. Press Fetch for the final one."
+        return f"NOAA's list so far{made}: it is edited until {settles}."
+    return f"An early copy of NOAA's list{made}. Fetch again (F5) asks for the final one."
 
 
 def fetch_and_parse_events(event_date: date) -> Optional[List[SolarEvent]]:
