@@ -74,7 +74,7 @@ from .ui.date_picker import attach_date_picker
 from .ui.geometry import fit_to_screen
 from .ui.icons import as_search_field, set_icon
 from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
-from .ui.widgets import Ground, empty_note, kicker, link_button, segmented, vrule
+from .ui.widgets import Ground, empty_note, kicker, link_button, quiet_button, segmented, vrule
 from .utils.saved_settings import saved
 from .video.ui.progress import WorkDialog
 
@@ -866,7 +866,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.instruments_note_label.setObjectName("Hint")
         self.instruments_note_label.setWordWrap(True)
         note.addWidget(self.instruments_note_label, 1)
-        ask_again = link_button("Try again", self.load_instruments)
+        ask_again = link_button("Try again", self.load_instruments, flush=True)
         ask_again.setToolTip("Ask Helioviewer for its instruments again")
         note.addWidget(ask_again, 0, Qt.AlignTop)
         self.instruments_note.hide()
@@ -876,7 +876,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.overlay_chip = QFrame()
         self.overlay_chip.setObjectName("Surface")
         chip = QHBoxLayout(self.overlay_chip)
-        chip.setContentsMargins(9, 5, 7, 5)
+        chip.setContentsMargins(SPACE_M, SPACE_XS, SPACE_XS, SPACE_XS)
         chip.setSpacing(SPACE_S)
         self.overlay_label = QLabel("")
         self.overlay_label.setObjectName("Hint")
@@ -890,7 +890,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.opacity_label = QLabel(f"{OVERLAY_OPACITY}%")
         self.opacity_label.setObjectName("SecondaryText")
         chip.addWidget(self.opacity_label)
-        self.overlay_remove = link_button("Remove", self.remove_overlay)
+        self.overlay_remove = quiet_button("Remove", self.remove_overlay)
         self.overlay_remove.setToolTip("Load the instrument alone again")
         chip.addWidget(self.overlay_remove)
         self.overlay_chip.hide()
@@ -960,7 +960,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.diff_hint.setObjectName("SecondaryText")
         self.diff_hint.hide()
         caption.addWidget(self.diff_hint)
-        self.set_base_link = link_button("Set base here", self.set_base_here)
+        self.set_base_link = quiet_button("Set base here", self.set_base_here)
         self.set_base_link.hide()
         caption.addWidget(self.set_base_link)
         caption.addSpacing(SPACE_S)
@@ -1037,7 +1037,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         bar.setObjectName("CanvasBar")
         bar.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(SPACE_M, 6, SPACE_M, 6)
+        layout.setContentsMargins(SPACE_L, SPACE_S, SPACE_L, SPACE_S)
         layout.setSpacing(SPACE_S)
 
         self.transport_buttons = []
