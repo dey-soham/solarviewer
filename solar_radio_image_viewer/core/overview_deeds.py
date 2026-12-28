@@ -42,9 +42,9 @@ class DeedsMixin:
 
     Host attributes/methods used:
 
-    ``_as_table``, ``_compared_with``, ``_difference``, ``_frequencies``, ``grid``, ``_known``, ``_numbers``,
-    ``_one_range``, ``_open``, ``_pane``, ``_paths``, ``_range``, ``range_of``, ``_range_of_these``,
-    ``selection``, ``_time_and_frequency``, ``why_none``
+    ``_as_table``, ``_compared_with``, ``_difference``, ``_frequencies``, ``grid``, ``_hide_bubble``,
+    ``_known``, ``_numbers``, ``_one_range``, ``_open``, ``_pane``, ``_paths``, ``_range``, ``range_of``,
+    ``_range_of_these``, ``selection``, ``_time_and_frequency``, ``why_none``
     """
 
     def _make_deeds(self):
@@ -79,6 +79,7 @@ class DeedsMixin:
 
     def _show_menu(self, place):
         """The same as a menu, at the mouse."""
+        self._hide_bubble()
         menu = QMenu(self)
         menu.setAttribute(Qt.WA_DeleteOnClose)
         self._fill_menu(menu, [len(self.grid.selected) in deed.of for deed in self._deeds])

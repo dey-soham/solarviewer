@@ -844,9 +844,10 @@ class PictureGrid(QAbstractScrollArea):
             self.select(())
 
     def _on_tick(self, number, point):
-        """Whether the round tick of a picture is at a ``point`` of the widget."""
-        well = self._well(self._on_view(self.cells.rect(number)))
-        return min(self.picture_size) >= CAPTIONED and self._tick(well).adjusted(-3, -3, 3, 3).contains(QPointF(point))
+        """Whether the round tick of a picture is at a ``point`` of the widget: of a small
+        one there is none while it is not selected."""
+        well, least = self._well(self._on_view(self.cells.rect(number))), TICKED if number in self.selected else CAPTIONED
+        return min(self.picture_size) >= least and self._tick(well).adjusted(-3, -3, 3, 3).contains(QPointF(point))
 
     def contextMenuEvent(self, event):
         """The menu is of what is selected: of the picture under the mouse (or
