@@ -58,6 +58,8 @@ def kind_of(path):
     """The Kind of the image ``path``, of which the header alone is read. A CASA image is
     asked by CASA: not on a thread."""
     path = str(path)
+    if os.path.isdir(path) and not is_casa_image(path):
+        return Kind(trouble="It is a folder, not an image")
     try:
         if is_casa_image(path):
             info = casa_info(path)

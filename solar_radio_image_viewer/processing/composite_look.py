@@ -654,9 +654,17 @@ class Key:
         return VPacker(children=parts, align="left", pad=0, sep=6)
 
     def _foot(self, lines, soft):
-        from matplotlib.offsetbox import TextArea
+        """The ``lines`` under the rows, each as far from the last as the next is from it
+        (the lines of one text are not: a "p" in one takes the next further down)."""
+        from matplotlib.offsetbox import DrawingArea
+        from matplotlib.text import Text
 
-        return TextArea("\n".join(lines), textprops={**self.small_print, "color": soft})
+        size = self.size - 0.5
+        step, own = 1.6 * size, 1.2 * size
+        foot = DrawingArea(max(_width(line, size) for line in lines), (len(lines) - 1) * step + own)
+        for number, line in enumerate(reversed(lines)):
+            foot.add_artist(Text(0, number * step + 0.25 * size, line, color=soft, fontsize=size, va="baseline"))
+        return foot
 
     def wide_below(self, room):
         """How wide it is under the axes, in points, where it may have so much ``room``."""
