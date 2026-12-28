@@ -345,12 +345,10 @@ class InfoPageMixin:
                 button.setEnabled(False)  # (loading an image enables them)
         self.get_data_btn.setEnabled(loaded)
         clock = clock_text(time)[:5]
-        when = f" around {clock} UTC" if clock else "" if loaded else " of an image, once one is open"
-        self.noaa_events_btn.setToolTip(
-            f"Solar activity{when} — NOAA events, active regions, CMEs"
-        )
+        when = f" around {clock} UTC" if clock else "" if loaded else " around the time of an image, once one is open"
+        self.noaa_events_btn.setToolTip(f"Flares, coronal mass ejections, active regions and X-rays{when}")
         self.helioviewer_btn.setToolTip(
-            f"Helioviewer images{when} — SDO, SOHO, STEREO and more, with this image's field boxed"
+            f"Images of SDO, SOHO, STEREO and others from Helioviewer{when}" + ", with a box where this one is" * loaded
         )
         self.get_data_btn.setToolTip(f"Images of SDO, SOHO, STEREO and others{when}, as files to be opened with this one")
         folder = "Open the folder that the image is in, with the file manager"

@@ -15,7 +15,7 @@ import traceback
 from contextlib import suppress
 from typing import NamedTuple, Optional
 
-from ..processing.image_meta import brightness_unit, own_view, sky_frame
+from ..processing.image_meta import brightness_unit, file_signature, own_view, sky_frame
 from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit
 from ..processing.planes import image_planes
 from ..processing.sky_view import keeps_view
@@ -82,13 +82,13 @@ class ConvertedViewMixin:
     (what its values were multiplied by for the copies in the other unit),
     ``native_view`` (its own frame and unit), ``_converting`` (a ``Kept``
     while a converted image is loaded), ``_cached_imagename``,
-    ``_arriving``, ``batch_refused``, ``contour_layers``, ``copy_is_here``,
+    ``_arriving``, ``batch_refused``, ``_compared_by``, ``contour_layers``, ``copy_is_here``,
     ``current_image_data``, ``current_rms_box``, ``_go_over_to``,
     ``imagename``, ``invalidate_contours``, ``is_ratio``, ``_is_remote_mode``,
     ``_note_planes``, ``on_visualization_changed``, ``page``, ``plane``, ``plane_count``,
     ``plane_shown``, ``planes``, ``_plane_to_read``, ``range_unit``,
     ``shown_name``, ``show_status_message``, ``_shown_display``,
-    ``_temp_file_id``, ``value_unit``, ``_view_kind``
+    ``_temp_file_id``, ``timeline``, ``value_unit``, ``_view_kind``
     """
 
     def source_path(self, path=None):
@@ -232,9 +232,19 @@ class ConvertedViewMixin:
                 return
         self._cached_imagename = None  # (its header, as drawn)
         self.invalidate_contours()
-        shown = self.on_visualization_changed()
+        shown = self.on_visualization_changed(said=f"{self.shown_name()} was read again")
         if shown and self._server_image is not None and self._server_connection() is None:
             self.show_status_message(f"Only the copy here was read again. {self._why_away()}")
+
+    def written_again(self, frame=None):
+        """The file that what is shown was read from and that was written again since: the
+        image's, or the other one's of a difference. None if there is none. A copy in
+        another sky frame or unit is our own, and stays: the file it was made from counts
+        only where that is read once more, for what is saved in its own sky ``frame``."""
+        read = [] if self._compared_by is None else [self._compared_by.signature]
+        if self.source_path() == self.imagename or (self.converted_to()[0] and self.native_view[0] == frame):
+            read.append(self.timeline.opened)
+        return next((was[0] for was in read if was and file_signature(was[0]) not in (None, was)), None)
 
     def _times(self, shown, view):
         """What the values of the image in the view ``shown`` are multiplied
