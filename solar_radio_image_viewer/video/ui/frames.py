@@ -302,6 +302,7 @@ class FramesMixin:
         Waits for the plan with the window drawing, so can raise Cancelled."""
         future = self._planner.plan_now(self._plan_spec(options))
         plan = wait_for(self, "Working out the frames…", future, on_cancel=future.cancel)
+        self._on_scanned(plan)
         return self._use_plan(plan, options)
 
     def _use_plan(self, plan, options):
