@@ -31,6 +31,12 @@ def available_size(widget=None):
     return screen.availableGeometry().size()
 
 
+def screen_round(point):
+    """The free area of the screen that ``point`` is on, a QRect: what pops up
+    there keeps within it."""
+    return (QApplication.screenAt(point) or QApplication.primaryScreen()).availableGeometry()
+
+
 def fit_to_screen(window, width, height, fraction=0.9):
     """Size ``window`` to ``width`` x ``height``, or to ``fraction`` of the
     free screen area if that is smaller: a window laid out for a big
