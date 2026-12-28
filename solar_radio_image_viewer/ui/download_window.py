@@ -34,6 +34,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..core.places import menu_path
 from ..processing.image_meta import header_time, utc_time
 from .activity import Spinner, activity
 from .date_picker import attach_date_picker
@@ -772,7 +773,7 @@ class DownloadWindow(QDialog):
 
         self.background_button = button(
             "Run in background", self.hide, "GhostButton",
-            "Hide this window; it comes back when the download is done, or from the Download menu (Esc)")
+            f"Hide this window; it comes back when the download is done, or from {menu_path('get data')} (Esc)")
         self.folder_button = button("Show folder", self.show_folder, "GhostButton")
         self.cancel_button = button("Cancel", self.close, "GhostButton", "Close this window (Esc)")
         self.stop_button = button("Stop", self.cancel_download)
