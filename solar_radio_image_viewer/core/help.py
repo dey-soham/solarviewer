@@ -108,12 +108,13 @@ class HelpMixin:
         ("L", "Ruler tool (measure a distance)"),
         ("P", "Profile tool (the values along a line)"),
         ("A", "Annotate tool (text, arrows and shapes on the image)"),
-        ("Delete  or  Backspace", "Delete the selected region, or annotation (Annotate tool)"),
-        ("Enter", "Change the selected annotation (Annotate tool)"),
+        ("Delete  or  Backspace", "Delete what is selected: a region, a measured line, annotations"),
+        ("Enter", "Change the selected annotation"),
+        ("Arrow keys", "With the tool that drew it, move what is selected by one pixel; with Shift by ten"),
         (
             "Esc",
             "Stop the images that play; leave a text field (the keys above then work again); drop what is "
-            "being drawn, or end the tool; with the Move tool, deselect the region",
+            "being drawn, or end the tool; with the Move tool, deselect",
         ),
     ]
 
@@ -142,9 +143,10 @@ class HelpMixin:
         ("Scroll  or  Pinch", "Zoom about the pointer (View > Scroll to zoom turns this off)"),
         ("Middle-drag", "Move the picture (left-drag too, with the Move tool)"),
         ("Right-drag", "Zoom to the box drawn"),
-        ("Double-click", "Zoom in (with the Move tool); Shift: zoom out. Change an annotation (Annotate tool)"),
-        ("Shift+Drag", "A square or a circle (Region); 15° steps when turning a region, a shape or an arrow"),
-        ("Right-click", "What can be done at that spot, or with the region or (Annotate tool) the annotation there"),
+        ("Double-click", "Zoom in (with the Move tool); Shift: zoom out. On an annotation, change it"),
+        ("Shift+Drag", "A square or a circle; a level or upright line; 15° steps when turning"),
+        ("Shift+Click", "Select one annotation more, or one less"),
+        ("Right-click", "What can be done at that spot, or with the region or the annotation there"),
     ]
 
     TIMELINE_GESTURES = [

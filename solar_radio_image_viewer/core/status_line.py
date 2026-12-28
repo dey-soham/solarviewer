@@ -41,7 +41,7 @@ def tool_line(pane):
     if pane.passing is not None:
         return pane.shown_name(pane.passing.path)
     card = pane.page.tool_card
-    return "" if card is not None and card.isVisible() else pane.tool_line()
+    return "" if card is not None and card.says_the_line() else pane.tool_line()
 
 
 def _line_of(widget):
