@@ -1,0 +1,460 @@
+"""
+The rows of the inspector's page Images: one for each image of a composite, and
+one for each of the pictures side by side. A click chooses a row; what stands
+under the rows is about that one.
+
+What is done to a row it says by the number of its image; the page does it.
+"""
+
+from typing import NamedTuple
+
+from PyQt5.QtCore import QPoint, QRectF, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
+from PyQt5.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget
+
+from .icons import set_icon
+from .styles import CONTROL_HEIGHT, CONTROL_SMALL, SPACE_XS, set_tone, theme_manager, themed
+from .widgets import ElidedLabel, as_typed
+
+SWATCH = 14
+BUTTON = CONTROL_SMALL  # a button in a row, wide and high
+LINE = 2  # round the row that has the keys, inside it
+# From the right edge of a row to that of its value: the eye and the x come after it
+VALUES_END = LINE + SPACE_XS + 2 * (BUTTON + SPACE_XS)
+
+
+class Line(NamedTuple):
+    """What a row says of an image of a composite."""
+
+    number: int  # which of the composite's it is
+    name: str
+    offset: str = ""  # its time against the picture's: "0.6 s later"
+    short: str = ""  # the same where there is no room for words: "+0.6 s"
+    value: str = ""  # its peak, or why it is not drawn
+    colour: str = ""  # "#rrggbb", for which another can be chosen
+    colours: tuple = ()  # or those it has from its faintest to its brightest, which are given
+    given: str = ""  # and what they say
+    shown: bool = True
+    drawn: bool = True
+    far: bool = False  # the offset is large enough to be a warning
+    own: bool = False  # it is the image of the pane, which goes from one to the next
+    why_kept: str = ""  # why it cannot be taken out, "" if it can
+    busy: bool = False  # it is on its way
+    tip: str = ""
+    value_tip: str = ""  # what its value is, of one that is drawn
+
+
+class PaneLine(NamedTuple):
+    """What a row says of one of the pictures side by side."""
+
+    number: int  # which of the page's places it has
+    letter: str
+    words: str  # what is in it: "13:26:41 · 110.74 MHz"
+    note: str = ""  # why it does not go along with the others, in a word or two
+    why: str = ""  # and in a sentence
+    tip: str = ""
+
+
+class _RowButton(QToolButton):
+    """A button at the end of a row, for the mouse: on the row the keys do the same.
+    One that is ``at_hand`` is seen while the pointer or the keys are on the row, or
+    the row is chosen."""
+
+    def __init__(self, row, icon, name, slot, at_hand=False):
+        super().__init__(row)
+        self._row, self._at_hand = row, at_hand
+        self.setObjectName("RowButton")
+        self.setFixedSize(BUTTON, BUTTON)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setAccessibleName(name)
+        set_icon(self, icon, 14)
+        self.clicked.connect(slot)
+
+    def paintEvent(self, event):
+        if not self._at_hand or self._row.at_hand():
+            super().paintEvent(event)
+
+
+class _Offset(QLabel):
+    """How far an image is in time, in words where there is room for them."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("Meta")
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self._words = self._short = ""
+
+    def say(self, words, short=""):
+        if (words, short) != (self._words, self._short):
+            self._words, self._short = words, short
+            self.updateGeometry()
+            self._fit()
+
+    def words(self):
+        return self._words
+
+    def sizeHint(self):
+        size = super().sizeHint()
+        size.setWidth(self.fontMetrics().horizontalAdvance(self._words) + 1)
+        return size
+
+    def minimumSizeHint(self):
+        size = super().minimumSizeHint()
+        size.setWidth(self.fontMetrics().horizontalAdvance(self._short or self._words) + 1)
+        return size
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self):
+        room = self.fontMetrics().horizontalAdvance(self._words) <= self.width()
+        self.setText(self._words if room or not self._short else self._short)
+
+
+class _Row(QFrame):
+    """A row of the list ``rows``, an ImageRows."""
+
+    marks_focus = True  # (ui.focus_ring lays no ring round it)
+
+    def __init__(self, rows):
+        super().__init__(rows)
+        self.setObjectName("LayerRow")
+        self.setFixedHeight(CONTROL_HEIGHT)
+        self.line, self.rows, self._pressed = None, rows, None
+        self._layout = QHBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, SPACE_XS, 0)
+        self._layout.setSpacing(SPACE_XS)
+
+    def mark(self, chosen):
+        """It is the row that is chosen, or not."""
+        if bool(self.property("chosen")) != chosen:
+            self.setProperty("chosen", chosen)
+            self.style().unpolish(self)
+            self.style().polish(self)
+            self.update()
+
+    def at_hand(self):
+        return bool(self.property("chosen")) or self.underMouse() or self.hasFocus()
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        self.update()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self.update()
+
+    # ------------------------------------------------- what is done to it
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._pressed = event.pos()
+        event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self._pressed is None or not self.rows.can_move:
+            return
+        far = (event.pos() - self._pressed).manhattanLength() >= QApplication.startDragDistance()
+        if far or self.rows.dragged is not None:
+            self.rows.drag(self, self.mapToParent(event.pos()).y())
+
+    def mouseReleaseEvent(self, event):
+        pressed, self._pressed = self._pressed, None
+        if self.rows.dragged is not None:
+            self.rows.drop()
+        elif event.button() == Qt.LeftButton and pressed is not None and self.rect().contains(event.pos()):
+            self.rows.choose(self)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.rows.taken.emit(self.line.number)
+
+    def contextMenuEvent(self, event):
+        self.rows.choose(self)
+        self.rows.menu_wanted.emit(self.line.number, event.globalPos())
+
+    def keyPressEvent(self, event):
+        key, with_alt = event.key(), bool(event.modifiers() & Qt.AltModifier)
+        if key in (Qt.Key_Down, Qt.Key_Up):
+            step = 1 if key == Qt.Key_Down else -1
+            if with_alt and self.rows.can_move:
+                self.rows.move_on(self, step)
+            else:
+                self.rows.go_from(self, step)
+        elif key in (Qt.Key_Return, Qt.Key_Enter):
+            self.rows.taken.emit(self.line.number)
+        elif key == Qt.Key_Space:
+            self.rows.turned.emit(self.line.number, with_alt)
+        elif key == Qt.Key_Delete:
+            self.rows.remove_wanted.emit(self.line.number)
+        elif key == Qt.Key_Escape and self.rows.dragged is not None:
+            self.rows.drop(back=True)
+        else:
+            super().keyPressEvent(event)
+
+
+class LayerRow(_Row):
+    """An image of the composite: its colour, its name, how far it is in time, its
+    value; the eye that hides it, and the x that takes it out."""
+
+    def __init__(self, rows):
+        super().__init__(rows)
+        self.swatch = QToolButton()
+        self.swatch.setObjectName("RowButton")
+        self.swatch.setFixedSize(BUTTON, BUTTON)
+        self.swatch.setFocusPolicy(Qt.NoFocus)  # (under the rows are the same colours)
+        self.swatch.setAccessibleName("Its colour")
+        self.swatch.clicked.connect(self._ask_colour)
+        self.name, self.offset, self.value = QLabel(), _Offset(), QLabel()
+        self.own = QLabel("‹ ›")
+        self.own.setObjectName("Meta")
+        self.own.setToolTip("‹ and › go through the images of this one, and what you measure is of it")
+        self.value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.eye = _RowButton(self, "eye", "Hide it, or show it", self._turn_eye)
+        self.close_button = _RowButton(self, "x", "Take it out", self._close, at_hand=True)
+        for widget in (self.swatch, self.name, self.own):
+            self._layout.addWidget(widget)
+        self._layout.addWidget(self.offset, 1)
+        self._layout.addWidget(self.value)
+        self._layout.addWidget(self.eye)
+        self._layout.addWidget(self.close_button)
+        themed(self, lambda _palette: self._draw())
+
+    def show_line(self, line):
+        """The row says what is in ``line``, a :class:`Line`."""
+        before, self.line = self.line, line
+        # (every drawing lights all labels of the page: panels' show_image_context)
+        for label in (self.name, self.offset, self.value):
+            label.setEnabled(line.shown and line.drawn or label is self.value and not line.drawn)
+        self.value.setText(line.value)
+        self.offset.say(line.offset, line.short)
+        if line == before:
+            return
+        self.name.setText(line.name)
+        self.own.setVisible(line.own)
+        set_tone(self.offset, "warning" if line.far else None)
+        self.value.setObjectName("" if line.drawn else "Meta")
+        set_tone(self.value, "warning" if line.value and not line.drawn and not line.busy else None)
+        self.close_button.setEnabled(line.busy or not line.why_kept)
+        self.close_button.setAccessibleName("Stop fetching" if line.busy else "Take it out")
+        self.close_button.setToolTip(
+            "Do not wait for it" if line.busy else line.why_kept or "Take it out of the picture (Delete)"
+        )
+        self.setToolTip(as_typed(line.tip))
+        self.value.setToolTip(line.value_tip)
+        self.setAccessibleName(" ".join(filter(None, (line.name, line.offset, line.value))))
+        self._draw()
+
+    def show_value(self, value=None):
+        """At the right the ``value`` of the image; None: what it said before."""
+        text = self.line.value if value is None or not self.line.drawn else value
+        if text != self.value.text():
+            self.value.setText(text)
+            self._layout.activate()  # (a longer one is whole at once)
+
+    def show_other(self, name=None, offset="", short="", value=""):
+        """Another image is on the screen in the place of this one: its ``name``, how
+        far it is, its ``value``. Without a name: this one again."""
+        if name is None:
+            name, offset, short, value = self.line.name, self.line.offset, self.line.short, self.line.value
+        for label, text in ((self.name, name), (self.value, value)):
+            if text != label.text():
+                label.setText(text)
+        self.offset.say(offset, short)
+
+    def _draw(self):
+        if self.line is None:
+            return
+        shown = self.line.shown
+        set_icon(self.eye, "eye" if shown else "eye-off", 14)
+        self.eye.setToolTip(f"{'Hide' if shown else 'Show'} it (Space). With Alt: it alone, or all again")
+        self.swatch.setIcon(_swatch(self.line, self.devicePixelRatioF()))
+        self.swatch.setEnabled(bool(self.line.colour))
+        self.swatch.setToolTip("Another colour…" if self.line.colour else self.line.given)
+
+    def _turn_eye(self):
+        self.rows.turned.emit(self.line.number, bool(QApplication.keyboardModifiers() & Qt.AltModifier))
+
+    def _ask_colour(self):
+        self.rows.choose(self)
+        self.rows.colour_wanted.emit(self.line.number, self.swatch.mapToGlobal(QPoint(0, self.swatch.height())))
+
+    def _close(self):
+        (self.rows.stop_wanted if self.line.busy else self.rows.remove_wanted).emit(self.line.number)
+
+
+class PaneRow(_Row):
+    """One of the pictures side by side: its letter, what is in it, and the x that
+    closes it."""
+
+    def __init__(self, rows):
+        super().__init__(rows)
+        self.badge, self.words, self.note = QLabel(), ElidedLabel(mode=Qt.ElideRight), QLabel()
+        self.badge.setObjectName("PaneBadge")
+        self.note.setObjectName("Badge")
+        set_tone(self.note, "warning")
+        self.close_button = _RowButton(
+            self, "x", "Close it", lambda: self.rows.remove_wanted.emit(self.line.number), at_hand=True
+        )
+        self.close_button.setToolTip("Close this picture (Delete)")
+        self._layout.setContentsMargins(LINE, 0, SPACE_XS, 0)
+        self._layout.addWidget(self.badge)
+        self._layout.addSpacing(SPACE_XS)
+        self._layout.addWidget(self.words, 1)
+        self._layout.addWidget(self.note)
+        self._layout.addWidget(self.close_button)
+
+    def show_line(self, line):
+        """The row says what is in ``line``, a :class:`PaneLine`."""
+        before, self.line = self.line, line
+        if line == before:
+            return
+        self.words.setFullText(line.words)
+        self.badge.setText(line.letter)
+        self.badge.setProperty("letter", line.letter)
+        self.badge.style().unpolish(self.badge)
+        self.badge.style().polish(self.badge)
+        self.note.setText(line.note)
+        self.note.setToolTip(line.why)
+        self.note.setVisible(bool(line.note))
+        self.setToolTip(as_typed(line.tip))
+        self.setAccessibleName(" ".join(filter(None, (line.letter, line.words, line.note))))
+
+
+class ImageRows(QWidget):
+    """The rows, of the class ``kind``. ``show_lines`` fills them; ``chosen`` is the
+    number of the one that is chosen. Where they ``can_move`` a row is dragged to
+    another place among them (Alt+Up, Alt+Down)."""
+
+    picked = pyqtSignal(int)  # the user chose the image of this number
+    taken = pyqtSignal(int)  # ... with a double click, or with Enter
+    turned = pyqtSignal(int, bool)  # hide it, or show it; True: it alone, or all again
+    colour_wanted = pyqtSignal(int, QPoint)  # another colour, to be chosen at this place of the screen
+    menu_wanted = pyqtSignal(int, QPoint)
+    remove_wanted = pyqtSignal(int)
+    stop_wanted = pyqtSignal(int)  # it is not to be waited for
+    moved = pyqtSignal(int, int)  # the row at this place among them is to be at that
+
+    def __init__(self, kind, can_move=False, parent=None):
+        super().__init__(parent)
+        self._kind, self.can_move = kind, can_move
+        self.rows, self.chosen = [], None
+        self.dragged = self._to = None  # the row that is dragged, and the place it would have
+        self._column = QVBoxLayout(self)
+        self._column.setContentsMargins(0, 0, 0, 0)
+        self._column.setSpacing(0)
+        self._mark = _Mark(self)
+
+    def show_lines(self, lines, chosen=None):
+        """A row for each of the ``lines``, from the top down; ``chosen`` is the number
+        of the one that is chosen."""
+        while len(self.rows) > len(lines):
+            row = self.rows.pop()
+            row.hide()
+            self._column.removeWidget(row)
+            row.deleteLater()
+        while len(self.rows) < len(lines):
+            row = self._kind(self)
+            self.rows.append(row)
+            self._column.addWidget(row)
+        for row, line in zip(self.rows, lines):
+            row.show_line(line)
+        self.mark(chosen)
+
+    def mark(self, chosen):
+        """The row of the image of this number is the one that is chosen. Tab comes
+        to it; the arrow keys go from there to the others."""
+        self.chosen = chosen
+        stop = self.row_of(chosen) or next(iter(self.rows), None)
+        for row in self.rows:
+            row.mark(row.line.number == chosen)
+            row.setFocusPolicy(Qt.StrongFocus if row is stop else Qt.ClickFocus)
+
+    def row_of(self, number):
+        return next((row for row in self.rows if row.line.number == number), None)
+
+    def choose(self, row):
+        """The user chose this ``row``."""
+        if row.line.number != self.chosen:
+            self.mark(row.line.number)
+            self.picked.emit(row.line.number)
+
+    def go_from(self, row, step):
+        """The keys go ``step`` rows down (or up) from ``row``."""
+        place = self.rows.index(row) + step
+        if 0 <= place < len(self.rows):
+            self.rows[place].setFocus(Qt.TabFocusReason)
+            self.choose(self.rows[place])
+
+    # ------------------------------------------------- to another place
+    def move_on(self, row, step):
+        """``row`` changes places with the one before it, or after it."""
+        place = self.rows.index(row)
+        if 0 <= place + step < len(self.rows):
+            self.moved.emit(place, place + step)
+            self.rows[place + step].setFocus(Qt.TabFocusReason)
+
+    def drag(self, row, y):
+        """The ``row`` is held at the height ``y``: a line shows where it would go."""
+        self.dragged = row
+        place, gap = self.rows.index(row), min(max(round(y / row.height()), 0), len(self.rows))
+        self._to = gap - (gap > place)
+        self.setCursor(Qt.ClosedHandCursor)
+        self._mark.show_at(gap * row.height() if self._to != place else None)
+
+    def drop(self, back=False):
+        """The row that was dragged goes there; ``back``: it stays where it was."""
+        place, to, self.dragged = self.rows.index(self.dragged), self._to, None
+        self.unsetCursor()
+        self._mark.show_at(None)
+        if to != place and not back:
+            self.moved.emit(place, to)
+
+
+class _Mark(QWidget):
+    """The line between two rows where one that is dragged would go."""
+
+    HIGH = 2
+
+    def __init__(self, rows):
+        super().__init__(rows)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.hide()
+
+    def show_at(self, y):
+        """At the height ``y`` of the rows; None: not at all."""
+        self.setVisible(y is not None)
+        if y is not None:
+            rows = self.parentWidget()
+            self.setGeometry(0, min(max(y - self.HIGH // 2, 0), rows.height() - self.HIGH), rows.width(), self.HIGH)
+            self.raise_()
+
+    def paintEvent(self, _event):
+        QPainter(self).fillRect(self.rect(), QColor(theme_manager.palette["accent_text"]))
+
+
+def _swatch(line, ratio):
+    """The colour of an image as a small tile, or those it has from left to
+    right; an outline alone where it is not seen."""
+    side = round(SWATCH * ratio)
+    pixmap = QPixmap(side, side)
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    fill = QColor(line.colour)
+    if line.colours:
+        fill = QLinearGradient(0, 0, SWATCH, 0)
+        for place, colour in enumerate(line.colours):
+            fill.setColorAt(place / (len(line.colours) - 1), QColor(colour))
+    if line.shown and line.drawn:
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(fill)
+        painter.drawRoundedRect(QRectF(0, 0, SWATCH, SWATCH), 4, 4)
+    else:
+        painter.setPen(QPen(QColor(line.colour or theme_manager.palette["text_2"]), 1.2))
+        painter.drawRoundedRect(QRectF(1, 1, SWATCH - 2, SWATCH - 2), 3.5, 3.5)
+    painter.end()
+    icon = QIcon(pixmap)
+    icon.addPixmap(pixmap, QIcon.Disabled)  # (one that cannot be chosen is no fainter for it)
+    return icon

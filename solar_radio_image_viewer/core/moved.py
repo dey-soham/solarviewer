@@ -82,7 +82,9 @@ READING = "Page Display > Reading"
 WHOLE, REGION, REGIONS = "Page Measure > Whole image", "Page Measure > Region", "Page Measure > Regions"
 PLAY, CURVE = "Page Time > Play", "Page Time > Curve in the strip"
 IMAGES = "Page Images"
-PANES = "Page Images > Panes"
+PANES, FOLLOW, ON_EVERY = (f"Page Images > {section}" for section in (
+    "Images side by side", "Follow each other on", "On every picture"))
+IN_PICTURE, DRAWN = "Page Images > Images in this picture", "Page Images > How they are drawn"
 COMPOSITES = COMMANDS["composite"].place
 PREFERENCES = COMMANDS["preferences"].place
 PANEL = "The panel at the right"
@@ -95,7 +97,7 @@ RIGHT_TAB = "Right click on a tab"
 SHOWN_BY = {
     OVERVIEW: "all images", COMPOSITES: "composite", CARD: "annotate", START: "new tab", PREFERENCES: "preferences",
     STRIP: "timeline.strip", STATUS: "window.status_line", TABS: "window.tab_widget.strip", PANEL: "inspector",
-    PANES: "two images", IMAGES: "composite", A_PANE: "two images", AN_EMPTY_PANE: "two images",
+    IMAGES: "composite", **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PANE, AN_EMPTY_PANE), "two images"),
     RIGHT_TAB: "window.tab_widget.strip",
     **dict.fromkeys((RIGHT, RIGHT_ANNOTATION, MOUSE, PICTURE, WINDOW), "canvas"),
 }
@@ -291,17 +293,17 @@ MOVED = tuple(Moved(*one) for one in (
     ("pane-choose", "Click on a pane", "Pane of the page", Now("Click on a pane", A_PANE)),
     ("pane-close", "Close pane", "Header of a pane", Now("Close pane", A_PANE)),
     ("pane-link", "Follow the other panes", "Header of a pane", Now("Follow the other panes", A_PANE)),
-    ("sync", "How the panes follow each other (chain, A B)", "Bar under the image", Now("Panes follow each other", PANES)),
-    ("sync-view", "Zoom & pan", "Panes follow each other on", Now("Zoom and place", PANES)),
-    ("sync-cursor", "Cursor crosshair", "Panes follow each other on", Now("Pointer", PANES)),
-    ("sync-frames", "Frame stepping", "Panes follow each other on", Now("Steps through the images", PANES)),
+    ("sync", "How the panes follow each other (chain, A B)", "Bar under the image", Now("Follow each other on", FOLLOW)),
+    ("sync-view", "Zoom & pan", "Panes follow each other on", Now("Place", FOLLOW)),
+    ("sync-cursor", "Cursor crosshair", "Panes follow each other on", Now("Pointer", FOLLOW)),
+    ("sync-frames", "Frame stepping", "Panes follow each other on", Now("Time", FOLLOW)),
     ("sync-range", "Intensity range", "Panes follow each other on", "same range"),
-    ("sync-all", "Sync all", "Panes follow each other on", Now("All of them", PANES)),
+    ("sync-all", "Sync all", "Panes follow each other on", Now("Link all", FOLLOW)),
     ("apply-all", "Apply to all panes", "Inspector, under its header", Now("Give all panes this look", PANES)),
-    ("compare-axes", "Axes", "Inspector > Compare > Display", Now("Axes", PANES)),
-    ("compare-colorbar", "Colorbar", "Inspector > Compare > Display", Now("Colorbar", PANES)),
+    ("compare-axes", "Axes", "Inspector > Compare > Display", Now("Axes", ON_EVERY)),
+    ("compare-colorbar", "Colorbar", "Inspector > Compare > Display", Now("Colorbar", ON_EVERY)),
     ("compare-overlays", "Solar disk, Coordinate grid, Sun grid, Scale bar", "Inspector > Compare > Display",
-     Now("On the picture, in all panes", PANES)),
+     Now("Solar disk, Coordinate grid, Solar grid, Scale bar", ON_EVERY)),
     ("overview-compare", "Compare", "Overview, its foot", Now("Side by side", OVERVIEW)),
     ("overview-composite", "Composite", "Overview, its foot", Now("Composite", OVERVIEW)),
     ("difference-off", "Off", "Image > Difference", "image itself"),
@@ -324,16 +326,16 @@ MOVED = tuple(Moved(*one) for one in (
     ("composite-files", "Choose images…", "Image > Composite", Now("Other images…", COMPOSITES)),
     ("composite-toggle", "Composite or one image", "Image > Composite", "this image alone"),
     ("composite-close", "Close composite", "Image > Composite", "close composite"),
-    ("layer-add", "Add image…", "Inspector > Display > Layers", Now("Add an image…", IMAGES)),
-    ("layer-reset", "Reset", "Inspector > Display > Layers", Now("As it was made", IMAGES)),
-    ("layer-choose", "Click on a layer", "Inspector > Display > Layers", Now("Click on an image of the composite", IMAGES)),
-    ("layer-hide", "Hide it (eye)", "Inspector > Display > Layers", Now("Hide it (eye)", IMAGES)),
-    ("layer-colour", "Another colour…", "Inspector > Display > Layers", Now("Another colour…", IMAGES)),
-    ("layer-open", "Open in a new tab", "Right click on a layer", Now("Open in a new tab", f"{IMAGES}, right click on the image")),
-    ("layer-remove", "Take out", "Right click on a layer", Now("Take out", IMAGES)),
-    ("layer-from", "Colour from (10%)", "Inspector > Display > Layers", Now("Colour from (10%)", IMAGES)),
-    ("layer-contours", "Contours at (50%)", "Inspector > Display > Layers", Now("Contours at (50%)", IMAGES)),
-    ("layer-scale", "Each to its own peak | One scale", "Inspector > Display > Layers", Now("Each to its own peak | One scale", IMAGES)),
+    ("layer-add", "Add image…", "Inspector > Display > Layers", Now("Add an image…", IN_PICTURE)),
+    ("layer-reset", "Reset", "Inspector > Display > Layers", Now("Reset", DRAWN)),
+    ("layer-choose", "Click on a layer", "Inspector > Display > Layers", Now("Double-click an image of the composite", IN_PICTURE)),
+    ("layer-hide", "Hide it (eye)", "Inspector > Display > Layers", Now("Hide it (eye)", IN_PICTURE)),
+    ("layer-colour", "Another colour…", "Inspector > Display > Layers", Now("Another colour…", IN_PICTURE)),
+    ("layer-open", "Open in a new tab", "Right click on a layer", Now("Open in a new tab", f"{IN_PICTURE}, right click on the image")),
+    ("layer-remove", "Take out", "Right click on a layer", Now("Take out", IN_PICTURE)),
+    ("layer-from", "Colour from (10%)", "Inspector > Display > Layers", Now("Colour from (10%)", DRAWN)),
+    ("layer-contours", "Contours at (50%)", "Inspector > Display > Layers", Now("Lines at (50%)", DRAWN)),
+    ("layer-scale", "Each to its own peak | One scale", "Inspector > Display > Layers", Now("100% is: Own peak | Highest of all", DRAWN)),
     # -------------------------------------------------- to keep and publish
     ("export-figure", "Export figure…", "File", "save figure"),
     ("copy-picture", "Copy picture", "Image", "copy picture"),

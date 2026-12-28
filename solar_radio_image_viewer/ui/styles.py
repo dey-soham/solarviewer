@@ -218,7 +218,7 @@ ROLES = {
     "OtherImage": "a QPushButton: an image that is open elsewhere, in the small form of the page",
     # Rows of cards
     "ChoiceRow": "a QFrame row of the card that starts a composite (live=\"true\": it can be made)",
-    "LayerRow": "a QFrame row of an image in a composite (own=\"true\": that of the pane)",
+    "LayerRow": "a QFrame row of the page Images (chosen=\"true\": what stands under the rows is about it)",
     # Panes side by side
     "PaneFrame": "a QFrame round one pane of a compare page (active=\"true\": its controls are at the right)",
     "PaneHeader": "the row over a pane: its badge, name, facts and buttons",
@@ -1717,7 +1717,7 @@ def _rows(p):
     QFrame#ServerRow:hover, QPushButton#PlaceRow:hover {{
         background-color: {p['fill']};
     }}
-    QFrame#ChoiceRow[chosen="true"], QFrame#LayerRow[own="true"], QFrame#ServerRow[selected="true"],
+    QFrame#ChoiceRow[chosen="true"], QFrame#LayerRow[chosen="true"], QFrame#ServerRow[selected="true"],
     QPushButton#PlaceRow[current="true"] {{
         background-color: {p['accent_soft']};
     }}
