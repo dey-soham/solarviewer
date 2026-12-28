@@ -7,7 +7,7 @@ for the SIMPL LOFAR pipeline, adapted for use within Solar Radio Image Viewer.
 
 Tools included:
 - Dynamic spectrum viewer: View and clean dynamic spectra FITS files
-- Calibration table visualizer: Plot the gains of CASA calibration tables, and crossphase files
+- Calibration tables: Plot the gains of CASA calibration tables, and crossphase files
 - Create dynamic spectra: Make dynamic spectra from Measurement Sets (the window
   needs no casacore: only the machine that runs the engine does)
 - Log viewer: View, search and follow log files
@@ -60,7 +60,7 @@ def _missing_text(modules, platform=None, needs="It needs"):
 def caltable_missing_text(platform=None) -> str:
     """Why calibration tables cannot be read here, and what installs what
     that needs; "" where they can. (Crossphase files need nothing more: the
-    calibration table visualizer opens in any case.)"""
+    window opens in any case.)"""
     if not CALTABLE_MISSING:
         return ""
     text = _missing_text(CALTABLE_MISSING, platform, "Calibration tables need")
@@ -115,7 +115,7 @@ def launch_dynamic_spectrum_viewer(parent=None, fits_file=None):
 
 def launch_caltable_visualizer(parent=None, table=None):
     """
-    Launch the calibration table visualizer's window.
+    Launch the window Calibration tables.
 
     Parameters
     ----------
@@ -127,19 +127,14 @@ def launch_caltable_visualizer(parent=None, table=None):
     Returns
     -------
     VisualizationApp
-        The visualizer window instance
+        The window
     """
     from .caltable_visualizer import VisualizationApp
 
     window = VisualizationApp()
-    window.show()
-
     if table:
-        # Once the window is on screen, so that it shows it is reading
-        from PyQt5.QtCore import QTimer
-
-        QTimer.singleShot(0, lambda: window.openFile(table))
-
+        window.open_first(table)
+    window.show()
     return window
 
 
