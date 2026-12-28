@@ -90,7 +90,9 @@ class ShortcutsDialog(QDialog):
             self.on_picture.toggled.connect(show)
             foot.addWidget(self.on_picture)
         foot.addStretch()
-        box, _ = button_bar(secondary=("Close", self.accept), extras=(("Copy", self.copy), ("Print…", self.print_out)))
+        box, buttons = button_bar(secondary=("Close", self.accept), extras=(("Copy", self.copy), ("Print…", self.print_out)))
+        buttons["Copy"].setToolTip("Put all of them on the clipboard: a table, where you paste it into a document")
+        buttons["Print…"].setToolTip("Print all of them, or save them as a PDF file")
         foot.addWidget(box)
         layout.addLayout(foot)
 

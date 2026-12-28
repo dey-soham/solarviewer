@@ -111,7 +111,7 @@ class PreviewMixin:
             panel.set_zoomable(False)
             panel.show_place()
             panel.show_idle()
-            panel.show_message(problem[1])
+            panel.show_message(problem[1], again=problem[0].startswith("Could not read"))
             panel.show_problems([])
             self._say_of_range(None)
             return
@@ -189,13 +189,18 @@ class PreviewMixin:
         if frame is None:
             # No image can be shown as chosen (its reason), or an error (which
             # a video may not have: it can be made)
+            why = self._preview_renderer.failure
+            if why and self._preview_renderer.render_all and not self._preview_renderer.all_fetched:
+                # (the images that are here stay in sight)
+                self.banner.say(f"Could not fetch all images. {why}.", "error", ("Try again", self._render_all_frames))
+                self._stop_render_all()
+                return
             self._last_preview_frame = None
             reason = problems[0] if problems else ""
             self._offer_video(reason)
             self._update_estimate()
             panel.show_problems([])
-            why = self._preview_renderer.failure
-            panel.show_message(reason or "\n".join(filter(None, ("This frame could not be drawn", why))))
+            panel.show_message(reason or f"This frame could not be drawn\n{why}", again=not reason)
             return
         panel.show_problems([said for said in problems if not said.startswith(NOT_SHOWN)])  # (that the frame says itself)
         if not self._making_video():  # (it shows the frames of that as they are made)
@@ -226,8 +231,17 @@ class PreviewMixin:
             few or ("" if renderer.all_fetched else "Fetch all first, to play the preview")
         )
 
+    def _try_again(self, *_):
+        """What there is no picture for: once more."""
+        self.preview_panel.show_message("")
+        if self._plan is None or self._plan.problem:
+            self.preview_input_files()
+        else:
+            self.schedule_preview(delay=0)
+
     def _render_all_frames(self, *_):
         """Fetch every frame's images, then preview (and play) all of them."""
+        self.banner.hide()
         self._preview_renderer.render_all = True
         self.preview_panel.render_all_button.hide()
         self.preview_panel.stop_fetch_button.show()

@@ -77,6 +77,7 @@ class WindowDialogsMixin:
         from ..log_console import LogConsole
 
         console = LogConsole.get_instance()
+        console.open_log = self.show_log
         if console.isMinimized():
             console.showNormal()
         console.show()
@@ -190,8 +191,14 @@ class WindowDialogsMixin:
     def show_radio_calculator(self):
         """The Solar radio calculator, beside the image: the one window of it."""
         from ..dialogs import RadioCalculatorDialog
+        from ..ui.geometry import stand_beside
 
-        self._show_one(RadioCalculatorDialog)
+        def made():
+            window = RadioCalculatorDialog(self)
+            stand_beside(window, self)
+            return window
+
+        self._show_one(RadioCalculatorDialog, made)
 
     def show_time_series(self, page=None, region=None, quantity=None):
         """Light curves and more of the images of the folder, beside them: the one

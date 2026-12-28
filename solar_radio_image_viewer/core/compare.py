@@ -61,7 +61,7 @@ from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import Small, SmallForm, Start
 from ..ui.geometry import COVERED
 from ..ui.icons import icon, set_icon
-from ..ui.image_rows import Note
+from ..ui.image_rows import Note, in_whole_parts
 from ..ui.indicator import paint_ring, spin_now
 from ..ui.styles import CONTROL_SMALL, SPACE_L, _qt_deleted, set_hand_cursor, theme_manager
 from ..ui.widgets import (
@@ -405,14 +405,11 @@ class _Name(QLabel):
         return shown if shown == self._full or len(shown) >= 6 else ""
 
 
-class _Caption(_Name):
-    """What is said beside the name of a pane's image, all of it before the
-    name has any room. Where that is not enough it leaves out its first
-    parts: the time of day, at its end, is what tells a series' images
-    apart. The whole of it, or more, is its tooltip."""
-
-    def __init__(self, parent=None):
-        super().__init__("Meta", parent)
+class _Words(_Name):
+    """What a pane's image is, over it: all of it before the name of its file
+    has any room. Where that is not enough it leaves out its last parts: the time
+    of day, at its beginning, is what tells a series' images apart. The whole of
+    it, or more, is its tooltip."""
 
     def sizeHint(self):
         metrics = self.fontMetrics()
@@ -422,26 +419,7 @@ class _Caption(_Name):
         return self.sizeHint()
 
     def _shortened(self, metrics, room):
-        shown = self._full
-        while metrics.horizontalAdvance(shown) > room and " · " in shown:
-            shown = shown.partition(" · ")[2]
-        return metrics.elidedText(shown, Qt.ElideLeft, room)
-
-
-class _Words(_Caption):
-    """What a pane's image is, over it: all of it before the name of its file
-    has any room. Where that is not enough it leaves out its last parts: the time
-    of day, at its beginning, is what tells a series' images apart."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("PaneName")
-
-    def _shortened(self, metrics, room):
-        shown = self._full
-        while metrics.horizontalAdvance(shown) > room and " · " in shown:
-            shown = shown.rpartition(" · ")[0]
-        return metrics.elidedText(shown, Qt.ElideRight, room)
+        return in_whole_parts(metrics, self._full, room)
 
 
 def _repolish(widget):
@@ -978,8 +956,11 @@ class ImagePage(QWidget):
         its tab if none was gone to since."""
         tabs, index = self.inspector_tabs, self._page_index(name)
         if not offered and tabs.currentIndex() == index:
+            has_keys = tabs.currentWidget().isAncestorOf(self.window().focusWidget() or self)
             tabs.setCurrentIndex(0)
             self._page_wanted = name
+            if has_keys:  # (or the first control of the other page would have them)
+                self._active.canvas.setFocus()
         if tabs.isTabVisible(index) != offered:
             # (Qt 5.15 forgets a layout that is still to be done when nothing changes:
             # a page offered while the inspector is hidden would have a tab 0 px wide)
@@ -1156,6 +1137,9 @@ class ImagePage(QWidget):
         discard(frame)
         if has_keys and self._active.canvas_shown():  # (or what comes next in the window would have them)
             self._active.canvas.setFocus()
+        if len(self.panes) == 1 and not self._active.linked:
+            self._active.linked = True  # (alone it has no way of its own: the next image beside it goes along)
+            self._active.take_range_switch()
         self._place_panes()
         self.refresh_timelines()
         share_anew(self)
@@ -1251,7 +1235,8 @@ class ImagePage(QWidget):
         if connection is not None and connection.is_connected():
             self._add_remote_image(window, slot, "server" if there else "computer", start)
             return
-        path = choose_image(self.window(), "Open an image to compare", directory=start)
+        these = "this one" if len(self.panes) == 1 else "these"
+        path = choose_image(self.window(), f"An image side by side with {these}", directory=start)
         if path:
             self.open_in_new_pane(path, slot)
 

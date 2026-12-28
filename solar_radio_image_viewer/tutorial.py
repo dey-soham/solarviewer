@@ -320,7 +320,7 @@ SECTIONS = (
             "session, a server, a download. **Paste a path** opens the path on the clipboard. Under "
             "**Recent** are the last files opened, each with a small picture of it.",
             "{File > Open recent} lists the last 30 images, spectra and sessions opened; the status bar "
-            "shows the full path of the one under the pointer. **Clear list** empties it.",
+            "shows the full path of the one under the pointer. **Forget the recent files** empties it.",
             "Drop files or folders on the window: the first opens in the current tab if it is empty, "
             "the others in new tabs.",
             "An image that takes a while shows **Please wait** with **Cancel**, which stops the "
@@ -1249,17 +1249,20 @@ SECTIONS = (
             "only the coordinates change.",
         )),
         Heading("Solar radio calculator"),
-        Para("{Tools > Solar radio calculator…} stays open beside the image. **From the image** fills in "
-             "the image's frequency, beam and date; a button beside each result copies it, and the "
-             "tooltips name the source of every formula."),
+        Para("{Tools > Solar radio calculator…} stays open beside the image. What the image says of itself, "
+             "its frequency, its beam and its time, stands in the fields and goes along from image to image: "
+             "**Of the open image** is written under them. Type any value instead, and the others follow; a "
+             "click on the line under it brings the image's back. Point at a value to copy it. The tooltips "
+             "name the source of every formula."),
         Bullets((
-            "**Plasma**: from a plasma frequency to the electron density and the height it comes from in "
-            "a density model, or the other way round, and the gyrofrequency of a magnetic field.",
-            "**Drift**: the speed of a burst's source, from two points of its lane or from a drift rate.",
-            "**Beam**: the resolution of a baseline, between Jy/beam and K for a beam, and between Jy "
-            "and solar flux units.",
-            "**Sun**: its angular radius, distance, P, B0 and L0 on a date, and between seconds of arc, "
-            "km and solar radii there.",
+            "**Plasma frequency, density and height**: the electron density that a frequency means, and the "
+            "height it comes from in a density model of the corona, or the other way round.",
+            "**Drift and speed of a burst**: how fast its source moves, from two points of its lane or from "
+            "a drift rate.",
+            "**Beam and brightness temperature**: between Jy/beam and K for a beam, and what a baseline resolves.",
+            "**The Sun on a day**: its distance, its radius on the sky, and how it is turned (P, B0 and L0).",
+            "**Lengths on the Sun**: between seconds of arc, km and solar radii on that day.",
+            "**Magnetic field and gyrofrequency**, and **Solar flux units**.",
         )),
         Heading("In the windows for a folder"),
         Bullets((
@@ -1656,14 +1659,15 @@ SECTIONS = (
             "**The keys do nothing.** A text field has the keyboard, or another window is in front: "
             "click the image in the main window, or press `Esc`. Where a key's command needs an image "
             "or a region first, the status bar says so.",
-            "**What happened?** {Help > Messages of SolarViewer|Ctrl+L} shows SolarViewer's messages (**Copy "
-            "all** copies them); they are also written to %%~/.solarviewer/logs/solarviewer.log%%, "
+            "**What happened?** {Help > Messages of SolarViewer|Ctrl+L} shows SolarViewer's messages, or only "
+            "the errors among them, and **Copy all** copies them for a report; they are also written to "
+            "%%~/.solarviewer/logs/solarviewer.log%%, "
             "which the [[calibration-logs|Log files]] window can open. "
-            "After an unexpected error a message says where the crash report is "
-            "(%%~/.solarviewer/crash_reports%%) and how to send it.",
+            "After an unexpected error a window says what is still there; its **Report the problem…** shows the "
+            "crash report that was written (in %%~/.solarviewer/crash_reports%%) and copies it.",
             "Four of the **Tools** (the dynamic spectrum viewer, dynamic spectra from Measurement Sets, "
             "calibration tables and log files) are programs of their own: their messages are not in this "
-            "window, but in log files beside SolarViewer's (**Show folder** there).",
+            "window, but in log files beside SolarViewer's (**Show in folder** there).",
             Item("**The disk fills up.** {Edit > Storage…} "
                  "says how much SolarViewer keeps, and clears each of it, or all: server files, spectrum "
                  "slices, solar activity data, Helioviewer frames, the pictures of the recent files, "
@@ -1681,10 +1685,11 @@ SECTIONS = (
                  "sharper text on a scaled screen, but its windows cannot bring themselves to the "
                  "front). Both change when SolarViewer starts again.",
                  "Edit > Preferences…"),
-            "**Reporting a problem.** {Help > About SolarViewer} has the link **Report a problem**, the "
-            "developer's e-mail address, and what SolarViewer runs on (**Runs on**), to copy into the "
-            "report. Say what you did and what happened, and attach the log file and any crash report; "
-            "look through them first, as they name your files.",
+            "**Reporting a problem.** {Help > Report a problem…} opens a window for it: say what you did and "
+            "what happened; the version and the latest messages go along. Look through them first, as they may "
+            "name your files. **Copy and open GitHub** copies it all, and opens the page to paste it into: "
+            "SolarViewer sends nothing by itself. Without an account there, write to the developer, whose e-mail "
+            "address is in {Help > About SolarViewer}.",
         )),
     )),
 )

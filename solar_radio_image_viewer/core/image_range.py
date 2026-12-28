@@ -45,12 +45,7 @@ from .presets import AUTO_RANGES
 # The setting, and its first value (1.4 had it for what plays alone); and what the switch is called
 SAME_RANGE = "timeline/one_range", False
 SAME_RANGE_WORDS = "Same range for all images"
-SAME_RANGE_TIP = (
-    "On: all images have one range, so that their brightness can be compared, as you step through them, as they "
-    "play and in All images. It holds what the rule above gives each of them; one set by hand stays.\n"
-    "Off: each has its own.\n"
-    "An image in another unit, or of another Stokes product, always has its own."
-)
+SAME_RANGE_TIP = "One range for all of them, as you step, as they play and in All images: their brightness can be compared"
 RULES = tuple(AUTO_RANGES)  # what a range is found by from an image alone
 WHOLE = View((1, 1), (-0.5, 0.5), (-0.5, 0.5), (1, 1), (), "")  # (of the values, not for a picture)
 KEPT = 20_000  # images whose ends are kept, some 300 bytes each

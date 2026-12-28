@@ -27,7 +27,7 @@ BESIDE = 3  # channels either side, whose levels one is compared with
 APART = 6.0  # times the usual difference of two levels beside each other
 FENCE = 1.5  # interquartile ranges beyond the quartiles of all levels (Tukey's rule)
 FEWEST_LEFT = 1 / 3  # of the channels: where more are left out, the rule does not suit the data
-SAMPLES = 300_000  # values looked at
+SAMPLES = 150_000  # values looked at
 MIDDLE = 0.005, 0.995  # the shares of the values below the range, and below its end
 MOST_ROOM = 2.0  # times the highest level: a strong burst may be brighter than all colours
 
@@ -46,7 +46,8 @@ def _at(ranked, count, share):
     place = np.maximum(count - 1, 0) * share
     low = place.astype(int)
     high = np.minimum(low + 1, np.maximum(count - 1, 0))
-    return ranked[low, column] + (place - low) * (ranked[high, column] - ranked[low, column])
+    value = ranked[low, column] + (place - low) * (ranked[high, column] - ranked[low, column])
+    return value.astype(np.float32)  # (what is worked out with it takes half as long so)
 
 
 def _comparable(rows):

@@ -42,6 +42,7 @@ from ..ui.errors import (
     SERIES_NEEDED,
     SERVER_NEEDED,
     UNIT_NEEDED,
+    VALUES_NEEDED,
     show_error,
 )
 from ..ui.file_facts import Facts, day_text, facts_of, joined
@@ -96,7 +97,8 @@ NEEDS = {
     ITSELF_NEEDED: lambda pane: pane.compared is None,
     CUBE_NEEDED: lambda pane: pane.plane_count > 1,
     POLARIZATION_NEEDED: lambda pane: len(pane._available_stokes) > 1,
-    UNIT_NEEDED: lambda pane: _offered(pane.tb_btn),
+    UNIT_NEEDED: lambda pane: pane.file_unit is not None,
+    VALUES_NEEDED: lambda pane: _offered(pane.tb_btn),
     PLACE_NEEDED: lambda pane: _offered(pane.hpc_btn),
     BACKGROUND_NEEDED: lambda pane: pane.has_background(),
     # (what makes a new image of the file: of a difference that is another one)
@@ -108,7 +110,8 @@ NEEDS = {
 # in the menus: of most images they would be greyed for ever. (The finder has
 # them, and says what they need: core/window_commands.py.)
 THERE_OR_NOT = frozenset((
-    FREQUENCIES_NEEDED, COMPOSITE_NEEDED, CUBE_NEEDED, POLARIZATION_NEEDED, UNIT_NEEDED, PLACE_NEEDED, BACKGROUND_NEEDED,
+    FREQUENCIES_NEEDED, COMPOSITE_NEEDED, CUBE_NEEDED, POLARIZATION_NEEDED, UNIT_NEEDED, VALUES_NEEDED, PLACE_NEEDED,
+    BACKGROUND_NEEDED,
 ))
 
 # Commands about a server, which are there only while there is one, and why there is
@@ -227,8 +230,8 @@ class MenusMixin:
     ``save_tb_map_as_fits``, ``show_about_dialog``, ``show_cache_manager``, ``show_command_palette``,
     ``show_convert_files``, ``show_create_video_dialog``, ``show_keyboard_shortcuts``, ``show_log_console``,
     ``show_metadata``, ``show_noaa_events_viewer``, ``show_phase_shift_dialog``, ``show_radio_calculator``,
-    ``show_remote_connection_dialog``, ``show_remote_file_browser``, ``show_first_steps``, ``show_time_series``,
-    ``show_update_dialog``, ``show_whats_new``, ``tab_widget``, ``tabs``, ``toggle_theme``
+    ``show_remote_connection_dialog``, ``show_remote_file_browser``, ``show_report``, ``show_first_steps``,
+    ``show_time_series``, ``show_update_dialog``, ``show_whats_new``, ``tab_widget``, ``tabs``, ``toggle_theme``
     """
 
     def create_menus(self):
@@ -626,9 +629,9 @@ class MenusMixin:
         self._heading(menu, of=POLARIZATION_NEEDED)
         self._stokes_menu = self._submenu(menu, "stokes", (IMAGE_NEEDED, POLARIZATION_NEEDED))
         self._stokes_menu.aboutToShow.connect(self._fill_stokes_menu)
-        self._heading(menu, "Values in", of=UNIT_NEEDED)
+        self._heading(menu, "Values in", of=VALUES_NEEDED)
         for name in ("jy/beam", "kelvin"):
-            self._add_conversion(menu, name, "tb_btn", UNIT_NEEDED)
+            self._add_conversion(menu, name, "tb_btn", VALUES_NEEDED)
 
         menu.addSeparator()
         # (a composite has colours of its own, a difference a look of its own)
@@ -925,12 +928,14 @@ class MenusMixin:
         menu.addSeparator()
         add("what's new", self.show_whats_new, "The main things new in this version, with a link to try each")
         add("where is it now", self.show_where_is_it,
-            "Every command of SolarViewer 1.4 beside what it is called now, and where it is")
+            "What you know from an earlier version: what it is called now, and where it is")
         menu.addSeparator()
         self.log_console_action = add(
             "messages", self.show_log_console, "What SolarViewer prints and logs, as it comes, and where its log file is")
+        add("report", self.show_report,
+            "Your words, the version and the latest messages, to paste into a page on GitHub: nothing is sent by itself")
         add("updates", self.show_update_dialog, "See whether there is a newer version, and install it")
-        add("about", self.show_about_dialog, "Its version, what it runs on, and where to report a problem")
+        add("about", self.show_about_dialog, "Its version, what it runs on, who made it, and the licences")
 
     # ------------------------------------------------------------- opening
     def open_image(self):

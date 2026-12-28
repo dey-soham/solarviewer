@@ -1,6 +1,6 @@
 """
-Help > What's new: the main things new in this version, a sentence each, with
-a link that does them in the main window; and what 1.3 gave wrong.
+Help > What's new: the main things new since 1.3, a sentence each, with a link
+that does them in the main window; and what 1.3 gave wrong.
 
 ``NEW`` and ``CHANGED`` are the text. What the main window does not have is
 left out. RELEASE_NOTES.md has all of it.
@@ -21,7 +21,7 @@ from ..ui.widgets import ScrollPage, button_bar, dialog_layout, kicker, link_but
 from ..utils.update_checker import NOTES_PAGE
 from .try_it import TryIt, find_target
 
-VERSION = "1.4"  # the one this is about
+VERSION = "2.0"  # the one this is about
 READ = "whats_new/read"  # the setting: the version whose page was opened last
 
 
@@ -33,22 +33,31 @@ class Thing(NamedTuple):
 
 
 NEW = (
+    ("The window", (
+        Thing("Everything has its place", "At the left what the mouse does, at the right how the image looks and what is "
+              "measured on it, and under the image the folder it is of. The first steps show it on your own image.",
+              "first steps"),
+        Thing("Where is it now?", "The menus and many names are others, and everything of before is there. This takes the "
+              "old name and shows the new place. All keys are as they were.", "where is it now"),
+        Thing("Find a command", "A few letters, or an everyday word, find any command, setting, colormap, open tab or "
+              "image of the folder.", "find a command"),
+    )),
     ("Several images", (
-        Thing("Composite image", "Several images in one picture, each at its place on the Sun: every frequency in a "
+        Thing("Composite", "Several images in one picture, each at its place on the Sun: every frequency in a "
               "colour of its own, radio over EUV, three channels as red, green and blue.",
               "composite"),
-        Thing("Overview", "All images of a folder at a glance, small, by time and frequency. Select some to compare "
+        Thing("All images", "A whole folder at a glance, small, by time and frequency. Select some to compare "
               "them, or for a composite, a figure or a video.", "all images"),
-        Thing("Difference images", "The image minus the one before it, or minus a base; the next image brings the "
+        Thing("Difference", "The image minus the one before it, or minus the first; the next image brings the "
               "next difference.", "running difference"),
     )),
     ("Through a folder", (
-        Thing("Play", "The images one after another in one range of values. The strip under the image has them all "
-              "in time, with their light curve: click in it, or drag along.",
+        Thing("Play", "The images one after another. The strip under the image has them all in time, with their light "
+              "curve: click in it, or drag along.",
               "play"),
-        Thing("Time series", "How the flux, peak, size and place of a source change through a folder, at every "
+        Thing("Light curves and spectra", "How the flux, peak, size and place of a source change through a folder, at every "
               "frequency, with spectra, fits and speeds, and the dynamic spectrum of a region.", "light curves"),
-        Thing("Planes of a cube", "The channels or times of a cube, with a control under the image. One of them "
+        Thing("Channels of a cube", "The channels or times of a cube, with a control beside the image. One of them "
               "alone can be saved, or all be made a video.",
               "go to channel", ",  and  ."),
     )),
@@ -63,12 +72,10 @@ NEW = (
               "angles on a date: filled in from the image shown.", "calculator"),
     )),
     ("To keep and to publish", (
-        Thing("Export figure", "The file as it will be, before it is written: one or two columns or a slide, for "
+        Thing("Save figure", "The file as it will be, before it is written: one or two columns or a slide, for "
               "paper or screen, as PDF, PNG, SVG or TIFF.", "save figure"),
-        Thing("Sessions", "Tabs, panes, colours, contours and regions as you left them, in a file to open again or "
+        Thing("Sessions", "Tabs, images, colours, contours and regions as you left them, in a file to open again or "
               "to give to others. After a crash, the next start offers what was open.", "save session"),
-        Thing("Command palette", "A few letters find any command, switch, colormap, open tab or image of the folder.",
-              "find a command"),
     )),
 )
 
@@ -112,6 +119,7 @@ class WhatsNewDialog(TryIt, QDialog):
         title = QLabel(f"What's new in SolarViewer {VERSION}")
         title.setObjectName("DialogTitle")
         layout.addWidget(title)
+        layout.addWidget(self._text("Since version 1.3"))
 
         body = QWidget()
         rows = QVBoxLayout(body)

@@ -117,6 +117,13 @@ class ValueRows(QTableWidget):
         elif self._links:
             self._place_links()
 
+    def expect(self):
+        """Nothing is known yet: until ``say`` puts them there, there are no
+        values. (NONE would say that there is none.)"""
+        for row in self._rows.values():
+            for column in range(1, self.columnCount()):
+                self._put(row, column, "")
+
     def __contains__(self, key):
         return key in self._rows
 
@@ -184,7 +191,7 @@ class ValueRows(QTableWidget):
             size, right = button.sizeHint(), self.viewport().width()
             top = self.rowViewportPosition(row) + (ROW + OVER - UNDER + 1 - size.height()) // 2  # (on the line of the text)
             button.setGeometry(right - size.width(), top, size.width(), size.height())
-            button.setVisible(not self.isRowHidden(row) and self.item(row, 1).text() != NONE)
+            button.setVisible(not self.isRowHidden(row) and self.item(row, 1).text() not in ("", NONE))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -200,7 +207,7 @@ class ValueRows(QTableWidget):
     # ---------------------------------------------------------- taken along
     def _what_a_click_takes(self, index):
         """What a click on the value at ``index`` copies; "" for nothing."""
-        there = index.isValid() and index.column() and index.row() >= self._first and index.data() != NONE
+        there = index.isValid() and index.column() and index.row() >= self._first and index.data() not in ("", NONE)
         return (index.data(TAKEN) or index.data()) if there and self.isEnabled() else ""
 
     def is_over(self, index):
@@ -235,7 +242,7 @@ class ValueRows(QTableWidget):
         taken = self._what_a_click_takes(index) if event.button() == Qt.LeftButton else ""
         if taken:
             QApplication.clipboard().setText(taken)
-            unit = index.data(UNIT)
+            unit = "" if taken.endswith(index.data(UNIT)) else index.data(UNIT)  # (it may be taken along)
             toast(self, f"{self.item(index.row(), 0).text()} copied", with_unit(true_minus(taken), unit))
 
 
