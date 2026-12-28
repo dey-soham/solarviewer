@@ -140,7 +140,7 @@ class AnnotatePart(ToolPart):
         for name, button in self.size_buttons.items():
             button.setAccessibleName(f"Size {self.SIZE_NAMES[name].lower()}")
         self.radii_button = _opens("Solar radii", self._radii_menu())
-        self.radii_button.setToolTip("Draw a circle round the Sun, as large as so many of it")
+        self.radii_button.setToolTip("Draw a circle round the Sun, so many solar radii large")
         self.color_button = _opens("", self._color_menu())
         self.color_button.setToolTip("Colour: of what is chosen, and of the next ones")
         self.color_button.setAccessibleName("Colour")
