@@ -15,7 +15,7 @@ import threading
 import psutil
 from PyQt5.QtCore import QEvent, QSettings, QSize, Qt, QTimer, QUrl
 from PyQt5.QtGui import QDesktopServices
-from PyQt5.QtWidgets import QApplication, QDialog, QMenu, QPushButton
+from PyQt5.QtWidgets import QAbstractSpinBox, QApplication, QDialog, QMenu, QPushButton
 
 from ..processing.plot_style import (
     DEFAULT_BEAM_STYLE,
@@ -346,6 +346,13 @@ class VideoCreationDialog(
         options.update(self._composite_options())
         return options
 
+    def _take_typed(self):
+        """A number that is still being typed counts as it stands: neither Ctrl+Enter nor
+        closing the window leaves its field, which tells it only then."""
+        field = self.focusWidget()
+        if isinstance(field, QAbstractSpinBox):
+            field.interpretText()
+
     # ---------- The video ----------
 
     def go(self):
@@ -366,6 +373,7 @@ class VideoCreationDialog(
 
     def create_video(self):
         """Make the video of what is set."""
+        self._take_typed()
         options = self._video_options()
         try:
             video_files, problem = self._video_files(options)
@@ -407,7 +415,7 @@ class VideoCreationDialog(
         self.preview_panel.play_button.setChecked(False)
         self._said_done = False
         self.start_job("Getting ready", self._cancel_video)
-        self._begin_watching()
+        self._begin_watching(video_files, options["frame_times"])
         self.worker = VideoWorker(video_files, output_file, options, remote=self.remote)
         self.worker.video_created.connect(self.on_video_creation_finished)
         self.worker.error.connect(self.on_video_creation_error)
@@ -452,10 +460,20 @@ class VideoCreationDialog(
             loses=False,
         )
 
-    def _begin_watching(self):
-        """While the video is made the preview shows its frames as they come."""
+    def _begin_watching(self, files, times):
+        """While the video is made the preview shows its frames as they come, out of its
+        ``files`` and their ``times``. What was on its way for it is for nobody now."""
+        self._plan_request += 1
+        self._preview_request += 1
+        self._preview_files, self._frame_times = files, times
         panel = self.preview_panel
+        panel.show_idle()
+        self._end_render_all()  # (the video fetches them all)
+        panel.show_remote(False)
         panel.show_problems([])
+        panel.slider.blockSignals(True)
+        panel.slider.setRange(0, len(files) - 1)
+        panel.slider.blockSignals(False)
         for widget in (panel.play_button, panel.slider, *panel.zoom_buttons.values(), self.settings_button):
             widget.setEnabled(False)
 
@@ -464,6 +482,7 @@ class VideoCreationDialog(
         self.settings_button.setEnabled(True)
         if self._last_preview_frame is not None:
             self.preview_panel.show_frame(self._last_preview_frame)
+        self._plan_outdated = True
         self._preview_timer.start(0)  # (which also gives its buttons back)
 
     def _show_made(self, number, frame):
@@ -496,8 +515,10 @@ class VideoCreationDialog(
         return "A video is still being made" if self._making_video() and not self.worker.is_cancelled else ""
 
     def stop_work(self):
-        """Stop it, as its Stop does: that takes until the frames being drawn are done."""
-        self.foot.job.stop_button.click()
+        """Stop it, as its Stop does: that takes until the frames being drawn are done.
+        (It may have ended while this was asked about.)"""
+        if self.work_to_stop():
+            self.foot.job.stop_button.click()
 
     def _cancel_video(self):
         self.worker.cancel()
@@ -524,8 +545,8 @@ class VideoCreationDialog(
         self._end_watching()
         if self.worker.problems:
             self.banner.say(_what_is_missing(self.worker.problems, len(self.worker.files)))
-        if self._after_video is not None:  # (the window closes: it was too late to stop)
-            toast(self._main_window, "Video saved", path=output_file)
+        if self._after_video is not None and self._main_window is not None:
+            toast(self._main_window, "Video saved", path=output_file)  # (the window closes: it was too late to stop)
 
     @staticmethod
     def _open_video(path):
@@ -565,12 +586,12 @@ class VideoCreationDialog(
     def may_leave(self):
         """Whether the window may close now. One that makes a video asks, and closes
         when that has stopped."""
-        if self.worker is None or not self.worker.isRunning():
-            return True
         if self.work_to_stop():
             if not ask(self, "Stop and close?", f"{self.work_to_stop()}.", "Stop and close", "Keep it open"):
                 return False
             self.stop_work()
+        if self.worker is None or not self.worker.isRunning():  # (it can have ended while that was asked)
+            return True
         self._after_video = self.reject
         return False
 

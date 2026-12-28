@@ -311,6 +311,7 @@ class ImagesMixin:
             f"Reading the folder on {self.remote.label}…" if self.remote is not None else "Reading the folder…"
         )
         self._planner.forget()
+        self._preview_renderer.forget()
         self.schedule_preview(delay=0)
 
     def _on_scanned(self, plan):
