@@ -5,16 +5,19 @@ Space plays, and R, B, H, ] and the others act on the image, whatever was used
 last: a button, a switch, a slider, a tab of the inspector or an entry of a list
 does what it does, and the picture has the keys again once the mouse has let go.
 It has them after Enter in a field, too. What is typed into keeps them while one
-types, and so do lists and tables, which have a use for them. Who came to a field
-with Tab stays there: the next Tab goes on from it.
+types, so do lists and tables, which have a use for them, and words of which some
+are selected, to be copied. Who came to a field with Tab stays there: the next Tab
+goes on from it.
 """
 
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QObject, Qt, QTimer
+from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
     QApplication,
+    QLabel,
     QLineEdit,
     QPlainTextEdit,
     QTextEdit,
@@ -25,6 +28,11 @@ from ..ui.widgets import PathEdit
 
 # What has a use for the keys after a click on it
 KEEPS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView)
+
+
+def _is_selected(widget):
+    """Whether some of the words of ``widget`` are selected."""
+    return isinstance(widget, QLabel) and widget.hasSelectedText()
 
 
 class KeysHome(QObject):
@@ -60,6 +68,9 @@ class KeysHome(QObject):
                 QTimer.singleShot(0, self.give_back)  # (once the click has done what it does)
         elif kind == QEvent.Hide and watched is self._popup:
             QTimer.singleShot(0, self.give_back)
+        elif kind == QEvent.ShortcutOverride and event.matches(QKeySequence.Copy) and _is_selected(watched):
+            event.accept()  # (Ctrl+C copies these words: elsewhere it copies the picture)
+            return True
         return False
 
     def _is_ours(self, widget):
@@ -69,7 +80,7 @@ class KeysHome(QObject):
         if window is not self._window:
             return window.windowType() == Qt.Popup
         while widget is not window:
-            if isinstance(widget, KEEPS):
+            if isinstance(widget, KEEPS) or _is_selected(widget):
                 return False
             widget = widget.parentWidget()
         return True

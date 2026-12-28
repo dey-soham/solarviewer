@@ -50,7 +50,7 @@ from ..ui.errors import ask, show_warning
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import PathEdit, discard, empty_note, foot_buttons, kicker, rule, segmented
-from .browser_parts import ElidedLabel, PlaceRow, SmallLink, WrappedLabel, waited
+from .browser_parts import PLACE_PAD, ElidedLabel, PlaceRow, SmallLink, WrappedLabel, waited
 from .connection_parts import (
     AskDialog,
     ImportDialog,
@@ -365,11 +365,12 @@ class ConnectionDialog(SnugDialog):
         self.sidebar.setObjectName("Sidebar")
         self.sidebar.setFixedWidth(216)
         layout = QVBoxLayout(self.sidebar)
-        layout.setContentsMargins(10, SPACE_L, 10, 14)
-        layout.setSpacing(6)
+        beside = SPACE_L - PLACE_PAD  # (so the words of the rows, which have a ground, are in line with the others)
+        layout.setContentsMargins(beside, SPACE_L, beside, SPACE_M)
+        layout.setSpacing(SPACE_S)
 
         heading = kicker("Saved servers")
-        heading.setContentsMargins(6, 0, 0, 0)
+        heading.setContentsMargins(PLACE_PAD, 0, 0, 0)
         layout.addWidget(heading)
 
         self.rows_host = ServerList()
@@ -394,7 +395,7 @@ class ConnectionDialog(SnugDialog):
         layout.addWidget(self.new_btn)
 
         line = QHBoxLayout()
-        line.setContentsMargins(6, 4, 0, 0)
+        line.setContentsMargins(PLACE_PAD, 0, PLACE_PAD, 0)
         note = QLabel("Hosts in ~/.ssh/config")
         note.setObjectName("Meta")
         line.addWidget(note)
@@ -632,8 +633,8 @@ class ConnectionDialog(SnugDialog):
         footer = QFrame()
         footer.setObjectName("CanvasBar")
         layout = QHBoxLayout(footer)
-        layout.setContentsMargins(16, 10, 16, 10)
-        layout.setSpacing(8)
+        layout.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
+        layout.setSpacing(SPACE_S)
 
         self.test_btn = QPushButton("Test connection")
         self.test_btn.setAutoDefault(False)
@@ -664,7 +665,9 @@ class ConnectionDialog(SnugDialog):
         self.connect_btn.setToolTip("Sign in and keep the connection, to open files on the server (Enter)")
         self.connect_btn.clicked.connect(self._connect)
         layout.addWidget(self.connect_btn)
-        foot_buttons(self.test_btn, self.cancel_btn, self.connect_btn)
+        for button in (self.test_btn, self.cancel_btn):
+            button.setObjectName("GhostButton")
+        foot_buttons(self.cancel_btn, self.connect_btn)
         return footer
 
     def showEvent(self, event):

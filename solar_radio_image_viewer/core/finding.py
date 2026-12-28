@@ -39,9 +39,8 @@ def find(text, count, times=None, here=-1, names=()):
     digits = text.replace(",", "")
     if digits.isdecimal() and digits[0] != "0" and int(digits) <= count:
         return Found("number", int(digits) - 1)
-    frequency = _FREQUENCY.fullmatch(text)
-    if frequency:
-        return Found("frequency", mhz=float(frequency[1].replace(",", ".")) * _IN_MHZ[frequency[2].lower()])
+    if _FREQUENCY.fullmatch(text):
+        return Found("frequency", mhz=frequency_typed(text))
     when = time_typed(text)
     if when is not None and times is not None and len(times):
         return Found("time", nearest(times, *when, here))
@@ -50,6 +49,12 @@ def find(text, count, times=None, here=-1, names=()):
     if when is not None and not places:
         return Found("time")  # (which goes to none, for want of times)
     return Found("name", here if here in places else places[0] if places else -1, places)
+
+
+def frequency_typed(text):
+    """The megahertz of "110.74 MHz", or of a number alone; None of anything else."""
+    found = _FREQUENCY.fullmatch(text.strip()) or _FREQUENCY.fullmatch(f"{text.strip()} MHz")
+    return None if found is None else float(found[1].replace(",", ".")) * _IN_MHZ[found[2].lower()]
 
 
 def time_typed(text):

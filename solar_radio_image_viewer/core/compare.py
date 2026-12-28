@@ -101,6 +101,7 @@ LETTERS = "ABCDEF"
 LAYOUTS = (
     (1, "square", "One image"),
     (2, "columns-2", "Two images side by side"),
+    (3, "columns-3", "Up to three images side by side"),
     (4, "grid-2x2", "Up to four images in a grid"),
     (6, "grid-3x2", "Up to six images in two rows of three"),
 )
@@ -138,8 +139,8 @@ def _positions(size):
     """(row, column) of each slot of a layout of ``size``."""
     if size == 1:
         return [(0, 0)]
-    if size == 2:
-        return [(0, 0), (0, 1)]
+    if size in (2, 3):
+        return [(0, column) for column in range(size)]
     if size == 4:
         return [(0, 0), (0, 1), (1, 0), (1, 1)]
     return [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)]
@@ -595,6 +596,8 @@ class ComparePanel(QWidget):
     def refresh_stats(self):
         """The tables again, a column per pane, from each pane's own tables."""
         page = self._page
+        if page.layout_size == 1:
+            return  # (this page is not there then, and tables take a while)
         letters = [page.letter(pane) for pane in page.panes]
         # (the names and the order of the page Measure, of what every image has)
         of_region = [key for key in IN_A_REGION if key in STATISTICS]
@@ -623,6 +626,8 @@ class ComparePanel(QWidget):
 
     def refresh(self):
         """The rows follow the page's panes: letter, name, what it shows."""
+        if self._page.layout_size == 1:
+            return
         while self._rows.count():
             widget = self._rows.takeAt(0).widget()
             if widget is not None:
@@ -693,7 +698,7 @@ class PaneFrame(QFrame):
 
         self.header = QFrame()
         self.header.setObjectName("PaneHeader")
-        self.header.setToolTip("Double-click: this image in the room of all, and all of them again")
+        self.header.setToolTip("Double-click: this image alone, and all of them again")
         row = QHBoxLayout(self.header)
         row.setContentsMargins(8, 0, 4, 0)
         row.setSpacing(8)
@@ -1088,7 +1093,7 @@ class ImagePage(QWidget):
         for name, stack in self._page_stacks.items():
             self.inspector_tabs.addTab(stack, name)
         self._compare_panel = ComparePanel(self)
-        self.inspector_tabs.addTab(ScrollPage(self._compare_panel), PANES)
+        self.inspector_tabs.addTab(ScrollPage(self._compare_panel, fades=True), PANES)
         for name in ("Time", "Layers", PANES):
             self.offer_page(name, False)  # (until there are several images, a composite, several panes)
         self.show_page(saved(INSPECTOR_PAGE, "Display"))
@@ -1132,7 +1137,7 @@ class ImagePage(QWidget):
             self.offer_page("Layers", pane.composite is not None)
 
     def _layout_choices(self):
-        """The commands that give the page one, two, four or six slots."""
+        """The commands that give the page so many slots as LAYOUTS has them."""
         group, actions = QActionGroup(self), {}
         group.setExclusive(True)
         for size, name, tip in LAYOUTS:
@@ -1257,6 +1262,7 @@ class ImagePage(QWidget):
         if self._enlarged is pane:
             self._enlarged = None
         frame = self.frames.pop(pane)
+        has_keys = frame.isAncestorOf(self.window().focusWidget() or self)
         self._pane_names.pop(pane, None)
         self.player.forget(pane)
         for stack, widget in self._chrome(pane):
@@ -1273,6 +1279,8 @@ class ImagePage(QWidget):
         self._grid.removeWidget(frame)
         theme_manager.forget_with(frame)
         discard(frame)
+        if has_keys and self._active.canvas_shown():  # (or what comes next in the window would have them)
+            self._active.canvas.setFocus()
         self._place_panes()
         self.refresh_timelines()
 
@@ -1676,7 +1684,7 @@ class ImagePage(QWidget):
         return MAX_PANES
 
     def set_layout(self, size):
-        """Show ``size`` slots (1, 2, 4 or 6); not fewer than there are panes."""
+        """Show ``size`` slots (one of LAYOUTS); not fewer than there are panes."""
         if size not in self._layout_actions or size < len(self.panes):
             self._layout_actions[self.layout_size].setChecked(True)
             return

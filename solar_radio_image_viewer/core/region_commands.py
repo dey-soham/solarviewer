@@ -23,8 +23,6 @@ from ..tools.image_stats import FLUX, IN_A_REGION, NUMBERS, PEAK_AT
 from ..tools.roi_stats import pixel_count
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import (
-    IMAGE_NEEDED,
-    REGION_NEEDED,
     REGIONS_NEEDED,
     SELECTION_NEEDED,
     say_image_needed,
@@ -158,32 +156,6 @@ class RegionCommandsMixin:
     ``_tab_with_region``, ``ask_where_and_how``, ``needs``, ``statusBar``,
     ``tab_widget``, ``tabs``
     """
-
-    def create_region_commands(self, menu):
-        """Image > Regions, the submenu ``menu``."""
-        self.needs(menu.menuAction(), IMAGE_NEEDED)
-        self._action(menu, "Import…", lambda: self.choose_regions(),
-                     "Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image", needs=IMAGE_NEEDED)
-        self._action(menu, "Export all…", self.export_all_regions,
-                     "Save all the regions on this image in one file, for CASA or DS9", needs=REGIONS_NEEDED)
-        menu.addSeparator()
-        self._action(menu, "Edit…", self.show_region_editor,
-                     "Type the name of the selected region, where it is, its size and its angle",
-                     needs=SELECTION_NEEDED)
-        self._action(menu, "Clear all", self.clear_regions,
-                     "Delete every region on this image", needs=REGIONS_NEEDED)
-        menu.addSeparator()
-        self.region_names_action = self._switch(
-            menu, "Names on the image", REGION_NAMES,
-            "Write the names of the regions beside them where there are several, on the image and in its figures")
-        self.region_names_action.toggled.connect(self._show_region_names)
-
-    def create_region_file_commands(self, menu):
-        """The region files of File > Export region as, in ``menu``."""
-        self._action(menu, "CASA region file…", self.export_casa_region,
-                     "Save the outline of the selected region, for CASA's tasks", "Ctrl+R", REGION_NEEDED)
-        self._action(menu, "DS9 region file…", self.export_ds9_region,
-                     "Save the outline of the selected region, for SAOImage DS9", needs=REGION_NEEDED)
 
     def _show_region_names(self):
         for page in self.tabs:
