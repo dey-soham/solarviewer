@@ -393,7 +393,7 @@ SECTIONS = (
             "the view before**. A right click has **Centre here**.",
             "{View > Full screen|F11} has the picture alone, on the whole screen.",
         )),
-    ), also="navigation zoom pan move the view reset view mouse wheel scroll magnify",
+    ), also="navigation zoom pan move the view reset view mouse wheel interactive scroll zoom magnify",
         places=("Mouse on the picture", "The picture", "Right click on the picture", "View > Zoom to a box")),
     # ------------------------------------------------------------ Combine images
     Section("composites", "Combine images", "Composite", (
