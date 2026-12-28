@@ -29,6 +29,7 @@ from PyQt5.QtCore import QByteArray, QSettings, QSize, Qt, QThread, QTimer, pyqt
 from .ui.styles import (
     SPACE_M,
     SPACE_S,
+    load_bundled_fonts,
     theme_manager,
     set_tone,
 )
@@ -1155,8 +1156,8 @@ class SolarRadioImageViewerApp(
         self._restarting = False  # closing to start again
         on_stage = on_stage or (lambda text, percent: None)
 
-        # Initialize bundled fonts before any widgets are created
-        theme_manager.initialize_fonts()
+        # (before there is a widget; ui.app.create_app has done it, if it made the application)
+        load_bundled_fonts()
 
         self.setWindowTitle("SolarViewer")
 

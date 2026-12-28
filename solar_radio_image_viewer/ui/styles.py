@@ -29,62 +29,27 @@ from .icons import get_resource_path, icon_url, svg_url
 
 logger = logging.getLogger(__name__)
 
-# Global flag to track if fonts are loaded
+# The fonts that come with the program: Inter with figures that are all of one width,
+# so that numbers stand under each other (Qt 5 cannot turn the font's own ones on),
+# and one for emoji in names, logs and notes, where the system has none
+_FONT_FILES = (
+    "InterTabular-Regular.ttf", "InterTabular-Medium.ttf", "InterTabular-SemiBold.ttf", "NotoEmoji-Regular.ttf",
+)
 _fonts_loaded = False
-_inter_font_family = "Inter"
 
 
 def load_bundled_fonts():
-    """Load bundled Inter font from assets folder for consistent appearance."""
-    global _fonts_loaded, _inter_font_family
-
+    """The program's fonts for Qt, once there is a QApplication, and the first of them
+    for all text. (Matplotlib has its own from processing/plot_style.py.) Asked for
+    again, it does nothing."""
+    global _fonts_loaded
     if _fonts_loaded:
-        return _inter_font_family
-
-    font_files = [
-        # Inter with figures that are all of one width, so that numbers stand under
-        # each other (Qt 5 cannot turn the font's own ones on): the text of the
-        # window. Matplotlib and the emoji's neighbours still ask for "Inter".
-        "InterTabular-Regular.ttf",
-        "InterTabular-Medium.ttf",
-        "InterTabular-SemiBold.ttf",
-        "Inter-Regular.ttf",
-        "Inter-Medium.ttf",
-        "Inter-SemiBold.ttf",
-        "Inter-Bold.ttf",
-    ]
-
-    font_db = QFontDatabase()
-    loaded_any = False
-
-    for font_file in font_files:
-        try:
-            font_path = get_resource_path("assets", font_file)
-            font_id = font_db.addApplicationFont(font_path)
-            if font_id != -1:
-                families = font_db.applicationFontFamilies(font_id)
-                if families:
-                    if not loaded_any:
-                        _inter_font_family = families[0]
-                    loaded_any = True
-        except Exception:
-            logger.exception("The font %s could not be loaded", font_file)
-
-    # Load Noto Emoji as fallback for emoji characters
-    try:
-        emoji_path = get_resource_path("assets", "NotoEmoji-Regular.ttf")
-        font_db.addApplicationFont(emoji_path)
-    except Exception:
-        logger.exception("The font of the symbols could not be loaded")
-
+        return
     _fonts_loaded = True
-
-    if loaded_any:
-        app = QApplication.instance()
-        if app:
-            app.setFont(QFont(_inter_font_family, FONT_BODY))
-
-    return _inter_font_family
+    for name in _FONT_FILES:
+        if QFontDatabase.addApplicationFont(get_resource_path("assets", name)) == -1:
+            logger.warning("The font %s could not be loaded", name)
+    QApplication.setFont(QFont("Inter Tabular", FONT_BODY))
 
 
 # ===== Design tokens =====
@@ -109,7 +74,7 @@ TAB_APART = 20  # between a tab's word and the next one's, in pixels
 RADIUS_S = 4  # of boxes, thumbs, rows of a menu, key caps
 RADIUS = 6  # of every control
 RADIUS_LG = 10  # of cards and what floats over the page
-FONT_FAMILY = "'Inter Tabular', 'Inter', 'Noto Emoji', 'Segoe UI', -apple-system, Arial, sans-serif"
+FONT_FAMILY = "'Inter Tabular', 'Noto Emoji', 'Segoe UI', -apple-system, Arial, sans-serif"
 MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed font
 
 # The roles a widget takes with ``widget.setObjectName(role)``. A label or a
@@ -2124,13 +2089,6 @@ class ThemeManager:
     def __init__(self):
         self._current_theme = self.DARK
         self._callbacks = []
-        self._fonts_initialized = False
-
-    def initialize_fonts(self):
-        """Initialize bundled fonts. Call after QApplication is created."""
-        if not self._fonts_initialized:
-            load_bundled_fonts()
-            self._fonts_initialized = True
 
     @property
     def current_theme(self):
@@ -2237,7 +2195,7 @@ def text_font(points, weight="regular"):
 def _text_font(points, weight):
     """(What is painted with each move of the mouse asks for it several times.)"""
     font = QFont("Inter Tabular")
-    font.setFamilies(["Inter Tabular", "Inter", "Noto Emoji"])
+    font.setFamilies(["Inter Tabular", "Noto Emoji"])
     font.setPointSizeF(points)
     font.setWeight({"regular": QFont.Normal, "medium": QFont.Medium, "semibold": QFont.DemiBold}[weight])
     return font
