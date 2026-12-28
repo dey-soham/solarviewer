@@ -311,7 +311,7 @@ class PlotPicture(QWidget):
     def __init__(self):
         super().__init__()
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.setMinimumHeight(160)
+        self.setMinimumHeight(120)
         self.setAccessibleName("The plot of the dynamic spectrum")
         self._image = self._fitted = None
 
