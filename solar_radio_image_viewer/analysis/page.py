@@ -346,7 +346,7 @@ class CurveList(Heading):
         for (_box, value, note), text, more in zip_longest(self._made, texts, notes):
             more, tip = more or ("", "")
             value.setText(text or "")
-            note.setText(more)
+            note.setText(true_minus(more))
             note.setToolTip(tip)
             note.setVisible(bool(more))
 

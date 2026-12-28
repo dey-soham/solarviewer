@@ -210,7 +210,7 @@ def _arguments():
         "-f",
         "--fast",
         action="store_true",
-        help="Start with Fast load on: large images open at a lower resolution, sooner",
+        help="Read large images at a lower resolution: they open sooner",
     )
     parser.add_argument("--light", action="store_const", const="light", dest="theme", help="The same as --theme light")
     parser.add_argument(

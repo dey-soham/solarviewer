@@ -14,6 +14,7 @@ from ..processing.stokes import product_title
 from ..tools.distance_line import LineLayer
 from ..ui.icons import set_icon
 from ..ui.styles import SPACE_S, SPACE_XS
+from ..ui.value_rows import true_minus
 from .along import TimeAxis
 from .map_page import MapPage, there_is
 from .map_plot import MapPlot, MapReading, Streak
@@ -46,7 +47,7 @@ class SpeedList(QWidget):
             self._add_row()
         for (row, *labels, _button), entry in zip(self._made, entries):
             for label, text in zip(labels, entry):
-                label.setText(text)
+                label.setText(true_minus(text))
                 label.setVisible(bool(text))
         for at, (row, *_labels) in enumerate(self._made):
             row.setVisible(at < len(entries))

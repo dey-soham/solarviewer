@@ -34,7 +34,8 @@ from .spectra_common import (
     digits_apart,
     log_steepness,
     time_axis_name,
-    utc,
+    time_step,
+    time_texts,
     value_texts,
 )
 from .spectra_range import look_at, range_of
@@ -299,42 +300,19 @@ class TimeAxisItem(pg.AxisItem):
     clock (13:05, 13:10), with the date when they run into another day.
     ``numbered``: the samples have no times, only their numbers."""
 
-    # Seconds between labels, from which the first with room is taken
-    STEPS = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
     ROOM = 100  # px from a label to the next, at least
     ROOM_OF_MINUTES = 72  # where they are as short as "13:05"
 
     numbered = False
 
     def tickSpacing(self, minVal, maxVal, size):
-        least = abs(maxVal - minVal) * self.ROOM / max(size, 1)
-        if self.numbered or not least > 0:
+        low, high, size = min(minVal, maxVal), max(minVal, maxVal), max(size, 1)
+        if self.numbered or not high > low:
             return super().tickSpacing(minVal, maxVal, size)
-        if self.STEPS[0] <= least <= self.STEPS[-1]:
-            if minVal // 86400 == maxVal // 86400:  # (else the day stands before them)
-                shorter = least * self.ROOM_OF_MINUTES / self.ROOM
-                least = min(least, max(shorter, 60))
-            return [(next(step for step in self.STEPS if step >= least), 0)]
-        unit = self.STEPS[-1] if least > self.STEPS[-1] else 1.0  # (days, or parts of a second)
-        power = 10.0 ** np.floor(np.log10(least / unit))
-        return [(unit * next(m * power for m in (1, 2, 5, 10) if m * power * unit >= least), 0)]
+        return [(time_step(low, high, size / self.ROOM, size / self.ROOM_OF_MINUTES), 0)]
 
     def tickStrings(self, values, scale, spacing):
-        if self.numbered:
-            return [f"{v:g}" for v in values]
-        # (parts of a second with as many digits as the ticks need)
-        digits = 0 if spacing >= 1 else min(6, int(np.ceil(-np.log10(spacing) - 1e-9)))
-        try:
-            times = [utc(v, digits) for v in values]
-        except (OverflowError, ValueError):
-            return [f"{v:.0f}" for v in values]
-        if spacing >= 86400:
-            return [f"{t:%Y-%m-%d}" for t in times]
-        # With the date when the ticks span more than a day
-        day = "%m-%d " if len({t.date() for t in times}) > 1 else ""
-        if spacing >= 1:
-            return [t.strftime(day + ("%H:%M" if spacing >= 60 else "%H:%M:%S")) for t in times]
-        return [t.strftime(day + "%H:%M:%S.%f")[: digits - 6 or None] for t in times]
+        return [f"{v:g}" for v in values] if self.numbered else time_texts(values, spacing)
 
 
 class FrequencyAxisItem(pg.AxisItem):

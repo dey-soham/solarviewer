@@ -12,6 +12,7 @@ from ..core.exports import FileKind
 from ..processing.plasma import R_SUN_KM
 from ..processing.series import BEYOND, SOURCE_QUANTITIES, UNPLACED
 from ..ui.controls import Switch
+from ..ui.value_rows import true_minus
 from ..utils.saved_settings import saved
 from .along import FrequencyAxis, TimeAxis
 from .curves import CurvesPage, whole_image_grey
@@ -479,7 +480,7 @@ class SourcePositionPage(CurvesPage):
 
     def texts_of(self, points):
         return [
-            "—" if at is None or not np.isfinite(curve.values[at]) else measured(curve.values[at], curve.errors[at])
+            "—" if at is None or not np.isfinite(curve.values[at]) else true_minus(measured(curve.values[at], curve.errors[at]))
             for curve, at in points
         ]
 

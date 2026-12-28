@@ -63,9 +63,10 @@ LITTLE_WORDS = frozenset(
 # A word with so many letters may have one that is wrong, missing, too many or
 # in the place of its neighbour, and one with so many two
 ONE_SLIP, TWO_SLIPS = 5, 8
-# How a word is found: as it was typed; by the first letters of the words ("sf",
-# Save figure…); by letters of them that are merely in this order
-AS_TYPED, INITIALS, LETTERS = 2, 1, 0
+# How a word is found: as it was typed; by the first letter of each word ("sf",
+# Save figure…); by what words begin with ("safi"); by letters that are merely
+# in this order
+AS_TYPED, INITIALS, BEGINNINGS, LETTERS = 3, 2, 1, 0
 
 
 # --------------------------------------------------------------------- matching
@@ -253,7 +254,9 @@ def _points(words, entry):
             elif word in place:
                 points, letters = max(points, 42 if _starts_a_word(word, place) else 10), []
             else:
-                how = min(how, INITIALS if set(_jumps(letters)) <= set(entry.begins) else LETTERS)
+                jumps = _jumps(letters)
+                each = INITIALS if len(jumps) == len(letters) - 1 else BEGINNINGS
+                how = min(how, each if set(jumps) <= set(entry.begins) else LETTERS)
         if not points:
             return 0, LETTERS
         total += points
@@ -299,7 +302,7 @@ def found(query, entries, used=(), files=None):
         ]
     ranked = []
     for index, (entry, (points, how)) in enumerate(zip(entries, fits)):
-        if not points or is_called_so and how == LETTERS:
+        if not points or is_called_so and how < INITIALS:
             continue
         # One of the many colormaps comes after a command, and if it only
         # begins so ("goes-rsuvi94") after those that others call that, too
