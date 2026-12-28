@@ -56,7 +56,7 @@ AFTER = 25
 # Typed with the words that tell ("how do I show the grid"), but no part of most names
 LITTLE_WORDS = frozenset(
     "a an the my i me it is are what what's where how do does can to of in on off at for with and from "
-    "go show see hide change set make turn use add put adjust".split())
+    "go show see hide change set make turn use add put adjust image images picture pictures".split())
 # A word with so many letters may have one that is wrong, missing, too many or
 # in the place of its neighbour, and one with so many two
 ONE_SLIP, TWO_SLIPS = 5, 8
@@ -197,25 +197,30 @@ def _points(words, entry):
     """(how well the ``words`` fit ``entry``, the least of how they are found);
     (0, LETTERS) if one of them does not fit. A word can also be of its place
     ("colormap hot"), or one of those it is called by others; a little one
-    ("angle of polarization") need not be there."""
-    typed, told = " ".join(words), " ".join(word for word in words if word not in LITTLE_WORDS)
+    ("angle of polarization") need not be there, and tells only of two that fit
+    as well the one that has it ("how do I zoom in")."""
+    telling = [word for word in words if word not in LITTLE_WORDS]
+    typed = " ".join(words)
+    told = " ".join(telling) or typed
     if typed in entry.first or told in entry.first:
         return 130 + AFTER * entry.shows, AS_TYPED
-    if entry.low.rstrip("…") in (typed, told):
+    if entry.low.partition(" · ")[0].rstrip("…") in (typed, told):  # ("Stokes I · the total intensity")
         return 125, AS_TYPED
     if typed in entry.once:
-        return 115, AS_TYPED
-    in_that_menu = typed == _low(entry.place.rpartition(" > ")[2])
-    total, counted, place, how, of_its_place = 0, 0, f"{entry.place} {entry.was}".lower(), AS_TYPED, True
+        return 115 + AFTER * entry.shows, AS_TYPED
+    in_that_menu = _low(entry.place.rpartition(" > ")[2]) in (typed, told)
+    total, counted, little, place, how, of_its_place = 0, 0, 0, f"{entry.place} {entry.was}".lower(), AS_TYPED, True
     for word in words:
+        if telling and word not in telling:
+            # (the last one may be the beginning of another: "in", of "info")
+            little += word in entry.low.split() or word == words[-1] and _starts_a_word(word, entry.low)
+            continue
         points, letters = places_of(word, entry)
         if points < 50:  # (its letters in their order at most)
             if _starts_a_word(word, entry.also):
                 points = 70
             elif word in place:
                 points, letters = max(points, 42 if _starts_a_word(word, place) else 10), []
-            elif word in LITTLE_WORDS:
-                continue
             else:
                 how = min(how, INITIALS if set(_jumps(letters)) <= set(entry.begins) else LETTERS)
         if not points:
@@ -226,6 +231,7 @@ def _points(words, entry):
     if not counted:
         return 0, LETTERS
     points = max(total / counted, 72 * in_that_menu)  # (more than an everyday word for something else)
+    points += 3 * little
     if len(words) > 1 and _starts_a_word(" ".join(words), entry.low):
         points += 3  # ("stokes v" is Stokes V before it is Stokes I and V)
     # The one with less in its name that was not asked for comes first. What a

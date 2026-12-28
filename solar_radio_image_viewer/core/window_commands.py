@@ -60,7 +60,11 @@ ALSO = {
     "Reading": "units brightness temperature kelvin flux frame coordinates solar xy",
     "Whole image": "statistics numbers values mean average rms sum std minimum maximum peak position where brightest pixel "
                    "dynamic range signal to noise snr",
-    "Flux density": "integrated total",
+    "Flux density": "integrated total sfu jy",
+    "Follow each other on the place": "sync link zoom pan view",
+    "Follow each other on the pointer": "sync link cursor crosshair",
+    "Follow each other on the time": "sync link frames steps",
+    "Follow each other on the range": "sync link intensity brightness scale",
     "What is this?": "what do the words mean explain peak rms noise dynamic range flux density",
     "Min": "minimum lowest range level limit colour",
     "Max": "maximum highest range level limit colour",
@@ -71,7 +75,7 @@ ALSO = {
 }
 # The rows of the card "Combine" that are found by themselves, by their kind, and what else they may be looked for as
 IN_ONE = {
-    "frequencies": "multi frequency spectrum rgb colours", "euv": "aia radio overlay superimpose sdo suvi",
+    "frequencies": "multi frequency spectrum rgb colours", "euv": "aia radio overlay superimpose under sdo suvi",
     "corona": "lasco soho cor radio aia coronagraph cme", "radio": "overlay superimpose contours", "channels": "aia rgb colours",
     "contours": "overlay levels", "times": "three rgb colours motion", "stokes": "circular polarization",
     "page": "side by side panes into one overlay",
@@ -196,9 +200,9 @@ def window_entries(window):
     images of the open folder (FolderFiles)."""
     page, pane = window.tab_widget.currentPage(), window.tab_widget.currentWidget()
     window.look_up_commands()
-    entries = _of_commands(window)
-    named = {text for entry in entries for text in (entry.text, entry.name)}
-    entries += _of_timeline(page, pane, named)
+    commands = _of_commands(window)
+    named = {text for entry in commands for text in (entry.text, entry.name)}
+    entries = _of_timeline(page, pane, named)
     entries += _of_choices(pane)
     entries += _of_looks(pane)
     entries += _of_combinations(pane)
@@ -215,8 +219,8 @@ def window_entries(window):
     entries += _of_preferences(window)
     entries += _of_tabs(window)
     for entry in entries:
-        if not entry.name:  # (a command has its own words)
-            _give_words(entry, entry.text, ALSO.get(entry.text, ""))
+        _give_words(entry, entry.name or entry.text, ALSO.get(entry.text, ""))
+    entries = commands + entries
     return entries + _of_what_is_shown(window, entries) + _of_recent_files(window) + _of_colormaps(pane)
 
 
@@ -519,14 +523,14 @@ def _of_inspector(root, tab):
         )) or isinstance(widget.parentWidget(), ColormapSelector):  # (every colormap is an entry of its own)
             continue
         lines = _said(widget.toolTip()) or [""]
-        name = widget.accessibleName() or widget.text()
+        name = widget.accessibleName() or widget.text()  # ("Follow each other on the place", of the switch "Place")
         if not name:  # (a link that has nothing to lead to now)
             continue
         opens = (not widget.text() or widget.text().endswith("…")) and not name.endswith("…")  # (a mark opens settings)
         entries.append(Entry(
             name + "…" * opens, BETWEEN.join(filter(None, (tab, _heading(widget, root)))), widget.click, " ".join(lines),
             why_not="" if widget.isEnabledTo(root) else lines[-1],
-            state=("on" if widget.isChecked() else "off") if switch else ""))
+            state=("on" if widget.isChecked() else "off") if switch else "", name=_plain(widget.text())))
     return entries
 
 
