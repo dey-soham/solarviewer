@@ -172,7 +172,7 @@ class MovieStrip(QFrame):
         row.addWidget(keys, 0, Qt.AlignVCenter)
         row.addSpacing(SPACE_L)
         row.addWidget(self.band, 1, Qt.AlignVCenter)
-        row.addSpacing(SPACE_L)
+        row.addSpacing(SPACE_S)
         told = QWidget()
         lines = QVBoxLayout(told)
         lines.setContentsMargins(0, 0, 0, 0)

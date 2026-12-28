@@ -412,16 +412,24 @@ class Timeline(QWidget):
             self.picked.emit(number)
 
     # --------------------------------------------------------------- the drawing
-    def _columns(self):
-        """(the columns of pixels with a tick, how wide each is): they touch
-        where there are too many to be told apart."""
-        if self.times is None and self.step:
-            number = int((self.end - self.start).total_seconds() // self.step) + 1
+    def _ticks(self):
+        """([(left, width)] of the ticks, whether they are too many to be told
+        apart): then these are the stretches with images all along, a gap being
+        more than half an image's step longer than the usual one."""
+        if self.times is None:
+            number = int((self.end - self.start).total_seconds() // self.step) + 1 if self.step else 0
             if number * 4 > self.width():
-                return [], 0
-            return [int(self.x_of(self.start + timedelta(seconds=self.step * at))) for at in range(number)], 3
-        columns = sorted({int(self.x_of(when)) for when in self.times or ()})
-        return columns, 3 if len(columns) * 6 <= self.width() else 2 if len(columns) * 4 <= self.width() else 1
+                return [(0, self.width())], True
+            return [(int(self.x_of(self.start + timedelta(seconds=self.step * at))) - 1, 3) for at in range(number)], False
+        columns = sorted({int(self.x_of(when)) for when in self.times})
+        if len(columns) * 4 <= self.width():
+            wide = 3 if len(columns) * 6 <= self.width() else 2
+            return [(x - wide // 2, wide) for x in columns], False
+        steps = [after - before for before, after in zip(self.times, self.times[1:])]
+        usual = sorted(steps)[len(steps) // 2]
+        gaps = [number for number, step in enumerate(steps) if step > usual * 1.5]
+        ends = [int(self.x_of(self.times[number])) for number in (0, *(each for gap in gaps for each in (gap, gap + 1)), -1)]
+        return [(left, right + 1 - left) for left, right in zip(ends[::2], ends[1::2])], True
 
     def paintEvent(self, _event):
         if self.start is None:
@@ -432,14 +440,14 @@ class Timeline(QWidget):
         painter.setFont(text_font(FONT_CAPTION))
         foot = self.WORDS + self.TICKS
         self._paint_hours(painter, palette, foot + SPACE_XS)
-        columns, wide = self._columns()
-        colour = "text_3" if self.taken is not None else "accent_text"
+        ticks, band = self._ticks()
+        colour = QColor(palette["line" if self.times is None else "text_3" if self.taken is not None else "accent_text"])
+        if band and self.times is not None:
+            colour.setAlphaF(0.5)  # (as ticks beside one another look, without their shimmer)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(palette["line" if self.times is None else colour]))
-        for x in columns:
-            painter.drawRect(QRectF(x - wide // 2, self.WORDS, wide, self.TICKS))
-        if self.times is None and self.step and not columns:  # (too many: a band)
-            painter.drawRect(QRectF(0, self.WORDS, self.width(), self.TICKS))
+        painter.setBrush(colour)
+        for left, wide in ticks:
+            painter.drawRect(QRectF(left, self.WORDS, wide, self.TICKS))
         if self.taken is not None and self.times:
             painter.setBrush(QColor(palette["accent_text"]))
             painter.drawRect(QRectF(int(self.x_of(self.times[self.taken])) - 2, self.WORDS - 2, 5, self.TICKS + 4))
@@ -467,20 +475,29 @@ class Timeline(QWidget):
             painter.drawText(place, Qt.AlignLeft | Qt.AlignVCenter, text)
         return place
 
+    def _hours(self, metrics):
+        """[(x, text, where the text begins, how wide it is)] under the ticks. That of
+        the first or last is not over the edge, but beside its tick, and "" where it
+        would run into the next one there."""
+        ends = [(when - EPOCH).total_seconds() for when in (self.start, self.end)]
+        out = []
+        for x, text in Scale(2, self.width() - 3, ends).ticks():
+            x, wide = x + 1.5, metrics.horizontalAdvance(text) + 2
+            out.append([x, text, min(max(x - wide / 2, 0), self.width() - wide), wide])
+        for one, inner in ((0, 1), (-1, -2)) if len(out) > 2 else ():
+            left, right = sorted((out[one], out[inner]))
+            if left[2] + left[3] + SPACE_S > right[2]:
+                out[one][1] = ""
+        return out
+
     def _paint_hours(self, painter, palette, y):
         painter.setPen(QPen(QColor(palette["line"]), 1))
         painter.drawLine(QPointF(0, y + 0.5), QPointF(self.width(), y + 0.5))
-        ends = [(when - EPOCH).total_seconds() for when in (self.start, self.end)]
-        metrics, before = QFontMetricsF(painter.font()), -SPACE_S
-        for x, text in Scale(2, self.width() - 3, ends).ticks():
-            x, wide = x + 1.5, metrics.horizontalAdvance(text) + 2
+        for x, text, left, wide in self._hours(QFontMetricsF(painter.font())):
             painter.setPen(QPen(QColor(palette["edge"]), 1))
             painter.drawLine(QPointF(x, y + 0.5), QPointF(x, y + 4))
-            place = QRectF(min(max(x - wide / 2, 0), self.width() - wide), y + 5, wide, self.HOURS - SPACE_XS - 5)
-            if place.left() >= before + SPACE_S:
-                painter.setPen(QColor(palette["text_3"]))
-                painter.drawText(place, Qt.AlignLeft | Qt.AlignVCenter, text)
-                before = place.right()
+            painter.setPen(QColor(palette["text_3"]))
+            painter.drawText(QRectF(left, y + 5, wide, self.HOURS - SPACE_XS - 5), Qt.AlignLeft | Qt.AlignVCenter, text)
 
 
 class QuietText(QTextEdit):

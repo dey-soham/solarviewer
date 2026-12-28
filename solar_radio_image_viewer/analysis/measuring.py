@@ -1,5 +1,5 @@
 """
-The numbers of the Time series window: what is known of each image of a
+The numbers of Light curves and spectra: what is known of each image of a
 folder, and the thread that has the series engine (processing/series.py) find
 the rest.
 """
@@ -30,6 +30,7 @@ from ..processing.series import (
     track_series,
 )
 from ..processing.series_pool import WORKERS
+from ..ui.indicator import in_words
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,7 @@ FOUND = {NUMBERS: MEASURED, SOURCE: tuple(SOURCE_QUANTITIES), LINE: ()}  # and w
 TELL_S = 0.2  # how often it is said that more is known
 PARTS = (64, 512, 4096)  # images asked of the engine at a time: few at first, to have a curve soon
 BYTES_KEPT = 128_000_000  # of tables looked at before, in all
+ENOUGH = 32  # images, to know by them how long others will take
 
 
 def images(count):
@@ -263,6 +265,7 @@ class Measurer(QObject):
         self.of_cube = False  # whether the images are the planes of a cube, a place among them being the plane's number
         self.done = self.total = 0  # images, of what is being found
         self.failed = False  # whether the measuring broke off
+        self.pace = None  # seconds that an image takes, None while that is not known
         self._signatures = ()
         self._tables = OrderedDict()  # Job -> its Table, the one asked for last at the end
         self._reading = None  # what stands for the thread reading the headers
@@ -335,6 +338,13 @@ class Measurer(QObject):
         self.paths, self.series, self._signatures, self.of_cube = paths, series, signatures, of_cube
         self.read.emit()
 
+    def said_of(self, count):
+        """``count`` images, and how long it takes to measure them as far as that
+        can be told: "9,984 images, about 40 s"."""
+        if self.pace is None:
+            return images(count)
+        return f"{images(count)}, {in_words(self.pace * count).removesuffix(' left')}"
+
     # -------------------------------------------------------- the numbers
     def table(self, job):
         """The Table of ``job``, as far as it is known."""
@@ -385,11 +395,13 @@ class Measurer(QObject):
         told = time.monotonic()
         workers = max(1, WORKERS - 1)  # (a process stays free, for the pictures of the images)
         at_once, of_cube = min(workers, len(parts)), self.of_cube
+        first, taken = None, 0  # (the time it takes to begin is none of the images')
 
         def took(row, place, tables):
-            nonlocal told
+            nonlocal told, first, taken
             for which, table in enumerate(tables):
                 table.take(place, row, which)
+            first, taken = first or time.monotonic(), taken + 1
             if time.monotonic() - told > TELL_S and self._run is run:
                 told = time.monotonic()
                 tell(self, "grown")
@@ -434,6 +446,8 @@ class Measurer(QObject):
         except Exception:
             logger.exception("The images could not be measured")
             self.failed = self._run is run
+        if taken >= ENOUGH and not of_cube:
+            self.pace = (time.monotonic() - first) / taken
         tell(self, "_ended", run)
 
     def _end(self, run):

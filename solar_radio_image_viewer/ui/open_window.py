@@ -64,6 +64,7 @@ from PyQt5.QtWidgets import (
 from ..processing.fits_io import (
     IMAGE,
     SPECTRUM,
+    casa_table_type,
     is_casa_image,
     named_as_casa_image,
     named_as_fits,
@@ -115,6 +116,7 @@ ICONS = {
     FOLDER: "folder", CASA: "image", IMAGE: "image", SPECTRUM: "spectrum", SESSION: "app-window", REGIONS: "region",
     OTHER: "file",
 }
+TABLES = {"Measurement Set": "Measurement Set", "Calibration": "calibration table"}  # by their type: in words
 OPENS = (CASA, IMAGE, SPECTRUM, SESSION, REGIONS)
 KINDS = {IMAGES: (CASA, IMAGE, SPECTRUM), SESSIONS: (SESSION,), EVERYTHING: OPENS}  # of files, by what is asked for
 NAME, TIME, FREQUENCY, SIZE, CHANGED = range(5)
@@ -147,7 +149,7 @@ _ROOT = QModelIndex()  # the one parent of a flat table model
 class File:
     """A row of the list: a file, or a folder."""
 
-    __slots__ = ("name", "path", "kind", "size", "changed", "facts", "read", "holds", "here")
+    __slots__ = ("name", "path", "kind", "size", "changed", "facts", "read", "holds", "here", "table")
 
     def __init__(self, name, path, kind, size, changed):
         self.name, self.path, self.kind, self.size, self.changed = name, path, kind, size, changed
@@ -155,6 +157,15 @@ class File:
         self.read = False
         self.holds = ""  # of a folder: "208 images"; how large a CASA image is, where that is known
         self.here = ""  # of a server's file: the copy of it on this computer
+        self.table = False  # a folder that holds a table of CASA, and no image
+
+    def has_table(self, kind):
+        """The folder holds a table of CASA of this ``kind``, and no image."""
+        self.table, self.holds = True, TABLES.get(kind, "CASA table")
+
+    @property
+    def icon(self):
+        return "table" if self.table else ICONS[self.kind]
 
     def said(self):
         """What is known of it."""
@@ -292,15 +303,18 @@ def list_files(folder, opens=EVERYTHING):
     with os.scandir(folder) as found:
         for entry in found:
             try:
-                kind, stat = _kind(entry, opens), entry.stat()
+                table = casa_table_type(entry.path) if entry.is_dir() else ""
+                kind, stat = _kind(entry, table, opens), entry.stat()
             except OSError:
                 continue  # (a link to what is gone)
             files.append(File(entry.name, entry.path, kind, stat.st_size, stat.st_mtime))
+            if table and kind == FOLDER:
+                files[-1].has_table(table)
     return files
 
 
-def _kind(entry, opens):
-    if entry.is_dir() and not is_casa_image(entry.path):
+def _kind(entry, table, opens):
+    if entry.is_dir() and "Image" not in table:
         return FOLDER
     if entry.is_dir():
         kind = CASA
@@ -473,7 +487,7 @@ def say_of_row(file):
     """The same by what the list has of it: of a folder that is only gone into, and of
     a file for as long as the disk has not answered."""
     if file.kind == FOLDER:
-        return Said(file.name, file.holds, "", (("Changed", full_day(file.changed)),), "", "folder")
+        return Said(file.name, file.holds, "", (("Changed", full_day(file.changed)),), "", file.icon)
     return say_by_header(file, file.said(), None)
 
 
@@ -784,8 +798,7 @@ class _Cell(QStyledItemDelegate):
         if column == NAME:
             ink = "accent_text" if chosen else "text_2" if file.kind == FOLDER else "text_3"
             place = QRect(rect.left(), rect.center().y() - 7, 16, 16)
-            table = file.kind == FOLDER and file.name.lower().endswith(".ms")  # (a Measurement Set)
-            draw_icon(painter, "table" if table else ICONS[file.kind], place, palette[ink if there else "text_off"])
+            draw_icon(painter, file.icon, place, palette[ink if there else "text_off"])
             rect.setLeft(rect.left() + 16 + SPACE_S)
             text = elide_name(text, metrics, rect.width())
         elif column == SIZE and file.kind == FOLDER and metrics.horizontalAdvance(text) > rect.width():
