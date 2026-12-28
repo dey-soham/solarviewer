@@ -97,6 +97,7 @@ class CombineCard(ReadingOrder, Popover):
     chosen = pyqtSignal(object)  # the composite_choices.Choice of a row, with what is picked in it
     elsewhere = pyqtSignal()  # the images are to be looked for in another folder
     files_wanted = pyqtSignal(str)  # images are to be chosen by hand, for this part
+    measured = pyqtSignal()  # (passed on: more is known of the curve in the strip)
     closed = pyqtSignal()
 
     def __init__(self, parent=None):

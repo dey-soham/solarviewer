@@ -210,6 +210,8 @@ class OptionBox(QComboBox):
         has chosen, or the one that the user took already."""
         options, chosen = choice.options, choice.chosen[0]
         chosen = next((n for n, option in enumerate(options) if option.which == self._taken and not option.why), chosen)
+        if (options, chosen) == (self._options, self.currentIndex()):
+            return  # (its list may be open)
         self._options = options
         which = "How many" if choice.kind == "places" else "How far apart" if options[0].name.endswith("apart") else "Which image"
         self.setAccessibleName(which)
@@ -277,6 +279,8 @@ class AgoBox(QComboBox):
 
     def offer(self, choice):
         """The options of a ``choice``; what the user typed stays."""
+        if choice.options == self._options:
+            return  # (its list may be open)
         typed = self.currentText() if self._options and self.lineEdit().isModified() else None
         to_type_over = self.lineEdit().hasSelectedText() and self.lineEdit().selectedText() == self.currentText()
         self._options = choice.options

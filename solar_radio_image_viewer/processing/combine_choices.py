@@ -84,6 +84,9 @@ def offered(rows):
 # ------------------------------------------------------------------ side by side
 
 
+MEASURED = "Once all images are measured"
+
+
 class Page(NamedTuple):
     """What is on the page of the image on screen already."""
 
@@ -96,7 +99,8 @@ def beside(shown, around=None, page=None, peak="", count=0):
     """The :class:`Offer` of images side by side with the one ``shown``
     (composite_choices.Shown); ``around`` as there, None while it is looked for.
     ``page``: the Page it is on. ``peak``: which image of its series has the highest
-    value, if that is known. ``count``: so many images there are to pick from."""
+    value, "" where nobody can say, None while they are measured. ``count``: so many
+    images there are to pick from."""
     page = page or Page()
     rows = [_open(shown, page), _composite_apart(page), *_of_series(shown, around, peak, page), _places(page)]
     if count > 1:
@@ -158,7 +162,9 @@ def _of_series(shown, around, peak, page):
     if not around.why_no_times():
         rows.append(_three("three", around, page, order_of_three(around)))
         about = around.beside(peak) if peak and peak != around.path else None
-        if about is not None and not about.why_no_times():
+        if peak is None:
+            rows.append(Choice("peak", MEASURED, looking=True, possible=False))
+        elif about is not None and not about.why_no_times():
             rows.append(_three("peak", about, page))
     return rows
 
