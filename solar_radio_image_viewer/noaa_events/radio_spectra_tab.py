@@ -57,7 +57,7 @@ from ..ui.errors import ask
 from ..ui.geometry import bring_forward
 from ..ui.messages import SAVING, copy_picture, fault, not_saved, toast
 from ..ui.painted_plot import paint_part
-from ..ui.saving import ELSEWHERE, ask_save_path, save_image, told_path
+from ..ui.saving import ELSEWHERE, ask_save_path, remember_folder, save_folder, save_image, told_path
 from ..ui.styles import (
     CONTROL_HEIGHT,
     FONT_CAPTION,
@@ -1970,9 +1970,10 @@ class RadioSpectraTabMixin:
 
     def save_all_spectra(self):
         """Every file there is into one folder, as the archives sent them."""
-        folder = QFileDialog.getExistingDirectory(self, "Save all spectra into")
+        folder = QFileDialog.getExistingDirectory(self, "Save all spectra into", save_folder())
         if not folder:
             return
+        remember_folder(os.path.join(folder, "spectra"))
         paths = dict(self._spectra_paths)  # (others can come during the question below)
         names = {source: os.path.join(folder, self._spectrum_name(source, image_format(path))) for source, path in paths.items()}
         taken = [name for name in names.values() if os.path.exists(name)]

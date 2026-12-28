@@ -87,8 +87,7 @@ class FileInfoWindow(ViewWindow):
     def _put_words(self, words, note):
         """The sections there are, one under the other."""
         column = QWidget()
-        page = ScrollPage(column, fades=True, parent=self.view)
-        page.setFixedWidth(COLUMN + SPACE_L)
+        page = ScrollPage(column, fades=True, parent=self.view, wide=COLUMN + SPACE_L)
         self._beside.addWidget(page)
         layout = QVBoxLayout(column)
         layout.setContentsMargins(0, 0, SPACE_L, SPACE_L)

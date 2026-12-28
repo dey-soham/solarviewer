@@ -67,7 +67,7 @@ from .overlay_cards import density_model_combo, density_times_spin
 logger = logging.getLogger(__name__)
 
 TITLE = "Solar radio calculator"
-NAMES, FIELDS = 132, 302  # px: the longest name of a value, and what the values stand in
+NAMES, FIELDS = 132, 320  # px: the longest name of a value, and what the values stand in (wider letters too)
 INSIDE = 11  # px: from the edge of a field to its text, with which the results are in line
 WIDE = SPACE_L + NAMES + SPACE_M + FIELDS + SPACE_L
 HIGH = 596  # px: any one of the sums open, and the names of the others
