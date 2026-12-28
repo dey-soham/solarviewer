@@ -31,7 +31,7 @@ from .preview import contrast_colors
 
 logger = logging.getLogger(__name__)
 
-NO_REGION_HINT = "Draw a region to measure a part of it"
+NO_REGION_HINT = "Draw a region to measure a part of the image"
 # A drag shorter than this (screen pixels) either way is a click
 CLICK_PX = 3
 # The selected region's handles: their size, and how near the mouse must be

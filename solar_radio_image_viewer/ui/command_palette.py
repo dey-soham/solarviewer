@@ -654,6 +654,7 @@ class CommandPalette(QWidget):
 
         self.frame = QFrame(self)
         self.frame.setObjectName("CommandPalette")
+        self.frame.setAttribute(Qt.WA_NoMousePropagation)  # (a click on its foot or margin is not one beside it)
         layout = QVBoxLayout(self.frame)
         layout.setContentsMargins(SPACE_S, SPACE_S, SPACE_S, SPACE_S)
         layout.setSpacing(SPACE_S)

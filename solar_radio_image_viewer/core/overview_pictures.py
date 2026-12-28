@@ -233,6 +233,7 @@ class PicturesMixin:
             self._take_view(view)
             self._want()
             self.grid.refresh()
+            self._tell_again()
 
     def _shares_pixels(self, path):
         """What stands for an image in ``_elsewhere``: those of another folder
@@ -284,6 +285,14 @@ class PicturesMixin:
         self._elsewhere.add(self._shares_pixels(path))
         if self._view.sky is None:
             self._seek_sky(self._view)
+
+    def _lies_elsewhere(self, path):
+        """The picture of an image came without pixels, as it has others than the one on
+        the canvas: it is made anew once the sky of that is known, and those like it."""
+        self._note_elsewhere(path)
+        self._jobs = {n: other for n, other in self._jobs.items() if other[5].sky is not None}
+        self._fresh.intersection_update(self._jobs)
+        self._want()
 
     def _compared_with(self, path):
         """(whether it is known by now, the Against of an image, None for the
@@ -424,10 +433,7 @@ class PicturesMixin:
         if picture is None:
             return
         if picture.elsewhere:
-            self._note_elsewhere(job[2])
-            self._jobs = {n: other for n, other in self._jobs.items() if other[5].sky is not None}
-            self._fresh.intersection_update(self._jobs)
-            self._want()
+            self._lies_elsewhere(job[2])
             return
         self._have(job)
         in_line = self._line.pop(number, False)
