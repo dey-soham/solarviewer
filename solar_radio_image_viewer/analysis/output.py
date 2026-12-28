@@ -6,17 +6,20 @@ drawn as a figure (analysis/save_figure.py asks how it is to look).
 
 import csv
 import math
+from functools import partial
 from typing import NamedTuple, Optional
 
 import matplotlib.patheffects as effects
 import numpy as np
 from matplotlib.collections import LineCollection
 from matplotlib.colors import LogNorm, Normalize
+from matplotlib.dates import AutoDateLocator
 from matplotlib.text import Text
 from matplotlib.ticker import FixedLocator, Formatter, FuncFormatter, NullFormatter
 
 from ..dialogs.form import readable_number
-from ..pipeline.spectra_figures import DAY0, INK, TEXT, name_frequencies, name_times, plain
+from ..pipeline.spectra_common import clock, utc
+from ..pipeline.spectra_figures import DAY0, INK, TEXT, name_frequencies, plain
 from ..pipeline.spectra_profile import line_in_view
 from ..pipeline.spectrum_canvas import log_ticks
 from ..processing.figure_colours import colour_figure, figure_palette
@@ -184,13 +187,29 @@ def _place(d, x):
 
 def _name_axis(ax, d):
     if d.timed:
-        name_times(ax)
-        low, high = (86400 * (x - DAY0) for x in ax.get_xlim())
+        low, high = _seconds(ax.get_xlim())
         most = max(2, round(TIMES * _room(ax)))
         step = next((step for step in STEPS if high - low <= most * step), None)
-        if step is not None and high - low >= 2:  # (else it is for Matplotlib to find some)
+        if step is not None and high - low >= 2:
             ax.xaxis.set_major_locator(FixedLocator(_place(d, np.arange(np.ceil(low / step), high / step + 1e-6) * step)))
+        else:
+            ax.xaxis.set_major_locator(AutoDateLocator(minticks=min(3, most - 1), maxticks=most - 1))
+        ax.xaxis.set_major_formatter(FuncFormatter(partial(_time_text, ax.get_xlim())))
     ax.set_xlabel(d.axis)
+
+
+def _seconds(places):
+    """The ``places`` on Matplotlib's axis of times, in MJD seconds."""
+    return [86400 * (x - DAY0) for x in places]
+
+
+def _time_text(ends, x, _at=None):
+    """What stands at ``x`` of an axis of times between these ``ends``: as it did
+    in the figures that are published, not as short as on screen."""
+    long, days = 86400 * (ends[1] - ends[0]), {utc(end, 3).date() for end in _seconds(ends)}
+    digits = 0 if long >= 5 else min(6, max(1, math.ceil(1 - math.log10(long))))
+    text = clock(*_seconds([x]), digits, dated=len(days) > 1)
+    return text if long < 900 else text[:-3]
 
 
 def _draw_map(ax, d):

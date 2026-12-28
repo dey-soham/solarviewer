@@ -1,38 +1,51 @@
+"""
+Help > Check for updates…: whether there is a newer version, in plain words first;
+what is new in it; and the update itself, by the tool this copy was installed with.
+How it was installed, and the command that updates it, are in a closed block.
+"""
+
 import logging
-from ..ui.activity import ActivityLabel
-from ..ui.app import SETTINGS
-from ..ui.busy import begin_busy, end_busy
-from ..ui.controls import Switch
-from ..ui.errors import ask, message_box, show_error
-from ..ui.geometry import needed_height
-from ..ui.qt_exit import say_in_terminal
-from ..ui.widgets import button_bar, dialog_layout, kicker, link_button
-from .form import field_label, form_block
-from ..ui.styles import SPACE_S, set_tone
-from PyQt5.QtWidgets import (
-    QDialog,
-    QDialogButtonBox,
-    QHBoxLayout,
-    QLabel,
-    QMessageBox,
-    QApplication,
-    QTextBrowser,
-    QVBoxLayout,
-    QWidget,
-)
-from PyQt5.QtCore import QEvent, QProcess, QProcessEnvironment, QSettings, QTimer, QUrl, Qt, QThread, pyqtSignal
-from PyQt5.QtGui import QDesktopServices
 import os
 import re
 import signal
+from math import ceil
+
+from PyQt5.QtCore import QEvent, QProcess, QProcessEnvironment, QSettings, QSize, QThread, QTimer, QUrl, Qt, pyqtSignal
+from PyQt5.QtGui import QDesktopServices, QFont, QTextCharFormat, QTextCursor, QTextFormat
+from PyQt5.QtWidgets import (
+    QApplication,
+    QDialogButtonBox,
+    QMessageBox,
+    QPlainTextEdit,
+    QTextBrowser,
+)
 
 from ..core.places import menu_path
+from ..ui.app import SETTINGS
+from ..ui.busy import begin_busy, end_busy
+from ..ui.controls import Section, Switch
+from ..ui.errors import ask, message_box, show_error
+from ..ui.geometry import available_size, needed_height
+from ..ui.qt_exit import say_in_terminal
+from ..ui.snug import SnugDialog, Statement, ToCopy
+from ..ui.styles import SPACE_L, SPACE_XL
+from ..ui.widgets import ElidedLabel, WrappedLabel, button_bar, discard, link_button, linked
+from ..ui.work_window import Block, closes_with_its_key, set_role
 from ..utils import update_checker as updates
 from ..version import __version__
 
 logger = logging.getLogger(__name__)
 
-NOTES_HEIGHT = 260  # the most the notes take before they scroll
+NOTES_LEAST, NOTES_HEIGHT = 64, 260  # the most the notes take before they scroll, as there is room
+SAID_HEIGHT = 160
+TITLE_BAR = 48  # about what the desktop puts over a window
+INSTALLATION_PAGE = f"{updates.PROJECT_PAGE}/blob/HEAD/INSTALLATION.md"
+KINDS = {
+    updates.RELEASE: "A release, from PyPI",
+    updates.GIT_URL: "From a git repository",
+    updates.CHECKOUT: "A git checkout",
+    updates.FOLDER: "A folder of source files",
+}
 
 # Checks still running: a closed dialog must not take its QThread with it
 _running_checks = set()
@@ -49,7 +62,7 @@ class UpdateCheckThread(QThread):
         except Exception as e:  # reading how it is installed went wrong
             logger.warning("Could not check for updates: %s", e, exc_info=True)
             install = updates.Install(version=__version__)
-            update = updates.Update(error=f"Error checking for updates: {e}")
+            update = updates.unknown(f"Error checking for updates: {e}", "The log says what went wrong.")
         self.update_checked.emit(install, update)
 
 
@@ -57,18 +70,48 @@ def _say_that_it_waits(*_):
     say_in_terminal("SolarViewer is being updated: it can be closed once that is done")
 
 
-class UpdateDialog(QDialog):
-    """Dialog to check for application updates: what is installed and how,
-    what is newer and what is new in it, and the update itself, by the tool
-    this copy was installed with."""
+class _Notes(QTextBrowser):
+    """What is new: as tall as it is told to be, and taller if the window is made so."""
+
+    def sizeHint(self):
+        return QSize(super().sizeHint().width(), self.minimumHeight())
+
+    minimumSizeHint = sizeHint
+
+    def show_notes(self, markdown):
+        """In the look of the windows: Qt makes a heading of the second rank as large as
+        a title, and begins a list far from the edge."""
+        self.setMarkdown(markdown)
+        document = self.document()
+        document.setIndentWidth(SPACE_L)
+        heading = QTextCharFormat()
+        heading.setProperty(QTextFormat.FontSizeAdjustment, 0)
+        heading.setFontWeight(QFont.DemiBold)
+        cursor, block = QTextCursor(document), document.begin()
+        while block.isValid():
+            if block.blockFormat().headingLevel():
+                cursor.setPosition(block.position())
+                cursor.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+                cursor.mergeCharFormat(heading)
+            block = block.next()
+
+    def height_at(self, width):
+        """How tall it is with all that it says, ``width`` pixels wide."""
+        self.resize(width, NOTES_HEIGHT)
+        document = self.document()
+        document.setTextWidth(self.viewport().width())
+        return ceil(document.size().height()) + self.height() - self.viewport().height()
+
+
+class UpdateDialog(SnugDialog):
+    """Whether there is a newer version, what is new in it, and the update itself."""
 
     updated = pyqtSignal()  # an update was installed
     skipped = pyqtSignal(str)  # the user does not want to hear of this one again
 
     def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("Check for updates")
-        self.setMinimumWidth(480)
+        super().__init__("Check for updates", parent=parent, wide=480)
+        closes_with_its_key(self)
         self._pip = None  # the QProcess installing the update
         self._steps = []  # the commands still to run
         self._output = []  # what the installer printed
@@ -77,85 +120,52 @@ class UpdateDialog(QDialog):
         self.install = updates.Install(version=__version__)
         self.update = updates.Update()
         self.settings = QSettings(*SETTINGS)
+        self.body.setSpacing(SPACE_L)
 
-        layout = dialog_layout(self)
-
-        info_grid = form_block(layout, longest="Current version")
-
-        # Current Version
-        # (the values in the one typeface of the rows, a version as the path)
-        self.current_ver_label = QLabel(f"{__version__}")
-
-        info_grid.addWidget(field_label("Current version"), 0, 0)
-        info_grid.addWidget(self.current_ver_label, 0, 1)
-
-        # How this copy was installed: it is updated the same way
-        self.how_label = QLabel("")
-        self.how_label.setWordWrap(True)
-        self.how_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        info_grid.addWidget(field_label("Installed as"), 1, 0, Qt.AlignTop)
-        info_grid.addWidget(self.how_label, 1, 1)
-
-        # Latest Version
-        self.latest_ver_label = QLabel()
-        self.latest_name = field_label("Latest version")
-        info_grid.addWidget(self.latest_name, 2, 0)
-        info_grid.addWidget(self.latest_ver_label, 2, 1)
-
-        # Status Message area
-        self.status = ActivityLabel()
-        self.status_label = self.status.label
-        self.status_label.setWordWrap(True)
-        self.status_label.setObjectName("Hint")
-        layout.addWidget(self.status)
+        # How things are, and under it what to do where this copy cannot update itself
+        self.status = Statement()
+        self.advice = None  # words, and
+        self.by_hand = ToCopy(tip="Copy the command", wraps=True)  # a command to run oneself
+        self.pip_line = ElidedLabel(role="Caption")  # pip's latest line while it installs
+        for widget in (self.by_hand, self.pip_line):
+            widget.hide()
+            self.status.words.addWidget(widget)
+        self.body.addWidget(self.status)
 
         # What is new: the release notes, or the commits
-        self.notes_block = QWidget()
-        notes_layout = QVBoxLayout(self.notes_block)
-        notes_layout.setContentsMargins(0, 0, 0, 0)
-        notes_layout.setSpacing(SPACE_S)
-        head = QHBoxLayout()
-        head.addWidget(kicker("What's new"))
-        head.addStretch()
-        self.notes_link = link_button("Read on GitHub", self._open_notes)
-        head.addWidget(self.notes_link)
-        notes_layout.addLayout(head)
-        self.notes_view = QTextBrowser()
+        self.notes_link = link_button("Read on GitHub", self._open_notes, flush=True)
+        self.notes_block = Section("What's new", action=self.notes_link)
+        self.notes_view = _Notes()
         self.notes_view.setOpenExternalLinks(True)
-        notes_layout.addWidget(self.notes_view)
-        self.notes_missing = QLabel("")
-        self.notes_missing.setObjectName("Hint")
-        self.notes_missing.setWordWrap(True)
-        notes_layout.addWidget(self.notes_missing)
+        self.notes_view.setAccessibleName("What's new")
+        self.notes_missing = WrappedLabel(role="Hint")
+        self.notes_block.body.addWidget(self.notes_view)
+        self.notes_block.body.addWidget(self.notes_missing)
         self.notes_block.hide()
-        layout.addWidget(self.notes_block)
+        self.body.addWidget(self.notes_block, 1)
 
-        # What Update now runs, or what to do when this copy cannot update itself
-        self.command_block = QWidget()
-        command_layout = QVBoxLayout(self.command_block)
-        command_layout.setContentsMargins(0, 0, 0, 0)
-        command_layout.setSpacing(2)
-        self.command_hint = QLabel("")
-        self.command_hint.setObjectName("Hint")
-        self.command_hint.setWordWrap(True)
-        command_layout.addWidget(self.command_hint)
-        self.command_label = QLabel("")
-        self.command_label.setObjectName("Mono")
-        self.command_label.setWordWrap(True)
-        self.command_label.setTextFormat(Qt.PlainText)
-        self.command_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        command_layout.addWidget(self.command_label)
-        self.command_block.hide()
-        layout.addWidget(self.command_block)
+        # What the installer said, if it did not work
+        self.said = QPlainTextEdit()
+        self.said.setObjectName("Console")
+        self.said.setReadOnly(True)
+        self.said.setFixedHeight(SAID_HEIGHT)
+        self.said.setAccessibleName("What the installer said")
+        self.said_block = Block("What the installer said", "", fold="updates/said")
+        self.said_block.body.addWidget(self.said)
+        self.said_block.hide()
 
-        # pip's latest line while it installs
-        self.pip_line = QLabel()
-        self.pip_line.setTextFormat(Qt.PlainText)
-        self.pip_line.setObjectName("Meta")
-        self.pip_line.hide()
-        layout.addWidget(self.pip_line)
-
-        layout.addStretch()
+        # How this copy was installed: it is updated the same way
+        self.how_label = WrappedLabel()
+        self.how_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.command = ToCopy(tip="Copy the command", wraps=True)
+        self.how_block = Block("How it is installed", "", fold="updates/installed")
+        self.how_block.add_row("Installed as", self.how_label, wide=True)
+        self.command_name = self.how_block.add_row("Updated with", self.command, wide=True)
+        self.how_block.folded.connect(self._size_notes)
+        for block in (self.said_block, self.how_block):
+            block.body.setContentsMargins(0, 0, 0, 0)  # (in line with what is new)
+            self.body.addWidget(block)
+        self.body.addStretch()
 
         self.startup_switch = Switch("Check for updates when SolarViewer starts")
         self.startup_switch.setToolTip(
@@ -163,7 +173,7 @@ class UpdateDialog(QDialog):
         )
         self.startup_switch.setChecked(self.settings.value(updates.CHECK_AT_STARTUP, True, type=bool))
         self.startup_switch.toggled.connect(lambda on: self.settings.setValue(updates.CHECK_AT_STARTUP, on))
-        layout.addWidget(self.startup_switch)
+        self.body.addWidget(self.startup_switch)
 
         box, buttons = button_bar(
             primary=("Update now", self.start_update),
@@ -177,14 +187,14 @@ class UpdateDialog(QDialog):
         self.button_box = box
         self.close_btn = buttons["Close"]
         self.update_btn = buttons["Update now"]
-        self.update_btn.setToolTip("Install the new version, with the command above")
+        self.update_btn.setToolTip("Install the new version, after a question that shows the command")
         self.skip_btn = buttons["Skip this version"]
         self.skip_btn.setToolTip("Do not announce this one at startup again; a later one is announced")
         self.retry_btn = buttons["Try again"]
-        self.retry_btn.setToolTip("Ask for the latest version once more")
+        self.retry_btn.setToolTip("Ask for the newest version once more")
         self.restart_btn = buttons["Restart now"]
         self.restart_btn.setToolTip("Close SolarViewer and start it again, as it was started")
-        layout.addWidget(box)
+        self.layout().addWidget(box)
         self.check()
 
     def _offer(self, main=None, *others):
@@ -197,19 +207,20 @@ class UpdateDialog(QDialog):
         for button in others:
             self.button_box.addButton(button, QDialogButtonBox.ResetRole)
             button.show()
+        set_role(self.close_btn, "GhostButton" if main is not None else "")
         if main is not None:
-            main.setObjectName("PrimaryButton")
+            set_role(main, "PrimaryButton")
             self.button_box.addButton(main, QDialogButtonBox.AcceptRole)
             main.show()
             main.setDefault(True)
+        (main or self.close_btn).setFocus()
 
     def check(self):
-        """Ask what is the latest version, in the background."""
+        """Ask what is the newest version, in the background."""
         self._offer()
-        self.latest_ver_label.setText("Checking…")
-        self.status_label.setToolTip("")
-        set_tone(self.status_label, None)
-        self.status.start("Checking for a new version…")
+        self._show_by_hand("")
+        self.notes_block.hide()
+        self.status.work("Looking for a newer version…", f"This is SolarViewer {__version__}.")
         self.check_thread = UpdateCheckThread()
         self.check_thread.update_checked.connect(self.on_check_finished)
         thread = self.check_thread
@@ -228,80 +239,77 @@ class UpdateDialog(QDialog):
             return
 
         self.install, self.update = install, update
+        self.how_block.set_aside(KINDS[install.kind])
         self.how_label.setText(install.describe())
-        # A copy from git is updated to commits, not versions
-        git = install.kind in (updates.GIT_URL, updates.CHECKOUT)
-        self.latest_name.setText("Latest" if git else "Latest version")
-        self.status.stop()
+        self.command.setText(install.command_text())
+        for widget in (self.command_name, self.command):
+            widget.setVisible(bool(self.command.text()))
+        blocked = update.blocked or install.blocked
         if update.error:
             logger.warning("Update check failed: %s", update.error)
-            self.status_label.setText("Could not ask for the latest version. Check the network and try again.")
-            self.status_label.setToolTip(update.error)
-            set_tone(self.status_label, "error")
-            self.latest_ver_label.setText("Unknown")
+            self.status.say(update.headline, f"{update.message} You have SolarViewer {install.version}.", "error")
             self._offer(self.retry_btn)
-        elif not update.available:
-            self.latest_ver_label.setText(update.latest or "Unknown")
-            self.status_label.setText(update.message)
-            set_tone(self.status_label, "success" if update.latest else "warning")
-            if install.blocked and install.by_hand and not update.latest:
-                # (what kept it from being compared; up to date, it is no matter)
-                self._show_by_hand(install.by_hand)
-        else:
-            self.latest_ver_label.setText(update.latest)
-            set_tone(self.latest_ver_label, "success")
-            self._show_notes(update)
-            blocked = update.blocked or install.blocked
-            if blocked:
-                # Said as it is: there is something newer, and why it is not installed from here
-                self.status_label.setText(f"{update.message} {blocked}.")
-                set_tone(self.status_label, "warning")
-                self._show_by_hand(install.by_hand)
-            else:
-                self.status_label.setText(update.message)
-                set_tone(self.status_label, "success")
-                self._show_command("Update now runs:", install.command_text())
+        elif update.available:
+            # Said as it is: there is something newer, and why it is not installed from here
+            message = f"{update.message} {blocked}." if blocked else update.message
+            self.status.say(update.headline, message, "cloud-download", "accent_text")
+            self._show_by_hand((update.by_hand or install.by_hand) if blocked else "")
             self._offer(None if blocked else self.update_btn, self.skip_btn)
             self.skip_btn.setEnabled(self.settings.value(updates.SKIPPED, "") != update.latest)
-        self._fit()
-
-    def _fit(self):
-        """As tall as its text needs at the width it has."""
-        self.resize(self.width(), needed_height(self, self.width()))
+            self._show_notes(update)
+        elif update.latest:
+            self.status.say(update.headline, update.message, "success")
+        else:
+            # (what kept it from being compared; where it is up to date that is no matter)
+            self.status.say(update.headline, update.message, "warning")
+            self._show_by_hand(install.by_hand)
 
     def _show_notes(self, update):
         """What is new, or that the notes do not say; always the way to read more."""
         self.notes_view.setVisible(bool(update.notes))
         self.notes_missing.setVisible(not update.notes)
-        if update.notes:
-            self.notes_view.setMarkdown(update.notes)
-            # As tall as what it says, up to a limit: three commits are not
-            # given the room of a release's notes
-            document = self.notes_view.document()
-            document.setTextWidth(max(self.notes_view.viewport().width(), self.minimumWidth() - 80))
-            height = int(document.size().height()) + 2 * self.notes_view.frameWidth() + 12
-            self.notes_view.setFixedHeight(max(64, min(height, NOTES_HEIGHT)))
-        else:
+        if not update.notes:
             self.notes_missing.setText(
                 f"The release notes have no entry for {update.latest} yet."
                 if self.install.kind == updates.RELEASE
                 else "The new commits could not be listed from here."
             )
+        self.notes_view.show_notes(update.notes)
         self.notes_link.setVisible(bool(update.notes_url))
         self.notes_block.show()
+        self._size_notes()
+        self.notes_view.verticalScrollBar().setValue(0)
 
-    def _show_command(self, hint, text):
-        """A line of words, and under it a command (either may be missing)."""
-        self.command_hint.setText(hint)
-        self.command_hint.setVisible(bool(hint))
-        self.command_label.setText(text)
-        self.command_label.setVisible(bool(text))
-        self.command_block.setVisible(bool(hint or text))
+    def _size_notes(self, *_folded):
+        """The notes are as tall as what they say, up to a limit (three commits are
+        not given the room of a release), and to what the screen has room for."""
+        if self.notes_block.isHidden() or self.notes_view.isHidden():
+            return
+        self.notes_view.setMinimumHeight(0)
+        width, block = self.width() - 2 * SPACE_XL, self.how_block
+        rest = needed_height(self, self.width())
+        # (the block may be on its way to being open or closed)
+        rest -= block.heightForWidth(width) if block.hasHeightForWidth() else block.sizeHint().height()
+        rest += block.open_height() if block.is_open() else block.head.sizeHint().height()
+        room = available_size(self).height() - TITLE_BAR - rest
+        says = self.notes_view.height_at(width)
+        self.notes_view.setMinimumHeight(min(says, max(NOTES_LEAST, min(NOTES_HEIGHT, room))))
 
     def _show_by_hand(self, by_hand):
         """What to do instead of Update now: its words, then the command if it names one."""
         words, _, command = by_hand.partition("\n")
-        self._show_command(words, command)
+        if self.advice is not None:
+            discard(self.advice)
+            self.advice = None
+        if words:
+            guide = "INSTALLATION.md"
+            if guide in words:
+                self.advice = linked(words.replace(guide, "{}"), [("how to install it", INSTALLATION_PAGE)])
+            else:
+                self.advice = WrappedLabel(words)
+            self.status.words.insertWidget(self.status.words.indexOf(self.by_hand), self.advice)
+        self.by_hand.setText(command)
+        self.by_hand.setVisible(bool(command))
 
     def _open_notes(self):
         if self.update.notes_url:
@@ -311,8 +319,7 @@ class UpdateDialog(QDialog):
         """This one is not announced at startup again (a later one is)."""
         self.settings.setValue(updates.SKIPPED, self.update.latest)
         self.skip_btn.setEnabled(False)
-        self.status_label.setText(f"{self.update.latest} will not be announced at startup again.")
-        set_tone(self.status_label, None)
+        self.status.text.setText(f"{self.update.latest} will not be announced at startup again.")
         self.skipped.emit(self.update.latest)
 
     def start_update(self):
@@ -324,7 +331,7 @@ class UpdateDialog(QDialog):
             self,
             "Update SolarViewer?",
             f"This runs:\n\n{self.install.command_text()}\n\n"
-            "The new version is used once SolarViewer starts again.",
+            "You can go on working meanwhile. The new version is used once SolarViewer starts again.",
             "Update now",
             loses=False,
         ):
@@ -333,12 +340,11 @@ class UpdateDialog(QDialog):
         self._before = updates.state(self.install)
         self._steps = [list(command) for command in commands]
         self._output = []
-        self.status.start("Installing the update…")
-        set_tone(self.status_label, None)
-        self.update_btn.setEnabled(False)
-        self.update_btn.setText("Updating…")
-        self.skip_btn.setEnabled(False)
+        self.said_block.hide()
+        self._offer()
         self.close_btn.setEnabled(False)
+        self.close_btn.setToolTip("Closing has to wait until the update is installed")
+        self.status.work("Installing the update…", "You can go on working meanwhile.")
         # Quitting must not cut pip off half-way through an install
         QApplication.instance().aboutToQuit.connect(self._wait_for_pip)
         if self.parent() is not None:
@@ -382,14 +388,8 @@ class UpdateDialog(QDialog):
             self._output.append(text)
             lines = [line.strip() for line in re.split(r"[\r\n]+", text) if line.strip()]
             if lines:
-                width = self.pip_line.width() if self.pip_line.isVisible() else self.width() - 48
-                self.pip_line.setText(
-                    self.pip_line.fontMetrics().elidedText(lines[-1], Qt.ElideMiddle, width)
-                )
-                self.pip_line.setToolTip(lines[-1])
-                if self.pip_line.isHidden():
-                    self.pip_line.show()
-                    self._fit()
+                self.pip_line.setFullText(lines[-1])
+                self.pip_line.show()
 
     def eventFilter(self, watched, event):
         # Closing the main window quits, which would hold it frozen until pip
@@ -411,7 +411,7 @@ class UpdateDialog(QDialog):
         if self._pip is not None:
             self.show()
             self.raise_()
-            self.status.start("Finishing the update before closing…")
+            self.status.work("Finishing the update before closing…", "SolarViewer closes once it is done.")
             begin_busy("Finishing the update before closing…", self)
             self._finishing = True
             # (The event loop has ended, so the line is painted here. Each
@@ -437,7 +437,10 @@ class UpdateDialog(QDialog):
         was waited for, to quit."""
         signal.signal(signal.SIGINT, self._heard)
         self._pip, self._steps = None, []
+        self.pip_line.hide()
         self.close_btn.setEnabled(True)
+        self.close_btn.setToolTip("")
+        QApplication.alert(self)  # (somebody who went on working is told)
         return self._stop_finishing()
 
     def _on_update_finished(self, exit_code, exit_status):
@@ -447,22 +450,18 @@ class UpdateDialog(QDialog):
             self._run_next_step()
             return
         quitting = self._end_of_pip()
-        self.pip_line.hide()
-        output = "".join(self._output)
         if not worked:
-            self._update_failed(updates.failure_reason(output, exit_code))
+            self._update_failed(updates.failure_reason("".join(self._output), exit_code), quitting)
             return
         # Ending without an error is not an update: what is installed must have changed
         changed, text = updates.outcome(self.install, self.update, self._before)
         if not changed:
-            self._update_failed(text)
+            self._update_failed(text, quitting)
             return
         if updates.needs_reinstall(self.install, self._before, updates.state(self.install)):
             text += " Its requirements changed too: run pip install -e . in the checkout."
-        self.status.stop(text)
-        set_tone(self.status_label, "success")
-        self.command_block.hide()
-        self.current_ver_label.setText(f"{__version__} (running until the restart)")
+        self.status.say("SolarViewer is updated", f"{text} Restart SolarViewer to use it.", "success")
+        self.how_block.hide()  # (that of the copy which still runs)
         self._offer(self.restart_btn)
         self.updated.emit()
         if quitting:
@@ -471,24 +470,23 @@ class UpdateDialog(QDialog):
                 self, QMessageBox.Information, "SolarViewer is updated", f"{text} It is used from the next start on."
             ).exec_()
             self.accept()
-            return
-        self.status_label.setText(f"{text} Restart SolarViewer to use it.")
-        self._fit()
 
     def _on_update_error(self, error):
         if error == QProcess.FailedToStart and self._pip is not None:
             program = self._pip.program()
-            self._end_of_pip()
-            self._update_failed(f"Could not start {program}.")
+            self._update_failed(f"Could not start {program}.", self._end_of_pip())
 
-    def _update_failed(self, reason):
-        self.status.stop(f"SolarViewer was not updated. {reason}")
-        set_tone(self.status_label, "error")
-        self.update_btn.setEnabled(True)
-        self.update_btn.setText("Update now")
+    def _update_failed(self, reason, quitting=False):
+        said = "".join(self._output).strip()
+        self.status.say("SolarViewer was not updated", reason, "error")
+        self.said.setPlainText(said)
+        self.said.moveCursor(QTextCursor.End)  # (where it says what went wrong)
+        self.said_block.setVisible(bool(said))
+        self.notes_block.hide()  # (they have been read, and are not what matters now)
+        self._offer(self.update_btn, self.skip_btn)
         self.skip_btn.setEnabled(self.settings.value(updates.SKIPPED, "") != self.update.latest)
-        self._fit()
-        show_error(self, "SolarViewer was not updated", reason, "".join(self._output).strip())
+        if quitting:
+            show_error(self, "SolarViewer was not updated", reason, said)
 
     def restart(self):
         """Close SolarViewer and start it again as it was started."""
@@ -498,6 +496,6 @@ class UpdateDialog(QDialog):
     def reject(self):
         # Closing mid-install would stop pip half-way
         if self._pip is not None:
-            self.status_label.setText("Installing the update… closing has to wait until it finishes.")
+            self.status.text.setText("Closing has to wait until the update is installed.")
             return
         super().reject()

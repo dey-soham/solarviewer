@@ -1656,14 +1656,15 @@ SECTIONS = (
             "**The keys do nothing.** A text field has the keyboard, or another window is in front: "
             "click the image in the main window, or press `Esc`. Where a key's command needs an image "
             "or a region first, the status bar says so.",
-            "**What happened?** {Help > Messages of SolarViewer|Ctrl+L} shows SolarViewer's messages (**Copy "
-            "all** copies them); they are also written to %%~/.solarviewer/logs/solarviewer.log%%, "
+            "**What happened?** {Help > Messages of SolarViewer|Ctrl+L} shows SolarViewer's messages, or only "
+            "the errors among them, and **Copy all** copies them for a report; they are also written to "
+            "%%~/.solarviewer/logs/solarviewer.log%%, "
             "which the [[calibration-logs|Log files]] window can open. "
             "After an unexpected error a message says where the crash report is "
             "(%%~/.solarviewer/crash_reports%%) and how to send it.",
             "Four of the **Tools** (the dynamic spectrum viewer, dynamic spectra from Measurement Sets, "
             "calibration tables and log files) are programs of their own: their messages are not in this "
-            "window, but in log files beside SolarViewer's (**Show folder** there).",
+            "window, but in log files beside SolarViewer's (**Show in folder** there).",
             Item("**The disk fills up.** {Edit > Storage…} "
                  "says how much SolarViewer keeps, and clears each of it, or all: server files, spectrum "
                  "slices, solar activity data, Helioviewer frames, the pictures of the recent files, "

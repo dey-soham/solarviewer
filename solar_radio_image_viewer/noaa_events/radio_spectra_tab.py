@@ -636,6 +636,7 @@ class TimeRow(QWidget):
             shade = QColor(palette["accent_text"])
             shade.setAlpha(60)
             painter.fillRect(QRectF(self._press, 0, self._drag - self._press, self.height()), shade)
+        painter.end()
 
     def _paint_time(self, painter, hours, colour, palette, style=Qt.SolidLine):
         """A line down the row at ``hours``. What it lies on can be as dark or as

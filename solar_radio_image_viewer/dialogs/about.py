@@ -17,10 +17,10 @@ from ..ui.geometry import needed_height
 from ..ui.icons import logo_pixmap
 from ..ui.messages import toast
 from ..ui.styles import SPACE_L, SPACE_XS
-from ..ui.widgets import button_bar, dialog_layout
+from ..ui.widgets import button_bar, dialog_layout, linked
 from ..ui.work_window import Rows, closes_with_its_key
 from ..utils.update_checker import ISSUES_PAGE, PROJECT_PAGE, installed
-from .licences import LicencesDialog, linked
+from .licences import LicencesDialog
 
 AUTHOR = "Soham Dey"
 EMAIL = "sohamd943@gmail.com"

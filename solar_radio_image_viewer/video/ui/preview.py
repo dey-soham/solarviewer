@@ -29,7 +29,6 @@ from PyQt5.QtWidgets import (
 
 from ...processing.image_meta import file_signature
 from ...processing.planes import cube_of
-from ...remote.browser_parts import WrappedLabel
 from ...ui.activity import begin_activity
 from ...ui.icons import set_icon
 from ...ui.messages import Banner
@@ -43,7 +42,7 @@ from ...ui.styles import (
     set_tone,
     theme_manager,
 )
-from ...ui.widgets import link_button, with_widest_digits
+from ...ui.widgets import WrappedLabel, link_button, with_widest_digits
 from .helpers import counted, reason_of
 
 logger = logging.getLogger(__name__)

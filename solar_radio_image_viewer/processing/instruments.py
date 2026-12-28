@@ -99,7 +99,7 @@ def detect_instrument(header, filename):
 
     if telescop == "SDO/HMI" or "HMI" in instrume or "hmi" in fname:
         return "HMI", magnetograph_shows(header, fname).upper()
-    if telescop == "SDO/AIA" or "aia" in fname:
+    if telescop == "SDO/AIA" or instrume.startswith("AIA") or "aia" in fname:
         if wavelength == 0 and "aia" in fname:
             wavelength = _wavelength_in_name(fname, "AIA", 171)
         return "AIA", wavelength
