@@ -353,7 +353,6 @@ class OverlaysTabMixin:
             curve["area"] = area.currentData()
             remove = QToolButton()
             remove.setAutoRaise(True)
-            remove.setCursor(Qt.PointingHandCursor)
             remove.setFixedSize(28, 28)
             set_icon(remove, "x")
             remove.setToolTip("Remove this curve")

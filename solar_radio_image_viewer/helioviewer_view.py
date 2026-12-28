@@ -1106,7 +1106,6 @@ class OverlayToggles(QWidget):
         self.switches = {}
         for i, name in enumerate(OVERLAYS):
             switch = Switch(OVERLAY_NAMES[name])
-            switch.setCursor(Qt.PointingHandCursor)
             switch.setChecked(view.overlays.get(name, True))
             switch.toggled.connect(lambda on, name=name: view.set_overlay(name, on))
             grid.addWidget(switch, i // 2, i % 2)

@@ -220,7 +220,6 @@ class ChoiceRow(QFrame):
             self.options.offer(choice.options, choice.chosen[0])
         self._say()
         self.setFocusPolicy(Qt.StrongFocus if live else Qt.NoFocus)
-        self.setCursor(Qt.PointingHandCursor if live else Qt.ArrowCursor)
         self.setAccessibleName(choice.title)
         self.setProperty("live", live)
         self.style().unpolish(self)

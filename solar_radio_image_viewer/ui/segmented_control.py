@@ -2,7 +2,7 @@
 Pill-style segmented toggle (e.g. CASA Image / FITS File).
 """
 
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 
@@ -31,7 +31,6 @@ class SegmentedControl(QWidget):
         for i, option in enumerate(options):
             btn = QPushButton(option)
             btn.setCheckable(True)
-            btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda checked, idx=i: self._on_button_clicked(idx))
             self._buttons.append(btn)
             container_layout.addWidget(btn)

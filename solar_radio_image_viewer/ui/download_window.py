@@ -196,7 +196,6 @@ class FolderField(QFrame):
         self.label.setTextFormat(Qt.RichText)
         self.label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         layout.addWidget(self.label)
-        self.setCursor(Qt.PointingHandCursor)
 
     def show_folder(self, base, added):
         self._base, self._added = base, added
@@ -275,7 +274,6 @@ class SwitchText(QLabel):
         self._switch = switch
         if role:
             self.setObjectName(role)
-        self.setCursor(Qt.PointingHandCursor)
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton and self.rect().contains(event.pos()):

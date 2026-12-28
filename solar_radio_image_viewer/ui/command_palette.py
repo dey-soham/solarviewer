@@ -417,7 +417,6 @@ class CommandPalette(QWidget):
         self.list.setUniformItemSizes(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setMouseTracking(True)
-        self.list.setCursor(Qt.PointingHandCursor)
         self.model = _Found(self.list)
         self.list.setModel(self.model)
         self.list.setItemDelegate(_Row(self.list))

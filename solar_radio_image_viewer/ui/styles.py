@@ -19,7 +19,7 @@ One sign has one meaning, everywhere:
 
 from PyQt5.QtGui import QFontDatabase, QFont
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt5.QtWidgets import QAbstractButton, QApplication
 
 from ..utils.saved_settings import saved
 from .icons import get_resource_path, icon_url, svg_url
@@ -2182,34 +2182,8 @@ def set_tone(widget, tone):
 
 
 def set_hand_cursor(widget):
-    """Give every button and other interactive control under ``widget`` the
-    pointing-hand cursor."""
-    from PyQt5.QtWidgets import (
-        QAbstractButton,
-        QComboBox,
-        QMenu,
-        QMenuBar,
-        QTabBar,
-        QHeaderView,
-        QSlider,
-        QAbstractSpinBox,
-    )
-
-    if isinstance(
-        widget,
-        (
-            QAbstractButton,
-            QComboBox,
-            QMenu,
-            QMenuBar,
-            QTabBar,
-            QHeaderView,
-            QSlider,
-            QAbstractSpinBox,
-        ),
-    ):
-        widget.setCursor(Qt.PointingHandCursor)
-
-    for child in widget.children():
-        if isinstance(child, QWidget):
-            set_hand_cursor(child)
+    """Show the pointing hand over the links under ``widget``. It says that
+    something goes somewhere: every other control has the arrow."""
+    for button in (widget, *widget.findChildren(QAbstractButton)):
+        if button.objectName() in ("LinkButton", "SmallLink"):
+            button.setCursor(Qt.PointingHandCursor)

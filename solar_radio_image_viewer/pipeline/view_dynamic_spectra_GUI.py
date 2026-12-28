@@ -1771,26 +1771,6 @@ class MainWindow(
         self.canvas._apply_canvas_theme_colors()
         self.minimap.update()
 
-        # Set hand cursor for all interactive elements programmatically
-        self._setHandCursorRecursive(self)
-
-    def _setHandCursorRecursive(self, widget):
-        """Recursively set PointingHandCursor for all buttons and interactive widgets."""
-        from PyQt5.QtWidgets import QAbstractButton, QComboBox, QTabBar, QMenu, QMenuBar
-
-        # Check if this widget should have a hand cursor
-        if isinstance(widget, (QAbstractButton, QComboBox, QMenu, QMenuBar)):
-            widget.setCursor(Qt.PointingHandCursor)
-
-        # For QTabWidget, we need to set it on the bar
-        if isinstance(widget, QTabBar):
-            widget.setCursor(Qt.PointingHandCursor)
-
-        # Recurse into children
-        for child in widget.children():
-            if isinstance(child, QtWidgets.QWidget):
-                self._setHandCursorRecursive(child)
-
     def activity_area(self):
         """Where a pill says what is going on (ui.activity): over the spectrum."""
         return getattr(self, "canvas", None)
