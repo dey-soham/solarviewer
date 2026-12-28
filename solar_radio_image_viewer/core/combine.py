@@ -647,7 +647,7 @@ class CombineCommandsMixin:
                         new.await_image(image.path, at_once=True)
                 for number, (image, new) in enumerate(others, 1):
                     came.append(new)
-                    if not self._open_pane(page, new, state_of(image, state, files), files, refused, work, (number, len(others))):
+                    if not self._open_pane(new, state_of(image, state, files), files, refused, work, (number, len(others))):
                         break
                     if not image.like:
                         strange.append(new)

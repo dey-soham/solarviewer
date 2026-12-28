@@ -24,7 +24,6 @@ from typing import Optional
 
 from PyQt5.QtCore import QEvent, QSize, Qt, QTimer, QUrl
 from PyQt5.QtGui import QDesktopServices, QKeySequence
-from PyQt5.QtNetwork import QNetworkAccessManager
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -50,7 +49,7 @@ from ..ui.errors import OPEN_FAILED, show_error
 from ..ui.geometry import bring_forward
 from ..ui.indicator import STOP
 from ..ui.messages import toast
-from ..ui.styles import SPACE_L, SPACE_S, set_hand_cursor, set_tone
+from ..ui.styles import SPACE_L, SPACE_S, set_tone
 from ..ui.widgets import ScrollPage, link_button, segmented
 from ..ui.work_window import ViewWindow
 from ..utils.typed_times import TYPE_EITHER, typed_time
@@ -204,8 +203,6 @@ class NOAAEventsViewer(
     def __init__(self, parent=None, initial_date: Optional[date] = None):
         super().__init__(TITLE, remembers="solar_activity", parent=parent)
 
-        # Network Manager for image downloading
-        self.nam = QNetworkAccessManager(self)
         self.image_downloads = {}  # Keep references to replies
         self.image_viewers = []  # Keep references to open image windows
 
@@ -248,8 +245,6 @@ class NOAAEventsViewer(
         self.image.changed.connect(self._image_changed)
 
         self.go_to(initial_date or utc_today() - timedelta(days=1))
-
-        set_hand_cursor(self)
 
     # ------------------------------------------------------------- the day
 

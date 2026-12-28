@@ -20,7 +20,7 @@ who knows one of them knows them all:
             super().__init__(parent, "Save video", "Save video…", remembers="video")
             self.set_subject("59 images · 110.74 MHz · 13:22:08 to 13:29:59", self._choose_images)
             self.set_result(self.preview)             # any widget, or a YouWillGet
-            self.add_row("Speed", self.speed_combo)   # what most people set, at most MOST_ROWS
+            self.add_row("Speed", self.speed_combo)   # what most people set, seven rows at most
             block = self.add_block("Frame rate and size", "rate", says="10 fps, 1080p")
             block.add_row("Frames", self.fps_spin)    # what few people set
             self.will("59 frames, about 6 s, 1080 × 1080 pixels")
@@ -96,7 +96,6 @@ COLUMN = 320  # the settings, in pixels
 NAMES = 88  # and of these their names, at least
 HEAD, FOOT = 48, 52
 LEAST_PATH = 60  # px: less of the path of what was made says nothing
-MOST_ROWS = 7
 
 
 def set_role(button, role):

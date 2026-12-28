@@ -85,6 +85,7 @@ from ..remote.browser_parts import (
     size_text,
 )
 from ..utils.saved_settings import saved
+from ..utils.words import counted
 from .activity import ActivityLabel
 from .download_parts import ask_in_background
 from .empty_canvas import Picture, picture_of
@@ -384,7 +385,7 @@ def in_two_words(images, folders, files):
     """What there is in a folder: "208 images", "48 folders", "empty"."""
     for count, one in ((images, "image"), (folders, "folder"), (files, "file")):
         if count:
-            return count_text(count, one)
+            return counted(count, one)
     return "empty"
 
 
@@ -422,7 +423,7 @@ def say_what_it_holds(path, holds, facts, last, picture):
         rows = ("Frequency", f"{low:.2f} to {high:.2f} MHz"), ("Images", f"{holds.images:,} at each"), times
         return Said(f"{len(holds.frequencies)} frequencies", day or "", name, _known(rows), "", "images", picture)
     return Said(
-        count_text(holds.images, "image"), joined(source, day), name, _known((times,)), "", "images", picture)
+        counted(holds.images, "image"), joined(source, day), name, _known((times,)), "", "images", picture)
 
 
 def times_text(facts):
@@ -440,7 +441,7 @@ def say_of_files(files):
     """The :class:`Said` of several ``files``, by what is known of them."""
     sources, sizes = {file.said().source for file in files}, list(map(bytes_of, files))
     return Said(
-        count_text(len(files), one_of(files)), sources.pop() if len(sources) == 1 else "", "",
+        counted(len(files), one_of(files)), sources.pop() if len(sources) == 1 else "", "",
         _known((
             ("Time (UTC)", times_text([file.said() for file in files])),
             ("Together", "" if None in sizes else size_text(sum(sizes))),
@@ -551,10 +552,6 @@ def saved_list(key):
     """The paths that are saved for ``key``."""
     value = QSettings("SolarViewer", "SolarViewer").value(key, [])
     return [str(path) for path in ([value] if isinstance(value, str) else value or [])]
-
-
-def count_text(count, one):
-    return f"{count:,} {one if count == 1 else one + 's'}"
 
 
 def full_day(stamp):
@@ -1614,7 +1611,7 @@ class OpenWindow(QDialog):
         elif others and self.opens == SESSIONS:
             text, others = "There is no session here.", 0
         elif others:
-            text = f"Nothing here that SolarViewer opens.\nThere {'is' if others == 1 else 'are'} {count_text(others, 'other file')}."
+            text = f"Nothing here that SolarViewer opens.\nThere {'is' if others == 1 else 'are'} {counted(others, 'other file')}."
         else:
             text = "This folder is empty."
         self._say_in_list(self.empty, text, bool(others) and not self.model.letters)
@@ -1757,7 +1754,7 @@ class OpenWindow(QDialog):
         elif self.opens == A_FOLDER:
             if holds is not None:
                 several = len(holds.frequencies)
-                inside = f"images of {several} frequencies" if several > 1 else count_text(holds.images, "image")
+                inside = f"images of {several} frequencies" if several > 1 else counted(holds.images, "image")
                 says = f"{self.disk.paths.basename(folder) or folder}: {inside if holds.images else 'no images'}"
         elif not files and self.model.letters:
             able, says = False, "Choose one of these, or clear the filter to open the folder" if self.model.rows else ""
@@ -1773,11 +1770,11 @@ class OpenWindow(QDialog):
                 verb = f"Open {len(holds.frequencies)} frequencies"
                 says = f"{holds.shown:.2f} MHz is shown first, the others are in the strip under it"
             else:
-                verb = f"Open {count_text(holds.images, 'image')}"
+                verb = f"Open {counted(holds.images, 'image')}"
                 says = "The first is shown, the others are in the strip under it" if holds.images > 1 else ""
         elif len(files) > 1:
             able = all(file.kind in OPENS for file in files)
-            verb = f"{verb} {count_text(len(files), one_of(files))}" if able else verb
+            verb = f"{verb} {counted(len(files), one_of(files))}" if able else verb
             says = "Each in a tab of its own" if self.whole and able else ""
             if not able:
                 says = "A folder is opened by itself" if any(file.kind == FOLDER for file in files) else WHAT_OPENS
@@ -1790,7 +1787,7 @@ class OpenWindow(QDialog):
             }.get(files[0].kind, "")
             beside = self._beside(files[0]) if files[0].kind in (CASA, IMAGE) else 0
             if beside:
-                says = f"{BESIDE} {'image' if beside == 1 else count_text(beside, 'image')} of this folder can then be stepped through"
+                says = f"{BESIDE} {'image' if beside == 1 else counted(beside, 'image')} of this folder can then be stepped through"
         return verb, able, says
 
     def _look_at_it(self):
@@ -1862,8 +1859,8 @@ class OpenWindow(QDialog):
         if not rows or self.files_chosen():
             return ""
         folders, others = sum(file.kind == FOLDER for file in rows), self.model.left_out()
-        there = [count_text(count, one) for count, one in ((folders, "folder"), (len(rows) - folders, "file")) if count]
-        hidden = f"\n{count_text(others, 'other file')} not listed" if others else ""
+        there = [counted(count, one) for count, one in ((folders, "folder"), (len(rows) - folders, "file")) if count]
+        hidden = f"\n{counted(others, 'other file')} not listed" if others else ""
         lacks = f"\n\n{self._lacks}" if self._lacks else ""
         return f"{', '.join(there)}{hidden}\n\nChoose one to see what it is.{lacks}"
 

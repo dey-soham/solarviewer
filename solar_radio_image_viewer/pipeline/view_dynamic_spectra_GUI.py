@@ -68,10 +68,11 @@ from ..ui.styles import palette_for as get_palette
 from ..ui.widgets import segmented
 from ..ui.work_window import ViewWindow
 from ..utils.saved_settings import saved
+from ..utils.words import counted
 from .image_position import ImagePositionMixin
 from .spectra_colours import SpectraColoursMixin
 from .spectra_common import (
-    ShortSpinBox, _channel_medians, clock, counted, listed, rebin, set_usable, times_text, utc, value_text,
+    ShortSpinBox, _channel_medians, clock, listed, rebin, set_usable, times_text, utc, value_text,
 )
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
@@ -355,7 +356,6 @@ class MainWindow(
         self._rfi_job = None
         self._bin = (1, 1)  # samples averaged (time, frequency) for display
         self._shown_raw = None  # (data, time axis, freq axis) before averaging
-        self._saved_cleaning = None  # the Cleaning the file was last saved with
         self._scale_chosen = False  # by hand: a file opened keeps it then
         self._scale_open = False  # to be chosen for the file being shown
         self._createActions()
@@ -599,7 +599,7 @@ class MainWindow(
         self.navDurationSpin.valueChanged.connect(self.onNavDurationChanged)
         pagesLayout.addWidget(self.navDurationSpin)
         perPage = QLabel("per page")
-        perPage.setObjectName("Meta")
+        perPage.setObjectName("Caption")
         pagesLayout.addWidget(perPage)
         left.addWidget(self.pagesWidget)
 
@@ -615,7 +615,7 @@ class MainWindow(
             edit.setToolTip(f"{end} of the range in UTC, as 07:45:30 or 2024-02-28 07:45:30")
             edit.returnPressed.connect(self.onShowRange)
         dash = QLabel("–")
-        dash.setObjectName("Meta")
+        dash.setObjectName("Caption")
         dash.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
         self.rangeShowBtn = QPushButton("Show")
         self.rangeShowBtn.setToolTip("Show what is between these times")
@@ -1072,7 +1072,7 @@ class MainWindow(
         )
         if self._scale_open:
             self._suit_scale()
-        self.canvas.draw_spectrum(fast=fast)
+        self.canvas.draw_spectrum()
         self._show_colours()
         if not fast:
             self.canvas.renew_profiles()
@@ -1149,11 +1149,6 @@ class MainWindow(
             set_value(value)
             widget.blockSignals(False)
         self._show_steps()
-
-    def _mark_cleaning_saved(self):
-        """The file was saved as it is cleaned now: taking that off again
-        loses nothing."""
-        self._saved_cleaning = self._cleaning()
 
     def _apply_edit(self, edit, undo=False):
         self._mask_version += 1  # (the whole-file median is computed again)

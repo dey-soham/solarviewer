@@ -19,6 +19,7 @@ from ..ui.icons import as_search_field
 from ..ui.row_list import PICTURE, WITH_PICTURE, Row, RowList
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S
 from ..ui.widgets import ElidedLabel, empty_note, link_button
+from ..utils.words import counted
 
 WIDTH = 420
 IN_SIGHT = 7  # rows with pictures, if there are as many images; the rows without go into the same height
@@ -34,11 +35,6 @@ HOW = "A part of the names, or a pattern such as *-image.fits"
 TIP_FIND = "One of the images that are stepped through, by its time, its number or its name"
 TIP_FILES = "Step through a part of the folder only: the files with a certain name"
 ROWS_KEYS = Qt.Key_Down, Qt.Key_Up, Qt.Key_PageDown, Qt.Key_PageUp
-
-
-def several(count, what):
-    """``59 images``"""
-    return f"{count:,} {what}{'' if count == 1 else 's'}"
 
 
 class StripCard(Card):
@@ -305,7 +301,7 @@ class FindImageCard(StripCard):
         narrowed = False
         if self._which:
             total, narrowed = len(self._names or ()), count > 0
-            said = "" if self._names is None else f"{count:,} of {several(total, 'file')}"
+            said = "" if self._names is None else f"{count:,} of {counted(total, 'file')}"
             nothing = f"Listing {pane._folder_name()}…" if self._names is None else self._no_such("file")
         else:
             said, nothing = self._what_is_found(), self._no_such(pane.timeline.kind)
@@ -347,7 +343,7 @@ class FindImageCard(StripCard):
         if found.kind == "name":
             return f"{len(found.places):,} of {total:,}" if found.places else ""
         chosen = self._pane.files_chosen() if self._chosen_files() else ""
-        said = several(total, line.kind) + (f" {how_chosen(chosen)}" if chosen else "")
+        said = counted(total, line.kind) + (f" {how_chosen(chosen)}" if chosen else "")
         return said if self._live else f"{said} · Enter fetches one"
 
     # -------------------------------------------------------------- the small pictures

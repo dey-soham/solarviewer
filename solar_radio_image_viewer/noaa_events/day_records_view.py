@@ -14,6 +14,7 @@ from ..ui.download_parts import abandon
 from ..ui.styles import SPACE_L, SPACE_S
 from ..ui.value_rows import true_minus
 from ..ui.widgets import segmented
+from ..utils.words import counted
 from .day_events import flare_size, list_row
 from .indices_view import kp_text, storm_tone
 from .large_view import FullImageViewer
@@ -157,7 +158,7 @@ class DayRecordsMixin:
             count = len(record["rows"])
             if key != "hek":
                 said.append(
-                    f"{name} lists {count} flare{'' if count == 1 else 's'}."
+                    f"{name} lists {counted(count, 'flare')}."
                     if count else f"{name} lists no flares on this date."
                 )
             if key == "stix" and record["rows"]:

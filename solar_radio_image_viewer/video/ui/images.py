@@ -19,10 +19,11 @@ from ...ui.product_names import product_words
 from ...ui.recent_files import in_own_cache
 from ...ui.stokes_picker import StokesPicker
 from ...ui.widgets import NumberEdit, PathEdit, inline_unit, link_button, segmented
+from ...utils.words import counted
 from ..frame_data import THRESHOLD, why_no_product
 from ..titles import file_name, span_text
 from .composite_source import OWN_PRODUCTS
-from .helpers import beside, counted, is_image, offer, set_item_enabled
+from .helpers import beside, is_image, offer, set_item_enabled
 
 NO_IMAGES = "No images yet"
 CARD_WIDTH = 400
@@ -181,7 +182,7 @@ class ImagesMixin:
         self.stokes_picker = StokesPicker()
         self.stokes_combo = self.stokes_picker.combo
         self.rms_box = None  # (x1, x2, y1, y2), or None: along the bottom
-        self._stokes_words = card.add_row("Stokes", self.stokes_picker)
+        card.add_row("Stokes", self.stokes_picker)
 
         self.threshold_edit = NumberEdit(THRESHOLD)
         fit_width_to_text(self.threshold_edit, "000σ")

@@ -22,12 +22,13 @@ from ...ui.searchable_combobox import ColormapSelector, colormap_name
 from ...ui.stretch_combo import StretchCombo, stretch_name
 from ...ui.styles import CONTROL_HEIGHT, SPACE_XS
 from ...ui.widgets import DecimalSpinBox, NumberEdit, PathEdit, link_button, quiet_button, segmented
+from ...utils.words import counted
 from ..coordinates import ConversionError
 from ..frame_data import unit_apart, why_no_unit
 from ..remote_video import localize
 from ..titles import file_name
 from .composite_source import OWN_COLOURS
-from .helpers import SIZE_PRESETS, beside, counted, enable_with_reason, may_be_narrow, offer, set_item_enabled
+from .helpers import SIZE_PRESETS, beside, enable_with_reason, may_be_narrow, offer, set_item_enabled
 
 FIXED, PER_FRAME, GLOBAL = range(3)  # whose range a frame has: options["range_mode"]
 RANGE_MODES = "Fixed range", "Auto per frame", "Global auto"  # what settings that are kept have for these
@@ -377,7 +378,7 @@ class ColoursMixin:
         )
         self.difference_combo.currentIndexChanged.connect(self._follow_difference)
         self.difference_combo.activated.connect(self._change_look)
-        self._difference_words = block.add_row("Show", self.difference_combo)
+        block.add_row("Show", self.difference_combo)
 
         self.difference_steps_spinbox, self.difference_seconds_spinbox = QSpinBox(), DecimalSpinBox()
         self.difference_steps_spinbox.setRange(1, 99999)

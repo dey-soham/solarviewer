@@ -82,13 +82,13 @@ from ..ui.styles import (
     SPACE_S,
     SPACE_XS,
     mono_font,
-    set_hand_cursor,
     set_tone,
     text_font,
     theme_manager,
 )
 from ..ui.widgets import link_button, quiet_button, segmented
 from ..utils.saved_settings import saved
+from ..utils.words import counted
 from .log_lines import ERROR, INFO, LEVELS, LogLines, log_entry
 from .spectra_common import write_replacing
 
@@ -125,10 +125,6 @@ FOLLOWS = "New lines are shown as they are written"
 DOES_NOT_FOLLOW = "New lines are not shown: “Follow” is off"
 
 _ALIVE = set()  # running threads, which can outlive the window on a dead disk
-
-
-def counted(number):
-    return "1 line" if number == 1 else f"{number:,} lines"
 
 
 def why_not(error):
@@ -1021,7 +1017,6 @@ class PipelineLoggerGUI(FileViewer):
         self._make_status()
         self.offer(self._start_page())
         self._update_status()
-        set_hand_cursor(self)
 
         # Set up log monitor with no initial log file
         self.log_monitor = LogMonitorThread()
@@ -1271,7 +1266,7 @@ class PipelineLoggerGUI(FileViewer):
             self._note()
         if self.path is not None:
             some = f"Last {shown:,}" if model.tail and shown == model.tail else f"{shown:,}"
-            self.log_count_label.setText(counted(total) if shown == total else f"{some} of {counted(total)}")
+            self.log_count_label.setText(counted(total, "line") if shown == total else f"{some} of {counted(total, 'line')}")
         self.clear_button.setVisible(shown < total)
         self.errors_label.setText(f"{count:,} error{'s' if count > 1 else ''}" if count else "No errors")
         self.errors_label.setObjectName("" if count else "Hint")  # (a role's colour would win over the tone)
@@ -1651,7 +1646,7 @@ class PipelineLoggerGUI(FileViewer):
             log = self.log_model.filtered_logs[row]
             text.append(" - ".join(filter(None, (log[key] for key in LogRows.KEYS))))
         QApplication.clipboard().setText("\n".join(text))
-        self.say(f"Copied {counted(len(text))}")
+        self.say(f"Copied {counted(len(text), 'line')}")
 
     def _export_logs(self):
         """Save the lines as a CSV file."""
@@ -1675,7 +1670,7 @@ class PipelineLoggerGUI(FileViewer):
             logger.warning("Could not write %s: %r", filename, e)
             self.banner.say(not_written(filename, e), "error", ("Save elsewhere…", self._export_logs))
         else:
-            toast(self, f"{counted(len(logs))} saved", path=filename)
+            toast(self, f"{counted(len(logs), 'line')} saved", path=filename)
 
     def _logs_to_export(self):
         """The whole log or, as the user chooses while the filters hide some
@@ -1687,7 +1682,7 @@ class PipelineLoggerGUI(FileViewer):
             return list(logs)
         box = message_box(
             self, QMessageBox.Question, "Save which lines?",
-            f"{len(shown):,} of the {counted(len(logs))} of the log are shown.", buttons=QMessageBox.NoButton,
+            f"{len(shown):,} of the {counted(len(logs), 'line')} of the log are shown.", buttons=QMessageBox.NoButton,
         )
         some = box.addButton("Save those shown", QMessageBox.AcceptRole)
         whole = box.addButton("Save the whole log", QMessageBox.AcceptRole)

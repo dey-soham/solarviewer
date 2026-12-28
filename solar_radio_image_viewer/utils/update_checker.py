@@ -551,7 +551,7 @@ def unknown(error, message) -> Update:
     return Update(error=error, headline="Could not look for a newer version", message=message)
 
 
-def check_for_updates(current_version_str=None):
+def check_for_updates():
     """Whether something newer is there, for the note at startup:
     ``(is_update_available, what is there, error message or None)``."""
     _install, update = look(notes=False)

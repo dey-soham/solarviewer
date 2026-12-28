@@ -16,9 +16,9 @@ from ..processing.conversions import SOLAR_GROWS, Wanted, convert_image, seconds
 from ..processing.maps import in_unit
 from ..processing.stokes import unit_name
 from ..ui.batch import processes_at_once
-from ..ui.batch_window import APART, TOGETHER, BatchWindow, hint
+from ..ui.batch_window import APART, TOGETHER, BatchWindow
 from ..ui.styles import CONTROL_HEIGHT
-from ..ui.widgets import discard, segmented
+from ..ui.widgets import discard, hint, segmented
 
 NAME = "Convert files"
 UNIT, FRAME, FORMAT = "unit", "frame", "format"  # what it can be opened for

@@ -92,7 +92,7 @@ from ..ui.icons import add_clear_button, add_icon
 from ..ui.indicator import in_words
 from ..ui.recent_files import RecentList
 from ..ui.saving import told_path
-from ..ui.styles import SPACE_L, SPACE_S, SPACE_XL, SPACE_XS, set_hand_cursor, set_tone, theme_manager
+from ..ui.styles import SPACE_L, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager
 from ..ui.widgets import (
     DecimalSpinBox,
     ElidedLabel,
@@ -1683,7 +1683,6 @@ class DynamicSpectraDialog(WorkWindow):
         self._bring_settings(False)  # (before they are drawn for the first time)
         self._load_settings()
         self._wire()
-        set_hand_cursor(self)
         self._poll_timer = QTimer(self)
         self._poll_timer.timeout.connect(self._poll)
         self._tick_timer = QTimer(self)
@@ -1937,7 +1936,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.chanavg_spin = QSpinBox()
         self.chanavg_spin.setRange(1, 65536)
         self.chanavg_spin.setSuffix(" channels")  # (what 1 says, and the tooltip: _average_changed)
-        self._average_name = block.add_row(
+        block.add_row(
             "Average", self.chanavg_spin, note=self._setting("chanavg", self.chanavg_spin, block=block))
 
     def _build_files(self):
@@ -4147,7 +4146,7 @@ class DynamicSpectraDialog(WorkWindow):
     def _stop_failed(self, handle, error, retried):
         key = self._unknown_key_in(error) if isinstance(error, BaseException) else None
         if key is None or retried or handle is not self._handle or self._state != REMOTE:
-            self._stop_answered(handle, False, self._stop_error_text(error, key, retried, handle))
+            self._stop_answered(handle, False, self._stop_error_text(error, key, handle))
             return
         node = (getattr(handle, "node", "") or key.hostname)
         if not self._confirm_node_key(node, key):
@@ -4171,7 +4170,7 @@ class DynamicSpectraDialog(WorkWindow):
                 f"stopped. It is still tracked: reconnect until this session lands on {node}, or "
                 f"connect to {node} directly, then press Stop again")
 
-    def _stop_error_text(self, error, key, retried, handle):
+    def _stop_error_text(self, error, key, handle):
         if key is not None:
             node = getattr(handle, "node", "") or key.hostname
             return (f"the key of {node} ({key.fingerprint}) is still not trusted. It is still tracked: "

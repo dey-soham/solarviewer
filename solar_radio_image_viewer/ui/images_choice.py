@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
 
 from ..processing.conversions import Kind, kind_of
 from ..processing.fits_io import image_stem, is_casa_image, is_fits
+from ..utils.words import counted
 from .card import Card
 from .controls import Segments
 from .download_parts import ask_in_background
@@ -43,12 +44,6 @@ def base(path):
 def _plain(path):
     """``path`` without the slash that may stand at the end of a CASA image's."""
     return os.path.normpath(path) if path else ""
-
-
-def how_many(images, noun=("image", "images")):
-    """"1 image", "59 images"."""
-    n = images if isinstance(images, int) else len(images)
-    return f"{n:,} {noun[n != 1]}"
 
 
 def beside(image, pattern="*.fits"):
@@ -195,9 +190,9 @@ class ImagesChoice(QObject):
         if self.which == CHOSEN and files:
             folders = {os.path.dirname(path) for path in files}
             where = f"in {base(next(iter(folders)))}" if len(folders) == 1 else f"in {len(folders)} folders"
-            return f"{how_many(files)} {where}"
+            return f"{counted(len(files), 'image')} {where}"
         if files:
-            return f"{how_many(files)} in {base(self.folder) or self.folder}"
+            return f"{counted(len(files), 'image')} in {base(self.folder) or self.folder}"
         return "No images yet" if self.none_chosen() else self.trouble()
 
     def name(self):
@@ -205,7 +200,7 @@ class ImagesChoice(QObject):
         if self.which == FOLDER:
             return base(self.folder)
         files = self.files()
-        return base(files[0]) if len(files) == 1 else how_many(files) if files else ""
+        return base(files[0]) if len(files) == 1 else counted(len(files), "image") if files else ""
 
     # -------------------------------------------------------------- what they are
     def kinds(self):
@@ -404,6 +399,6 @@ class ImagesChoice(QObject):
         if self._card is None:
             return
         files, trouble = self.files(), self.trouble()
-        self._found.setText("Reading the folder…" if self.waits() else trouble or f"{how_many(files)} found")
+        self._found.setText("Reading the folder…" if self.waits() else trouble or f"{counted(len(files), 'image')} found")
         set_tone(self._found, "warning" if trouble else None)
         self.folder_edit.setAccessibleDescription(told_path(self.folder))
