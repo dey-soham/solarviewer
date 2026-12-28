@@ -266,11 +266,15 @@ class DocumentTabBar(QTabBar):
 class _Strip(QWidget):
     """The strip's size hint keeps within its maximum width: a menu bar
     places its corner widget by the hint, so a wider one would be put
-    over the menus."""
+    over the menus. And it is as high without tabs as with them: the menu bar
+    takes its height from it, and what is under that must not move."""
 
     def sizeHint(self):
         hint = super().sizeHint()
-        return QSize(min(hint.width(), self.maximumWidth()), hint.height())
+        return QSize(min(hint.width(), self.maximumWidth()), STRIP_HEIGHT)
+
+    def minimumSizeHint(self):
+        return QSize(super().minimumSizeHint().width(), STRIP_HEIGHT)
 
 
 class DocumentTabs(QStackedWidget):
