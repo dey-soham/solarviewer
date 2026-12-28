@@ -416,8 +416,8 @@ class PictureGrid(QAbstractScrollArea):
         if self._headings is None:
             # (with all of them in sight it needs no scroll bar, and has the room of that, too)
             all_there = self.all_fit(self.picture_size, self._numbers, None, self._named)[1]
-            usable = self._usable((self if all_there else self.viewport()).width(), plan)
-            self.cells = Cells.in_rows(self._numbers, size, usable, plan.gap, _corner(plan))
+            wide = self.width() - (0 if all_there else self.verticalScrollBar().sizeHint().width())
+            self.cells = Cells.in_rows(self._numbers, size, self._usable(wide, plan), plan.gap, _corner(plan))
         else:
             step = size[0] + plan.gap, size[1] + plan.gap
             self.cells = Cells(self._numbers, size, step, flowing=False)
@@ -442,9 +442,16 @@ class PictureGrid(QAbstractScrollArea):
         return int(near[0]) if len(near) else -1
 
     def _set_ranges(self):
-        for bar, room, extent, step in zip(
-            (self.horizontalScrollBar(), self.verticalScrollBar()), self._room(), self.cells.extent, self.cells.step
-        ):
+        """How far they can be scrolled. That goes by the size of the whole widget: in the view that
+        there is each scroll bar can be needed only for the room that the other one takes, and both stay."""
+        bars, extents = (self.horizontalScrollBar(), self.verticalScrollBar()), self.cells.extent
+        thick = bars[1].sizeHint().width(), bars[0].sizeHint().height()
+        wide, high = self.width() - self._head[0], self.height() - self._head[1]
+        across = down = False
+        for _again in range(2):  # (one can be needed because of the other)
+            across, down = extents[0] > wide - down * thick[0], extents[1] > high - across * thick[1]
+        rooms = wide - down * thick[0], high - across * thick[1]
+        for bar, room, extent, step in zip(bars, rooms, extents, self.cells.step):
             bar.setRange(0, max(0, extent - room))
             bar.setPageStep(max(1, room))
             bar.setSingleStep(max(1, min(step // 3, 60)))

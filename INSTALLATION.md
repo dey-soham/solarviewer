@@ -76,7 +76,7 @@ uv pip install solarviewer       # or: pip install solarviewer
 
 Everything is installed ready-built; nothing is compiled. `python-casacore` is **not** installed on macOS: it has no ready-built package for macOS on PyPI, so pip would have to compile it, which fails unless the casacore C++ libraries are installed. SolarViewer does not need it to open, process and analyse images: CASA carries its own casacore. Two tools do need it:
 
-- the **calibration table visualizer**, for calibration tables (crossphase files need nothing more);
+- **Calibration tables** (crossphase files need nothing more);
 - **Create dynamic spectra** with **Run on = This computer** (with **Run on = Server** this Mac needs nothing more).
 
 Both say so when it is missing. To use them, take python-casacore from conda-forge, which has it built for Apple Silicon, and install SolarViewer into the same environment:
@@ -177,8 +177,7 @@ rm -rf ~/.sv
     *   Or run `killall Dock` in the terminal to refresh the icon cache.
 
 ### **Create dynamic spectra and python-casacore**
-Create dynamic spectra reads Measurement Sets with python-casacore, but only on the machine that runs the engine. With **Run on = Server**, the engine runs inside the server's container (or Python) and this machine needs only `paramiko` (installed with SolarViewer); with **Run on = This computer** it needs python-casacore here. The dialog says so if it is missing. The same window starts from the command line with `createds`. On Linux, python-casacore is installed with SolarViewer (the calibration table visualizer needs it too)
-; on macOS it is not, see [macOS (Apple Silicon)](#macos-apple-silicon).
+Create dynamic spectra reads Measurement Sets with python-casacore, but only on the machine that runs the engine. With **Run on = Server**, the engine runs inside the server's container (or Python) and this machine needs only `paramiko` (installed with SolarViewer); with **Run on = This computer** it needs python-casacore here. The window says so if it is missing. It starts from the command line with `createds`, too. On Linux, python-casacore is installed with SolarViewer (Calibration tables needs it, too); on macOS it is not, see [macOS (Apple Silicon)](#macos-apple-silicon).
 
 ### **`No matching distribution found for casatools` (macOS)**
 The Python of the environment has no CASA build for this Mac. Make the environment with Python 3.12 (see [macOS (Apple Silicon)](#macos-apple-silicon)).

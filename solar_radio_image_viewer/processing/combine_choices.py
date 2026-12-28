@@ -50,7 +50,7 @@ DIFFERENCES = {
     "other": "Minus another image…",
 }
 AGO = 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 3 * 3600, 12 * 3600, 24 * 3600  # seconds to choose from
-AGO_SAID = "A length of time, such as 25 s or 3 min, or 5 images"
+AGO_SAID = "Such as 25 s, 3 min or 5 images"
 STEP = "at every step"
 THE_FIRST = "This is the first image: it begins at the next one"
 
@@ -256,10 +256,14 @@ def _of_times(shown, stepped):
     if stepped.cube:
         return [Choice("running", f"The time before it in the cube, {STEP}"), _some_before(shown, stepped)]
     there, why = _found(stepped, Difference("running"))
-    said = f"{shown.clock} minus {there.time:%H:%M:%S}, so {STEP}" if there and there.time and shown.time else (
-        f"The one before it in time, {STEP}" if there else THE_FIRST
-    )
+    said = THE_FIRST if there is None else _times_of(shown, there) or f"The one before it in time, {STEP}"
     return [Choice("running", said), _some_before(shown, stepped)]
+
+
+def _times_of(shown, there):
+    """What the difference is now, and how it goes on; "" if one has no time."""
+    known = shown.time and there.time
+    return f"{shown.clock} minus {there.time:%H:%M:%S}, and so {STEP}" if known else ""
 
 
 def _found(stepped, asked):
@@ -291,14 +295,11 @@ def _some_before(shown, stepped):
         steps = [stepped.ago] if stepped.ago and stepped.ago.steps > 1 else []
         steps += [Difference("running", steps=count) for count in (2, 5, 10) if count < stepped.count]
         steps = steps or [Difference("running", steps=2)]
-        said = f"So many before it in the list, {STEP}"
-        return row._replace(options=tuple(Option(ago_text(one), said) for one in dict.fromkeys(steps)))
+        return row._replace(options=tuple(Option(ago_text(one), so_far(one, " in the list")) for one in dict.fromkeys(steps)))
     if stepped.cube:
         asked = [Difference("running", seconds=float(seconds)) for seconds in AGO[1:6]]
         asked = [stepped.ago, *asked] if stepped.ago else asked
-        return row._replace(options=tuple(
-            Option(ago_text(one), f"So long before it in the cube, {STEP}") for one in dict.fromkeys(asked)
-        ))
+        return row._replace(options=tuple(Option(ago_text(one), so_far(one, " in the cube")) for one in dict.fromkeys(asked)))
     series = stepped.series
     when = [series.frames[i].time for i in series.times(series.frequency_of(stepped.index)) if series.frames[i].time]
     span = (max(when) - min(when)).total_seconds() if when else 0
@@ -320,12 +321,15 @@ def _some_before(shown, stepped):
     return row._replace(options=tuple(options))
 
 
+def so_far(asked, where=""):
+    """What is said beside a box that has how far before the image another one is."""
+    return f"So {'long' if asked.seconds else 'many'} before it{where}, {STEP}"
+
+
 def _said_of(shown, there, asked):
     if there is None:
         return f"From {ago_text(asked)} after the first{' image' if asked.seconds else ' one'} on"
-    if there.time is None or shown.time is None:
-        return f"And so {STEP}"
-    return f"{shown.clock} minus {there.time:%H:%M:%S}, so {STEP}"
+    return _times_of(shown, there) or so_far(asked)
 
 
 def ago_text(asked):

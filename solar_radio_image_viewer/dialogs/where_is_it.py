@@ -1,5 +1,5 @@
 """
-Help > Where is it now?: every command of SolarViewer 1.4 beside what it is
+Help > Where is it now?: every command of the versions before beside what it is
 called now and where it is, with a field to find one by its old name, its new
 one, or an everyday word. A click on one shows the place in the main window.
 """
@@ -18,7 +18,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..core.keys import native
-from ..core.moved import MOVED
+from ..core.moved import BEFORE
 from ..core.places import COMMANDS, Command
 from ..ui.command_palette import Entry, found
 from ..ui.geometry import fit_to_screen
@@ -34,11 +34,11 @@ _ROOT = QModelIndex()
 
 
 class _Rows(QAbstractListModel):
-    """What the field finds, as the records of ``MOVED``."""
+    """What the field finds, as the records of ``BEFORE``."""
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.rows = list(MOVED)
+        self.rows = list(BEFORE)
 
     def show(self, rows):
         self.beginResetModel()
@@ -152,7 +152,7 @@ class WhereIsItDialog(QDialog):
         self._entries = [
             Entry(one.name, one.place, lambda one=one: one, was=one.new_place, first=known.first,
                   also=f"{one.new_name} {one.now if known.place else ''} {known.also}".lower())
-            for one in MOVED
+            for one in BEFORE
             for known in (COMMANDS.get(one.now, Command("")) if isinstance(one.now, str) else Command(""),)
         ]
 
@@ -171,7 +171,7 @@ class WhereIsItDialog(QDialog):
         self.search.returnPressed.connect(lambda: self._show(self.list.currentIndex()))
         layout.addWidget(self.search)
 
-        layout.addWidget(_Heads(("In 1.4", "Now"), self.list))
+        layout.addWidget(_Heads(("Before", "Now"), self.list))
         layout.addWidget(rule())
         self.model = _Rows(self.list)
         self.list.setModel(self.model)
@@ -182,7 +182,7 @@ class WhereIsItDialog(QDialog):
         self.list.setVerticalScrollMode(QListView.ScrollPerPixel)
         self.list.clicked.connect(self._show)
         layout.addWidget(self.list, 1)
-        self._none = empty_note("Nothing of 1.4 was called so. The finder (Ctrl+K) looks through everything there is now.")
+        self._none = empty_note("Nothing was called so before. The finder (Ctrl+K) looks through everything there is now.")
         self._none.hide()
         layout.addWidget(self._none, 1)
 
@@ -199,9 +199,9 @@ class WhereIsItDialog(QDialog):
         self.search.setFocus()
 
     def show_matching(self, text):
-        """List what ``text`` finds, the best first; without one all of them, as
-        1.4 had them."""
-        rows = [entry.run() for entry in found(text, self._entries)] if text.strip() else list(MOVED)
+        """List what ``text`` finds, the best first; without one all of them, by
+        what one does with them."""
+        rows = [entry.run() for entry in found(text, self._entries)] if text.strip() else list(BEFORE)
         self.model.show(rows)
         self.list.setVisible(bool(rows))
         self._none.setVisible(not rows)

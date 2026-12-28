@@ -242,7 +242,7 @@ class ValueRows(QTableWidget):
         taken = self._what_a_click_takes(index) if event.button() == Qt.LeftButton else ""
         if taken:
             QApplication.clipboard().setText(taken)
-            unit = index.data(UNIT)
+            unit = "" if taken.endswith(index.data(UNIT)) else index.data(UNIT)  # (it may be taken along)
             toast(self, f"{self.item(index.row(), 0).text()} copied", with_unit(true_minus(taken), unit))
 
 
