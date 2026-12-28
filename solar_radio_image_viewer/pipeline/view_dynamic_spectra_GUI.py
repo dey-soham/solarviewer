@@ -226,7 +226,9 @@ class _Ground(QWidget):
     """What the plot and the strip under it stand on: that of the main window's picture."""
 
     def paintEvent(self, event):
-        QPainter(self).fillRect(event.rect(), QColor(theme_manager.palette["canvas"]))
+        painter = QPainter(self)
+        painter.fillRect(event.rect(), QColor(theme_manager.palette["canvas"]))
+        painter.end()
 
 
 class _RecentSpectra:

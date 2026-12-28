@@ -652,6 +652,7 @@ class RestOfChoice(Choice):
         painter.drawText(QRectF(SPACE_M, 0, self.width(), self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text())
         arrow = QRectF(self.width() - SPACE_S - self.ARROW, (self.height() - self.ARROW) / 2, self.ARROW, self.ARROW)
         draw_icon(painter, "chevron-down", arrow, theme_manager.palette["text_3" if offered else "text_off"])
+        painter.end()
 
 
 class SplitButton(QWidget):

@@ -505,6 +505,7 @@ class _Shade(QWidget):
         painter.setPen(QPen(QColor(palette["accent_text"]), 2))
         painter.drawPath(ring)
         paint_shadow(painter, self._card.geometry())
+        painter.end()
 
 
 class _Button(QPushButton):
@@ -579,7 +580,9 @@ class StepCard(QFrame):
         layout.addLayout(foot)
 
     def paintEvent(self, _event):
-        paint_card(QPainter(self), self.rect())
+        painter = QPainter(self)
+        paint_card(painter, self.rect())
+        painter.end()
 
     def say(self, title, count, text, asked, done, more, main):
         """What is on it now; whether what it asks for is ``done``."""

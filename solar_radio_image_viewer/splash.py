@@ -214,6 +214,7 @@ class ModernSplashScreen(QSplashScreen):
         said = painter.fontMetrics().elidedText(self.status_text(), Qt.ElideRight, status.width())
         painter.drawText(status, Qt.AlignVCenter, said)
         self._paint_bar(painter)
+        painter.end()
 
     def _paint_hint(self, painter):
         """Why the start waits and what can be done about it, small and wrapped, with no

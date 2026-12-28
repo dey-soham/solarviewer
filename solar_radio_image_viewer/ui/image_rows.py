@@ -522,4 +522,6 @@ class _Mark(QWidget):
             self.raise_()
 
     def paintEvent(self, _event):
-        QPainter(self).fillRect(self.rect(), QColor(theme_manager.palette["accent_text"]))
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(theme_manager.palette["accent_text"]))
+        painter.end()

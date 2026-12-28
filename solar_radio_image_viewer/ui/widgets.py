@@ -964,7 +964,9 @@ class _FootFade(QWidget):
         fading = QLinearGradient(0, 0, 0, self.height())
         fading.setColorAt(0, clear)
         fading.setColorAt(1, ground)
-        QPainter(self).fillRect(self.rect(), fading)
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), fading)
+        painter.end()
 
 
 class ScrollPage(QScrollArea):
