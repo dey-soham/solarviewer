@@ -79,6 +79,9 @@ def new_contour_layer(index=0, **settings):
         "label": "",  # empty: named after its source and Stokes
         "source": "same",
         "external_image": "",
+        # Whether, of the folder of an external image, that of its kind is drawn
+        # which is the nearest in time to the image shown
+        "follows": False,
         "plane": 0,  # of an external image that is a cube: the number of the one drawn
         "stokes": "I",
         "threshold": 5.0,
@@ -115,6 +118,7 @@ def default_contour_options():
         "legend_loc": "upper right",
         "legend_fontsize": 8,
         "legend_show_negative": False,  # entries for negative contours too
+        "legend_levels": True,  # which levels they are at (in the viewer)
         "show_full_extent": True,  # If False, only contours within 1.5x the base image
         "downsample": True,
     }
@@ -169,6 +173,48 @@ def _of_plane(path, plane):
     except Exception:  # (why it is not drawn is said when it is read)
         return ""
     return f" · {shown.value or shown.name}" if shown.name else ""
+
+
+# What the products are called that are worked out of the Stokes planes
+_PRODUCTS = {"Lfrac": "L/I", "Vfrac": "V/I", "PANG": "Polarization angle"}
+
+
+def product_words(product):
+    """"Stokes V", "L/I": what is drawn of an image."""
+    return f"Stokes {product}" if product in ("I", "Q", "U", "V") else _PRODUCTS.get(product, product)
+
+
+def _few(levels):
+    """Up to eight numbers in full, of more the first and the last."""
+    from .composite_words import figure_text
+
+    numbers = [figure_text(level) for level in levels]
+    return ", ".join(numbers) if len(numbers) <= 8 else f"{', '.join(numbers[:3])} … {numbers[-1]}"
+
+
+def level_words(layer, above=None, below=None, of=None):
+    """At which levels the contours of ``layer`` are: "±10, 30, 50% of the peak",
+    "3, 6, 12 × noise", "500, 1,000 Jy/beam". ``above`` and ``below`` zero: those
+    that are drawn, in the numbers of the layer (None: all it has). ``of``: what
+    they are parts of, as (its value, its unit), or of absolute ones their unit;
+    "" leaves the peak out."""
+    scale = 100 if layer["level_type"] == "fraction" else 1
+    above, below = (
+        sorted({scale * abs(level) for level in (layer[key] if drawn is None else drawn)})
+        for key, drawn in (("pos_levels", above), ("neg_levels", below))
+    )
+    if above == below:
+        numbers = f"±{_few(above)}" if above else ""
+    else:
+        numbers = " and ".join(filter(None, [_few(above), ", ".join(f"−{one}" for one in _few(below).split(", ")) if below else ""]))
+    if not numbers:
+        return "No levels"
+    if layer["level_type"] == "absolute":
+        return f"{numbers} {of or ''}".rstrip()
+    value = f"{_few(of[:1])} {of[1]}".rstrip() if of else ""
+    if layer["level_type"] == "sigma":
+        return f"{numbers} × noise" + (f" ({value})" if value else "")
+    return f"{numbers}%" if of == "" else f"{numbers}% of {value or 'the peak'}"
 
 
 def contour_layer_settings(layer):
@@ -240,11 +286,12 @@ def contour_levels(layer, contour_data, abs_max=None, rms=None):
     return positive, negative
 
 
-def legend_handles(layer, drawn, image_name="Current image"):
-    """Legend entries for a layer's drawn positive/negative contours."""
+def legend_handles(layer, drawn, image_name="Current image", name=None):
+    """Legend entries for a layer's drawn positive/negative contours, called
+    ``name`` if that is given."""
     from matplotlib.lines import Line2D
 
-    name = contour_layer_name(layer, image_name)
+    name = contour_layer_name(layer, image_name) if name is None else name
     handles = []
     for sign in drawn:
         handles.append(

@@ -1432,6 +1432,33 @@ def _ticks(p):
         background-color: {p['fill']};
     }}
 
+    /* One of a row of levels (ui.level_chips): with a ground, and bright, while it is drawn */
+    QPushButton#LevelChip {{
+        background-color: transparent;
+        color: {p['text_3']};
+        border: none;
+        border-radius: {RADIUS}px;
+        padding: 0px;
+        min-width: 0px;
+        min-height: {CONTROL_HEIGHT}px;
+        max-height: {CONTROL_HEIGHT}px;
+        font-weight: {WEIGHT_MEDIUM};
+    }}
+    QPushButton#LevelChip:hover {{
+        color: {p['text']};
+        background-color: {p['fill_hover']};
+    }}
+    QPushButton#LevelChip:checked {{
+        color: {p['text']};
+        background-color: {p['accent_soft_over']};
+    }}
+    QPushButton#LevelChip:checked:hover, QPushButton#LevelChip:pressed {{
+        background-color: {p['accent_soft_press']};
+    }}
+    QPushButton#LevelChip:disabled {{
+        color: {p['text_off']};
+    }}
+
     /* A check box in the role Switch looks as ui.controls.Switch, which paints itself */
     QCheckBox#Switch::indicator {{
         width: 32px;

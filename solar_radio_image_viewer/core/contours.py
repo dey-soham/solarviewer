@@ -8,6 +8,10 @@ Contours from another image are traced on that image's own pixel grid and
 the lines are placed where they are on the Sun in the image shown, whether the
 two are in RA/Dec or in Solar X/Y (processing/contour_mapping.py).
 
+Of another image that one of its folder is drawn, if the layer says so, which is
+the nearest in time to the image shown: it follows as one steps on, and the key
+says which it is, and how far from that.
+
 Reading a contour image can take seconds, so it runs in another process and
 can be cancelled: opening or stepping to an image loads its layers before the
 draw, see :meth:`ContoursMixin.prepare_contours`. A layer that a draw still
@@ -20,8 +24,10 @@ import os
 
 import numpy as np
 
-from ..dialogs.form import readable_number, settings_applied
+from ..dialogs.form import readable_number
 from ..processing.casa_tasks import read_contour_stokes
+from ..processing.companions import nearest_like
+from ..processing.composite_words import figure_text, offset_text
 from ..processing.dependencies import CASA_AVAILABLE, NO_COORDINATES
 from ..processing.fits_io import is_fits
 from ..processing.contour_mapping import PixelToPixel, contour_artists, mapping_onto, view_kept
@@ -32,22 +38,52 @@ from ..processing.contour_layers import (
     contour_levels,
     forget_loaded,
     legend_handles,
+    level_words,
     merge_contour_layers,
+    product_words,
 )
 from ..processing.image_data import default_rms_box, downsample_factor, read_image
 from ..processing.image_meta import casa_info, coordsys_from_record, fits_header, sky_shape
 from ..processing.layer_geometry import place_of
-from ..processing.planes import casa_planes, header_of, header_planes, info_of
-from ..processing.stokes import get_available_stokes, missing_planes
+from ..processing.planes import casa_planes, header_of, header_planes, image_planes, info_of
+from ..processing.stokes import get_available_stokes, missing_planes, product_unit
 from ..processing.workers import reason
-from ..ui.background import Cancelled, run_in_background
+from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
+from ..ui.errors import say_image_needed
+from ..ui.file_facts import facts_of, joined
 
 logger = logging.getLogger(__name__)
 
 
 def _gone(path):
     return f"{os.path.basename(path.rstrip('/'))} is not there any more"
+
+
+def image_words(path, plane=0):
+    """What an image is, of a cube that ``plane`` of it, in a few words, and when
+    it begins: ("110.74 MHz · 13:25:00 UTC", that time, or None)."""
+    facts, shown = facts_of(path), None
+    try:
+        planes = image_planes(path)
+        shown = planes[plane] if len(planes) > 1 else None
+    except Exception:  # (what is wrong with it is said where it is read)
+        pass
+    begins, source = facts.begins, facts.source
+    if shown is not None:
+        begins = shown.time or begins
+        source = f"{shown.frequency * 1e-6:.2f} MHz" if shown.frequency else source if shown.time else shown.value
+    clock = f"{begins:%H:%M:%S} UTC" if begins else ""
+    return joined(source, clock) or os.path.basename(path.rstrip("/")), begins
+
+
+def _round_levels(peak):
+    """Five levels, all a round step apart, the last of them below the ``peak``."""
+    if not peak > 0:
+        return []
+    power = 10.0 ** np.floor(np.log10(peak / 5.5))
+    step = max(size for size in (1, 2, 2.5, 5) if size * power <= peak / 5.5) * power
+    return [float(f"{step * number:.6g}") for number in range(1, 6)]
 
 
 class ContoursMixin:
@@ -75,6 +111,8 @@ class ContoursMixin:
     _contours_loading = False  # layers are being loaded, waiting in an event loop
     _contour_notes = ()  # what to say of the contours as they are drawn
     contours_drawn = ()  # (layer, how ax.contour was told to draw it) of each set of lines
+    _contour_artists = ()  # these sets as they are on the axes, and their key
+    _drawn_at = {}  # a layer's "id" -> its levels that are drawn, above and below zero, and what they are parts of
 
     def contour_note(self):
         """Which contours are not on the image, or not where they belong,
@@ -112,6 +150,7 @@ class ContoursMixin:
         try:
             for index, layer in enumerate(layers, start=1):
                 step = f" ({index} of {len(layers)})" if len(layers) > 1 else ""
+                self._go_to_nearest(layer)
                 self._load_contour_layer(layer, step)
         except Cancelled:
             return False
@@ -146,32 +185,82 @@ class ContoursMixin:
         return run_in_background(self, label, fn, *args, **kwargs)
 
     def show_contour_settings(self):
-        """The contour settings, beside the image."""
+        """All the settings of the contours, in a window beside the image."""
         from ..dialogs import ContourSettingsDialog
 
+        if self.current_image_data is None:
+            say_image_needed(self)
+            return
         self.settings_window(
-            "contours",
-            lambda: ContourSettingsDialog(
-                self, self.contour_layers, self.contour_options, apply=self._apply_contour_settings
-            ),
+            "contours", lambda: ContourSettingsDialog(self, self.contour_layers, self.contour_options, self.set_contours)
         )
 
-    def _apply_contour_settings(self):
-        """Take the contour settings and draw them. A layer whose source
-        changed is read first; if the user cancels, all is as it was."""
-        dialog = self.settings_windows["contours"]
+    def set_contours(self, layers, options=None, shown=True):
+        """Draw the contours of ``layers`` (their settings) from now on, with
+        these ``options``, switched on if they are to be ``shown``. One whose
+        image is another is read first; False if the user stops that, and all
+        is as it was."""
         before = self.contour_layers, self.contour_options
-        self.contour_layers = merge_contour_layers(self.contour_layers, dialog.get_layers())
-        self.contour_options = dialog.get_options()
-        if self.show_contours_checkbox.isChecked():
-            if not self.prepare_contours():
-                self.contour_layers, self.contour_options = before
-                self.show_status_message("Cancelled")
-                return
-            self.on_visualization_changed(reload_data=False)
-        self.show_status_message(
-            self.contour_note() or settings_applied("Contours", "Contour settings", self.show_contours_checkbox)
-        )
+        self.contour_layers = merge_contour_layers(self.contour_layers, layers)
+        self.contour_options = dict(self.contour_options if options is None else options)
+        box = self.show_contours_checkbox
+        if self.current_image_data is not None and shown and not self.prepare_contours():
+            self.contour_layers, self.contour_options = before
+            self.show_status_message("Contours cancelled")
+            return False
+        if box.isChecked() != shown:
+            box.setChecked(shown)  # (which draws them)
+        else:
+            self.restyle_overlay("contours")
+        return True
+
+    def _go_to_nearest(self, layer):
+        """Of another image that follows: ``layer`` is of the one of its folder
+        that is the nearest in time to the image shown."""
+        path, when = layer["external_image"], self._time_of_image()
+        if layer["source"] != "external" or not layer.get("follows") or when is None or not os.path.exists(path):
+            return
+        name = os.path.basename(os.path.dirname(os.path.abspath(path)))
+        near = run_in_thread(self, f"Looking for the image nearest in time in {name}…", nearest_like, path, when)
+        if near and near != os.path.abspath(path):
+            layer["external_image"] = near
+
+    def contour_image_words(self, layer):
+        """What another image is, of which ``layer`` has the contours, and how
+        far it is from the image shown: ("110.74 MHz · 13:25:00 UTC", "9 min 45 s
+        earlier"), the second "" where that is not known."""
+        if not layer["external_image"]:
+            return "No image chosen", ""
+        what, begins = image_words(layer["external_image"], layer.get("plane", 0))
+        when = self._time_of_image() if self.current_image_data is not None else None
+        if begins is None or when is None:
+            return what, ""
+        offset = offset_text((begins - when).total_seconds())
+        return what, f"{offset[1:]} {'later' if offset[0] == '+' else 'earlier'}" if offset else "at the same time"
+
+    def contour_unit(self, layer):
+        """The unit of the values that ``layer`` has contours of."""
+        own = layer["source"] == "same"
+        unit = getattr(self, "_current_bunit", "") if own else facts_of(layer["external_image"]).unit
+        return product_unit(layer["stokes"], unit or "")
+
+    def contour_scale(self, layer_id):
+        """The peak, or the noise, that the levels of the layer with this "id" are
+        parts of, as "2,906 Jy/beam"; None while it is not drawn."""
+        layer = self._layer_with(layer_id)
+        if layer is None or layer_id not in self._drawn_at:
+            return None
+        return f"{figure_text(self._drawn_at[layer_id][2])} {self.contour_unit(layer)}".rstrip()
+
+    def round_levels(self, layer_id):
+        """Levels to start with, in the unit of what the layer with this "id" has the
+        contours of: round values up to its peak. None where that is not read."""
+        layer = self._layer_with(layer_id)
+        data = None if layer is None else layer.get("contour_data")
+        return [] if data is None or not np.isfinite(data).any() else _round_levels(float(np.nanmax(data)))
+
+    def _layer_with(self, layer_id):
+        return next((layer for layer in self.contour_layers if layer.get("id") == layer_id), None)
 
     def load_contour_data(self, layer=None):
         """Load the contour data of ``layer``, or of every enabled layer. If
@@ -269,7 +358,7 @@ class ContoursMixin:
 
         handles = []
         self._contour_notes = []
-        self.contours_drawn = []
+        self.contours_drawn, self._contour_artists, self._drawn_at = [], [], {}
         self._contours_drawing = True
         try:
             with busy("Drawing contours…", self) as task:
@@ -279,26 +368,81 @@ class ContoursMixin:
                         task.update(done=index, total=len(layers))
                     step = f" ({index + 1} of {len(layers)})" if len(layers) > 1 else ""
                     drawn = self._draw_contour_layer(ax, layer, step)
-                    if not options.get("legend_show_negative", False):
-                        drawn = [sign for sign in drawn if sign == "pos"]
-                    handles.extend(legend_handles(layer, drawn, self._image_in_legend()))
+                    handles.extend(self._in_key(layer, drawn))
         finally:
             self._contours_drawing = False
 
         if handles and options.get("show_legend", True):
             legend = contour_legend(ax, handles, options)
-            legend._own_contour = all(layer["source"] == "same" for layer in layers)
+            legend._own_contour = all(self._goes_with_the_image(layer) for layer in layers)
+            self._contour_artists.append(legend)
         if self._contour_notes:
             self.show_status_message(self.contour_note())
+        for open_ in (self.overlay_cards.get("contours"), self.settings_windows.get("contours")):
+            if open_ is not None and open_.isVisible():
+                open_.show_image()
 
-    def _image_in_legend(self):
-        """What the legend calls the image that is shown: beside a composite
-        which of its images that is."""
-        composite = self.shown_composite()
-        if composite is None:
-            return "Current image"
-        # (its Stokes follows in any case)
-        return self.own_name() if composite.facts.composite.kind == "polarization" else self.own_label(product=False)
+    def draw_contours_anew(self, ax):
+        """The contours as they are set now in place of those on ``ax``, whose
+        rest stays as it is."""
+        for artist in self._contour_artists:
+            if artist.axes is ax:
+                artist.remove()
+        self.contours_drawn, self._contour_artists, self._contour_notes = [], [], []
+        if self.show_contours_checkbox.isChecked():
+            self.draw_contours(ax)
+
+    @staticmethod
+    def _goes_with_the_image(layer):
+        """Whether the contours of ``layer`` are others for the next image: a
+        picture of that passes without them (core/curtain.py)."""
+        return layer["source"] == "same" or bool(layer.get("follows"))
+
+    def _in_key(self, layer, drawn):
+        """What the key has of ``layer``, of which the signs ``drawn`` are on
+        the image: a line of theirs, with what they are of and their levels."""
+        options = self.contour_options
+        negative = options.get("legend_show_negative", False)
+        handles = []
+        for sign in drawn if negative or drawn == ["neg"] else drawn[:1]:
+            words = [self.contour_name_in_key(layer)]
+            if options.get("legend_levels", True):
+                above, below, scale = self._drawn_at[layer.get("id")]
+                if negative:
+                    above, below = (above, []) if sign == "pos" else ([], below)
+                words.append(level_words(layer, above, below, self._levels_of(layer, scale)))
+            elif sign == "neg":
+                words.append("below zero")
+            says = "\n".join(filter(None, words)) or product_words(layer["stokes"])
+            handles += legend_handles(layer, [sign], name=says)
+        return handles
+
+    def _levels_of(self, layer, scale):
+        """What the levels of ``layer`` are parts of, for level_words: said of
+        another image, whose numbers stand nowhere else."""
+        if layer["level_type"] == "absolute":
+            return self.contour_unit(layer)
+        return None if layer["source"] == "same" else (scale, self.contour_unit(layer))
+
+    def contour_name_in_key(self, layer):
+        """What the contours of ``layer`` are of, "" where there is no question."""
+        if layer.get("label"):
+            return layer["label"]
+        if layer["source"] != "same":
+            what, apart = self.contour_image_words(layer)
+            product = "" if layer["stokes"] == "I" else product_words(layer["stokes"])
+            return " · ".join(filter(None, [what, product, apart]))
+        composite, shown = self.shown_composite(), self.stokes_combo.currentText()
+        words = []
+        if composite is not None:  # (which of its images that is; its Stokes follows in any case)
+            polarized = composite.facts.composite.kind == "polarization"
+            words.append(self.own_name() if polarized else self.own_label(product=False))
+        others = [each for each in self.contour_layers if each.get("enabled", True) and each.get("id") != layer.get("id")]
+        if composite is None and any(each["source"] != "same" for each in others):
+            words.append(facts_of(self.source_path()).source or "This image")
+        if layer["stokes"] != shown or others and not words or composite is not None and layer["stokes"] != "I":
+            words.append(product_words(layer["stokes"]))
+        return " · ".join(words)
 
     def _draw_contour_layer(self, ax, layer, step=""):
         """Draw one layer; returns the signs ("pos"/"neg") it drew. ``step``
@@ -332,7 +476,10 @@ class ContoursMixin:
                 rms = box_rms(contour_data, self._layer_rms_box(layer, layer["loaded_path"]))
             pos_levels, neg_levels = contour_levels(layer, contour_data, abs_max, rms)
             low, high = np.nanmin(contour_data), np.nanmax(contour_data)
-            if not [level for level in pos_levels + neg_levels if low < level < high]:
+            scale = {"fraction": abs_max, "sigma": rms}.get(layer["level_type"], 1.0)
+            above, below = ([level / scale for level in side if low < level < high] for side in (pos_levels, neg_levels))
+            self._drawn_at[layer.get("id")] = above, below, scale
+            if not above and not below:
                 return self._not_drawn(
                     layer, f"none of its levels is among its values, {readable_number(low)} to {readable_number(high)}"
                 )
@@ -457,12 +604,13 @@ class ContoursMixin:
             with view_kept(ax):
                 cs = ax.contour(*args, **kwargs, **style)
             self.contours_drawn.append((layer, style))
+            self._contour_artists.append(cs)
 
             # Add contour labels if enabled
             labels = ax.clabel(cs, inline=True, fontsize=8, fmt="%.2g") if layer.get("show_labels", False) else []
-            if layer["source"] == "same":
+            if self._goes_with_the_image(layer):
                 for artist in (*contour_artists(cs), *labels):
-                    artist._own_contour = True  # (of this image: core/curtain.py)
+                    artist._own_contour = True
             return cs
 
         except Exception as e:
