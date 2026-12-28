@@ -7,6 +7,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
+from .utils.sizes import size_text
 from .version import __version__
 
 CRASH_REPORTS_DIR = Path.home() / ".solarviewer" / "crash_reports"
@@ -71,8 +72,8 @@ def get_system_info():
     try:
         home_usage = shutil.disk_usage(str(Path.home()))
         root_usage = shutil.disk_usage("/")
-        info["Disk (Home)"] = f"{home_usage.free // (1024**3)} GB free / {home_usage.total // (1024**3)} GB total"
-        info["Disk (Root)"] = f"{root_usage.free // (1024**3)} GB free / {root_usage.total // (1024**3)} GB total"
+        info["Disk (Home)"] = f"{size_text(home_usage.free)} free / {size_text(home_usage.total)} total"
+        info["Disk (Root)"] = f"{size_text(root_usage.free)} free / {size_text(root_usage.total)} total"
     except Exception:
         pass
 
@@ -525,17 +526,19 @@ def _show_message(heading, text, **more):
     if _error_dialog is not None:
         return  # Already showing one; the report is saved regardless
 
+    from PyQt5 import sip
     from PyQt5.QtCore import Qt
 
+    window = _main_window if _main_window is not None and not sip.isdeleted(_main_window) else None  # (closed: over none)
     try:
         from .dialogs.went_wrong import WentWrong
 
-        dialog = WentWrong(heading, text, _main_window, **more)
+        dialog = WentWrong(heading, text, window, **more)
     except Exception:  # (whatever is broken here, the message must come)
         from PyQt5.QtWidgets import QMessageBox
 
         traceback.print_exc()
-        dialog = QMessageBox(QMessageBox.Warning, heading, f"{heading}\n\n{text}", QMessageBox.Ok, _main_window)
+        dialog = QMessageBox(QMessageBox.Warning, heading, f"{heading}\n\n{text}", QMessageBox.Ok, window)
         dialog.setDetailedText(more.get("details", ""))
         dialog.setWindowModality(Qt.NonModal)
     dialog.setAttribute(Qt.WA_DeleteOnClose)

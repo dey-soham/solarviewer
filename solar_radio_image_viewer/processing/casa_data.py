@@ -36,7 +36,7 @@ import time
 from contextlib import contextmanager
 
 from ..core.places import menu_path
-from ..utils.words import told_path
+from ..utils.words import duration, told_path
 
 logger = logging.getLogger(__name__)
 
@@ -87,12 +87,6 @@ def describe(event, what="", megabytes=0.0):
     return "", "", ""
 
 
-def duration(seconds):
-    """``seconds`` as "48 s" or "1 min 12 s"."""
-    seconds = int(round(seconds))
-    return f"{seconds} s" if seconds < 60 else f"{seconds // 60} min {seconds % 60} s"
-
-
 def start_note(least=5.0):
     """``(what CASA's look for newer data cost this start, how to turn it
     off)``, a sentence each without its full stop and with: for the log and
@@ -102,10 +96,10 @@ def start_note(least=5.0):
         what = " and ".join(dict.fromkeys(name for name, _megabytes, _seconds in downloads))
         megabytes = sum(m for _name, m, _seconds in downloads)
         size = f"{megabytes:,.0f} MB in " if megabytes >= 1 else ""
-        took = duration(sum(s for _name, _megabytes, s in downloads) + sum(checks))
+        took = duration(round(sum(s for _name, _megabytes, s in downloads) + sum(checks)))
         did = f"CASA downloaded new {what} as it started ({size}{took})"
     elif sum(checks) >= least:
-        did = f"CASA took {duration(sum(checks))} to look for newer data as it started"
+        did = f"CASA took {duration(round(sum(checks)))} to look for newer data as it started"
     else:
         return "", ""
     return did, f"It looks once a day. {HOW_TO_STOP}"

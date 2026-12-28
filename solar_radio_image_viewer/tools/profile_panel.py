@@ -335,18 +335,18 @@ class ProfilePanel(PlotFiles, Floating):
         return ", ".join([f"Kept, in grey: {self.kept.words}", *numbers])
 
     def log_full_width(self):
-        """The width measured, as a table in the log console."""
+        """The width measured, as a table in Messages of SolarViewer."""
         if self.found.peak is None:
             return
         (half, left, right), values, unit = self.found.peak, self.profile.values, self.profile.unit
         print("\n" + "=" * 50)
-        print("         FLUX PROFILE FWHM MEASUREMENT")
+        print("  Profile: the full width of the peak (FWHM)")
         print("=" * 50)
         for name, value in (
-            ("Max Value", np.nanmax(values)), ("Min Value", np.nanmin(values)), ("Half Maximum", half),
+            ("Peak", np.nanmax(values)), ("Lowest", np.nanmin(values)), ("Halfway", half),
         ):
             print(f"  {name:<20} {value:>15.6g}")
-        for name, value in (("Left Position", left), ("Right Position", right), ("FWHM", right - left)):
+        for name, value in (("From", left), ("To", right), ("FWHM", right - left)):
             print(f"  {name:<20} {value:>15.3f} {unit}")
         print("=" * 50 + "\n")
 

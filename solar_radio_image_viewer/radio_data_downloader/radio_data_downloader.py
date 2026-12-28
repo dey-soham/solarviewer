@@ -44,6 +44,7 @@ from scipy.signal import medfilt
 
 from ..utils.network import NO_FOLDER_PAGE, folder_links, plain_reason, prefer_ipv4
 from ..utils.reasons import BROKE_OFF
+from ..utils.words import counted
 
 logger = logging.getLogger(__name__)
 
@@ -628,7 +629,7 @@ def rstn_spectrum(
         _say(progress, f"The archive has no {site} file for this time range")
         return None
     total = len(files)
-    _say(progress, f"Found {total} file{'s' if total > 1 else ''}: {', '.join(f['name'] for f in files)}")
+    _say(progress, f"Found {counted(total, 'file')}: {', '.join(f['name'] for f in files)}")
     os.makedirs(output_dir, exist_ok=True)
     pieces, raw_paths = [], []
     for i, item in enumerate(files):
@@ -874,7 +875,7 @@ def ecallisto_spectra(
         _say(progress, f"The archive has no {label} files in this time range")
         return []
     total = len(files)
-    _say(progress, f"Found {total} file{'s' if total > 1 else ''}")
+    _say(progress, f"Found {counted(total, 'file')}")
     os.makedirs(output_dir, exist_ok=True)
     groups = {}
     raw_paths = []

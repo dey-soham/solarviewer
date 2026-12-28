@@ -267,7 +267,7 @@ def _place(shape, wcs, header):
 
     if header_frame(header) is None:  # (a CASA image, by image_meta.header_of_record)
         return place_of(header, shape, wcs)
-    # (its axes are drawn without the equinox in its header; Fast load has every so many of its pixels)
+    # (its axes are drawn without the equinox in its header; at a lower resolution it has every so many of its pixels)
     return place_of(header).every(max(1, round(header["NAXIS1"] / shape[0])))
 
 

@@ -1,5 +1,5 @@
 """
-Reading a day's spectra off their own images, for the page Radio spectra.
+Reading a day's spectra off their own images, for the page Dynamic spectra.
 
 EOVSA and OVRO-LWA plot from about 14:00 to 02:00 the next day, so a day's lane
 is made of two plots. Everything a lane states comes from the plots: the date

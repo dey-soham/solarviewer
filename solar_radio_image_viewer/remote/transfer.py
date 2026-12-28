@@ -16,7 +16,7 @@ from ..ui.background import wait_for
 from ..ui.indicator import in_words
 from ..ui.messages import JobLine
 from ..ui.widgets import as_typed
-from .browser_parts import progress_text, size_text
+from ..utils.sizes import progress_text, size_text
 
 # Seconds without a sign of life before a job on the server says so
 STALL_NOTE = 5

@@ -203,7 +203,7 @@ def apart(pane, other):
             if None not in centres:
                 found = separation(*centres)
     except Exception:
-        logger.debug("Could not tell whether two panes overlap", exc_info=True)
+        logger.debug("Could not tell whether two pictures overlap", exc_info=True)
     if len(_APART) > 256:
         _APART.clear()
     _APART[keys] = found
@@ -453,7 +453,7 @@ class PaneSync:
         outer, self._joining = self._joining, pane  # (meanwhile it still leads nobody)
         try:
             # The conversion, then a second load and a draw, as one wait
-            with begin_activity("Matching the other panes' sky frame…", self.page, blocking=False):
+            with begin_activity("Matching the coordinates of the other pictures…", self.page, blocking=False):
                 if kind == "solar" and pane.native_view[0] == "solar" and there[0].native_view[0] == "radec":
                     turned = [p for p in there if frame_kind(p) == "radec" and _turn(p, "solar")]
                     if turned:
@@ -601,7 +601,7 @@ class PaneSync:
         task = begin_activity(None, self.page, blocking=False)
         try:
             for index, pane in enumerate(panes, start=1):
-                task.update(label=f"Stepping the linked panes ({index} of {len(panes)})…")
+                task.update(label=f"Stepping the linked pictures ({index} of {len(panes)})…")
                 pane._given_range, pane.last_word = shown, ""
                 try:
                     stepped = step(pane)

@@ -243,6 +243,13 @@ class CompositeMixin:
         """Why the composite is not on screen, "" if nothing kept it off."""
         return self._composite_note
 
+    def why_not_drawn(self, path):
+        """Why the composite on screen lacks the picture in the file ``path``, which it
+        is made of; "" if it does not."""
+        facts = self.facts_on_screen()
+        pictures = zip(facts.composite.pictures, facts.pictures) if facts is not None else ()
+        return next((_within(drawn.error) for picture, drawn in pictures if picture.path == path), "")
+
     # ------------------------------------------------------- changing it
     def set_composite(self, composite, around=None, anew=False):
         """Show ``composite``; None: the image by itself again. ``around``: the

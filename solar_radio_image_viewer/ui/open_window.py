@@ -82,10 +82,10 @@ from ..remote.browser_parts import (
     folder_name,
     folder_places,
     header_rows,
-    size_text,
 )
 from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
+from ..utils.sizes import size_text
 from ..utils.words import counted
 from .activity import ActivityLabel
 from .download_parts import ask_in_background
@@ -1115,7 +1115,6 @@ class _Details(QFrame):
         self.grid.setColumnStretch(1, 1)
         inside.addWidget(self._table)
         self.header_link = link_button("Whole header…", self._show_header, flush=True)
-        self.header_link.setAutoDefault(False)
         inside.addWidget(self.header_link, 0, Qt.AlignLeft)
         inside.addStretch()
         self.say(None)
@@ -1255,7 +1254,6 @@ class OpenWindow(QDialog):
         self.empty_text.setWordWrap(True)
         self.empty_text.setTextFormat(Qt.PlainText)
         self.empty_link = link_button("Show all files", lambda: self._show_all(True))
-        self.empty_link.setAutoDefault(False)
         column.addWidget(self.empty_text)
         column.addWidget(self.empty_link, 0, Qt.AlignHCenter)
         self.waiting = ActivityLabel("Listing the files…", self.view)

@@ -31,7 +31,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QEventLoop, QObject, Qt, QTimer
 from PyQt5.QtWidgets import QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from ..processing.workers import import_modules, process_pool_executor, stop_at_once
+from ..processing.workers import import_beside, import_modules, process_pool_executor, stop_at_once
 from .activity import Spinner, begin_activity, foot_of, in_gui_thread, pills_held
 from .busy import waiting
 from .card import Card
@@ -57,6 +57,7 @@ WARM_MODULES = (
 )
 
 _executor = None
+_loaded_ahead = set()  # by the worker there is (load_ahead)
 _worker_ran = False  # whether a worker has finished a job (it can start here)
 _in_process = False  # worker processes cannot start here: run jobs inline
 
@@ -204,6 +205,18 @@ def warm_up():
         _submit(import_modules, WARM_MODULES)
     except Exception as e:
         logger.warning(f"Could not start a worker process: {e}")
+
+
+def load_ahead(modules):
+    """Have the worker load ``modules``, which take it longer than what they are needed for,
+    and that the user is likely to ask for soon."""
+    if _in_process or _loaded_ahead.issuperset(modules):
+        return
+    _loaded_ahead.update(modules)
+    try:
+        _submit(import_beside, modules)
+    except Exception as e:  # (they are loaded when they are needed, then)
+        logger.info("%s could not be loaded ahead: %s", ", ".join(modules), e)
 
 
 def shutdown():
@@ -468,5 +481,6 @@ def _discard_worker():
     """Kill the worker, if any, and forget it."""
     global _executor
     executor, _executor = _executor, None
+    _loaded_ahead.clear()
     if executor is not None:
         stop_at_once(executor)

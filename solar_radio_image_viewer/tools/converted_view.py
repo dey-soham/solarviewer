@@ -26,7 +26,7 @@ from ..processing.sky_view import keeps_view
 from ..processing.stokes import product_unit, uses_rms
 from ..processing.temp_files import private_folder
 from ..processing.workers import call_function, reason
-from ..ui.background import Cancelled, run_in_background
+from ..ui.background import Cancelled, load_ahead, run_in_background
 from ..ui.busy import busy
 from ..ui.messages import AS_BEFORE, THE_IMAGE, fault
 from ..ui.recent_files import in_own_cache, last_image_folder
@@ -35,8 +35,9 @@ from ..utils.words import told_path
 
 logger = logging.getLogger(__name__)
 
-# Imported by the worker that converts, not by the window (it takes seconds)
+# Imported by the worker that converts, not by the window (it takes a while)
 HPC_MODULE = "solar_radio_image_viewer.coordinates.helioprojective"
+TURNS_WITH = (HPC_MODULE, "scipy.interpolate", "scipy.ndimage")  # ...and what that needs once it turns an image
 
 # Of each frame and unit: what the user reads while the image is converted to
 # it and loaded, and once it is shown; and what a copy in it is named after
@@ -72,7 +73,7 @@ class Kept(NamedTuple):
     """What the image keeps of how it is shown, through a conversion."""
 
     display: Optional[tuple]  # its range (the pane's _shown_display), in the new unit
-    pixels: bool  # whether they are the same ones, and with them the RMS box
+    pixels: bool  # whether they are the same ones, and with them the noise box
 
 
 class Coming:
@@ -144,6 +145,12 @@ class ConvertedViewMixin:
             shown if shown != native else None
             for shown, native in zip(self._view_kind(), self.native_view)
         )
+
+    def ready_for_solar_xy(self):
+        """Has the worker load what the image shown will be turned to Solar XY with, if it
+        can be: the first one took several times as long as the next."""
+        if self._view_kind()[0] == "radec" and not self.why_not_in("solar"):
+            load_ahead(TURNS_WITH)
 
     def launch_helioprojective_viewer(self):
         """The image in the other sky frame, as the RA/Dec | Solar XY control

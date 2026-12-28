@@ -25,11 +25,13 @@ import time
 import uuid
 from contextlib import contextmanager
 
+from ..utils.sizes import size_text
+
 logger = logging.getLogger(__name__)
 
 # Cache entries unused for longer, and the cache size kept to
 CACHE_MAX_AGE_DAYS = 30
-CACHE_MAX_BYTES = 2 * 1024**3
+CACHE_MAX_BYTES = 2 * 10**9
 
 SOCKET_FOLDER = 70  # characters: the longest path of a folder that sockets fit in
 
@@ -237,7 +239,7 @@ def clean_temp_files(
     ]
     removed, freed = map(sum, zip(*went))
     if removed:
-        logger.info(f"Removed {removed} leftover temporary files ({freed / 1024**2:.0f} MB)")
+        logger.info(f"Removed {removed} leftover temporary files ({size_text(freed)})")
     return removed, freed
 
 

@@ -37,8 +37,8 @@ from ..ui.messages import SAVING, fault, not_opened, not_saved, toast
 from ..ui.saving import ask_save_path
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import chips, empty_note, link_button, quiet_button
-
 from ..utils.reasons import because, why_failed
+from ..utils.sizes import progress_text
 from ..utils.words import counted
 from .cache import _noaa_cache, keep
 from .large_view import FullImageViewer
@@ -49,7 +49,6 @@ from .widgets import (
     ElidedLabel,
     Tiles,
     image_problem,
-    megabytes_text,
     source_note,
 )
 from .workers import (
@@ -1324,7 +1323,7 @@ class ContextImagesTabMixin:
         label = f"Saving {img_obj.title}…"
         self.begin_job(file_path, label, lambda: self._cancel_save(file_path))
         saver.received.connect(
-            lambda done, total: self.update_job(file_path, f"{label} {megabytes_text(done, total)}")
+            lambda done, total: self.update_job(file_path, f"{label} {progress_text(done, total)}")
         )
         saver.saved.connect(self._on_image_saved)
         saver.error.connect(lambda message: self._on_save_error(img_obj, file_path, message, saver.unwritten))

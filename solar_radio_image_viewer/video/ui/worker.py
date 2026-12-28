@@ -8,6 +8,7 @@ from PyQt5.QtCore import QThread, pyqtSignal
 
 from ...ui.saving import why_not_written
 from ...utils.reasons import because, why_failed
+from ...utils.sizes import progress_text
 
 SHOW_S = 0.2  # so long after a frame was shown as it was made comes the next that is
 
@@ -94,7 +95,7 @@ class VideoWorker(QThread):
 
         def report(done, total, fetched, count):
             self.status.emit(
-                f"Fetching from {remote.label} ({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)", fetched, count
+                f"Fetching from {remote.label} ({progress_text(done, total)})", fetched, count
             )
 
         def fetch(paths):

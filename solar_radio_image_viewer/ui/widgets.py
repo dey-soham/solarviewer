@@ -231,15 +231,16 @@ def quiet_button(text, slot=None, parent=None):
     return button
 
 
-def link_button(text, slot=None, parent=None, flush=False):
+def link_button(text, slot=None, parent=None, flush=False, small=False):
     """Words in the accent that lead somewhere, after a sentence or among
     others ("Try again", "All recent files"); what is done with a block is a
     ``quiet_button``. ``flush``: it begins or ends a line, and its text lines
-    up with the lines above and below."""
+    up with the lines above and below. ``small``: in a line of small type."""
     button = QPushButton(text, parent)
-    button.setObjectName("LinkButton")
+    button.setObjectName("SmallLink" if small else "LinkButton")
     button.setProperty("flush", flush)
     button.setCursor(Qt.PointingHandCursor)
+    button.setAutoDefault(False)  # (Enter in a field is not a click on it)
     if slot is not None:
         button.clicked.connect(slot)
     return button

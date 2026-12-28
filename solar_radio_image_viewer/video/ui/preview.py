@@ -43,6 +43,7 @@ from ...ui.styles import (
     theme_manager,
 )
 from ...ui.widgets import WrappedLabel, link_button, with_widest_digits
+from ...utils.sizes import progress_text
 from ...utils.words import counted
 from .helpers import reason_of
 
@@ -297,7 +298,7 @@ class PreviewRenderer(QObject):
 
         def report(done, total, fetched, count):
             self._say(
-                request_id, f"Fetching from {remote.label} ({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)…", fetched, count
+                request_id, f"Fetching from {remote.label} ({progress_text(done, total)})…", fetched, count
             )
 
         def fetch(paths):
@@ -665,12 +666,12 @@ class PreviewPanel(QWidget):
 
     # --- what is under way, and what is wrong
 
-    def show_working(self, text, done=0, total=0, stop=None):
+    def show_working(self, text, done=0, total=0):
         """Something is under way for the preview: ``text``, over the picture, with
-        how far it is if ``done`` of ``total`` is known, and Stop if ``stop()``
-        ends it. (Nothing is said of what is over at once.)"""
+        how far it is if ``done`` of ``total`` is known. (Nothing is said of what is
+        over at once.)"""
         if self._work is None:
-            self._work = begin_activity(text, self, blocking=False, over=self.image_label, stop=stop)
+            self._work = begin_activity(text, self, blocking=False, over=self.image_label)
         self._work.update(text, done, total)
 
     def show_idle(self):

@@ -111,13 +111,6 @@ def image_problem(error):
     return NOT_LOADED
 
 
-def megabytes_text(done, total):
-    """How much of a download has come, ``total`` 0 if that is not known."""
-    if total:
-        return f"{done / 1e6:.1f} of {total / 1e6:.1f} MB"
-    return f"{done / 1e6:.1f} MB"
-
-
 def icon_button(icon, name, keys, slot):
     """A quiet button that is an ``icon``: its tooltip has the ``name`` of what
     it does and the ``keys`` for it."""
@@ -268,8 +261,7 @@ class ImageZoomView(QGraphicsView):
         self._picture = QGraphicsPixmapItem()
         self._picture.setTransformationMode(Qt.SmoothTransformation)
         self.scene().addItem(self._picture)
-        self._marker = self._new_line()
-        self._marker_rest = []  # the lines of a figure with more than one time axis
+        self._marks = []  # the lines, one for each time axis of the figure
         edge = QPen(QColor(DARK_TOKENS["accent_text"]), 1)
         edge.setCosmetic(True)
         ground = QColor(edge.color())
@@ -287,9 +279,6 @@ class ImageZoomView(QGraphicsView):
         line.hide()
         self.scene().addItem(line)
         return line
-
-    def _lines(self):
-        return [self._marker, *self._marker_rest]
 
     def set_image(self, image):
         """Show the QImage ``image`` at Fit."""
@@ -348,21 +337,16 @@ class ImageZoomView(QGraphicsView):
         """``100%``, ``36%``: image pixels to screen pixels."""
         return f"{self.zoom_percent():.0f}%"
 
-    def set_marker(self, image_x):
-        """A vertical line at ``image_x``, ``None`` removes it."""
-        self.set_marks([] if image_x is None else [(image_x, None, None)])
-
     def set_marks(self, marks):
         """Vertical lines at ``[(image_x, top row, bottom row)]``, ``None`` rows
         being the image's own edges, and no others."""
-        while len(self._lines()) < len(marks):
-            self._marker_rest.append(self._new_line())
+        while len(self._marks) < len(marks):
+            self._marks.append(self._new_line())
         height = self._picture.boundingRect().height()
-        lines = self._lines()
-        for line, (image_x, top, bottom) in zip(lines, marks):
+        for line, (image_x, top, bottom) in zip(self._marks, marks):
             line.setLine(QLineF(image_x, top or 0, image_x, height if bottom is None else bottom))
             line.show()
-        for line in lines[len(marks):]:
+        for line in self._marks[len(marks):]:
             line.hide()
         if marks and not self._fitted:  # zoomed: the view goes along, at its own height
             middle = self.mapToScene(self.viewport().rect().center()).y()

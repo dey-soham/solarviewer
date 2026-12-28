@@ -182,7 +182,6 @@ class Banner(QFrame):
         self.text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.text.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.link = link_button("", self._go)
-        self.link.setAutoDefault(False)  # (Enter in a field of the window is not a click on it)
         self.link.setFixedHeight(24)
         self.close_button = QToolButton()
         self.close_button.setObjectName("RowButton")

@@ -62,7 +62,7 @@ are a `ui/card.Card` beside it, which acts at once and takes back with Esc.
 ## Conventions
 
 **Axes.** Image planes are indexed `[x, y]` (CASA's order) and drawn
-transposed (`imshow(data.T)`). A region of interest and the RMS box are
+transposed (`imshow(data.T)`). A region of interest and the noise box are
 `(x1, x2, y1, y2)` in those pixels. FITS data read with astropy is `[y, x]`:
 transpose it when it joins the viewer's planes. Pixel *i* reaches from
 *i* - 0.5 to *i* + 0.5, and a region holds the pixels whose middles it holds:
@@ -197,7 +197,8 @@ Batch work over many files runs in worker processes with
 once.
 
 **Messages.** Log with `logging.getLogger(__name__)` rather than `print`;
-records reach the log window and `~/.solarviewer/logs/solarviewer.log`.
+records reach the window **Messages of SolarViewer** and
+`~/.solarviewer/logs/solarviewer.log`.
 What the user is told has one way for each kind (`ui/messages.py`): `toast()`
 for what is done and has a result elsewhere (a file saved, a region deleted,
 with Undo; `copy_picture()` copies a picture and says so); `say()` for the
@@ -319,8 +320,16 @@ and a typed comma becomes one.
 **Words.** Oxford English: colour, centre, metre and catalogue, but normalize
 and polarization; Matplotlib's own *colormap* and *colorbar*. Commands and
 labels in sentence case, tools by common nouns ("the dynamic spectrum
-viewer"), "folder" rather than "directory". One name for one thing: times are
-in UTC, the view beside RA/Dec is Solar XY.
+viewer"), "folder" rather than "directory". One name for one thing, in windows, messages,
+`--help` and documents: a window is called what its command is called in
+`core/places.py`; a *picture* is what one sees (a `pane` in the code), an
+*image* the data, a file; the *noise box* is where the noise is measured (`rms_box`);
+the *strip* is what is under the picture (`timeline`); what the program chooses
+by itself is *Automatic*; the ends of a range are *Lowest* and *Highest*; times
+are in UTC, and the view beside RA/Dec is Solar XY. `ONE_NAME` in
+`tests/test_documents.py` has the names that are no longer used. What gets
+another name in a window beside the main one has its row in `IN_WINDOWS` in
+`core/moved.py`.
 
 **Settings and files.** Read a setting with
 `utils/saved_settings.saved(key, default)`: a value that another version, or a

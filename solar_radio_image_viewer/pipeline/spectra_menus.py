@@ -41,11 +41,12 @@ ALSO = {
     "Profile": "light curve spectrum cross section cut plot", "Move": "pan drag hand tool",
     "Show all": "reset view whole home fit", "Compare with the original": "before after cleaned raw vs versus",
     "Revert to the original": "reset undo all clean",
-    "Create from Measurement Sets…": "make ms dynspec casa", "Download dynamic spectra…": "fetch callisto rstn wind stereo",
+    "Dynamic spectra from Measurement Sets…": "create make ms dynspec casa", "Download dynamic spectra…": "radio fetch callisto rstn wind stereo",
     "Previous page": "pages", "Next page": "pages", "Remove the selected box": "delete region mask keep",
     "Hide the selected mask's channels at all times": "extend mask to all pages",
     "Hide all masks' channels at all times": "extend masks to all pages",
     "SolarViewer's image at this time": "solar image at cursor open",
+    "Images of the Sun at this time": "helioviewer aia sdo soho euv",
     "As the spectrum": _OF_THE_STRIP, "Lowest to highest": f"{_OF_THE_STRIP} minimum to maximum", "0.1–99.9%": _OF_THE_STRIP,
     "1–99%": _OF_THE_STRIP, "2–98%": _OF_THE_STRIP, "5–95%": _OF_THE_STRIP, "Percentiles…": f"{_OF_THE_STRIP} custom",
     "Every sample of a server's file": "overview from every sample on server files",
@@ -161,7 +162,7 @@ class SpectraMenusMixin:
             "RSTN, e-CALLISTO, Wind, STEREO, Parker Solar Probe and others: a day or an hour of it",
         )
         self.createAct = action(
-            "Create from Measurement Sets…", self.createSpectra, "Make a dynamic spectrum out of an interferometer's data"
+            "Dynamic spectra from Measurement Sets…", self.createSpectra, "Make them out of an interferometer's data"
         )
         self.saveAct = action(
             "Save cleaned FITS…", self.saveCleanedData,
@@ -271,7 +272,7 @@ class SpectraMenusMixin:
         self.saveMeasuredAct = action("Save the measurement…", self._save_measured, "What was measured last, as a table (CSV)")
         self.imageThenAct = action("SolarViewer's image at this time", self.onImageAtTime, "The time clicked, or under the pointer")
         self.activityThenAct = action("Solar activity at this time", self.showActivityAtTime, "Flares, radio bursts and active regions")
-        self.helioviewerThenAct = action("Helioviewer at this time", self.showHelioviewerAtTime, "Images of the Sun from other telescopes")
+        self.helioviewerThenAct = action("Images of the Sun at this time", self.showHelioviewerAtTime, "What other telescopes saw then, from Helioviewer")
 
         self.keysAct = action("Keyboard shortcuts", self.showKeys, "The keys of this window first", "F1", "?")
         self.findAct = action("Find a command…", self.showCommands, "Everything the menus have, by its name", "Ctrl+K")

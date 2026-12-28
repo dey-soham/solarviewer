@@ -42,7 +42,7 @@ def reason_of(error):
     return capital(why_failed(error))
 
 
-def hint(text):
+def word(text):
     """A word between the controls of a row."""
     label = QLabel(text)
     label.setObjectName("Label")
@@ -60,7 +60,7 @@ def beside(*items, stretch=False):
     layout.setSpacing(SPACE_S)
     for item in items:
         if isinstance(item, str):
-            layout.addWidget(hint(item))
+            layout.addWidget(word(item))
         elif isinstance(item, tuple):
             layout.addWidget(*item)
         else:
@@ -124,17 +124,6 @@ def set_item_enabled(combo, index, enabled, reason=""):
 
 # --- in words
 
-def _format_duration(seconds):
-    """'0.3 s', '45 s', '3 min', '1 h 20 min'."""
-    if seconds < 10:
-        return f"{seconds:.1f} s"
-    seconds = int(round(seconds))
-    if seconds < 60:
-        return f"{seconds} s"
-    minutes = round(seconds / 60)
-    if minutes < 60:
-        return f"{minutes} min"
-    return f"{minutes // 60} h {minutes % 60} min"
 
 
 # --- images

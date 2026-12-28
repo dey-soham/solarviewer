@@ -33,6 +33,7 @@ from ..ui.snug import SnugDialog, ToCopy
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import ElidedLabel, WrappedLabel, button_bar
 from ..utils.reasons import why_failed
+from ..utils.words import counted
 from .ssh_manager import CODE_ASKED, HostKeyChanged, LoginRefused
 
 try:
@@ -53,7 +54,7 @@ def relative_time(stamp):
                        (86400, "day"), (3600, "hour"), (60, "minute")):
         if seconds >= size:
             n = int(seconds // size)
-            return f"{n} {unit}{'s' if n != 1 else ''} ago"
+            return f"{counted(n, unit)} ago"
     return "Just now"
 
 

@@ -15,6 +15,7 @@ from ...ui.background import Cancelled, on_thread, run_in_thread, wait_for
 from ...ui.messages import fault
 from ...ui.widgets import link_button
 from ...utils.reasons import capital, why_failed
+from ...utils.sizes import progress_text
 from .helpers import beside
 
 SERVER_NAME_WIDTH = 200  # pixels: beside "Connect…" on the card
@@ -222,7 +223,6 @@ class RemoteSourceMixin:
         if all(copies.values()):
             return copies
 
-        from ...remote.browser_parts import progress_text
 
         fetching, stop = f"Fetching {what} from {remote.label}…", threading.Event()
         said = [(fetching, 0, 0, "")]

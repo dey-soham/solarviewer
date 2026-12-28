@@ -23,7 +23,6 @@ from PyQt5.QtCore import QSettings
 
 from ..processing.fits_io import mend_header
 from ..processing.workers import DAMAGED
-from ..remote.browser_parts import progress_text, size_text
 from ..ui.activity import begin_activity, track_thread
 from ..ui.background import Cancelled, on_thread, wait_for
 from ..ui.busy import busy
@@ -42,6 +41,7 @@ from ..ui.recent_files import (
 )
 from ..utils.own_process import own_environment
 from ..utils.reasons import capital, clause, why_failed
+from ..utils.sizes import progress_text, size_text
 from ..utils.words import told_path
 from .spectra_common import _RemoteRead, _local_block_stats, read_view
 
@@ -1300,11 +1300,15 @@ class SpectraFilesMixin:
         self._fill_job = self._rfi_job = None
         self._remote_reads.clear()
         self._pending_page = -1  # (nor is one read that was about to be)
+        if not wait:
+            return
+        # (The strip's too, and those of a file that was left in the middle of a long read: Qt
+        # ends the whole program if a window goes before a thread of its own has ended)
         deadline = time.monotonic() + STOPS_WITHIN_S
-        for job in self.findChildren(_RemoteRead) if wait else ():  # (those stopped before, too)
+        for job in self.findChildren(_RemoteRead):
             job.stop()
             if not job.wait(max(0, int(1000 * (deadline - time.monotonic())))):
-                job.setParent(None)  # (to destroy it while it runs would end the program)
+                job.setParent(None)
                 abandon(job)
 
     def _close_file(self):

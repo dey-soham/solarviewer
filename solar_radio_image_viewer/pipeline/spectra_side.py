@@ -169,7 +169,6 @@ class SpectraSideMixin:
         section.body.addWidget(self.rfiNote)
         # (where a burst rises as steeply as interference: the other way with sharp edges)
         self.edgesBtn = link_button("", self.turn_edges, flush=True)
-        self.edgesBtn.setAutoDefault(False)
         self.edgesBtn.setToolTip("In this and in other files. Interference settings… has the switch")
         self.edgesBtn.hide()
         section.body.addWidget(self.edgesBtn, 0, Qt.AlignLeft)
@@ -365,7 +364,7 @@ class SpectraSideMixin:
         links.setSpacing(SPACE_M)
         self.imageAtTimeBtn = link_button("Image", self.onImageAtTime, flush=True)
         self.activityBtn = link_button("Solar activity", self.showActivityAtTime, flush=True)
-        self.helioviewerBtn = link_button("Helioviewer", self.showHelioviewerAtTime, flush=True)
+        self.helioviewerBtn = link_button("Images of the Sun", self.showHelioviewerAtTime, flush=True)
         for button in (self.imageAtTimeBtn, self.activityBtn, self.helioviewerBtn):
             button.setAutoDefault(False)
             links.addWidget(button)

@@ -52,7 +52,7 @@ from .ui.widgets import ElidedLabel, button_bar, dialog_layout, segmented
 from .ui.work_window import Rows
 from .utils.saved_settings import saved
 from .utils.whole_files import whole_file
-from .utils.words import counted
+from .utils.words import counted, duration
 from .version import __version__
 from .video.ui.progress import Job
 
@@ -565,14 +565,6 @@ FORMATS = (  # as KINDS: what each is called, and what it is for
 )
 
 
-def _lasts(seconds):
-    """How long a movie is: "25 s", "2 min 5 s"."""
-    if seconds < 120:
-        return f"{seconds:.3g} s"
-    minutes, rest = divmod(round(seconds), 60)
-    return f"{minutes} min {rest} s" if rest else f"{minutes} min"
-
-
 class ExportDialog(QDialog):
     """How images are to be saved: as what, how fast, which of them, and with
     what on them. ``candidates`` maps each of ``RANGES`` to the images it would
@@ -607,7 +599,7 @@ class ExportDialog(QDialog):
         rows.add("Format", self.kind, note=self.about)
         self.fps = QComboBox()
         for rate in FPS_CHOICES:
-            self.fps.addItem(f"{rate} image{'s' if rate > 1 else ''} a second", rate)
+            self.fps.addItem(f"{counted(rate, 'image')} a second", rate)
         self.fps.setCurrentIndex(FPS_CHOICES.index(settings.fps) if settings.fps in FPS_CHOICES else 2)
         self.fps.setToolTip("At first the speed that the window plays at")
         self.speed_label = rows.add("Speed", self.fps)
@@ -666,7 +658,7 @@ class ExportDialog(QDialog):
         the = f"The {number:,}" if number > 1 else "The one"
         if key == "All":
             return f"{the} that {'are' if number > 1 else 'is'} in"
-        return f"{the} on the part of the timeline shown" if key == "Band zoom" else f"{the} from the image shown on"
+        return f"{the} on the part of the strip shown" if key == "Band zoom" else f"{the} from the image shown on"
 
     def frames(self):
         """The images the chosen range takes."""
@@ -692,7 +684,7 @@ class ExportDialog(QDialog):
     def _what_comes(self, frames, moves):
         """What will be there afterwards, in a few words."""
         size = f"{frames[0].width} × {frames[0].height} pixels" if frames[0].width else ""
-        first = _lasts(len(frames) / self.fps.currentData()) if moves else counted(len(frames), "file")
+        first = duration(len(frames) / self.fps.currentData()) if moves else counted(len(frames), "file")
         return ", ".join(filter(None, [first, size]))
 
     def settings(self):
@@ -967,7 +959,7 @@ class HelioviewerExportMixin:
             used = {ref for ref in refs if ref is not None}
             pinned = used.pop() if len(used) == 1 else None  # (a base, asked for by every frame)
         ready = {}
-        with busy(f"Preparing {len(frames):,} image{'s' if len(frames) != 1 else ''}…", self):
+        with busy(f"Preparing {counted(len(frames), 'image')}…", self):
             for i, frame in enumerate(wanted):
                 if _file_path(frame, every) is None:
                     ready[i] = self._image_of(frame, every).toImage()
@@ -1237,7 +1229,7 @@ class HelioviewerExportMixin:
         into, save = self._use_menu, self._save_menu = QMenu("Use in viewer", self), QMenu("Save", self)
         actions = self._use_actions = {
             "contour": into.addAction("As contours on my image", lambda: self._use(use.add_contour_layer)),
-            "beside": into.addAction("Beside my image", lambda: self._use(use.open_beside)),
+            "beside": into.addAction("Beside it", lambda: self._use(use.open_beside)),
             "tab": into.addAction("In a tab of its own", lambda: self._use(use.open_as_new_tab)),
         }
         into.addSeparator()

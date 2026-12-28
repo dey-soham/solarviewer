@@ -361,7 +361,7 @@ class ContoursMixin:
 
     def _layer_rms_box(self, layer, path):
         """The box the noise of ``layer`` is measured in, in the pixels read
-        of its file ``path`` (in Fast load every n-th): the image's RMS box for the
+        of its file ``path`` (at a lower resolution every n-th): the image's noise box for the
         contours of the image itself, for those of another image the box that
         one would open with; unless the layer has a box of its own (in the
         pixels of the image shown, or of that other image)."""

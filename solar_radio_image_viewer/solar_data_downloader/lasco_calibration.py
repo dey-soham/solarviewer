@@ -49,6 +49,7 @@ import numpy as np
 from astropy.io import fits
 
 from ..utils.network import noted_reason, prefer_ipv4
+from ..utils.sizes import size_text
 from ..utils.whole_files import NotWhole, check_whole, is_whole, whole_file
 
 SSW_URL = "https://soho.nascom.nasa.gov/solarsoft/soho/lasco/idl/"
@@ -162,7 +163,7 @@ def fetch(relpath, directory=None, required=True, quiet=False):
     if data is None:
         return None
     if not quiet and len(data) > 200000:
-        print(f"  Fetched {os.path.basename(relpath)} ({len(data) / 1e6:.1f} MB) into {directory}", flush=True)
+        print(f"  Fetched {os.path.basename(relpath)} ({size_text(len(data))}) into {directory}", flush=True)
     _store(local, data, url)
     return local
 

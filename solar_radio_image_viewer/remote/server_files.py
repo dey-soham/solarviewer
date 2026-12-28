@@ -41,8 +41,9 @@ from ..ui.open_window import (
     say_what_it_holds,
 )
 from ..utils.reasons import why_failed
+from ..utils.sizes import size_text
 from . import at_once
-from .browser_parts import FITS, IMAGES, TABLE, header_kind, kind_of, size_text
+from .browser_parts import FITS, IMAGES, TABLE, header_kind, kind_of
 from .file_cache import server_name
 from .remote_files import RemoteFiles, read_header
 from .ssh_manager import ConnectionLost, RemoteFileInfo, SSHConnectionError, close_later

@@ -29,6 +29,8 @@ import time
 from dataclasses import dataclass, field, asdict
 from typing import List, Optional
 
+from ..utils.sizes import size_text
+
 JOB_NAME = "solarviewer-dynspec"
 logger = logging.getLogger(__name__)
 
@@ -672,7 +674,7 @@ def recommend_mode(summary, user_cpus=None):
     nbytes = _summary_bytes(summary)
     cpus = max(1, int(user_cpus or DIRECT_MAX_CPUS))
     tasks = _summary_tasks(summary)
-    size = "%.1f GB" % (nbytes / 1e9) if nbytes >= 1e8 else "%.1f MB" % (nbytes / 1e6)
+    size = size_text(nbytes)
 
     def estimate(n):
         workers = min(n, SCALING_CPUS, tasks or n)

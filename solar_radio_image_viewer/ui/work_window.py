@@ -48,8 +48,8 @@ who knows one of them knows them all:
 There is no title in it (the window's own says it), no tab and no third level:
 what does not fit in seven rows and a few blocks belongs in another window.
 
-``WorkSides`` is a window with a choice at the left of its head ("Images of the
-Sun | Radio spectra"), and under it a ``WorkSide`` for each: all of the above but
+``WorkSides`` is a window with a choice at the left of its head ("Solar
+images | Dynamic spectra"), and under it a ``WorkSide`` for each: all of the above but
 the head, with a foot and a job of its own.
 
 ``ViewWindow`` is the form for a viewer, which makes nothing: ``set_subject()``
@@ -211,7 +211,6 @@ class WindowHead(QFrame):
         self.subject = ElidedLabel(role="Strong")
         self.subject.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.change_button = link_button("Change…", self._change)
-        self.change_button.setAutoDefault(False)
         self.change_button.hide()
         self._changes = None
         self._icons = []  # of the steps: (the button, set_icon's name, its ink)
@@ -336,7 +335,6 @@ class _Done(QWidget):
         for label in (self.said, self.where):
             label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.folder_link = link_button("Show in folder", lambda: show_in_folder(self.path))
-        self.folder_link.setAutoDefault(False)
         self.close_line = QToolButton()
         self.close_line.setObjectName("RowButton")
         self.close_line.setFixedSize(24, 24)

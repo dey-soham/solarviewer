@@ -164,13 +164,8 @@ class CheckUpdateThread(QThread):
             pass  # Silently fail for updates
 
 
-def update_matplotlib_theme():
-    """Update matplotlib rcParams based on current theme."""
-    rcParams.update(theme_manager.matplotlib_params)
-
-
 leave_users_settings()
-update_matplotlib_theme()
+rcParams.update(theme_manager.matplotlib_params)  # (apply_theme did not, if Matplotlib was not there yet)
 mplstyle.use("fast")
 
 
@@ -244,11 +239,11 @@ class SolarRadioImageTab(
         # Grid style properties
         self.grid_style = default_style(DEFAULT_GRID_STYLE)
 
-        # The Sun grid's and the scale bar's
+        # The solar grid's and the scale bar's
         self.sun_grid_style = default_style(DEFAULT_SUN_GRID_STYLE)
         self.scale_bar_style = default_style(DEFAULT_SCALE_BAR_STYLE)
 
-        # Initialize RMS box values
+        # Initialize noise box values
         self.current_rms_box = [0, 200, 0, 130]
         self._boxes_in_full = {}  # {(downsample factor, a box in its pixels): what it was made of, in all pixels}
 
@@ -801,7 +796,7 @@ class SolarRadioImageTab(
             elif vmin_val is None or vmax_val is None:
                 self.apply_auto_range(self.usual_range())
             elif reload_data and self.range_rule:
-                # Other pixels may be there now (another threshold, RMS box
+                # Other pixels may be there now (another threshold, noise box
                 # or resolution): a range found from them is found again
                 self.apply_auto_range(self.range_rule)
             else:
@@ -1440,16 +1435,12 @@ class SolarRadioImageViewerApp(
             dialog.show_page(page, setting)
 
     def _on_theme_changed(self, new_theme):
-        """Handle theme change events."""
-        # Update matplotlib rcParams
-        update_matplotlib_theme()
-
-        # The tools' windows follow
+        """The application, its plots and the tools' windows follow."""
         link = getattr(self, "_tool_link", None)
         if link is not None:
             link.broadcast({"theme": new_theme})
 
-        self._update_application_palette()
+        apply_theme(QApplication.instance())
 
         for pane in self.all_panes():
             pane.recolour()
@@ -1461,10 +1452,6 @@ class SolarRadioImageViewerApp(
         tabs = getattr(self, "tab_widget", None)
         page = tabs.currentPage() if tabs is not None else None
         return page._grid_host if page is not None else None
-
-    def _update_application_palette(self):
-        """Restyle the application (palette and stylesheet) for the theme."""
-        apply_theme(QApplication.instance())
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
@@ -1586,7 +1573,7 @@ class SolarRadioImageViewerApp(
         self._drop_connection()  # (what still fetches from a server ends, not the process after it)
         super().closeEvent(event)
 
-        # Ensure the entire application (including the log console) quits
+        # Ensure the entire application (including Messages of SolarViewer) quits
         if self._restarting:
             start_again_at_exit()
         QApplication.instance().quit()

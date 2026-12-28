@@ -997,7 +997,7 @@ def _extent(header, options):
 
 
 def _draw_plot_overlays(ax, header, options, region_origin, report, image=None):
-    """Solar disk, beam, coordinate grid, Sun grid and scale bar, if chosen
+    """Solar disk, beam, coordinate grid, solar grid and scale bar, if chosen
     (video.overlays), and the main window's annotations (video.annotations).
     ``image`` is the frame's file, if it has one."""
     from ..processing.plot_style import (

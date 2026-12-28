@@ -150,5 +150,5 @@ class OpenImage(QObject):
         return behind, outside
 
     def open_spectrum(self, path):
-        """The main window's Dynamic spectrum shows the file ``path``."""
+        """The dynamic spectrum viewer shows the file ``path``."""
         self._host().open_spectrum(path)

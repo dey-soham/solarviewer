@@ -23,6 +23,7 @@ from PyQt5.QtGui import QImage, QImageReader
 
 from .utils.network import not_reached, patience, refused
 from .utils.reasons import because, why_failed
+from .utils.sizes import progress_text, size_text
 from .version import __version__
 
 logger = logging.getLogger(__name__)
@@ -591,7 +592,7 @@ class LwaMovieLoader(QThread):
         if side < min(self.side, native):
             notes.append(
                 f"Shown at {side} px to keep these {len(plan_frames):,} frames within about "
-                f"{MEMORY_BYTES / 1024 ** 3:.1f} GB of memory: with a shorter span, or frames further apart, they are larger."
+                f"{size_text(MEMORY_BYTES)} of memory: with a shorter span, or frames further apart, they are larger."
             )
         plan = Plan(
             times=[when for when, _, _ in plan_frames],
@@ -846,9 +847,7 @@ class LwaMovieLoader(QThread):
                         f.write(chunk)
                         done += len(chunk)
                         self.stage.emit(
-                            f"Downloading the {day} movie: {done / 1e6:.1f} of {total / 1e6:.1f} MB"
-                            if total else f"Downloading the {day} movie: {done / 1e6:.1f} MB",
-                            done, total,
+                            f"Downloading the {day} movie: {progress_text(done, total)}", done, total,
                         )
                 except requests.RequestException as e:
                     raise _Cut() from e

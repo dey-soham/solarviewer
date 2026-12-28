@@ -36,6 +36,7 @@ from . import helioviewer_api as hv
 from .helioviewer_cache import PNG_MAGIC, FrameCache
 from .helioviewer_data import FAILED, LOADING, PLANNED, READY
 from .helioviewer_lwa import MEMORY_BYTES  # one budget for the browser's frames, whatever they are
+from .utils.sizes import size_text
 
 logger = logging.getLogger(__name__)
 
@@ -233,7 +234,7 @@ def memory_note(plan, budget: int = MEMORY_BYTES) -> str:
     if count == 0 or held >= count:
         return ""
     return (
-        f"Holds {held:,} of {count:,} frames in memory ({budget / 1024 ** 3:.1f} GB); "
+        f"Holds {held:,} of {count:,} frames in memory ({size_text(budget)}); "
         "the rest are read from disk as they are shown."
     )
 
