@@ -203,6 +203,8 @@ class ValueRows(QTableWidget):
     def viewportEvent(self, event):
         if event.type() == QEvent.Leave:
             self._go_over(QPoint(-1, -1))
+        elif event.type() == QEvent.LayoutRequest:  # (a link says something else, and is as wide as that)
+            self._place_links()
         return super().viewportEvent(event)
 
     def mouseMoveEvent(self, event):
