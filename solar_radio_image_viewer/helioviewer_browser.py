@@ -1103,7 +1103,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         return start, end
 
     def _refuse(self, field, text):
-        self.column.movie.set_open(True)
+        self.column.movie.set_open(True, remember=False)
         self.say(text, tone="warning")
         field.setFocus()
         field.selectAll()
@@ -1988,7 +1988,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.strip.show()
         self.movie_btn.hide()
         self._bar_rule.hide()
-        self.column.movie.set_open(True)
+        self.column.movie.set_open(True, remember=False)
         self._say_movie()
 
     def make_movie(self, play=False):
@@ -2055,7 +2055,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.strip.hide()
         self.movie_btn.show()
         self._show_tools()
-        self.column.movie.set_open(False)
+        self.column.movie.set_open(False, remember=False)
         self._say_movie()
         self._refresh_controls()
         self.view.setFocus()

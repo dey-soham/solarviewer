@@ -167,7 +167,7 @@ class ColoursMixin:
             self.width_spinbox.setValue(0)
             self.height_spinbox.setValue(height)
         else:
-            self.blocks["file"].set_open(True)  # (where it is typed)
+            self.blocks["file"].set_open(True, remember=False)  # (where it is typed)
             self.height_spinbox.setFocus()
         self._follow_size()
         self.schedule_preview()  # (the same height can be of another width: see _fitted)
