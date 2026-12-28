@@ -1704,6 +1704,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         Images kept on this computer are shown under it."""
         plain, advice, raw = hv.plain_error(error), hv.advice(error), str(error)
         more = raw if raw != plain else None  # (some errors are said in full already)
+        # (what helps is said rather than what is shown, where nobody would think of it)
+        said = f"{plain}. {advice}" if hv.may_want_login(error) else f"{plain}: {{}}"
         beyond = self._beyond
         name, begins = request.source.name, self._before is not None
         kept = self._kept_plan(request) if begins or not self._shows(request) else None
@@ -1716,12 +1718,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             retry = self.load if self.movie else lambda: self.look_for(wanted)  # (not about the image kept)
             count = len(kept.frames)
             what = f"these are the {count:,} {name} images" if self.movie and count > 1 else f"this is the nearest {name} image"
-            self._warn(f"{plain}: {what} kept on this computer", advice, more, retry)
+            self._warn(said.format(f"{what} kept on this computer"), advice, more, retry)
         elif self.frames:
             self._load_given_up()
             what = "the movie cannot be made now" if begins else self._still()
             again = self.make_movie if begins else partial(self._ask_again, request) if beyond is None else partial(self.step_frame, beyond[0])
-            self._warn(f"{plain}: {what}", advice, more, again)
+            self._warn(said.format(what), advice, more, again)
         else:
             self._show_message(f"{plain}\n{advice}", "Try again", self.load, details=more)
         self._unreached = True
