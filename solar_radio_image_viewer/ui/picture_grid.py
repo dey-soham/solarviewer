@@ -616,8 +616,8 @@ class PictureGrid(QAbstractScrollArea):
             self._paint_cell(painter, inks, number, QRect(x, y, *self.cells.size), picture)
 
     def _paint_cell(self, painter, inks, number, cell, picture):
-        well, side = self._well(cell), max(self.picture_size)
-        current, chosen, under, small = number == self.current, number in self.selected, number == self.under, side < ROOMY
+        well, least, small = self._well(cell), min(self.picture_size), max(self.picture_size) < ROOMY
+        current, chosen, under = number == self.current, number in self.selected, number == self.under
         ground = "accent" if current else "accent_soft" if chosen else "fill_hover" if under else ""
         if ground and small:
             wider = 2 if current else not self._plan.pad
@@ -630,9 +630,9 @@ class PictureGrid(QAbstractScrollArea):
             painter.drawImage(well, picture)
         else:
             self._paint_none(painter, inks, well, picture)
-        if chosen and side < TICKED:  # (there is no room for a tick)
+        if chosen and least < TICKED:  # (there is no room for a tick)
             painter.fillRect(well, inks["accent_text", 120])
-        if current and small and min(self.picture_size) >= FRAMED:  # (so that the ground is seen round one as dark)
+        if current and small and least >= FRAMED:  # (so that the ground is seen round one as dark)
             painter.setPen(QPen(inks["canvas"], 1))
             painter.setBrush(Qt.NoBrush)
             painter.drawRect(QRectF(well).adjusted(0.5, 0.5, -0.5, -0.5))
@@ -844,9 +844,10 @@ class PictureGrid(QAbstractScrollArea):
             self.select(())
 
     def _on_tick(self, number, point):
-        """Whether the round tick of a picture is at a ``point`` of the widget."""
-        well = self._well(self._on_view(self.cells.rect(number)))
-        return min(self.picture_size) >= CAPTIONED and self._tick(well).adjusted(-3, -3, 3, 3).contains(QPointF(point))
+        """Whether the round tick of a picture is at a ``point`` of the widget: of a small
+        one there is none while it is not selected."""
+        well, least = self._well(self._on_view(self.cells.rect(number))), TICKED if number in self.selected else CAPTIONED
+        return min(self.picture_size) >= least and self._tick(well).adjusted(-3, -3, 3, 3).contains(QPointF(point))
 
     def contextMenuEvent(self, event):
         """The menu is of what is selected: of the picture under the mouse (or
