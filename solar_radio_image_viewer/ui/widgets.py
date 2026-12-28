@@ -32,7 +32,7 @@ import math
 import re
 
 from PyQt5.QtCore import QEvent, QObject, QPointF, QRegExp, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPalette, QRegExpValidator, QValidator
+from PyQt5.QtGui import QColor, QFontMetricsF, QLinearGradient, QPainter, QPalette, QRegExpValidator, QValidator
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -58,7 +58,7 @@ from PyQt5.QtWidgets import (
 
 from .controls import Segments
 from .geometry import fit_width_to_text
-from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, STATUS_DOT, set_tone, theme_manager
+from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, STATUS_DOT, set_tone, theme_manager
 
 
 def dialog_layout(dialog):
@@ -727,23 +727,46 @@ class StatusDotButton(QPushButton):
         painter.end()
 
 
+class _FootFade(QWidget):
+    """Over the foot of a page with more below: what is there fades into the
+    ground, that of the window."""
+
+    def __init__(self, page):
+        super().__init__(page)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, event):
+        ground = QColor(theme_manager.palette["window"])
+        clear = QColor(ground)
+        clear.setAlpha(0)
+        fading = QLinearGradient(0, 0, 0, self.height())
+        fading.setColorAt(0, clear)
+        fading.setColorAt(1, ground)
+        QPainter(self).fillRect(self.rect(), fading)
+
+
 class ScrollPage(QScrollArea):
     """``body``, scrolling up and down where there is no room for all of it.
     While there is something to scroll the wheel scrolls, whatever it is
     over: the values of the controls that come under the pointer keep. The
     scroll bar stands in the right margin of the body, SPACE_M or more, so that
-    what is in it does not move as the bar comes and goes."""
+    what is in it does not move as the bar comes and goes. One that ``fades``
+    does so at its foot while there is more below."""
 
     TURNED = (QComboBox, QAbstractSpinBox, QSlider, PercentEdit)  # what the wheel gives another value
 
-    def __init__(self, body):
+    def __init__(self, body, fades=False):
         super().__init__()
+        self._fade = None  # (made when there is something to scroll)
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setFocusPolicy(Qt.NoFocus)  # (Tab goes to the controls in it)
         self._taken = 0  # of the body's right margin, by the bar
         self.verticalScrollBar().rangeChanged.connect(self._make_room)
+        if fades:
+            self.verticalScrollBar().rangeChanged.connect(self._fade_out)
+            self.verticalScrollBar().valueChanged.connect(self._fade_out)
         self.setWidget(body)
         self._guard()
 
@@ -767,6 +790,23 @@ class ScrollPage(QScrollArea):
         """Whether there is something to scroll."""
         bar = self.verticalScrollBar()
         return bar.maximum() > bar.minimum()
+
+    def _fade_out(self, *_):
+        bar = self.verticalScrollBar()
+        if self._fade is None and self.scrolls():
+            self._fade = _FootFade(self)
+        if self._fade is not None:
+            self._place_fade()
+            self._fade.setVisible(bar.value() < bar.maximum())
+
+    def _place_fade(self):
+        seen = self.viewport().geometry()
+        self._fade.setGeometry(seen.x(), seen.y() + seen.height() - SPACE_XL, seen.width(), SPACE_XL)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._fade is not None:
+            self._place_fade()
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.LayoutRequest and watched is self.widget():
