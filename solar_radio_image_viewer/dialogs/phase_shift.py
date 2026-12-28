@@ -1,448 +1,598 @@
 """
-Solar phase centre shift: moves an image's coordinates so the Sun's disc is
-where the Sun really was, for one image or a folder of them (all shifted
-by what one reference image shows).
+Tools > Move the Sun to its place…: new files of images whose coordinates are moved so
+that the Sun is where it was in truth (its phase centre is shifted). The ionosphere, or a
+calibration without a good position, leaves it beside that.
+
+The window shows the Sun of one image and a ring, its disk at its place (ui/sun_preview.py),
+and how far one is from the other. Where the Sun is seen is found as soon as there is an
+image, by a fit or as the middle of its emission, or the user drags it into the ring. All
+the images move by what the one shows, or each by its own shift. What is worked out and
+written is in processing/sun_shift.py.
 """
 
+import math
 import os
-import traceback
+from functools import partial
 
+import matplotlib
+import numpy as np
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (
-    QFileDialog,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QMessageBox,
-    QVBoxLayout,
-    QWidget,
-)
+from PyQt5.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
-from ..processing.fits_io import as_fits, is_fits
-from ..processing.image_meta import sky_frame
-from ..processing.outputs import complete, output_name
+from ..processing import sun_shift
+from ..processing.norms import stretch_norm
+from ..processing.ranges import compute_range, display_range
+from ..processing.series_pool import series_pool
+from ..processing.sun_shift import shift_by_itself, shift_image, way_of
 from ..processing.temp_files import session_folder
-from ..processing.workers import reason
-from ..ui.background import Cancelled, run_in_background
-from ..ui.batch import BatchWindow, _base, _escape, beside, how_many
-from ..ui.controls import Switch
-from ..ui.errors import show_error
+from ..ui.activity import Spinner
+from ..ui.batch import processes_at_once
+from ..ui.batch_window import BatchWindow, Waits, hint
+from ..ui.download_parts import LinkText, _escape, _label, _muted, ask_in_background
+from ..ui.icons import set_icon
+from ..ui.images_choice import ONE, base, how_many
+from ..ui.looks import usual_look
 from ..ui.open_image import choose_image
-from ..ui.styles import SPACE_M, SPACE_S
-from ..ui.widgets import DecimalSpinBox, PathEdit, kicker
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
+from ..ui.sun_preview import SunPreview
+from ..ui.widgets import DecimalSpinBox, ElidedLabel, as_typed, link_button, segmented
+from ..ui.work_window import NAMES
 
-NAMES = "centered_*.fits"  # suggested for the shifted images
+NAME = "Move the Sun to its place"
+NAMED = "centered_*.fits"  # suggested for the moved images
+FIT, MASS, HAND = range(3)  # how the Sun is found
+BEFORE, AFTER = range(2)
+THIS, EACH = range(2)  # by which shift the images move
+SMALL = 420, 360  # px: a page narrower or lower than this has less in it
+
+
+def far(arcsec):
+    """"1.2°", "5.2′", "38″"."""
+    if arcsec >= 60:
+        return f"{arcsec / 3600:.1f}°" if arcsec >= 7200 else f"{arcsec / 60:.1f}′"
+    return f"{arcsec:.0f}″" if arcsec >= 10 else f"{arcsec:.1f}″"
+
+
+def along(way, is_solar):
+    """The ``way`` of the Sun (arcsec to the east and to the north, or along Solar X
+    and Solar Y) in words."""
+    if is_solar:
+        return " and ".join(f"{size:.0f}″ in {axis}".replace("-", "−") for size, axis in zip(way, ("Solar X", "Solar Y")))
+    sides = ("west", "east"), ("south", "north")
+    said = [f"{far(abs(size))} {forth if size > 0 else back}" for size, (back, forth) in zip(way, sides) if abs(size) >= 0.05]
+    return " and ".join(said) or far(0)
+
+
+def coloured(values):
+    """``values`` [row, column] in the colours that images open in, [row, column, RGBA]."""
+    stretch, cmap, gamma = usual_look()
+    norm = stretch_norm(stretch, *display_range(*compute_range(values, "minmax")), gamma, values)
+    return matplotlib.colormaps[cmap](norm(np.ma.masked_invalid(values)), bytes=True)
+
+
+class SunPage(QWidget):
+    """The Sun of one image and its place, in a picture and in words, and in a line what a
+    run makes (it is a page of a BatchWindow: see FilesPage)."""
+
+    def __init__(self):
+        super().__init__()
+        self._column = column = QVBoxLayout(self)
+        column.setSpacing(SPACE_M)
+        head = QHBoxLayout()
+        head.setSpacing(SPACE_S)
+        self.title = ElidedLabel(role="Title", mode=Qt.ElideRight)
+        self.title.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self.spinner = Spinner(16)
+        head.addWidget(self.title)
+        head.addWidget(self.spinner, 0, Qt.AlignVCenter)
+        head.addStretch()
+        words = QVBoxLayout()
+        words.setSpacing(SPACE_XS)
+        words.addLayout(head)
+        self.said = _label()
+        self.said.setWordWrap(True)
+        words.addWidget(self.said)
+        column.addLayout(words)
+        self.preview = SunPreview()
+        self.preview.setToolTip("Drag the image to put the Sun into the ring by hand")
+        self.sides = segmented(("Before", "After"))
+        self.sides.setAccessibleName("The image before and after")
+        self.sides.hide()  # (until there is one)
+        for at, tip in enumerate(("The image as it is", "The image as it will be")):
+            self.sides.layout().itemAt(at).widget().setToolTip(tip)
+        over = QVBoxLayout(self.preview)
+        over.setContentsMargins(SPACE_S, SPACE_S, SPACE_S, SPACE_S)
+        over.addWidget(self.sides, 0, Qt.AlignRight | Qt.AlignTop)
+        column.addWidget(self.preview, 1)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(SPACE_M)
+        grid.setVerticalSpacing(SPACE_XS)
+        grid.setColumnMinimumWidth(0, NAMES)
+        grid.setColumnStretch(1, 1)
+        self.image = ElidedLabel()
+        self.back_button, self.on_button = self._step("chevron-left", "The image before"), self._step("chevron-right", "The next image")
+        self.other_link = link_button("Another…", None)
+        self.other_link.setAutoDefault(False)
+        self.other_link.setToolTip("Find the Sun in another image, which need not be one of these")
+        shown = QHBoxLayout()
+        shown.setSpacing(SPACE_XS)
+        shown.addWidget(self.image, 1)
+        for button in (self.back_button, self.on_button, self.other_link):
+            shown.addWidget(button)
+        self.place, self.files = LinkText(), LinkText()
+        self._names = []
+        for row, (name, value) in enumerate((("Image", shown), ("Its place", self.place), ("New files", self.files))):
+            label = _label(name, "Label")
+            self._names.append(label)
+            grid.addWidget(label, row, 0, Qt.AlignTop if row else Qt.AlignVCenter)
+            grid.addLayout(value, row, 1) if row == 0 else grid.addWidget(value, row, 1)
+        column.addLayout(grid)
+        self._place = "…", ""  # (its row has its place from the beginning)
+        self._put = {}  # name -> (what is said of the new files, what is said beside it)
+        self._count = self._more = ""
+        self._beside = False  # whether there is one new file, beside its image
+        self._small = False
+        themed(self, self._write)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        small = self.width() < SMALL[0] or self.height() < SMALL[1]
+        beside = SPACE_L if small else SPACE_XL
+        self._column.setContentsMargins(beside, SPACE_M if small else SPACE_L, beside, SPACE_M if small else SPACE_L)
+        self._small = small
+        self._write()
+
+    @staticmethod
+    def _step(name, tip):
+        button = QToolButton()
+        button.setObjectName("RowButton")
+        button.setFixedSize(24, 24)
+        button.setToolTip(tip)
+        button.setAccessibleName(tip)
+        set_icon(button, name, 16)
+        return button
+
+    # ------------------------------------------------------------------- the Sun
+    def say_sun(self, title, said, tone=None, busy=False):
+        self.title.setFullText(title)
+        self.spinner.setVisible(busy)
+        set_tone(self.said, tone)
+        self.said.setText(said)
+        self.said.setVisible(bool(said))
+
+    def say_image(self, name, steps, another):
+        """The image shown is called ``name``: there are others to step to, back and on
+        (``steps``, None: none), and ``another`` can be chosen."""
+        self.image.setFullText(name)
+        for button, can in zip((self.back_button, self.on_button), steps or (False, False)):
+            button.setVisible(steps is not None)
+            button.setEnabled(can)
+        self.other_link.setVisible(another)
+
+    def say_place(self, text, aside=""):
+        self._place = text, aside
+        self._write()
+
+    def show_sun(self, seen):
+        """``seen`` is the Sun of the image, None if there is none to show."""
+        self.preview.show_sun(seen, None if seen is None else coloured(seen.picture))
+        self.sides.setVisible(seen is not None)
+        if seen is None:
+            self.say_place("")
+
+    # -------------------------------------------------------------- the new files
+    def say_ready(self, count, said, tasks):
+        image, output, *_ = tasks[0]
+        self._count = base(output) if len(tasks) == 1 else count
+        self._beside = len(tasks) == 1 and os.path.dirname(output) == os.path.dirname(image)
+        self._more = f"{said[:1].lower()}{said[1:]}"
+        self._names[2].setText("New file" if len(tasks) == 1 else "New files")
+        set_tone(self.files, None)
+        self._write()
+
+    def say_done(self, moved):
+        """The one new file is there."""
+        self.say_sun("The Sun is at its place now", moved)
+        self._more, self._put = "", {name: (text, "") for name, (text, _aside) in self._put.items() if name == "Folder"}
+        self._write()
+
+    def say_problem(self, _count, said, tone):
+        self._count, self._more, self._beside = said, "", False
+        set_tone(self.files, tone)
+        self._write()
+
+    def say_waits(self, count, said, tone, busy):
+        self._count = self._more = ""
+        self.say_sun(count, said, tone, busy)
+        self._write()
+
+    def put(self, name, text="", aside="", tone=None):
+        self._put[name] = text, aside
+        if tone is not None:
+            set_tone(self.files, tone)
+        self._write()
+
+    def _write(self, palette=None):
+        muted = (palette or theme_manager.palette)["text_3"]
+
+        def line(text, *asides):
+            beside = " ".join(f"· {aside}".replace(" ", "\u00a0") for aside in asides if aside)
+            return _escape(text) + (f" {_muted(beside, muted)}" if beside else "")
+
+        self.place.setText(line(*self._place))
+        folder, new = self._put.get("Folder", ("", ""))
+        self.files.setToolTip(as_typed(folder))
+        there, _asked = self._put.get("There already", ("", ""))
+        left, _why = self._put.get("Left out", ("", ""))
+        where = "" if self._beside or not folder or not self._count else f" in {base(folder)}"  # (its path stands under Save in)
+        self.files.setText(line(
+            f"{self._count}{where}", *(() if self._small else ("beside the image" if self._beside else "", new, self._more)),
+            "" if not there else "there already" if there == "The file" else f"{there[0].lower()}{there[1:]} there already",
+            f"{left} left out, made by an earlier run" if left else ""))
+        for label, value, shown in zip(self._names[1:], (self.place, self.files), (self._place[0] and not self._small, self._count)):
+            label.setVisible(bool(shown))
+            value.setVisible(bool(shown))
 
 
 class PhaseShiftDialog(BatchWindow):
-    """Shifts one image, or a folder of images, to the true solar centre.
-    ``plane`` is the Plane of ``imagename`` on screen: of a cube the Sun is
-    measured in that one, and the whole of it is shifted."""
+    """The window. ``plane`` is the Plane (processing.planes) of ``image`` that is on
+    screen: of a cube the Sun is found in that one, and the whole of it is moved."""
 
-    VERB = "Shift"
-    RUNNING = "Shifting"
-    DONE = "Shifted"
-    NOUN = ("image", "images")
-    SUMMARY_ROWS = ("Image", "Reference", "From", "Method", "Stokes", "Output", "Speed")
-    WIDEST_LABEL = "Find the Sun by"
+    NAME = NAME
+    VERB, DOING, DONE = "Move the Sun", "Moving the Sun", "moved"
+    AGAIN, GO_ON = "Move it again", "Move the rest"
+    WHAT_FOR = (
+        "The ionosphere, or a calibration without a good position, leaves the Sun beside its place.\n"
+        "Here new files are made of your images, with the Sun where it was in truth"
+    )
 
-    def __init__(self, parent=None, imagename=None, batch_mode=False, plane=None):
-        super().__init__(parent, "Solar phase centre shift")
-        self._shown = (imagename, plane) if plane is not None and plane.name else None
-        folder, pattern = beside(imagename)
+    def __init__(self, parent=None, image=None, note="", plane=None):
+        self._plane = plane
+        self._seen = None  # the Sun of the image shown (a Seen), or why there is none (an exception)
+        self._asked = None  # what that is, or will be, the answer to
+        self._other = None  # the image to show, if not the one on screen or the first: (for which images, its path)
+        self._warning = ""  # what the banner said last
+        self._by_hand = 0.0, 0.0  # how far the user has moved the Sun, in pixels
+        self._ways = {}  # of a run in which each image has its own shift: output -> how far, in arcsec
+        super().__init__(parent, image, "move the sun", note)
 
-        # Images
-        layout, self.files_count_label = self.block("Images", "")
-        row, self.mode_buttons, _ = self.choice_row(
-            "Shift",
-            ("One image", "A folder"),
-            (
-                "One image, by the offset it shows itself",
-                "Every matching image in a folder, by the offset one reference image shows",
-            ),
-            then=self.update_mode_ui,
-        )
-        layout.addLayout(row)
-        self.single_file_widget, single = self._part_of(layout)
-        self.image_path_edit = PathEdit(imagename or "")
-        self.image_path_edit.setPlaceholderText("A FITS file or CASA image")
-        single.addLayout(
-            self.path_row(
-                self.image_path_edit,
-                self.browse_image,
-                "Image",
-                "The image to shift. It is not changed: the shifted one is a new file",
-                "Choose the image to shift",
-            )
-        )
-        self.batch_file_widget, batch = self._part_of(layout)
-        self.reference_image_edit = PathEdit(imagename or "")
-        self.reference_image_edit.setPlaceholderText("The image the shift is worked out from")
-        batch.addLayout(
-            self.path_row(
-                self.reference_image_edit,
-                self.browse_reference_image,
-                "Reference",
-                "The Sun is measured in this image, and the others are shifted as it is.\n"
-                "They must have its size, its pixels and its axes",
-                "Choose the reference image",
-            )
-        )
-        self.input_rows(batch, folder, pattern)
-
-        # Method
-        layout, _ = self.block("Method")
-        row, self.method_buttons, _ = self.choice_row(
-            "Find the Sun by",
-            ("Gaussian fit", "Centre of mass"),
-            (
-                "Fit a 2-D Gaussian to the whole Sun. A burst draws it away: you are told when one does",
-                "The middle of the emission above a threshold. A burst moves it little",
-            ),
-            then=self._update_method_options,
-        )
-        layout.addLayout(row)
-        self.sigma_widget = QWidget()
-        sigma_row = QHBoxLayout(self.sigma_widget)
-        sigma_row.setContentsMargins(0, 0, 0, 0)
-        sigma_row.setSpacing(8)
-        sigma_row.addWidget(self.row_label("Threshold"))
+        self.method = segmented(("Gaussian fit", "Centre of mass", "By hand"), stretch=True)
+        self.method.setAccessibleName("Find the Sun by")
+        self.method_note = hint()
+        found = QWidget()
+        both = QVBoxLayout(found)
+        both.setContentsMargins(0, 0, 0, 0)
+        both.setSpacing(SPACE_XS)
+        both.addWidget(self.method)
+        both.addWidget(self.method_note)
+        self.add_row("Find the Sun by", found, wide=True)
         self.sigma_spinbox = DecimalSpinBox()
         self.sigma_spinbox.setRange(1.0, 20.0)
         self.sigma_spinbox.setDecimals(1)
         self.sigma_spinbox.setValue(10.0)
         self.sigma_spinbox.setSingleStep(0.5)
-        self.sigma_spinbox.setSuffix(" × RMS")
-        self.sigma_spinbox.setToolTip(
-            "Only emission above this many times the noise is taken into the centre of mass.\n"
-            "The noise is measured away from the Sun."
-        )
-        self.sigma_spinbox.valueChanged.connect(self.update_summary)
-        sigma_row.addWidget(self.sigma_spinbox)
-        sigma_row.addStretch()
-        layout.addWidget(self.sigma_widget)
-        layout.addLayout(self.stokes_row())
-        centre = QFrame()
-        centre.setObjectName("Surface")
-        centre_row = QHBoxLayout(centre)
-        centre_row.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
-        centre_row.setSpacing(SPACE_S)
-        self.visual_center_check = Switch()
-        self.visual_center_check.setAccessibleName("Move the Sun to the image centre")
-        self.visual_center_check.setToolTip("Off: only the coordinates change, every pixel stays")
+        self.sigma_spinbox.setSuffix(" × the noise")
+        self.sigma_spinbox.setKeyboardTracking(False)
+        self.sigma_spinbox.setToolTip("What is brighter than this is taken for the Sun. The noise is measured away from it (its RMS)")
+        self._sigma_label = self.add_row("Threshold", self.sigma_spinbox)
+        self.x_spinbox, self.y_spinbox = self._pixel("x"), self._pixel("y")
+        centre = QWidget()
+        pair = QHBoxLayout(centre)
+        pair.setContentsMargins(0, 0, 0, 0)
+        pair.setSpacing(SPACE_S)
+        pair.addWidget(self.x_spinbox, 1)
+        pair.addWidget(self.y_spinbox, 1)
+        self._centre_label = self.add_row("Its centre", centre)
+        self.measured_in = segmented(("This image", "Each image"), stretch=True)
+        self.measured_in.setAccessibleName("Find it in")
+        self.measured_in.layout().itemAt(THIS).widget().setToolTip(
+            "The Sun is found in the image shown. This is for images of the same hour: the Sun moves\n"
+            "over the sky, by 2.5′ in an hour")
+        self.measured_note = hint()
+        self._measured_label = self.add_row("Find it in", self.measured_in, note=self.measured_note)
+        self.add_stokes()
+        self.visual_center_check = QCheckBox("Put the Sun in the middle")
         self.visual_center_check.setChecked(True)
-        self.visual_center_check.toggled.connect(self.update_summary)
-        centre_row.addWidget(self.visual_center_check, 0, Qt.AlignVCenter)
-        text = QVBoxLayout()
-        text.setSpacing(1)
-        text.addWidget(QLabel("Move the Sun to the image centre"))
-        desc = QLabel("Moves the pixels too, which leaves an edge of the image blank")
-        desc.setObjectName("Meta")
-        desc.setWordWrap(True)
-        text.addWidget(desc)
-        centre_row.addLayout(text, 1)
-        layout.addWidget(centre)
+        self.middle_note = hint()
+        self.add_row("", self.visual_center_check, note=self.middle_note)
+        self.add_places()
 
-        # Save to
-        layout, _ = self.block("Save to")
-        self.single_output_widget, single = self._part_of(layout)
-        self.output_path_edit = PathEdit("")
-        self.output_path_edit.setPlaceholderText("centered_<name>.fits")
-        single.addLayout(
-            self.path_row(
-                self.output_path_edit,
-                self.browse_output,
-                "File",
-                "The new file: a path, or a name for one beside the image. Left empty, it is\n"
-                "beside the image too, with centered_ before its name",
-                "Choose where to save the shifted image",
-            )
-        )
-        self.batch_output_widget, batch = self._part_of(layout)
-        self.output_rows(batch, "", "")
+        page = self.sun_page
+        page.back_button.clicked.connect(partial(self._step, -1))
+        page.on_button.clicked.connect(partial(self._step, 1))
+        page.other_link.clicked.connect(self.browse_reference_image)
+        page.sides.chosen.connect(lambda _side: self._slide())
+        page.preview.dragged.connect(self._dragged)
+        self.method.chosen.connect(self._method_chosen)
+        self.sigma_spinbox.valueChanged.connect(self.refresh)
+        self.measured_in.chosen.connect(self.refresh)
+        self.visual_center_check.toggled.connect(self.refresh)
+        page.sides.layout().itemAt(AFTER).widget().setChecked(True)
+        self.refresh()
 
-        # Speed (a folder only)
-        self.multiprocessing_widget = QWidget()
-        speed = QVBoxLayout(self.multiprocessing_widget)
-        speed.setContentsMargins(0, 0, 0, 0)
-        speed.setSpacing(SPACE_S)
-        speed.addWidget(kicker("Speed"))
-        self.parallel_block(speed)
-        self.form_layout.addWidget(self.multiprocessing_widget)
+    def _pixel(self, axis):
+        box = DecimalSpinBox()
+        box.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)  # (two share the place of one)
+        box.setRange(-99999.0, 99999.0)
+        box.setDecimals(2)
+        box.setPrefix(f"{axis}  ")
+        box.setKeyboardTracking(False)
+        box.setAccessibleName(f"The Sun's centre, {axis}")
+        box.setToolTip(f"The {axis} of the Sun's centre in the image, in pixels, the first of which is 0")
+        box.valueChanged.connect(self._centre_typed)
+        return box
 
-        self.footer_note.setText("Writes FITS")
-        self.suggest_output("centered", NAMES)
-        if batch_mode:
-            self.set_chosen(self.mode_buttons, 1)
-        self.update_mode_ui()
-        self._update_method_options()
-        self.finish_form()
+    def make_ready_page(self):
+        self.sun_page = SunPage()
+        return self.sun_page
 
-    # ------------------------------------------------------------ the form
-    @staticmethod
-    def _part_of(layout):
-        """A part of a block that one mode only shows: (widget, layout)."""
-        part = QWidget()
-        inside = QVBoxLayout(part)
-        inside.setContentsMargins(0, 0, 0, 0)
-        inside.setSpacing(SPACE_S)
-        layout.addWidget(part)
-        return part, inside
+    def page_of_run(self, lines):
+        return self.files_page if len(lines) > 1 else self.sun_page
 
-    def batch_mode(self):
-        return self.chosen(self.mode_buttons) == 1
+    # ----------------------------------------------------------------- what is chosen
+    def each(self):
+        """Whether each image moves by what it shows itself."""
+        return self.measured_in.index() == EACH and self.method.index() != HAND and len(self.images.files()) > 1
 
-    def use_gaussian(self):
-        return self.chosen(self.method_buttons) == 0
+    def _finds_by(self):
+        """(Gaussian fit, threshold), as cal_solar_phaseshift takes them."""
+        return self.method.index() != MASS, self.sigma_spinbox.value()
 
-    def update_mode_ui(self):
-        batch = self.batch_mode()
-        self.single_file_widget.setVisible(not batch)
-        self.batch_file_widget.setVisible(batch)
-        self.single_output_widget.setVisible(not batch)
-        self.batch_output_widget.setVisible(batch)
-        self.multiprocessing_widget.setVisible(batch)
-        self.files_count_label.setVisible(batch)
-        self.show_whole_form()
+    def find_by(self, method):
+        """Find the Sun by FIT or MASS, or have it where it is and moved by HAND."""
+        self.method.choose(method)
+        self._method_chosen(method)
 
-    def _update_method_options(self):
-        self.sigma_widget.setVisible(not self.use_gaussian())
-        self.show_whole_form()
+    def _method_chosen(self, method):
+        if method == HAND and isinstance(self._seen, sun_shift.Seen) and self._seen.place:  # from where it was found
+            self._by_hand = tuple(a - b for a, b in zip(self._seen.found or self._seen.place, self._seen.place))
+        self.refresh()
 
-    def browse_image(self):
-        path = choose_image(self, "Select the input image")
-        if path:
-            self.image_path_edit.setText(path)
+    def _dragged(self, x, y):
+        """The user has moved the image under the ring: the pixel (x, y) is there now."""
+        if not isinstance(self._seen, sun_shift.Seen) or self._seen.place is None:
+            return
+        self.method.choose(HAND)
+        self.sun_page.sides.choose(AFTER)
+        self._by_hand = x - self._seen.place[0], y - self._seen.place[1]
+        self.refresh()
+
+    def _centre_typed(self, _value):
+        if isinstance(self._seen, sun_shift.Seen) and self._seen.place is not None:
+            self._by_hand = self.x_spinbox.value() - self._seen.place[0], self.y_spinbox.value() - self._seen.place[1]
+            self.refresh()
+
+    def reference(self):
+        """The image that is shown: by its Sun all are moved, if not each by its own."""
+        files = self.images.files()
+        if self.images.which != ONE and self._other and self._other[0] == self._among():
+            return self._other[1]
+        return self.images.image if self.images.image in files else (files or [""])[0]
+
+    def _among(self):
+        """What the images are chosen as: an image looked at is that of these."""
+        return self.images.which, self.images.folder, tuple(self.images.chosen)
+
+    def _look_at(self, path):
+        self._other = self._among(), path
+        self.refresh()
+
+    def _step(self, by, _checked=False):
+        files = self.images.files()
+        at = files.index(self.reference()) + by if self.reference() in files else 0
+        if 0 <= at < len(files):
+            self._look_at(files[at])
 
     def browse_reference_image(self):
-        path = choose_image(self, "Select the reference image")
+        path = choose_image(self, "Choose the image to find the Sun in")
         if path:
-            self.reference_image_edit.setText(path)
-            if not self.dir_edit.text():
-                folder, pattern = beside(path)
-                self.dir_edit.setText(folder)
-                self.pattern_edit.setText(pattern)
-                self.input_folder_chosen(folder)
+            self._look_at(path)
 
-    def input_folder_chosen(self, folder):
-        self.suggest_output("centered", NAMES)
-
-    def browse_output(self):
-        source = self.image_path_edit.text().strip()
-        # (nothing is written yet: the run asks before it replaces a file)
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Save the output as", self.output_for(source) if source else "", "FITS files (*.fits)",
-            options=QFileDialog.DontConfirmOverwrite,
-        )
-        if path:
-            self.output_path_edit.setText(path if is_fits(path) else f"{path}.fits")
-
-    # ------------------------------------------------------------- outputs
-    def output_for(self, path):
-        if self.batch_mode():
-            return super().output_for(path)
-        # (a name alone is one beside the image)
-        name = os.path.expanduser(self.output_path_edit.text().strip()) or output_name(NAMES, path)
-        return os.path.join(os.path.dirname(path), name if is_fits(name) else f"{name}.fits")
-
-    def _images(self):
-        if self.batch_mode():
-            return self.matching_files()
-        path = self.image_path_edit.text().strip()
-        return [path] if path else []
-
-    # ------------------------------------------------------------- summary
-    def summary(self):
-        images = self._images()
-        reference = self.reference_image_edit.text().strip()
-        if self.batch_mode():
-            info = self.images_summary(images, "Shift")
-            if reference:
-                info["rows"]["Reference"] = _escape(_base(reference))
-                info["tips"]["Reference"] = reference
-            if not reference:
-                info["problem"] = "Choose the reference image the shift is worked out from"
-            elif not os.path.exists(reference):
-                info["problem"] = "The reference image does not exist"
-        else:
-            problem = None
-            if not images:
-                problem = "Choose the image to shift"
-            elif not os.path.exists(images[0]):
-                problem = "The image does not exist"
-            info = self.outputs_summary([] if problem else images, problem)
-            info["count"] = (len(images), "image" if images else "images")
-            info["verb"] = "Shift the image"
-            if images:
-                info["rows"]["Image"] = _escape(_base(images[0]))
-                info["tips"]["Image"] = images[0]
-        info["sub"] = "with the Sun at its true position" + (
-            ", moved to the centre" if self.visual_center_check.isChecked() else ""
-        )
-        info["rows"]["Method"] = (
-            "Gaussian fit" if self.use_gaussian() else f"Centre of mass above {self.sigma_spinbox.value():g} × RMS"
-        )
-        plane = self._plane_of(self._reference(images))
-        if plane is not None:
-            info["rows"]["Method"] += f", in {plane.name}"
-            info["tips"]["Method"] = f"The Sun is found in {plane.label}, and all the planes are shifted as it is"
-        return info
-
-    def _reference(self, images):
-        """The image the Sun is measured in, "" before one is chosen."""
-        return self.reference_image_edit.text().strip() if self.batch_mode() else (images or [""])[0]
-
-    def _plane_of(self, path):
-        """The plane on screen of the cube ``path``, None of another image."""
-        return self._shown[1] if self._shown is not None and path == self._shown[0] else None
-
-    # ------------------------------------------------------------- running
-    def run(self):
-        """Work out the shift from the reference image, then shift each image
-        in worker processes."""
-        if not self.ready():
+    # ------------------------------------------------------------------ finding the Sun
+    def _look_for_sun(self):
+        """Have the Sun found in the image shown, unless it was."""
+        image, plane = self.reference(), self._plane
+        index = plane.index if plane is not None and plane.name and image == self.images.image and not self.each() else None
+        by_hand = self.method.index() == HAND and self._asked is not None  # (from where it was found in the last way)
+        asked = (image, *(self._asked[1:3] if by_hand else self._finds_by()), index)
+        if asked == self._asked or not image:
             return
-        images = self._images()
-        tasks = self.outputs_to_make(images)
-        if not tasks:
-            return
-        reference = self._reference(images)
-        plane = self._plane_of(reference)
-        name = _base(reference) + (f" ({plane.name})" if plane is not None else "")
-        try:
-            with session_folder("export") as folder:
-                shift = run_in_background(
-                    self,
-                    f"Measuring the Sun in {name}…",
-                    measure_reference,
-                    reference,
-                    self.use_gaussian(),
-                    self.sigma_spinbox.value(),
-                    os.path.join(folder, "reference.fits"),
-                    None if plane is None else plane.index,
-                )
-        except Cancelled:
-            self.say("Cancelled")
-            return
-        except Exception as e:
-            show_error(
-                self,
-                "Not started",
-                f"The Sun could not be measured in {name}.\n\n{reason(e)}",
-                traceback.format_exc(),
-            )
-            return
-        if not self._agreed(shift, name):
-            return
-        centre = self.visual_center_check.isChecked()
-        self.log(f"{how_many({image for image, *_ in tasks})} to shift")
-        self.start_images(shift_image, [(*task, shift, centre) for task in tasks])
+        self._asked = asked
+        self._seen = None
+        ask_in_background(asked, partial(_see, *asked), self._take_seen)
 
-    def _agreed(self, shift, name):
-        """Log the ``shift`` measured in the image ``name``. Whether to go on
-        with it: not without a Sun, and as the user says if it looks wrong or
-        needless."""
+    def _take_seen(self, asked, seen):
+        if asked != self._asked:
+            return  # (another image is shown by now, or it is looked for in another way)
+        self._seen = seen
+        known = isinstance(seen, sun_shift.Seen)
+        self.sun_page.show_sun(seen if known else None)
+        if known:
+            self.sun_page.preview.go_to(seen.place or seen.found, slide=False)  # as the image is...
+        if self._runner is None and not self._ran:
+            self.refresh()  # ...from where it slides to its place
+
+    def _centre(self):
+        """The pixel at which the Sun is seen, None if it was not found."""
+        if self.method.index() == HAND and self._seen.place:
+            return tuple(a + b for a, b in zip(self._seen.place, self._by_hand))
+        return self._seen.found
+
+    def shift(self):
+        """The shift by which the images are moved, as write_shifted takes it."""
+        if self.method.index() != HAND:
+            return self._seen.shift
+        x, y = self._centre()
+        return {**self._seen.shift, "apparent_pix_x": x, "apparent_pix_y": y}
+
+    def _slide(self):
+        """The image slides to where it is, or to where it will be."""
+        if isinstance(self._seen, sun_shift.Seen):
+            centre, place = self._centre(), self._seen.place
+            self.sun_page.preview.leave_room(self._seen.found)
+            at = place if self.sun_page.sides.index() == BEFORE or centre is None else centre
+            self.sun_page.preview.go_to(at or centre)
+
+    # ------------------------------------------------------------- what BatchWindow asks
+    def begin_with(self, image, plane=None):
+        self._plane = plane
+        super().begin_with(image)
+
+    def _look_at_main_window(self):
+        plane = getattr(self.parent(), "plane_on_screen", None)
+        if plane is not None and self._runner is None and not self.made_images:
+            self._plane = plane()
+        super()._look_at_main_window()
+
+    def follow(self, kinds):
+        self.follow_stokes(kinds)
+        method, several = self.method.index(), len(self.images.files()) > 1
+        self.method_note.setText((
+            "A Gaussian over the whole Sun. A burst draws it away", "The middle of all that is brighter than the noise",
+            "Drag the Sun into the ring, or press the arrow keys",
+        )[method])
+        self.show_row(self._sigma_label, method == MASS)
+        self.show_row(self._centre_label, method == HAND)
+        self.show_row(self._measured_label, several)
+        by_itself = self.measured_in.layout().itemAt(EACH).widget()
+        by_itself.setEnabled(method != HAND)
+        by_itself.setToolTip(
+            "The Sun is found in each of them, which takes longer" if method != HAND else "By hand there is one shift, for all of them")
+        self.measured_note.setText("Each moves by its own shift" if self.each() else "The others move as this one does")
+        self.middle_note.setText(
+            "The pixels move, an edge stays blank" if self.visual_center_check.isChecked() else "Every pixel stays where it is")
+        self._look_for_sun()
+        self._say_sun(several)
+
+    def suggested(self):
+        return ("" if self.images.which == ONE else "centered"), NAMED
+
+    def _what_waits(self, found, files, kinds, tasks):
+        waits = super()._what_waits(found, files, kinds, tasks)
+        self._only_the_sun = waits is None and not self.each()
+        return self._sun_waits() if self._only_the_sun else waits
+
+    def _sun_waits(self):
+        """Why it is not known yet how far the Sun is to be moved."""
+        if self._seen is None:
+            return Waits("Finding the Sun…", busy=True)
+        if isinstance(self._seen, Exception):
+            return Waits("The Sun cannot be found", f"{self._seen}", "Choose another image")
+        if self._centre() is None:
+            why = self._seen.shift["not_found"] or "nothing in the image is bright enough"
+            return Waits("The Sun was not found", f"{why[:1].upper()}{why[1:]}. Drag it into the ring", "Show where the Sun is")
+        return None
+
+    def _say_ready(self, files, tasks, kinds, waits):
+        super()._say_ready(files, tasks, kinds, None if self._only_the_sun else waits)  # (the new files are known without it)
+        if waits is not None and self._only_the_sun:
+            self.sun_page.say_sun(waits.count, waits.said, waits.tone, waits.busy)
+
+    def _say_sun(self, several):
+        """The page and the banner say what is known of the Sun and of its place."""
+        page, seen, shown = self.sun_page, self._seen, self.reference()
+        files = self.images.files()
+        steps = None
+        if several:
+            at = files.index(shown) if shown in files else -1
+            steps = at > 0, at + 1 < len(files)
+        page.say_image(base(shown), steps, several and not self.each())
+        known = isinstance(seen, sun_shift.Seen)
+        page.sides.setEnabled(known and self._centre() is not None and seen.place is not None)
+        self._warn(seen.shift if known else None)
+        if not known:
+            waits = self._sun_waits()
+            page.say_sun(waits.count, waits.said, waits.tone, waits.busy)
+            return
+        shift, centre = seen.shift, self._centre()
+        self._say_where(shift)
+        self._slide()
+        if centre is None:
+            return
+        for box, value in zip((self.x_spinbox, self.y_spinbox), centre):
+            was = box.blockSignals(True)
+            box.setValue(value)
+            box.blockSignals(was)
+        way = seen.way(centre) if seen.place else way_of(shift)
+        size, words = math.hypot(*way), along(way, shift["is_hpc"])
+        at_place = size <= 3600 * seen.shift["grid"][2]
+        page.say_sun("The Sun is at its place" if at_place else f"The Sun is {far(size)} from its place", self._moves(size, words, at_place, len(files)))
+
+    def _moves(self, size, words, at_place, number):
+        said = f"{far(size)} from it, less than a pixel" if at_place else f"It moves into the ring, by {words}"
+        if self.each():
+            said = f"Each of the {number:,} images moves by its own shift, this one by {words}"
+        elif number > 1 and not at_place:
+            said = f"{'Both' if number == 2 else f'All {number:,}'} images move by {words}"
+        return said
+
+    def _warn(self, shift):
+        """The banner says what tells against the shift that was found. (Once: the user
+        may have closed it.)"""
+        text, link = "", None
+        if shift is not None and shift["assumed"]:
+            text = f"Where the Sun was is not known: {shift['assumed']}. The middle of its coordinates is taken for the Sun's place."
+        elif shift is not None and self.method.index() == FIT and shift["warning"]:
+            text, link = shift["warning"], ("Take the centre of mass", partial(self.find_by, MASS))
+        elif shift is not None and self.method.index() == FIT and shift["gaussian_failed"]:
+            text = "The Gaussian fit failed: the centre of mass is taken."
+        if text != self._warning:
+            self._warning = text
+            self.banner.say(text, "warning", link) if text else self.banner.hide()
+
+    def _say_where(self, shift):
         if shift["is_hpc"]:
-            self.log("Helioprojective image: the Sun goes to (0, 0)")
-        elif not shift.get("assumed"):
-            self.log(
-                f"Sun at {_position(shift)}, as seen from "
-                f"{shift.get('seen_from') or 'the centre of the Earth'}"
-            )
-        if shift.get("gaussian_failed"):
-            self.log("Warning: the Gaussian fit failed, the centre of mass is taken")
-        if shift.get("apparent_pix_x") is None or shift.get("apparent_pix_y") is None:
-            # (not "no shift needed": there is nothing to tell it by, and every image would fail)
-            why = f": {shift['not_found']}" if shift.get("not_found") else ""
-            self.log(f"The Sun was not found in {name}{why}", "failed")
-            self.say("Not shifted: the Sun was not found")
-            show_error(
-                self,
-                "The Sun was not found",
-                f"The Sun could not be found in {name}{why}.\n\n"
-                + (
-                    "Use an image that shows the Sun, or find it by Centre of mass."
-                    if self.use_gaussian()
-                    else "Lower the threshold, or use an image that shows the Sun."
-                ),
-            )
-            return False
-        if shift.get("assumed"):
-            unknown = f"Where the Sun was in {name} is not known: {shift['assumed']}"
-            self.log(f"Warning: {unknown}")
-            answer = QMessageBox.question(
-                self,
-                "Where was the Sun?",
-                f"{unknown}.\n\nTake the image's phase centre, {_position(shift)}, for the Sun's position?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            if answer != QMessageBox.Yes:
-                self.say("Not shifted: where the Sun was is not known")
-                return False
-            self.log(f"Sun taken to be at {_position(shift)}")
-        warning = shift.get("warning")
-        if warning:
-            # (found by the Gaussian fit: a burst, or a region far brighter than the disk)
-            from ..coordinates.sun_centre import BURST_ADVICE
+            self.sun_page.say_place("Solar X 0″, Solar Y 0″")
+            return
+        place = f"RA {shift['true_ra'] % 360:.4f}°, Dec {shift['true_dec']:.4f}°".replace("-", "−")
+        self.sun_page.say_place(place, "" if shift["assumed"] else f"as seen from {shift['seen_from'] or 'the centre of the Earth'}")
 
-            self.log(f"Warning: {warning}")
-            answer = QMessageBox.warning(
-                self,
-                "The reference image may show a burst",
-                f"{warning}\n\n{BURST_ADVICE}\n\nShift anyway?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            if answer != QMessageBox.Yes:
-                self.say("Not shifted: the reference image may show a burst")
-                return False
-        if not shift.get("needs_shift", False):
-            self.log("No significant shift needed")
-            answer = QMessageBox.question(
-                self,
-                "No shift needed",
-                "The Sun already looks centred. Shift anyway?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            if answer != QMessageBox.Yes:
-                self.say("Not shifted: no shift needed")
-                return False
-        return True
+    def verb(self, files):
+        return f"{self.VERB} in {how_many(files)}" if len(files) > 1 else self.VERB
+
+    def bytes_made(self, kinds, files):
+        planes = self.stokes() not in ("All", "Split")
+        each = [kind.bytes / (len(kind.stokes) if planes else 1) for kind in kinds if not kind.trouble]
+        return sum(each) / len(each) * len(files) if each else None
+
+    def seconds(self, kinds, files):
+        return (3 if self.each() else 1) + (1.5 if self.each() else 0.3) * len(files) / min(processes_at_once(), len(files))
+
+    # ------------------------------------------------------------------------ the run
+    def run(self, tasks):
+        centre = self.visual_center_check.isChecked()
+        self._ways = {}
+        if self.each():
+            self.start_batch(shift_by_itself, [(*task, *self._finds_by(), centre) for task in tasks])
+        else:
+            shift = self.shift()
+            self.start_batch(shift_image, [(*task, shift, centre) for task in tasks])
+
+    def _on_result(self, index, value):
+        if isinstance(value, tuple):
+            size, said = value
+            self._ways[self.table.lines()[self._rows_of[index]].output] = size
+            value = f"{far(size)} · {said}" if said else far(size)
+        super()._on_result(index, value)
+
+    def facts(self, files, tasks):
+        return ""
+
+    def _done(self):
+        if self._ways:
+            sizes = sorted(self._ways.values())
+            self._facts = f"Moved by {far(sizes[0])}" + (f" to {far(sizes[-1])}" if far(sizes[0]) != far(sizes[-1]) else "")
+        else:
+            seen = self._seen
+            way = along(seen.way(self._centre()) if seen.place else way_of(seen.shift), seen.shift["is_hpc"])
+            self._facts = f"Moved by {way}"
+        super()._done()
+        self.sun_page.say_done(self._facts)
 
 
-def _position(shift):
-    """Where the Sun is to go, in words. (With the minus sign, not a hyphen,
-    after which the log may break a line.)"""
-    return f"RA {shift['true_ra'] % 360:.4f}°, Dec {shift['true_dec']:.4f}°".replace("-", "−")
-
-
-def measure_reference(reference, use_gaussian, sigma, export, plane=None):
-    """The shift the image ``reference`` shows (of a cube its first plane, or
-    the ``plane`` with that number), as cal_solar_phaseshift gives it, for
-    the worker process. A CASA image, or a plane, is read as the FITS file
-    ``export``: Cancel kills this process, and the caller can remove that file,
-    unlike the one cal_solar_phaseshift would write next to the image."""
-    from ..coordinates.move_phasecenter import NO_SKY, SolarPhaseCenter
-
-    try:
-        with as_fits(reference, export, plane) as image:
-            if sky_frame(image) is None:
-                raise ValueError(NO_SKY)
-            return SolarPhaseCenter(msname=None).cal_solar_phaseshift(
-                imagename=image, fit_gaussian=use_gaussian, sigma=sigma
-            )
-    except Exception as e:
-        raise ValueError(reason(e, reference)) from e
-
-
-def shift_image(task):
-    """Worker: write an image, or its Stokes plane ``stokes`` alone, with the
-    Sun at its true position to a FITS file (see write_shifted)."""
-    from ..coordinates.move_phasecenter import write_shifted
-
-    image, output, stokes, shift, centre = task
-    with complete(output) as part:
-        write_shifted(image, part, shift, stokes, centre)
-    return ""
+def _see(image, use_gaussian, sigma, plane):
+    """The Seen of ``image``, from a worker process, which is waited for."""
+    with session_folder("export") as folder:
+        copy = os.path.join(folder, "reference.fits")
+        return series_pool.submit(sun_shift.__name__, "see_sun", image, use_gaussian, sigma, copy, plane).result()

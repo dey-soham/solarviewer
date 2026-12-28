@@ -15,7 +15,7 @@ from ..ui.widgets import DecimalSpinBox, kicker
 
 
 def field_label(text):
-    """A row's name at its left, as BatchWindow.row_label."""
+    """A row's name at its left."""
     label = QLabel(text)
     label.setObjectName("Label")
     metrics = label.fontMetrics()
