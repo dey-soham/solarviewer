@@ -67,7 +67,7 @@ class Curtain:
         self._bar = None  # the picture whose scale the colorbar on the canvas shows
         self._key = None  # the rows and columns the key of a composite is in, beside the image
         self._numbers = None  # what draws such a scale: see _bar_without_numbers
-        self._numbers_drawn = 0.0  # when it last did (time.monotonic)
+        self._numbers_drawn = 0.0  # when it last did as a picture came (time.monotonic)
         self._numbers_due = QTimer(pane, singleShot=True, interval=NUMBERS_MS)
         self._numbers_due.timeout.connect(self._draw_late_numbers)
 
@@ -444,9 +444,12 @@ class Curtain:
         self._bar, self._numbers_drawn = picture, time.monotonic()
 
     def _draw_late_numbers(self):
-        """No other picture came after the one whose numbers were left out."""
-        if self.picture is not None and self._as_drawn():
+        """No other picture came after the one whose numbers were left out. (While the
+        pane goes over to that image it has no plot: redrawn() sees to it then.)"""
+        if self.picture is not None and self._pane.image_plot is not None and self._as_drawn():
+            with_one = self._numbers_drawn
             self._draw_bar(self.picture)
+            self._numbers_drawn = with_one  # (else those of the next would be late again, and so on)
             self._pane.canvas.update()
 
     def _draw_key(self, picture):
