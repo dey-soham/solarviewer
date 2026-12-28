@@ -170,7 +170,7 @@ def of_another_image(path, layer, shown=""):
 
 def ask_contour_image(parent, main_window, start=""):
     """A file that the user chooses to draw the contours of, "" for none: on the
-    server that ``main_window`` is connected to, or here."""
+    server that ``main_window`` is connected to, or here, where the image ``start`` is."""
     connection = getattr(main_window, "remote_connection", None)
     if connection is not None and connection.is_connected():
         with busy("Opening the server's files…", parent):
@@ -178,8 +178,10 @@ def ask_contour_image(parent, main_window, start=""):
             from ..remote.remote_file_browser import RemoteFileBrowser
 
             cache = getattr(main_window, "remote_cache", None) or RemoteFileCache()
-            # Either kind of image: a FITS file or a CASA image folder
-            browser = RemoteFileBrowser(connection, cache=cache, parent=parent, casa_mode=None)
+            here = start and cache.remote_source(start) is None
+            browser = RemoteFileBrowser(
+                connection, cache=cache, parent=parent, begin="computer" if here else "server",
+                start=os.path.dirname(start.rstrip("/")) if here else "")
         chosen = [""]
         browser.fileSelected.connect(chosen.append)
         browser.exec_()

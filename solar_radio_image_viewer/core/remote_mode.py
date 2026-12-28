@@ -10,6 +10,7 @@ import traceback
 from pathlib import Path
 
 from PyQt5.QtCore import QObject, QPoint, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QMenu, QMessageBox
 
 from ..processing import fits_io
@@ -296,9 +297,10 @@ class RemoteModeMixin:
     # it last ("lost" or "refused"), and whether the user closed it
     _told_lost, _told_state, _loss_closed = None, "", False
 
-    def show_remote_connection_dialog(self):
-        """Show the SSH connection dialog; gives it (None if it could not be
-        opened, as is said)."""
+    def show_remote_connection_dialog(self, address="", then_open=False):
+        """The window that connects to a server, with that at ``address`` ("me@server")
+        in it; once connected it has the server's files shown, if it is ``then_open``.
+        Gives the window (None if it could not be opened, as is said)."""
         try:
             from PyQt5.QtCore import Qt
 
@@ -307,12 +309,18 @@ class RemoteModeMixin:
             # Check if dialog is already open
             for dialog in self._open_dialogs:
                 if isinstance(dialog, ConnectionDialog):
+                    dialog.then_open = then_open
                     dialog.raise_()
                     dialog.activateWindow()
                     return dialog
 
             dialog = ConnectionDialog(self)
+            dialog.then_open = then_open
             dialog.connectionEstablished.connect(self._on_remote_connected)
+            dialog.connectionEstablished.connect(
+                lambda: QTimer.singleShot(0, self.show_remote_file_browser) if dialog.then_open else None)
+            if address:
+                dialog.show_address(address)
 
             # Clean up when closed
             dialog.setAttribute(Qt.WA_DeleteOnClose)
@@ -382,9 +390,16 @@ class RemoteModeMixin:
         sources = [self.remote_cache.remote_source(path) for path in shown if path]
         return {self.remote_cache.copy_of(*source) for source in sources if source} - {None}
 
+    def open_from_server(self):
+        """The files of the server that is connected, or was (the connection can be made
+        again from there); else the window to connect to one, and its files then."""
+        if self.remote_connection is None:
+            self.show_remote_connection_dialog(then_open=True)
+        else:
+            self.show_remote_file_browser()
+
     def show_remote_file_browser(self):
-        """The server's files, to open one in the active pane (a connection
-        lost since can be made again from there)."""
+        """The server's files, to open one in the active pane."""
         if self.remote_connection is not None:
             self.tab_widget.currentWidget()._select_remote_file(self)
 
@@ -466,6 +481,9 @@ class RemoteModeMixin:
             action.setVisible(bool(state))
         self.server_menu.menuAction().setVisible(bool(state))
         self.browse_remote_act.setText(f"Open from {server}…" if state else COMMANDS["open from server"].name)
+        # (one key for the server's files, over the window that connects to it if there is none)
+        for action, now in ((self.connect_remote_act, not state), (self.browse_remote_act, state)):
+            action.setShortcuts([QKeySequence(key) for key in COMMANDS["connect"].keys] if now else [])
         self.create_there_act.setVisible(connected)
         self.other_server_act.setVisible(connected)  # (else "Connect to a server…" is there)
         self.reconnect_remote_act.setVisible(away)
@@ -489,6 +507,8 @@ class RemoteModeMixin:
         button.setToolTip(tip)
         button.set_on(connected, lost=state in ("lost", "refused"))
         button.setVisible(bool(state))
+        if away and self.statusBar().currentMessage().startswith("Connected to"):
+            self.statusBar().clearMessage()  # (it is so no longer)
         self._tell_of_loss(state, server)
 
         for pane in self.all_panes():
@@ -658,10 +678,9 @@ class RemoteModeMixin:
             return
 
         if "remote" in selected_keys:
-            from ..remote import RemoteFileBrowser
+            from ..remote.server_files import forget_listings
 
-            if hasattr(RemoteFileBrowser, "_listing_cache"):
-                RemoteFileBrowser._listing_cache.clear()
+            forget_listings()
 
         self._measure_again()
         self.refresh_welcome()
