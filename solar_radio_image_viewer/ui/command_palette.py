@@ -589,6 +589,7 @@ class CommandPalette(QWidget):
         self.field = _Field()
         self.field.setPlaceholderText("What do you want to do? A command, a colormap, an image by its time…")
         self.field.setAccessibleName("What to find")
+        self.field.setTextMargins(2, 0, 0, 0)  # (its words begin where those of the rows do)
         self.field.textChanged.connect(self._find)
         self.field.pressed.connect(self._key)
         self.field.left.connect(self.close)
