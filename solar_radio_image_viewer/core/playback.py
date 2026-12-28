@@ -795,13 +795,16 @@ class Player(QObject):
             return False  # (one that cannot, as its images come from a server, would stay behind)
         return self._step(pane, way, along=PLANES if planes else False)
 
-    def step_along(self, pane, way):
+    def step_along(self, pane, way, at_once=False):
         """A step of ``pane`` along its timeline, on (1) or back (-1), as the wheel
-        over it takes."""
-        if not self._step(pane, way, along=True) and not is_busy():
-            step = next(iter(self._ahead(pane, way, along=True)), None)
-            if step is not None:
-                self.go_to(pane, step)
+        over it takes: ``at_once``, only by a picture that is there already.
+        Whether that was."""
+        if self._step(pane, way, along=True):
+            return True
+        step = None if at_once or is_busy() else next(iter(self._ahead(pane, way, along=True)), None)
+        if step is not None:
+            self.go_to(pane, step)
+        return False
 
     def _step(self, pane, way, along):
         if self.playing:
@@ -1543,11 +1546,7 @@ class PlaybackMixin:
         """The path field, the position in the list, the plane of a cube, the
         tab and the pane's header name the image on screen."""
         self.dir_entry.setText(self.image_on_screen()[0])
-        if self.plane_count > 1:
-            if self.passing is None:
-                self.plane_stepper.show_planes(self.planes(), self.plane)
-            else:
-                self.plane_stepper.show_planes(self.passing.picture.planes, self.passing.picture.plane)
+        self.show_channel()
         self._file_pos_label.setText(f"{self.place_on_screen() + 1:,}/{len(self._file_list):,}")
         self.name_layers()
         self.timeline.show_place()
