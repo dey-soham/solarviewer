@@ -12,7 +12,7 @@ from PyQt5.QtGui import QColor, QFontMetrics, QFontMetricsF, QIcon, QPainter, QP
 from PyQt5.QtWidgets import QComboBox, QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
 from .icons import draw_icon
-from .styles import FONT_CAPTION, RADIUS_S, SPACE_M, SPACE_S, text_font, theme_manager
+from .styles import FONT_CAPTION, RADIUS_S, SPACE_M, SPACE_S, SPACE_XS, text_font, theme_manager
 
 ROW, HEADING, RULE = 28, 26, 9  # pixels: a row, a heading over some, a line between them
 MARK = 16  # of a tick or an icon, SPACE_S from the row's edge and from the word
@@ -113,7 +113,8 @@ class ListRows(QStyledItemDelegate):
             self._box(painter, mark, told.checkState == Qt.Checked, offered)
         elif index.row() == self.chosen():
             draw_mark(painter, "check", mark, "accent_text" if offered else "text_off")
-        left, right = mark.right() + SPACE_S, row.right() - SPACE_S
+        # (the words may go a little further than sizeHint asks for, see _place_list of ui/popups.py)
+        left, right = mark.right() + SPACE_S, row.right() - (SPACE_S if self._notes_right else SPACE_XS)
         if not told.icon.isNull():
             size = told.icon.actualSize(told.decorationSize)
             where = QRectF(left, row.center().y() - size.height() / 2, size.width(), size.height())
