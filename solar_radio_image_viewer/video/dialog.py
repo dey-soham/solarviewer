@@ -585,6 +585,11 @@ class VideoCreationDialog(
         self._estimate_timer.stop()
         self._preview_renderer.stop()
         self._planner.stop()
+        # What is still on its way is no answer any more, nor would the window in
+        # front go on saying what was being done for this one
+        self._plan_request += 1
+        self._preview_request += 1
+        self.preview_panel.show_idle()
         remote, cache = self.remote, self._coordinate_cache
 
         def clean_up():
