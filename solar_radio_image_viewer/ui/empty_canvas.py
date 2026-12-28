@@ -148,7 +148,7 @@ class _Icon(QWidget):
         self._icon.paint(QPainter(self), self.rect())
 
 
-class _Picture(QWidget):
+class Picture(QWidget):
     """The small picture of a file, its corners round; the icon ``name`` as long as
     there is none."""
 
@@ -160,8 +160,12 @@ class _Picture(QWidget):
         self.show_image(image)
         themed(self, self._follow)
 
-    def show_image(self, image):
+    def show_image(self, image, name=""):
+        """Show ``image``, or without one the icon (another one than before: ``name``)."""
         self.image = image
+        if name:
+            self._name = name
+            self._follow(theme_manager.palette)
         self.update()
 
     def _follow(self, palette):
@@ -257,7 +261,7 @@ class _Tile(_Way):
 
     def __init__(self, run, about, tip, accessible_name):
         super().__init__("RecentTile", run, about.name, about.line, about.folder)
-        self.picture = _Picture(about.picture, about.icon)
+        self.picture = Picture(about.picture, about.icon)
         column = QVBoxLayout(self)
         column.setContentsMargins(self.GROUND, self.GROUND, self.GROUND, self.GROUND)
         column.setSpacing(SPACE_S)
