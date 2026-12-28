@@ -101,7 +101,10 @@ def _names(name, shown):
     """Whether ``name`` is what a control is called that reads ``shown``: those
     words with a few more ("Solar activity around 13:26 UTC"), not the first half
     of a sentence about it ("Reset": "Back to the usual look: its colormap and
-    range"). What reads a number, or nothing, may be called anything."""
+    range"). What reads a number, or nothing, may be called anything; with dots
+    after it, it is a command."""
+    if name.endswith("…"):
+        return True
     name, shown = (re.findall(r"\w*[^\W\d]\w*", words.lower()) for words in (name, shown))
     return not shown or (set(shown) <= set(name) and len(name) - len(shown) <= 4)
 
