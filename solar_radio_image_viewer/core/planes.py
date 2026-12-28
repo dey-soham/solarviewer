@@ -53,8 +53,7 @@ class PlaneStepper(QWidget):
         if not there:
             return
         self._text.set_words(*channel_words(axis, at))
-        ends = [channel_words(axis, at) for at in (0, axis.size // 2, axis.size - 1)]
-        self._text.keep_room(*(max(texts, key=len) for texts in zip(*ends)))
+        self._text.keep_room(*zip(*(channel_words(axis, at) for at in (0, axis.size // 2, axis.size - 1))))
         name = " · ".join(filter(None, (f"{axis.kind} {at + 1:,} of {axis.size:,}", axis.text(at))))
         self._text.setToolTip(f"{name}\nGo to a {axis.kind.lower()}…")
         self._text.setAccessibleName(f"{name}: go to another")

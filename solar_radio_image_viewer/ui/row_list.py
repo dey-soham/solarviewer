@@ -104,7 +104,7 @@ class _Painter(QStyledItemDelegate):
         if self.bars is not None:
             first.setRight(place.left() + self.bars[0] - SPACE_S)
         ink = "accent_text" if row.there and not chosen else "text"
-        taken = write(row.title, title, ink, first, mode=Qt.ElideMiddle if self.still else Qt.ElideRight)
+        taken = write(row.title, title, ink, first, mode=Qt.ElideMiddle)  # (names of files differ at their ends)
         if row.beside:
             write(row.beside, small, "text_2", first.adjusted(taken + SPACE_S, 0, 0, 0), mode=Qt.ElideMiddle)
         if two_lines and row.note:
