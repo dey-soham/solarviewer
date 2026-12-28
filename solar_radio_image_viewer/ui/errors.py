@@ -77,6 +77,7 @@ def dress(box):
     beside = 0
     sign = _SIGNS.get(box.icon())
     if sign is not None:
+        # (no IconLabel: Python lets go of a box that Qt made, and of what is painted in Python on it)
         picture = QLabel(box)
         picture.setObjectName("BoxSign")
         themed(picture, lambda palette: picture.setPixmap(icon_pixmap(sign[0], 20, palette[sign[1]])))

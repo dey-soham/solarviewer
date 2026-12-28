@@ -32,7 +32,7 @@ from ..ui.product_names import product_name
 from ..ui.stokes_picker import MEANINGS
 from ..ui.stretch_combo import STRETCHES, ZSCALE
 from ..utils.saved_settings import saved
-from .compare import PAGES, PANES
+from .compare import IMAGES, PAGES
 from .composite_controls import NOT_OF_THIS, needs_of
 from .light_curve import CURVES
 from .moved import MOVED, PREFERENCES, Now
@@ -203,8 +203,7 @@ def window_entries(window):
         if page.inspector_tabs.isTabVisible(index):
             of_pages += _of_inspector(getattr(pane, attribute), f"Page {name}")
     if page.layout_size > 1:
-        of_pages += _of_inspector(page._compare_panel, PANES)
-        entries += _of_synced(page)
+        of_pages += _of_inspector(page._compare_panel, f"Page {IMAGES}")
     entries += [entry for entry in of_pages if entry.text not in named and entry.text not in ELSEWHERE]  # (a command has them)
     entries += _of_preferences(window)
     entries += _of_tabs(window)
@@ -487,17 +486,6 @@ def _go_to(page, heading):
         heading.setChecked(True)
     bring_up(page, heading.parentWidget())
     bring_up(page, heading)
-
-
-def _of_synced(page):
-    """What the panes of the page follow each other on."""
-    popover = page.sync_popover
-    popover.refresh()
-    return [
-        Entry(_plain(switch.text()), f"{PANES}{BETWEEN}Follow each other", switch.click,
-              "The panes of this tab do it together", state="on" if switch.isChecked() else "off", also="sync link")
-        for switch in popover.switches.values()
-    ]
 
 
 def _of_colormaps(pane):

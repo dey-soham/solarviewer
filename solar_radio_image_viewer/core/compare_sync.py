@@ -1,22 +1,22 @@
 """
 Keeping the panes of a compare page together (core/compare.py).
 
-Panes follow each other, each way switchable in the popover of the
-Synced button, among the panes linked (the toggle in a pane's header)
+Panes follow each other, each way switchable on the inspector's page
+Images, among the panes linked (the toggle in a pane's header)
 whose coordinate frame is the moved pane's (RA/Dec with RA/Dec, Solar XY
 with Solar XY; the sky position is what is matched, so an image in the
 other frame keeps its own view):
 
-- zoom & pan: when a pane's view settles, the others show the same sky
+- the place: when a pane's view settles, the others show the same sky
   area (the same centre and angular extent);
-- the cursor crosshair: the mouse in one pane draws a crosshair at the
+- the pointer: the mouse in one pane draws a crosshair at the
   same sky position in every linked pane, and the inspector lists the
   value under it in each;
-- frame stepping: with next, previous, first or last in one pane every
+- the time: with next, previous, first or last in one pane every
   linked pane (whatever its frame) goes to its own image nearest in time,
   or, where that does not tell (PaneTimeline.beside), the same way through
   its own folder;
-- the intensity range: a range given to one pane goes to the linked
+- the range: a range given to one pane goes to the linked
   panes showing the same Stokes product in the same unit;
 - a region drawn in one pane is drawn at the same sky position in the
   panes following it, each with its own statistics; in an image taken from
@@ -32,12 +32,6 @@ from contextlib import contextmanager
 import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QPen
-from PyQt5.QtWidgets import (
-    QHBoxLayout,
-    QLabel,
-    QToolButton,
-    QVBoxLayout,
-)
 
 from ..dialogs.form import readable_number
 from ..processing.fits_io import IMAGE
@@ -46,10 +40,6 @@ from ..tools.preview import contrast_colors, halo_pen, measure_preview
 from ..tools.roi_stats import Region
 from ..ui.activity import begin_activity
 from ..ui.busy import busy
-from ..ui.card import Popover
-from ..ui.controls import Switch
-from ..ui.styles import SPACE_L, SPACE_M
-from ..ui.widgets import discard, kicker, link_button, rule, toggle_row
 from ..processing.regions import with_its_pixels
 from ..processing.sky_view import moved_boxes
 from ..processing.sky_view import snap as _snap
@@ -60,12 +50,12 @@ logger = logging.getLogger(__name__)
 
 LETTERS = "ABCDEF"
 FRAME_NAMES = {"radec": "RA/Dec", "solar": "Solar XY"}
-# The ways panes follow each other: key, the popover's words, on at first
+# The ways panes follow each other: key, the word for it on the page Images, on at first
 SYNC_WAYS = (
-    ("view", "Zoom & pan", True),
-    ("cursor", "Cursor crosshair", True),
-    ("frames", "Frame stepping", False),
-    ("range", "Intensity range", False),
+    ("view", "Place", True),
+    ("cursor", "Pointer", True),
+    ("frames", "Time", False),
+    ("range", "Range", False),
 )
 # A new image is shown whole where the view of the others is fewer of its
 # pixels across: a radio image beside a cutout of an active region
@@ -316,8 +306,8 @@ class PaneSync:
         return [pane for pane in self.page.panes if pane.linked and self._takes_range(pane, key)]
 
     def shared(self):
-        """[(what panes share, in words; those panes)], the active one among
-        them. One sky frame is needed for the zoom and the crosshair alone, and
+        """[(what panes share, as "the place and the pointer"; those panes)], the
+        active one among them. One sky frame is needed for the zoom and the crosshair alone, and
         the range is for what it is of."""
         active, by_place = self.page.active_pane, self.in_sync()
         leads = active is not None and has_steps(active)
@@ -331,10 +321,10 @@ class PaneSync:
             if self.on[key] and len(who[key]) > 1:
                 alike = next((ways for ways, panes in found if panes == who[key]), None)
                 if alike is None:
-                    found.append(([words.lower()], who[key]))
+                    found.append(([f"the {words.lower()}"], who[key]))
                 else:
-                    alike.append(words.lower())
-        return [(", ".join(ways), panes) for ways, panes in found]
+                    alike.append(f"the {words.lower()}")
+        return [(" and ".join(filter(None, (", ".join(ways[:-1]), ways[-1]))), panes) for ways, panes in found]
 
     # ----------------------------------------------------------- view
     def view_settled(self, leader):
@@ -461,11 +451,13 @@ class PaneSync:
             self._joining = outer
 
     # --------------------------------------------------------- cursor
-    def cursor_moved(self, leader, x, y):
+    def cursor_moved(self, leader, x, y, gone=False):
         """The mouse is at pixel (x, y) of ``leader``: a crosshair there in
-        the panes following it, and the value under it in each pane."""
+        the panes following it, and the value under it in each pane. Once it
+        is ``gone`` from there, the values alone."""
         page = self.page
         world = to_world(leader, x, y)
+        crosshair = self.on["cursor"] and leader.linked and not gone
         values = {}
         for pane in page.panes:
             if pane is leader:
@@ -480,7 +472,7 @@ class PaneSync:
                 continue
             # No crosshair under the pointer itself: it is in the way of
             # what the mouse draws there (a region, say) and says nothing
-            if pane is not leader and self.on["cursor"] and leader.linked and pane.linked:
+            if pane is not leader and crosshair and pane.linked:
                 self._show_crosshair(pane, *position)
             else:
                 self._hide_crosshair(pane)
@@ -488,19 +480,24 @@ class PaneSync:
         page.cursor_values.show_values(values)
 
     def cursor_left(self):
+        """(The values can be read a while longer, as that of one image can.)"""
         for pane in self.page.panes:
             self._hide_crosshair(pane)
-        self.page.cursor_values.clear()
 
     def canvas_drawn(self, pane):
         """A pane drawn afresh: its crosshair (a picture over it) is stale,
-        and so are the values under the mouse, over whichever pane it is."""
+        and so are the values under the mouse, over whichever pane it is, or
+        where it was last."""
         self._hide_crosshair(pane)
         for leader in self.page.panes:
             at = leader.mouse_position()
             if at is not None:
                 self.cursor_moved(leader, *at)
-                break
+                return
+        for leader in self.page.panes:
+            if leader._cursor_at is not None:
+                self.cursor_moved(leader, *leader._cursor_at, gone=True)
+                return
 
     # --------------------------------------------------------- frames
     def stepping_with(self, leader, can=lambda pane: pane._file_list):
@@ -800,76 +797,3 @@ class PaneSync:
 
 
 # ------------------------------------------------------------- the widgets
-class SyncPopover(Popover):
-    """The Synced button's popover: the ways panes follow each other,
-    which panes are in sync, Sync all."""
-
-    def __init__(self, page, parent=None):
-        super().__init__(parent)
-        self._page = page
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
-        layout.setSpacing(8)
-        layout.addWidget(kicker("Panes follow each other on"))
-        self.switches = {}
-        for key, words, _default in SYNC_WAYS:
-            switch = Switch(words.replace("&", "&&"))  # (one alone underlines the next letter)
-            switch.setChecked(page.sync.on[key])
-            switch.toggled.connect(lambda on, key=key: page.set_sync(key, on))
-            self.switches[key] = switch
-            layout.addWidget(toggle_row(switch))
-        layout.addSpacing(2)
-        layout.addWidget(rule())
-        foot = QHBoxLayout()
-        foot.setContentsMargins(0, 0, 0, 0)
-        foot.setSpacing(6)
-        in_sync = QLabel("In sync")
-        in_sync.setObjectName("Label")
-        foot.addWidget(in_sync)
-        self._badges = QHBoxLayout()
-        self._badges.setSpacing(4)
-        foot.addLayout(self._badges)
-        foot.addStretch()
-        self.all_button = link_button("Sync all", page.sync_all)
-        foot.addWidget(self.all_button)
-        layout.addLayout(foot)
-
-    def refresh(self):
-        """The badges of the panes in sync, and whether Sync all has work."""
-        while self._badges.count():
-            widget = self._badges.takeAt(0).widget()
-            if widget is not None:
-                discard(widget)
-        page = self._page
-        letters = [page.letter(pane) for pane in page.sync.in_sync()]
-        for letter in letters:
-            badge = QLabel(letter)
-            badge.setObjectName("PaneBadge")
-            badge.setProperty("letter", letter)
-            self._badges.addWidget(badge)
-        if not letters:
-            none = QLabel("none")
-            none.setObjectName("Meta")
-            self._badges.addWidget(none)
-        for key, switch in self.switches.items():
-            switch.blockSignals(True)
-            switch.setChecked(page.sync.on[key])
-            switch.blockSignals(False)
-        self.all_button.setEnabled(any(not pane.linked for pane in page.panes))
-
-    def show_above(self, button):
-        self.refresh()
-        self.adjustSize()
-        self.place_over(button, self.sizeHint().height())
-        self.show()
-
-
-def sync_button(page):
-    """The canvas bar's Synced button, opening the popover. (A tool button is
-    never squeezed in a crowded bar, as a NavButton is.)"""
-    button = QToolButton()
-    button.setAutoRaise(True)
-    button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-    button.setToolTip("How the panes follow each other, and which do")
-    button.clicked.connect(lambda: page.sync_popover.show_above(button))
-    return button

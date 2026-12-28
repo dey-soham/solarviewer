@@ -140,7 +140,8 @@ ROLES = {
     "RowButton": "a small one, in a row of a list",
     "AloneButton": "an icon by itself in the main window's header (on=\"true\": part of the button that says how "
     "images are combined, tinted as that)",
-    "NavButton": "a quiet button in a bar (opens=\"true\": a menu, with an arrow after its text; "
+    "NavButton": "a quiet button in a bar (opens=\"true\": a menu, with an arrow after its text, or "
+    "after its colour, swatch=\"true\"; "
     "opens=\"bare\": without one, \"…\")",
     "PlayButton": "the round button that plays a series (playing=\"true\": while it does)",
     "StripButton": "a quiet button of the strip under the picture: words, or two lines of them",
@@ -217,7 +218,7 @@ ROLES = {
     "OtherImage": "a QPushButton: an image that is open elsewhere, in the small form of the page",
     # Rows of cards
     "ChoiceRow": "a QFrame row of the card that starts a composite (live=\"true\": it can be made)",
-    "LayerRow": "a QFrame row of an image in a composite (own=\"true\": that of the pane)",
+    "LayerRow": "a QFrame row of the page Images (chosen=\"true\": what stands under the rows is about it)",
     # Panes side by side
     "PaneFrame": "a QFrame round one pane of a compare page (active=\"true\": its controls are at the right)",
     "PaneHeader": "the row over a pane: its badge, name, facts and buttons",
@@ -835,6 +836,9 @@ def _buttons(p):
     QPushButton#NavButton[opens="bare"]::menu-indicator {{
         image: none;
         width: 0px;
+    }}
+    QPushButton#NavButton[swatch="true"] {{
+        text-align: left;
     }}
     /* (a push button gives its icon 4 px more: 28 by 28 round one of 16) */
     QPushButton#IconOnlyNBGButton {{
@@ -1719,7 +1723,7 @@ def _rows(p):
     QFrame#ServerRow:hover, QPushButton#PlaceRow:hover {{
         background-color: {p['fill']};
     }}
-    QFrame#ChoiceRow[chosen="true"], QFrame#LayerRow[own="true"], QFrame#ServerRow[selected="true"],
+    QFrame#ChoiceRow[chosen="true"], QFrame#LayerRow[chosen="true"], QFrame#ServerRow[selected="true"],
     QPushButton#PlaceRow[current="true"] {{
         background-color: {p['accent_soft']};
     }}
@@ -1973,6 +1977,9 @@ def _bars_of_progress(p):
     QStatusBar {{
         background-color: {p['window']};
         border-top: 1px solid {p['line']};
+    }}
+    QStatusBar[bare="true"] {{
+        border-top-color: {p['window']};
     }}
     QStatusBar, QStatusBar QLabel {{
         color: {p['text_3']};
