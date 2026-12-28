@@ -75,7 +75,7 @@ class OverlaysTabMixin:
         return group
 
     def _create_plot_elements_group(self):
-        """The main window's overlays, each with its style dialog there."""
+        """The main window's overlays, each with its card of settings there."""
         group = QGroupBox("Solar disk, beam, grids, scale bar and annotations")
         grid = QGridLayout(group)
         grid.setContentsMargins(12, 4, 12, 8)
@@ -84,44 +84,44 @@ class OverlaysTabMixin:
             (
                 "show_solar_disk_check",
                 "Solar disk",
-                self._edit_solar_disk_style,
+                "solar_disk",
                 "Circle of the Sun's apparent size at each frame's time, centred\n"
                 "where the Sun is in that frame (from its FITS header)",
             ),
             (
                 "show_beam_check",
                 "Beam",
-                self._edit_beam_style,
+                "beam",
                 "Restoring beam (BMAJ, BMIN, BPA in the header) in the lower left corner",
             ),
             (
                 "show_grid_check",
                 "Coordinate grid",
-                self._edit_grid_style,
+                "grid",
                 "Lines of equal coordinates over the image",
             ),
             (
                 "show_sun_grid_check",
                 "Sun grid",
-                self._edit_sun_grid_style,
+                "sun_grid",
                 "Lines of heliographic longitude and latitude on the Sun's disk,\n"
                 "for each frame's time and observer",
             ),
             (
                 "show_scale_bar_check",
                 "Scale bar",
-                self._edit_scale_bar_style,
+                "scale_bar",
                 "A bar of a round length, and which way north and east are",
             ),
         )
-        for row, (name, text, edit, tip) in enumerate(rows):
+        for row, (name, text, key, tip) in enumerate(rows):
             check = QCheckBox(text)
             check.setToolTip(tip)
             setattr(self, name, check)
             grid.addWidget(check, row, 0)
             button = QPushButton("Style…")
             button.setAccessibleName(f"{text} style")
-            button.clicked.connect(edit)
+            button.clicked.connect(lambda _checked, key=key, button=button: self._edit_style(key, button))
             grid.addWidget(button, row, 1, Qt.AlignRight)
 
             what = text if text.startswith("Sun") else text.lower()
@@ -463,34 +463,14 @@ class OverlaysTabMixin:
         if not wcs:
             self.show_grid_check.setChecked(False)
 
-    # The main window's style dialogs apply to their parent through these
     def schedule_plot(self):
+        """(A card of the main window's overlays changed how one looks.)"""
         self.schedule_preview()
 
-    def _edit_solar_disk_style(self):
-        from ...dialogs.solar_disk_style import SolarDiskStyleDialog
+    def _edit_style(self, key, button):
+        from ...dialogs.overlay_cards import show_overlay_card
 
-        SolarDiskStyleDialog(self, self.solar_disk_style).exec_()
-
-    def _edit_beam_style(self):
-        from ...dialogs.beam_settings import BeamSettingsDialog
-
-        BeamSettingsDialog(self, self.beam_style).exec_()
-
-    def _edit_grid_style(self):
-        from ...dialogs.grid_settings import GridSettingsDialog
-
-        GridSettingsDialog(self, self.grid_style).exec_()
-
-    def _edit_sun_grid_style(self):
-        from ...dialogs import SunGridSettingsDialog
-
-        SunGridSettingsDialog(self, self.sun_grid_style).exec_()
-
-    def _edit_scale_bar_style(self):
-        from ...dialogs import ScaleBarSettingsDialog
-
-        ScaleBarSettingsDialog(self, self.scale_bar_style).exec_()
+        show_overlay_card(self, key, button)
 
     def _edit_plot_settings(self):
         from ...dialogs.plot_customization import PlotCustomizationDialog

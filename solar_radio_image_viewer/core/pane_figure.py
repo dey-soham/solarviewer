@@ -175,7 +175,7 @@ class _StandIn(Stead):
             self._ruler_start = self._ruler_ends = self._profile_start = self._profile_cut = None
             self.shape_annotations, self.text_annotations, self.arrow_annotations = [], [], []
             self.series_layers = ()
-        self.settings_windows = {}  # (they show what the pane's own drawing found)
+        self.settings_windows, self.overlay_cards = {}, {}  # (they show what the pane's own drawing found)
 
     def _fit_title(self, title):
         return title  # (whoever lays the figure out breaks it: core/figure_page.py)
