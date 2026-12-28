@@ -10,7 +10,7 @@ Tools included:
 - Calibration tables: Plot the gains of CASA calibration tables, and crossphase files
 - Create dynamic spectra: Make dynamic spectra from Measurement Sets (the window
   needs no casacore: only the machine that runs the engine does)
-- Log viewer: View, search and follow log files
+- Log files: Read, search and follow the logs of the pipeline, of CASA and of others
 """
 
 import sys
@@ -72,7 +72,7 @@ def caltable_missing_text(platform=None) -> str:
     return text
 
 
-# Log viewer just needs PyQt5 which is always available
+# Log files just need PyQt5 which is always available
 LOG_VIEWER_AVAILABLE = True
 
 
@@ -140,7 +140,7 @@ def launch_caltable_visualizer(parent=None, table=None):
 
 def launch_log_viewer(parent=None, log_file=None):
     """
-    Launch the log viewer's window.
+    Launch the window Log files.
 
     Parameters
     ----------
@@ -152,14 +152,12 @@ def launch_log_viewer(parent=None, log_file=None):
     Returns
     -------
     PipelineLoggerGUI
-        The log viewer window instance
+        The window
     """
     from .pipeline_logger_gui import PipelineLoggerGUI
 
     window = PipelineLoggerGUI()
-    window.show()
-
     if log_file:
-        window.openFile(log_file)
-
+        window.open_first(log_file)
+    window.show()
     return window

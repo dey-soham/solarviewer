@@ -19,6 +19,7 @@ from .preview import contrast_colors, halo
 logger = logging.getLogger(__name__)
 
 LEGS = "ruler/legs"  # the setting: whether how far a line goes along rows and columns is drawn
+THROUGH = 0.2  # a line that passes the Sun's centre by less of its radius goes through it
 
 
 def position_angle(start, end, to_west=False):
@@ -209,6 +210,29 @@ class RulerMixin:
             print(row)
         print("=" * 60 + "\n")
 
+    # ----------------------------------------------------- the words at it
+    def side_for_words(self, x1, y1, x2, y2):
+        """The way from the line to its words, (to the right, up): away from its
+        legs where they are shown, else from the Sun (or the middle of what is
+        shown, where that is not known), which the words would cover. By a
+        line through that they stand above, or to the right if it is upright."""
+        if self.shows_legs() and x1 != x2 and y1 != y2:
+            return x1 - x2, y2 - y1  # (the right angle is at the end's x and the begin's y)
+        right, up = y1 - y2, x2 - x1
+        if up < 0 or (up == 0 and right < 0):
+            right, up = -right, -up
+        centre, diameter, _words = self.sun_on_image()
+        if centre is not None and diameter and not self.disk_is_outside(centre):
+            radius = diameter / 120 / pixel_scales_deg(self.current_wcs)[0]
+        else:
+            ax = self._nav_axes()
+            spans = ax.get_xlim(), ax.get_ylim()
+            centre, radius = [sum(span) / 2 for span in spans], abs(spans[0][1] - spans[0][0]) / 4
+        towards = (centre[0] - (x1 + x2) / 2) * right + (centre[1] - (y1 + y2) / 2) * up
+        if towards > THROUGH * radius * math.hypot(right, up):
+            return -right, -up
+        return right, up
+
     # ----------------------------------------------------------- in a figure
     def _draw_ruler(self):
         """The line on the axes of a figure, as the screen has it."""
@@ -243,8 +267,8 @@ class RulerMixin:
                 )
             )
 
-        offset, ha, va = _distance_label_placement(x1, y1, x2, y2)
-        label("\n".join(self.ruler_texts((x1, y1, x2, y2))), (x1 + x2) / 2, (y1 + y2) / 2, offset, ha, va, 10)
+        placed = _label_placement(*self.side_for_words(x1, y1, x2, y2))
+        label("\n".join(self.ruler_texts((x1, y1, x2, y2))), (x1 + x2) / 2, (y1 + y2) / 2, *placed, 10)
         if x1 == x2 or y1 == y2 or not self.shows_legs():
             return marks  # (along a row or a column there are no legs)
 
@@ -263,15 +287,8 @@ class RulerMixin:
         return marks
 
 
-def _distance_label_placement(x1, y1, x2, y2):
-    """Offset (points) and alignment putting the distance label beside the
-    midpoint on the far side from the right-angle corner, so it keeps clear
-    of the legs and their labels; above a horizontal line, right of a vertical one."""
-    away_x = (x1 + x2) / 2 - x2  # from the corner (x2, y1) to the midpoint
-    away_y = (y1 + y2) / 2 - y1
-    if away_x == 0:
-        return (6, 0), "left", "center"  # vertical line
-    if away_y == 0:
-        return (0, 6), "center", "bottom"  # horizontal line
-    dx, dy = (6 if away_x > 0 else -6), (6 if away_y > 0 else -6)
-    return (dx, dy), ("left" if dx > 0 else "right"), ("bottom" if dy > 0 else "top")
+def _label_placement(right, up):
+    """The offset (points) and the alignment that put a label beside the middle
+    of a line, on the side of it that is so far to the ``right`` and ``up``."""
+    dx, dy = (0 if not way else 6 if way > 0 else -6 for way in (right, up))
+    return (dx, dy), {6: "left", 0: "center", -6: "right"}[dx], {6: "bottom", 0: "center", -6: "top"}[dy]

@@ -9,6 +9,7 @@ The annotations themselves are drawn by Matplotlib with the image
 ``tools/annotations.py``, the card beside one in ``tools/annotation_card.py``.
 """
 
+from matplotlib.colors import to_hex
 from PyQt5.QtCore import QRectF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import (
@@ -23,9 +24,10 @@ from PyQt5.QtWidgets import (
 
 from ..core.tool_card import ToolPart, choice
 from ..dialogs.form import swatch_icon
+from ..processing.sun_artists import outline_of
 from ..shape_annotations import sun_has_a_place
 from ..ui.icons import set_icon
-from ..ui.styles import SPACE_S, SPACE_XS, theme_manager, themed
+from ..ui.styles import RADIUS_S, SPACE_S, SPACE_XS, theme_manager, themed
 from .annotation_model import (
     ARROW,
     CASING_TIP,
@@ -47,6 +49,7 @@ from .roi_stats import CASING, CHOSEN, CanvasOverlay
 
 ICON = 16
 FRAME = 4  # pixels from a text to the frame round it
+GROUND = 190  # of 255: how much a field on the picture hides of it
 
 
 # ---------------------------------------------------------------------------
@@ -279,8 +282,8 @@ def _icon_button(icon, tip, do=None):
 
 class TextEditor(QLineEdit):
     """The field a text annotation is typed into, on the image where the
-    text will be. Enter keeps what was typed, as does a click elsewhere;
-    Esc drops it."""
+    text will be and in the colours it will have. Enter keeps what was typed,
+    as does a click elsewhere; Esc drops it."""
 
     finished = pyqtSignal(bool)  # whether to keep what was typed
     MIN_WIDTH = 150
@@ -293,12 +296,19 @@ class TextEditor(QLineEdit):
         self.textChanged.connect(self._fit)
         self.hide()
 
-    def start(self, at, text, pixel_size, bold=False, italic=False):
+    def start(self, at, text, look, pixel_size):
         """Show the field with ``text`` so that its first letter stands at
-        ``at`` (the canvas's pixels), in letters ``pixel_size`` high."""
+        ``at`` (the canvas's pixels), as an annotation of this ``look``, in
+        letters ``pixel_size`` high."""
+        ground = QColor(to_hex(look.get("background") or outline_of(look["color"])))
         self.setStyleSheet(
-            f"font-size: {max(9, round(pixel_size))}px; font-weight: {700 if bold else 400}; "
-            f"font-style: {'italic' if italic else 'normal'};"
+            "QLineEdit, QLineEdit:hover, QLineEdit:focus {"
+            f"font-size: {max(9, round(pixel_size))}px; "
+            f"font-weight: {700 if look.get('fontweight') == 'bold' else 400}; "
+            f"font-style: {'italic' if look.get('fontstyle') == 'italic' else 'normal'}; "
+            f"color: {to_hex(look['color'])}; "
+            f"background: rgba({ground.red()}, {ground.green()}, {ground.blue()}, {GROUND}); "
+            f"border: 1px solid {CHOSEN.name()}; border-radius: {RADIUS_S}px; padding: 0px {SPACE_S}px;}}"
         )
         self._done = False
         self.setText(text)
