@@ -84,7 +84,7 @@ COMMANDS = {
     "save part": Command("File > Save image data > The part in the region…", ("Ctrl+Shift+S",),
                          "export write crop cut out sub-image image data fits casa", full="Save the part in the region…"),
     "save region files": Command("File > Save regions", (), "export write crtf reg ds9 casa file"),
-    "save regions": Command("File > Save regions > All regions…", (), "export write crtf reg ds9 casa file",
+    "save regions": Command("File > Save regions > All regions…", (), "export write crtf reg ds9 casa csv table numbers file",
                             full="Save all regions…"),
     "save region casa": Command("File > Save regions > The selected one, for CASA…", ("Ctrl+R",), "export write crtf file",
                                 full="Save the selected region for CASA…"),
