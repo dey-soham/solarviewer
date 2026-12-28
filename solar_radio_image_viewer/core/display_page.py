@@ -768,10 +768,10 @@ class DisplayPageMixin:
 
     # -------------------------------------------------------- how it is read
     def _reading_section(self, page):
-        """How the image is read: at which resolution, and again; with it, its
-        size and three of its statistics (the page of those has them all)."""
+        """How the image is read: at which resolution; with it, its size and three
+        of its statistics (the page of those has them all)."""
         section = Section("Reading", aside="", fold="reading", parent=page)
-        section.heading.setToolTip("How large images are read, and reading this one again")
+        section.heading.setToolTip("How large images are read")
         # Says "preview" while the image shown is a reduced one (show_image_stats)
         self.downsample_status = section.aside
         set_tone(self.downsample_status, "success")
@@ -804,14 +804,7 @@ class DisplayPageMixin:
 
         actions = QHBoxLayout()
         actions.setSpacing(SPACE_S)
-        # Changes on this page apply as they are made; this reads the image
-        # again, which is rarely needed
-        self.plot_button = link_button("Read again", self.reload_image, flush=True)
-        self.plot_button.setToolTip(
-            "Read the image again from disk. One on a server is fetched again if it has changed there"
-        )
-        actions.addWidget(self.plot_button)
-        self.rms_settings_btn = link_button("Where the noise is measured…", self.show_rms_box_dialog)
+        self.rms_settings_btn = link_button("Where the noise is measured…", self.show_rms_box_dialog, flush=True)
         self.rms_settings_btn.setToolTip(
             "Move the box that the noise is measured in, by default a band at the foot of the image.\n"
             "The noise sets the threshold of ratios and angles, the dynamic range and contours in σ."

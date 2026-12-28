@@ -38,7 +38,7 @@ class CompositeLayersMixin:
     ``fetch_image``, ``_fetching``,
     ``fetching_words``, ``go_to_file``, ``go_to_plane``, ``image_summary_meta``,
     ``intensity_block``, ``_is_remote_mode``, ``layer_files``, ``leave_image``,
-    ``numbers_of_label``, ``offer_composites``, ``own_name``, ``page``, ``painted_composite``,
+    ``info_of_label``, ``numbers_of_label``, ``offer_composites``, ``own_name``, ``page``, ``painted_composite``,
     ``passing``, ``plane``, ``planes``, ``psf``,
     ``_server_image``, ``set_composite``, ``show_beam_checkbox``, ``show_composite``,
     ``show_status_message``, ``shown_composite``, ``_sky_view``, ``source_path``,
@@ -285,8 +285,9 @@ class CompositeLayersMixin:
         # (which image it is, the list over it marks: there is no room for both)
         short = (self.own_product() or name) if name else ""
         self.image_summary_meta.setText(f"{short} · {size}" if short and size else size)
-        self.numbers_of_label.setText(f"Of {name} alone, not of the composite" if name else "")
-        self.numbers_of_label.setVisible(bool(name))
+        for label in (self.numbers_of_label, self.info_of_label):
+            label.setText(f"Of {name} alone, not of the composite" if name else "")
+            label.setVisible(bool(name))
 
     def _grey_the_colours(self, painted):
         """What changes the colours of the pane's image, or which of its Stokes
