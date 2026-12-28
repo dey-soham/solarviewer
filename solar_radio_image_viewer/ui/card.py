@@ -32,7 +32,7 @@ from PyQt5.QtWidgets import (
 from . import geometry
 from .popups import RISE, paint_card, popups
 from .styles import CONTROL_SMALL, SPACE_L, SPACE_M, SPACE_S
-from .widgets import link_button, quiet_button
+from .widgets import NameLabel, link_button, quiet_button
 
 WIDTH = 300  # of a card, in pixels; 280 to 340 is what reads well
 
@@ -119,8 +119,9 @@ class Popover(QFrame):
         self._move_to(places[side if fits(side) or not fits(other) else other], height)
 
     def _room(self):
-        """The screen that what it belongs to is on."""
-        return geometry.screen_round(self.of.mapToGlobal(self.of.rect().center()))
+        """The screen that what it belongs to is on, but for its very edge."""
+        screen = geometry.screen_round(self.of.mapToGlobal(self.of.rect().center()))
+        return screen.adjusted(SPACE_S, SPACE_S, -SPACE_S, -SPACE_S)
 
     def _move_to(self, place, height):
         """To ``place``, or as near as it is wholly on the screen."""
@@ -237,8 +238,7 @@ class Card(Popover):
             self._rows.setVerticalSpacing(SPACE_S)
             self._rows.setColumnStretch(1, 1)
             self.body.addLayout(self._rows)
-        label, row = QLabel(name), self._rows.rowCount()
-        label.setObjectName("Label")
+        label, row = NameLabel(name), self._rows.rowCount()
         self._rows.addWidget(label, row, 0)
         if isinstance(field, QWidget):
             label.setBuddy(field)
