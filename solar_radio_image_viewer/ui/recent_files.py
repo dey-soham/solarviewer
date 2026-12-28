@@ -170,11 +170,6 @@ def recent_spectra():
     return _there(_stored("recent_spectra"))
 
 
-def is_recent_spectrum(path):
-    """Whether ``path`` was opened as a dynamic spectrum lately."""
-    return path in _stored("recent_spectra")
-
-
 def remember_spectrum(path):
     """Put the local dynamic spectrum ``path`` first in its recent list."""
     if not in_own_cache(path):
