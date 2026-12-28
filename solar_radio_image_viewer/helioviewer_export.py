@@ -45,7 +45,6 @@ from .ui.app import SETTINGS
 from .ui.busy import busy
 from .ui.errors import ask
 from .ui.geometry import fit_to_screen
-from .ui.messages import toast
 from .ui.saving import ask_save_path, remember_folder, save_folder, why_not_written
 from .ui.styles import CONTROL_HEIGHT, MONO_FAMILY, SPACE_L
 from .ui.widgets import ElidedLabel, button_bar, dialog_layout, segmented
@@ -1321,26 +1320,10 @@ class HelioviewerExportMixin:
             if error is not None:
                 self.did_not_come(f"The FITS file of {name} at {frame.observed:%H:%M:%S}", error, partial(self._use, action, **more))
             elif path is not None:
-                self._into_viewer(action, path, frame, name, more)
+                for words in use.into_viewer(action, self._host("opener"), path, frame, name, **more):
+                    self.say(*words)
 
         self._fetch_fits(frame, name, self._whole(), over)
-
-    def _into_viewer(self, action, path, frame, name, more):
-        """Put the FITS file into the viewer. What does that returns something:
-        that window comes forward then, and says it."""
-        from . import helioviewer_use as use
-        from .noaa_events.widgets import bring_up
-
-        said, opener = [], self._host("opener")
-        why_not = use.why_not(action, opener)  # (things have changed while it came, perhaps)
-        done = None if why_not else action(opener, path, frame, name, lambda *words: said.append(words), **more)
-        viewer = use.main_window(opener) if done else None
-        if viewer is not None:
-            bring_up(viewer)
-            toast(viewer, *(words[0] for words in said[-1:]))
-            return
-        for words in [(why_not,)] if why_not else said:
-            self.say(*words)
 
     def _fetch_fits(self, frame, name, whole, over, where=""):
         """The archive's image of ``frame`` as a FITS file, from this computer

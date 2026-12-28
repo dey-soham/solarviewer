@@ -1336,7 +1336,10 @@ class ConnectionDialog(WorkWindow):
         self._refresh()
 
     def show_address(self, address):
-        """Fill in the server at ``address`` ("me@server:2222"): the saved one, if there is one."""
+        """Fill in the server at ``address`` ("me@server:2222"): the saved one, if there is one.
+        What it is connecting to stays until that is over."""
+        if self._job:
+            return
         self._select(next(
             (i for i, p in enumerate(self._profiles) if account(p.host, p.port, p.username) == address), -1))
         if self._selected < 0:

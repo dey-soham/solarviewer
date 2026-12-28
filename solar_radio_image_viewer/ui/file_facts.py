@@ -213,16 +213,20 @@ def _file_of(path):
 
 def keep_facts(path):
     """Keep what the CASA image ``path``, which the window has just opened, says of
-    itself. (On the window's thread: CASA is asked, or was.)"""
-    info = casa_info(path)
-    header = header_of_record(info.csys_record)
-    frequency = plane_frequency(None, info.csys_record)
-    begins, day = _taken(header)
-    source = short_name(header, path) if frequency is None else f"{frequency * 1e-6:.2f} MHz"
-    target = _file_of(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    kept = [begins and begins.isoformat(), day and day.isoformat(), source, str(info.brightness_unit or "").strip()]
-    target.write_text(json.dumps(kept), encoding="utf-8")
+    itself. (On the window's thread: CASA is asked, or was.) Where that does not go,
+    a full disk say, its name will have to do."""
+    try:
+        info = casa_info(path)
+        header = header_of_record(info.csys_record)
+        frequency = plane_frequency(None, info.csys_record)
+        begins, day = _taken(header)
+        source = short_name(header, path) if frequency is None else f"{frequency * 1e-6:.2f} MHz"
+        kept = [begins and begins.isoformat(), day and day.isoformat(), source, str(info.brightness_unit or "").strip()]
+        target = _file_of(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(kept), encoding="utf-8")
+    except Exception as e:
+        logger.warning(f"What {path} says of itself could not be kept: {e}", exc_info=not isinstance(e, OSError))
     _facts.cache_clear()
 
 

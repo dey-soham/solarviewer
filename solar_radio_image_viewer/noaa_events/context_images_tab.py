@@ -7,6 +7,7 @@ downloaded a few at a time.
 import logging
 import re
 from datetime import date, datetime, time, timedelta
+from functools import partial
 
 import numpy as np
 from PyQt5.QtWidgets import (
@@ -22,10 +23,13 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import QEvent, QSettings, Qt, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QImage, QPainter, QPixmap
+from .. import helioviewer_api as hv
+from ..helioviewer_catalog import KNOWN_BY_ID
+from ..helioviewer_use import into_viewer, main_window, put_under, why_not_under
 from ..solar_context import context_images as ci
 from ..solar_context import radio_images as ri
 from ..solar_context.archives import still_growing, utc_today
-from ..ui.activity import ActivityLabel
+from ..ui.activity import ActivityLabel, begin_activity
 from ..ui.busy import busy
 from ..ui.download_parts import abandon, abandoned
 from ..ui.errors import OPEN_FAILED, show_error
@@ -36,7 +40,7 @@ from ..ui.widgets import chips, empty_note, link_button, quiet_button
 
 from .cache import _noaa_cache, keep
 from .large_view import FullImageViewer
-from .pages import SharedLine
+from .pages import IMAGES, SharedLine
 from .widgets import (
     NOT_LOADED,
     ClickableLabel,
@@ -47,7 +51,7 @@ from .widgets import (
     source_note,
 )
 from .workers import (
-    ImageSaver, MovieStillLoader, StoppableThread, Stopped, ThumbnailLoader, saved_early, thumbnail_image,
+    ArchiveFile, ImageSaver, MovieStillLoader, StoppableThread, Stopped, ThumbnailLoader, saved_early, thumbnail_image,
 )
 logger = logging.getLogger(__name__)
 
@@ -57,6 +61,7 @@ WAIT_FOR_THREADS_MS = 1000
 LEAST_TILE = 140  # of an image to make out what it shows
 ROOM_TO_SAY = 340  # for how many images there are, of when, and the link to others, in pixels
 CLICK_TILE = "Click to see all of the image, large"
+UNDER_TIP = "This picture under the radio image of the main window, in one figure with it"
 RECENT_DAYS = 30  # archives can still add to a date this recent, so it is asked again each day
 GROUP_HINTS = {"viewpoints": "Not the Sun as seen from Earth: each caption says where it was seen from"}
 FAR_MINUTES = 60  # an image further than this from the time asked for is flagged
@@ -100,6 +105,11 @@ def minutes_off(image, near):
     if isinstance(end, datetime) and moment <= near <= end:
         return 0  # a map made across that time
     return round((moment - near).total_seconds() / 60)
+
+
+def is_recent(day):
+    """Whether the archives of radio images can still add to ``day``."""
+    return utc_today() - day <= timedelta(days=RECENT_DAYS)
 
 
 def are_dated(images):
@@ -306,8 +316,7 @@ class RadioImages(StoppableThread):
         trouble, or a recent one that was asked today."""
         if record is None or record["notes"].get("trouble") or (self.refresh and still_growing(self.day)):
             return False
-        old = utc_today() - self.day > timedelta(days=RECENT_DAYS)
-        return old or record.get("asked") == utc_today().isoformat()
+        return not is_recent(self.day) or record.get("asked") == utc_today().isoformat()
 
     def run(self):
         try:
@@ -612,7 +621,7 @@ class ContextImagesTabMixin:
     Host attributes/methods used:
 
     ``begin_job``, ``day_axis``, ``day_band``, ``download_queue``, ``end_job``,
-    ``fetch_data``, ``go_to``, ``image_downloads``, ``image_savers``,
+    ``fetch_data``, ``files_coming``, ``go_to``, ``image_downloads``, ``image_savers``,
     ``image_viewers``, ``pages``, ``say``, ``shown_date``, ``update_job``
     """
 
@@ -630,6 +639,7 @@ class ContextImagesTabMixin:
         self.radio_day = None  # the date of what the radio archives said
         self.radio_images = []
         self.radio_notes = {}
+        self.radio_kept = False  # whether that is what was kept here, and nobody asked them
         self.more_lookup = None  # the look-up of the layers of a group
         self.layers_asked = set()  # (date, time, title), once a session each
         self._queue_timer = QTimer(self)
@@ -708,8 +718,8 @@ class ContextImagesTabMixin:
         self.image_groups = {k for k, button in self.group_buttons.items() if button.isChecked()}
         save_image_groups(self.image_groups)
         if self.day_images is not None:
+            self._ask_groups()  # first: the page says that they are coming
             self._show_current_list()
-            self._ask_groups()
 
     def _show_current_list(self):
         when = self.images_when
@@ -723,7 +733,8 @@ class ContextImagesTabMixin:
         self._show_tiles([], [], None, "")
 
     def leave_image_lookups(self):
-        """Forget what the groups were asking for (the date has gone, or the window)."""
+        """Forget what is being looked for (the date has gone, or the window)."""
+        self._leave_images_lookup()
         self._leave_radio()
         self._leave_more_lookup()
 
@@ -741,9 +752,12 @@ class ContextImagesTabMixin:
 
     def _ask_groups(self, only_cached=False, refresh=False):
         """Ask for what the groups that are on have yet to show. ``refresh``:
-        on a Fetch, which asks again for a date that can still grow."""
+        on a Fetch, which asks again for a date that can still grow. The radio
+        archives add to a recent one, too: ``RadioImages`` knows when it asked."""
         day = self.shown_date
-        again = not only_cached and (self.radio_notes.get("trouble") or (refresh and still_growing(day)))
+        again = not only_cached and (
+            self.radio_notes.get("trouble") or is_recent(day) and (refresh or self.radio_kept)
+        )
         if "radio" in self.image_groups and (self.radio_day != day or again):
             self._ask_radio(day, only_cached, refresh)
         if not only_cached:
@@ -773,12 +787,14 @@ class ContextImagesTabMixin:
             self._show_current_list()
 
     def _on_radio_found(self, day, images, notes):
+        kept = self.radio_worker is not None and self.radio_worker.only_cached
         self._leave_radio()
         if day != self.shown_date:
             return  # the date has changed since
         self.radio_day = day
         self.radio_images = images
         self.radio_notes = notes
+        self.radio_kept = kept
         if self.day_images is not None:
             self._show_current_list()
 
@@ -879,7 +895,8 @@ class ContextImagesTabMixin:
     def display_fetched_images(self, images, fetched=True):
         """The list fetched for the date, or the one at the cursor if it is
         here: stepping days compares the same clock time. Not ``fetched`` is
-        a date stepped through, which asks no archive of its own."""
+        a date that was here already: what its groups lack is asked for once it
+        has been on show for a moment."""
         self.day_images = images
         self.images_fetched = fetched
         self._leave_more_lookup()
@@ -897,9 +914,13 @@ class ContextImagesTabMixin:
 
     def display_day_images(self):
         self.day_band.setFocus()  # the button goes, and the arrow keys stay on the cursor
+        self._leave_images_lookup()  # (of a time chosen before)
         self.display_context_images(self.day_images)
+        self._ask_more_layers(self.shown_date)
 
     def _show_tiles(self, images, left_out, when, empty_text):
+        if self.images_lookup is not None and self.images_lookup.day != self.shown_date:
+            self._leave_images_lookup()
         self.leave_image_downloads()
         self.images_loaded = self.images_failed = 0
         self.images_total = len(images)
@@ -1080,12 +1101,69 @@ class ContextImagesTabMixin:
             menu.addAction("Open the movie", lambda: self._open_image(img))
         else:
             menu.addAction("Open large", lambda: self.show_high_res_image(img))
+            if self._goes_under(img):
+                why_not = why_not_under(self)
+                under = menu.addAction("Put under my image", lambda: self.put_under(img))
+                under.setEnabled(not why_not)
+                under.setToolTip(why_not or UNDER_TIP)
+                menu.setToolTipsVisible(True)
             if img.source_id is not None and ci.image_moment(img) is not None:
                 menu.addAction("Open in Images of the Sun", lambda: self._open_in_browser(img))
             menu.addAction("Save image…", lambda: self.save_high_res_image(img))
         if img.source_page:
             menu.addAction("Open source page", lambda: QDesktopServices.openUrl(QUrl(img.source_page)))
         menu.exec_(tile.mapToGlobal(pos))
+
+    # --- into the main window
+
+    def _goes_under(self, img):
+        """Whether ``img`` can lie under a radio image: Helioviewer has the file
+        of it, it was taken from where the Earth is, and there is a main window."""
+        known = img.source_id in KNOWN_BY_ID and ci.image_moment(img) is not None
+        return known and not img.view and main_window(self) is not None
+
+    def put_under(self, img, large=None):
+        """``img``, as its archive has it, under the radio image of the main
+        window, in one picture with it, once its file has come. ``large`` is the
+        view it was asked for in, if that is not this window."""
+        moment, source = ci.image_moment(img), KNOWN_BY_ID[img.source_id]
+        key = f"under {source.name} {moment}"
+        if key in self.files_coming:
+            return
+        words = f"Fetching the file of {source.name}…"
+        if large is None:
+            self.begin_job(key, words, lambda: self._leave_file(key))
+            over = partial(self.end_job, key)
+        else:
+            over = begin_activity(words, large, blocking=False, stop=lambda: self._leave_file(key)).finish
+            large.closed.connect(lambda: self._leave_file(key))
+        file = ArchiveFile(source, moment)
+        self.files_coming[key] = file, over
+        file.came.connect(lambda path, error: self._file_came(key, img, large, path, error))
+        file.start()
+
+    def _leave_file(self, key):
+        """A file is not on its way any more; None if it was not."""
+        file, over = self.files_coming.pop(key, (None, None))
+        if file is not None:
+            abandon(file)
+            over()
+        return file
+
+    def _file_came(self, key, img, large, path, error):
+        file = self._leave_file(key)
+        if file is None:
+            return
+        name = file.source.name
+        if error is not None:
+            toast(
+                large or self, f"{name} did not come: {hv.plain_error(error)}",
+                link=("Try again", lambda: self.put_under(img, large)), tone="error",
+            )
+            return
+        kind = "corona" if file.source.sees_corona else "euv"
+        for words in into_viewer(put_under, self, path, file.frame, name, kind=kind):
+            toast(large or self, *words, tone="info")
 
     def _cursor_time(self):
         """The cursor as a time of day, to the minute, or None."""
@@ -1171,7 +1249,6 @@ class ContextImagesTabMixin:
     def leave_image_downloads(self):
         """Forget the images under way and waiting (the labels they were for
         are going, or the window is)."""
-        self._leave_images_lookup()
         for loader in self.image_downloads.values():
             abandon(loader)
         self.image_downloads = {}  # Active ones
@@ -1195,9 +1272,19 @@ class ContextImagesTabMixin:
             when=f"{moment:%Y-%m-%d %H:%M:%S} UTC" if moment else str(ci.image_day(img_obj) or ""),
             note=" · ".join(filter(None, about(img_obj))), file_name=self._file_name(img_obj),
         )
+        if self._goes_under(img_obj):
+            under = viewer.add_step(quiet_button("Put under my image", lambda: self.put_under(img_obj, viewer)))
+
+            def offer():
+                why_not = why_not_under(self)
+                under.setEnabled(not why_not)
+                under.setToolTip(why_not or UNDER_TIP)
+
+            viewer.came_forward.connect(offer)  # (a radio image may have been opened or closed)
+            offer()
         if img_obj.source_id is not None and moment is not None:
-            way = viewer.add_step(link_button("Images of the Sun", lambda: self._open_in_browser(img_obj), flush=True))
-            way.setToolTip(f"{img_obj.title} at this time in Helioviewer, for a movie, or to lie under your image")
+            way = viewer.add_step(quiet_button("Images of the Sun", lambda: self._open_in_browser(img_obj)))
+            way.setToolTip(f"{img_obj.title} at this time in Helioviewer, for a movie or the images before and after it")
         self._show_window(viewer)
 
     def _show_window(self, viewer):
@@ -1278,7 +1365,7 @@ class ContextImagesTabMixin:
         """Start next downloads if under limit. A stalled download cannot be
         stopped, so those left behind count too, however often the tiles change.
         Nothing is downloaded that nobody looks at."""
-        if self.pages.name() != "Images":
+        if self.pages.name() != IMAGES:
             return
         if self.download_queue and abandoned(ThumbnailLoader) >= MOST_LEFT_BEHIND:
             self._queue_timer.start()

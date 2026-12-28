@@ -379,7 +379,7 @@ class FileMixin:
         if not self._preview_files or frame is None or self._preview_geometry is None:  # (one without its image says nothing)
             self._estimate_timer.stop()
             return
-        fresh = self._estimate is not None and self._estimate[:2] == (self._estimate_settings(), id(frame))
+        fresh = self._estimate is not None and self._estimate[0] == self._estimate_settings() and self._estimate[1] is frame
         if not fresh and not self._play_timer.isActive():
             self._estimate_timer.start()
 
@@ -400,14 +400,14 @@ class FileMixin:
         ext, fps, quality, _ = settings
         options = {"fps": fps, "quality": quality}
         job = Job(lambda _progress: encoded_size(frame, ext, options))
-        job.done.connect(lambda size: self._on_estimated(settings, id(frame), size))
-        job.failed.connect(lambda _: self._on_estimated(settings, id(frame), None))
+        job.done.connect(lambda size: self._on_estimated(settings, frame, size))
+        job.failed.connect(lambda _: self._on_estimated(settings, frame, None))
         job.finished.connect(self._on_estimate_ended)
         self._estimate_job = job
         job.start()
 
-    def _on_estimated(self, settings, frame_id, size):
-        self._estimate = (settings, frame_id, size)
+    def _on_estimated(self, settings, frame, size):
+        self._estimate = settings, frame, size
 
     def _on_estimate_ended(self):
         self._estimate_job = None

@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import QApplication, QDialog
 # the main window opens, regions and a folder of images among it
 IMAGES, SESSIONS, EVERYTHING = "images", "sessions", "everything"
 MANY_FILES = 12  # more than this many are not opened in a tab each without a question
+MOST_PATHS = 50  # as many lines as anybody copies paths in: more are a text about something
 
 
 def path_from_text(text):
@@ -25,12 +26,22 @@ def path_from_text(text):
     return os.path.expanduser(os.path.expandvars(text))
 
 
-def copied_paths():
-    """The paths on the clipboard: of the files copied in a file manager, or
-    each line of a text as one."""
+def copied_paths(any_text=False):
+    """The paths that were copied: files in a file manager, or lines of text that name
+    one each. None of a text that is something else, unless ``any_text`` will do: the
+    name of a folder in the one that is shown."""
     copied = QApplication.clipboard().mimeData()
-    paths = [url.toLocalFile() for url in copied.urls() if url.isLocalFile()]
-    return paths or [path_from_text(line) for line in copied.text().splitlines() if line.strip()]
+    if copied is None:
+        return []
+    if copied.hasUrls():
+        return [url.toLocalFile() for url in copied.urls() if url.isLocalFile()]
+    paths = [path_from_text(line) for line in copied.text().splitlines() if line.strip()]
+    return paths if any_text or len(paths) <= MOST_PATHS and all(map(_looks_like_path, paths)) else []
+
+
+def _looks_like_path(text):
+    """Whether ``text`` can be meant as a path: it is there, or is written as one."""
+    return bool(text) and len(text) < 4096 and (os.sep in text or os.path.exists(text))
 
 
 def _choose(parent, title, start, opens, several=True):

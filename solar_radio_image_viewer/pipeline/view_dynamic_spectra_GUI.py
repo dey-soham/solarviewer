@@ -23,6 +23,7 @@ spectrum_canvas.
 Authors: Soham Dey, Deepan Patra (6 February 2025)
 """
 
+import os
 import sys
 from html import escape
 from typing import NamedTuple
@@ -58,6 +59,7 @@ from ..ui.file_viewer import OpenField
 from ..ui.free_dialogs import free_modal_dialogs
 from ..ui.icons import add_icon, set_icon
 from ..ui.messages import toast
+from ..ui.open_image import copied_paths
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.status_line import StatusLine
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager, themed
@@ -394,10 +396,23 @@ class MainWindow(
             # (work is waited for in an event loop: this comes after it)
             QTimer.singleShot(100, lambda: self._open_dropped(paths))
             return
+        self._open_first(paths, "dropped")
+
+    def _open_copied(self):
+        """Open the file whose path is on the clipboard, copied in a terminal or a
+        file manager."""
+        paths = copied_paths()
+        if paths:
+            self._open_first([os.path.abspath(path) for path in paths], "copied")
+        else:
+            self.statusBar().showMessage("There is no path on the clipboard", 8000)
+
+    def _open_first(self, paths, how):
+        """Open the first of the files that were dropped or copied."""
         self.openFile(paths[0])
         if len(paths) > 1 and self.current_filename == paths[0]:
             said = self.statusBar().currentMessage()
-            self.statusBar().showMessage(f"{said} · the first of the {len(paths)} files dropped", 8000)
+            self.statusBar().showMessage(f"{said} · the first of the {len(paths)} files {how}", 8000)
 
     # ----------------------------------------------------------- the window
     # Under the menu bar the header; under that the tools, the column with the
@@ -418,6 +433,7 @@ class MainWindow(
         )
         self.emptyCanvas.pathRequested.connect(self.openFile)
         self.emptyCanvas.allRecentRequested.connect(lambda: self.emptyCanvas.open_menu(self.recentMenu))
+        self.emptyCanvas.pasteRequested.connect(self._open_copied)
         page = QWidget()
         row = QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
@@ -1048,6 +1064,7 @@ class MainWindow(
         if not fast:
             self.canvas.renew_profiles()
             self._renew_point()
+        self._let_go_elsewhere()
         self._updateNavigationStats()
         if self._goto_time is not None and not fast:
             target, self._goto_time = self._goto_time, None

@@ -12,6 +12,7 @@ from ...core.presets import AUTO_RANGES, get_preset, resolve_cmap
 from ...processing.instruments import of_coronagraph
 from ...processing.planes import cube_of
 from ...processing.radial_filter import MODES
+from ...processing.stokes import uses_rms
 from ...ui.background import Cancelled, run_in_background
 from ...ui.looks import DIFFERENCE_COLORMAPS, DIFFERENCE_RANGE, RADIO_COLORMAPS, difference_look, usual_look
 from ...ui.open_image import choose_image
@@ -47,6 +48,10 @@ LOOKS = {"none": "image", "running": "difference", "base": "difference", "ratio"
 LOOK_SETTINGS = (
     "colormap_combo", "stretch_combo", "gamma_spinbox", "range_mode_combo", "range_rule", "vmin_spinbox",
     "vmax_spinbox", "lower_percentile_spinbox", "upper_percentile_spinbox",
+)
+UNIT_TIP = (
+    "Every frame in this unit: images in the other one are converted, as Jy/beam | K\n"
+    "in the main window does (which needs their beam and frequency)"
 )
 
 
@@ -162,7 +167,7 @@ class ColoursMixin:
             self.width_spinbox.setValue(0)
             self.height_spinbox.setValue(height)
         else:
-            self.blocks["file"].set_open(True)  # (where it is typed)
+            self.blocks["file"].set_open(True, remember=False)  # (where it is typed)
             self.height_spinbox.setFocus()
         self._follow_size()
         self.schedule_preview()  # (the same height can be of another width: see _fitted)
@@ -534,10 +539,7 @@ class ColoursMixin:
         block.add_row("Coordinates", self.coordinates_combo)
         self.unit_combo = QComboBox()
         offer(self.unit_combo, (("As in the images", "native"), ("K", "k"), ("Jy/beam", "jy")))
-        self.unit_combo.setToolTip(
-            "Every frame in this unit: images in the other one are converted, as Jy/beam | K\n"
-            "in the main window does (which needs their beam and frequency)"
-        )
+        self.unit_combo.setToolTip(UNIT_TIP)
         block.add_row("Unit", self.unit_combo)
         self.wcs_coords_check = QCheckBox("Coordinates on the axes")
         self.wcs_coords_check.setChecked(True)
@@ -553,7 +555,8 @@ class ColoursMixin:
         self._say_coordinates()
 
     def _say_coordinates(self, *_):
-        said = [combo.currentText() for combo in (self.coordinates_combo, self.unit_combo) if combo.currentIndex()]
+        chosen = [combo for combo in (self.coordinates_combo, self.unit_combo) if combo.isEnabled() and combo.currentIndex()]
+        said = [combo.currentText() for combo in chosen]
         said += [] if self.wcs_coords_check.isChecked() else ["no axes"]
         self._coordinates_block.set_aside(", ".join(said) or "as in the images")
 
@@ -573,6 +576,9 @@ class ColoursMixin:
             reasons = [why_no_unit(self.unit_combo.itemData(index), one.unit) for one in facts]
             why = reasons[0] if reasons and all(reasons) else ""
             set_item_enabled(self.unit_combo, index, not why, f"The image {why}")
+        has_unit = self._paints_composite() or not uses_rms(self.stokes_combo.currentText())
+        enable_with_reason(self.unit_combo, has_unit, UNIT_TIP, "Ratios (L/I, V/I…) and the angle have no unit to choose")
+        self._say_coordinates()
 
     # ---------- Reading an image, off this process ----------
 

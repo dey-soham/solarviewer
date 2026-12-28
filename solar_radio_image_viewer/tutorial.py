@@ -350,10 +350,10 @@ SECTIONS = (
             "An image with correlations (RR, LL, XX, YY) has those there, and the Stokes parameters that they give.",
         )),
         Heading("Where a ratio is blank"),
-        Item("A ratio or an angle means nothing where there is hardly any light. So it is blank where the light is "
-             "weaker than 10 times the noise, and further than 55′ from the Sun's centre. While one is shown, "
-             "{Page Display > Polarization} has both numbers, to be changed. The noise is that of the noise box "
-             "([[regions]]).",
+        Item("A ratio or an angle means nothing where the polarized light is lost in the noise. So it is blank where "
+             "that light is weaker than 10 times the noise, and everywhere further than 55′ from the Sun's centre. "
+             "While one is shown, {Page Display > Polarization} has both numbers, to be changed. The noise is that of "
+             "the noise box ([[regions]]).",
              "Page Display > Polarization"),
     ), also="stokes parameters linear circular degree fraction threshold within lfrac vfrac pang u/v q/i u/i polarisation",
         places=("Over the picture",)),
@@ -375,9 +375,12 @@ SECTIONS = (
             "frame copy value copy coordinates",
         places=("Over the picture", "The status line")),
     Section("planes", "Images", "Cubes", (
-        Para("A cube is one file with several images in it: one for each channel, which is a frequency, or one for each "
-             "time. The strip then goes through these, and the curve of the channels is a spectrum."),
+        Para("A cube is one file with several images in it: one for each time, or one for each channel, which is a "
+             "frequency."),
         Bullets((
+            "The strip goes through the times of a cube. It goes through the channels, too, if the file is alone in its "
+            "folder: the curve is a spectrum then.",
+            "Beside other files the strip has those, and the channel stands at its right: a click on it lists them all.",
             "`,` and `.` go to the channel before and after. {Time > Go to a channel…} takes a number, a frequency "
             "(102.3 MHz), a wavelength (1400 Å) or a time (13:25:10).",
             "The page **Time** lists the channels, each with a bar for its value in the curve.",
@@ -394,7 +397,8 @@ SECTIONS = (
             "**Whole image** and **The Sun**, at the left of the picture, do it with one click. The number under them "
             "is how close the picture is: a click on it has more ways, such as **Pixels one to one** and **Back to "
             "the view before**. A right click has **Centre here**.",
-            "{View > Full screen|F11} has the picture alone, on the whole screen.",
+            "{View > Full screen|F11} has the picture alone, on the whole screen. Point at its foot, and the strip comes "
+            "up. `Esc` brings the window back.",
         )),
     ), also="navigation zoom pan move the view reset view mouse wheel interactive scroll zoom magnify",
         places=("Mouse on the picture", "The picture", "Right click on the picture", "View > Zoom to a box")),
@@ -445,7 +449,8 @@ SECTIONS = (
                  "and if you like **Time**, to step and play together, and **Range**. The link in the line over a "
                  "picture lets it go its own way.", "Page Images > Follow each other on"),
             "{Page Images > On every picture} switches the axes, the colorbar, the grids and the like on or off in all "
-            "of them. **Apply to all panes** gives them the colours of the one that is chosen, too.",
+            "of them. **Apply to all panes**, at the head of the panel, gives them the colours of the one that is "
+            "chosen, too.",
             "A region drawn in one is drawn at the same place in the others, and the page **Images** has the numbers of "
             "all of them beside each other.",
         )),
@@ -481,8 +486,8 @@ SECTIONS = (
                  "it is a square, or a circle.", "Measure > Region"),
             "The page **Measure** has its numbers: the **Flux density**, the **Peak** and where it is, the **Mean**, "
             "and how much the values scatter. A click on one copies it, and **Copy** takes all of them.",
-            "Drag the region to another place, a handle to change its size, and the round handle to turn it. The "
-            "numbers follow. Under **Place and size** they can be typed.",
+            "Drag the region by its edge to move it, by a handle to change its size, and by the round one to turn it. "
+            "Its numbers follow. Place and size can be typed, too, under them.",
             "{Measure > Delete|Delete} removes it, and `Ctrl+Z` brings it back.",
         )),
         Bullets((
@@ -496,8 +501,8 @@ SECTIONS = (
         )),
         Heading("The whole image, and its noise"),
         Bullets((
-            Item("{Page Measure > Whole image} has the same of all of it, with the **Noise**, and the **Dynamic range**: "
-                 "the peak over the noise. The higher that is, the fainter the things one can trust.",
+            Item("{Page Measure > Whole image} has the numbers of all of it, with the **Noise**, and the **Dynamic "
+                 "range**: the peak over the noise. The higher that is, the fainter the things one can trust.",
                  "Page Measure > Whole image"),
             Item("The noise is measured in the noise box, at first a band along the foot of the image. {Measure > Where "
                  "the noise is measured…} puts it on the picture: drag it to a part without a source. Contours and "
@@ -516,7 +521,7 @@ SECTIONS = (
                  "region stand its flux density, its peak, its place and its size, with their errors.",
                  "Measure > Fit a source"),
             "The size is there **As seen** and **Without the blur** of the beam. **Left over** says how much the fit "
-            "does not explain, and **Background** whether there is a constant one under the source.",
+            "does not explain. With **Background** you choose whether a constant one is fitted under the source.",
         )),
         Heading("A distance"),
         Item("`L`, the tool **Ruler**: click two places, or drag from one to the other. At the line stand how far apart "
@@ -573,8 +578,8 @@ SECTIONS = (
             "along it, and its slope is the speed, in km/s.",
             "Drag an end of a speed, or a point of the line, to put it right.",
         )),
-        Para("Under **Value**, **Running difference** brings out what moves. **Width** takes the mean across the line, "
-             "for less noise."),
+        Para("Under **Value**, **Running difference** brings out what moves. Under **Line**, **Width** takes the mean "
+             "across it, for less noise."),
         Heading("Position of the source"),
         Steps((
             "Draw a region that holds all the places the source goes to.",
@@ -592,7 +597,7 @@ SECTIONS = (
             Item("Switch on **Contours**, under {Page Display > On the picture}. The mark beside the switch has their "
                  "settings.", "Page Display > On the picture"),
             "**Levels**: a click on a number takes a line in, or leaves it out. They are parts of the peak (**% of "
-            "peak**), so many **× noise**, or **Values** in the unit of the image.",
+            "peak**), so many **× noise**, or values in the unit of the image, such as Jy/beam.",
             "**Of**: **This image**, whichever is shown, or **Another image…**, of another frequency or instrument. With "
             "**The nearest in time follows** its contours are those of the time that is shown.",
         )),
@@ -723,6 +728,8 @@ SECTIONS = (
             "The line over it says what was on at that time, and leads on from there: to your own image nearest to it, "
             "to Helioviewer, to the data.",
             "**Its place on your image** draws a ring where a flare or an active region was when your image was taken.",
+            "A click on one of the images of the Sun there shows it large. **Put under my image** makes a "
+            "[[composites|composite]] of it and yours.",
             "`Alt+Left` and `Alt+Right` go to the day before and after. **What is this?** says what the words of a page "
             "mean.",
         )),
@@ -1308,9 +1315,9 @@ class MainWindowFigure(QWidget):
             ink = "accent_text" if index == 0 else "text_2"
             plan.icon(icon, self.RAIL / 2, y + 18, 20, ink)
             plan.words(self.RAIL / 2, y + 39, name, ink, 12, at="middle")
-        plan.icon("minus", 16, top + 434)
+        plan.icon("minus", self.RAIL / 2 - 28, top + 434, 16)
         plan.words(self.RAIL / 2, top + 434, "100%", "text_2", 12, at="middle")
-        plan.icon("plus", self.RAIL - 16, top + 434)
+        plan.icon("plus", self.RAIL / 2 + 28, top + 434, 16)
 
     def _draw_picture(self, plan, painter):
         """The Sun at radio wavelengths, with a burst at its edge, and the colorbar."""

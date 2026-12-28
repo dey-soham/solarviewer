@@ -211,6 +211,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self.grid.selection_changed.connect(self._selected)
         self.grid.looked_at.connect(self._say)
         self.grid.moved.connect(self._want)
+        self.grid.moved.connect(self._tell_again)
         self.grid.size_turned.connect(self._resize_by)
         self.grid.copy_asked.connect(self._copy_names)
         self.grid.menu_asked.connect(self._show_menu)
@@ -928,7 +929,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self._tell_soon.start()
 
     def _tell_again(self):
-        """More is known of the picture that the bubble is of, or it has other colours."""
+        """More is known of the picture that the bubble is of, or it has other colours or another place."""
         if self._bubble.isVisible():
             self._show_bubble()
 

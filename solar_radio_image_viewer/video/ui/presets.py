@@ -347,6 +347,7 @@ class PresetsMixin:
     def _keep_settings(self):
         """Keep the settings for the next opening of the window, unless they
         are as it opened: what is kept may be of another view."""
+        self._take_typed()
         try:
             settings = _as_text(self._settings_state())
             if settings == self._went_on_with:
