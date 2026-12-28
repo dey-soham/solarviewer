@@ -60,6 +60,7 @@ EXPLAINED = {
         ("Magnetic class", "Alpha: one polarity. Beta: two, side by side. Gamma: mixed. Delta: both within one spot, "
                            "where the largest flares come from."),
         ("C, M, X flare", "How likely a flare of this class was within a day."),
+        ("Click on one", "Its flares are marked in the day above. With an image of that day open, a ring shows its place there."),
     )),
     "Indices": ("What the Sun did to the space around the Earth that day.", (
         ("Kp", "How disturbed the Earth's magnetic field is, 0 to 9, every three hours. From 5 it is a storm, G1 to G5."),

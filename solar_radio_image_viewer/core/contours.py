@@ -33,7 +33,6 @@ from ..processing.fits_io import is_fits
 from ..processing.contour_mapping import PixelToPixel, contour_artists, mapping_onto, view_kept
 from ..processing.contour_layers import (
     box_rms,
-    contour_layer_name,
     contour_legend,
     contour_levels,
     forget_loaded,
@@ -87,6 +86,30 @@ def image_words(path, plane=0):
     return joined(source, clock) or os.path.basename(path.rstrip("/")), begins
 
 
+def set_words(layer, same="This image"):
+    """What a set of contours is called in a list of them: as the user called it,
+    or what it is of, the image it lies on being ``same``."""
+    if layer.get("label"):
+        return layer["label"]
+    if layer["source"] == "external":
+        path = layer["external_image"]
+        name = image_words(path, layer.get("plane", 0))[0] if path else "No image chosen"
+    elif layer["source"] == "series":
+        folder = layer.get("series_dir", "")
+        name = os.path.basename(os.path.normpath(folder)) if folder else "No folder chosen"
+    else:
+        name = same
+    return name if layer["stokes"] == "I" else f"{name} · {product_words(layer['stokes'])}"
+
+
+def _in_message(layer):
+    """What the contours of ``layer`` are of, in a sentence: "this image", "AIA 171 Å ·
+    13:29:45 UTC". That a file is not there is what the sentence goes on to say."""
+    path = layer["external_image"]
+    known = layer["source"] == "same" or layer.get("label") or path and os.path.exists(path)
+    return set_words(layer, "this image") if known else "another image"
+
+
 def _round_levels(peak):
     """Five levels, all a round step apart, the last of them below the ``peak``."""
     if not peak > 0:
@@ -132,7 +155,7 @@ class ContoursMixin:
 
     def _not_drawn(self, layer, why):
         """``layer`` is not drawn; returns the signs it was drawn in: none."""
-        self._note_contours(f"Contours of {contour_layer_name(layer)} not drawn: {why}")
+        self._note_contours(f"Contours of {_in_message(layer)} not drawn: {why}")
         return []
 
     def _note_contours(self, message):
@@ -218,6 +241,7 @@ class ContoursMixin:
         self.contour_layers = merge_contour_layers(self.contour_layers, layers)
         self.contour_options = dict(self.contour_options if options is None else options)
         box = self.show_contours_checkbox
+        read = shown and any(layer.get("contour_data") is None for layer in self.contour_layers)
         if self.current_image_data is not None and shown and not self.prepare_contours():
             self.contour_layers, self.contour_options = before
             self.show_status_message("Contours cancelled")
@@ -226,6 +250,8 @@ class ContoursMixin:
             box.setChecked(shown)  # (which draws them)
         else:
             self.restyle_overlay("contours")
+            if read:  # (what stood there may have been of a wait that was stopped)
+                self.show_status_message(self.contour_note() or "Contours shown")
         return True
 
     def _go_to_nearest(self, layer):
@@ -308,7 +334,7 @@ class ContoursMixin:
             available = get_available_stokes(path)
             if missing_planes(layer["stokes"], available):
                 raise ValueError(f"its image has only Stokes {', '.join(available)}")
-            label = f"Reading contours of {contour_layer_name(layer)}{step}…"
+            label = f"Reading contours of {_in_message(layer)}{step}…"
             plane = layer["stokes"], layer.get("threshold", 5.0)
             if layer["source"] == "same" and self.current_wcs is None:
                 # (without sky coordinates: read as the image itself was)
@@ -379,7 +405,7 @@ class ContoursMixin:
         try:
             with busy("Drawing contours…", self) as task:
                 for index, layer in enumerate(layers):
-                    task.update(label=f"Drawing contours of {contour_layer_name(layer)}…")
+                    task.update(label=f"Drawing contours of {_in_message(layer)}…")
                     if len(layers) > 1:
                         task.update(done=index, total=len(layers))
                     step = f" ({index + 1} of {len(layers)})" if len(layers) > 1 else ""
@@ -448,7 +474,7 @@ class ContoursMixin:
             try:
                 return in_legend(layer)[0]
             except Exception:  # (no image is chosen, or it is not there any more)
-                return contour_layer_name(layer)
+                return set_words(layer)
         composite, shown = self.shown_composite(), self.stokes_combo.currentText()
         words = []
         if composite is not None:  # (which of its images that is; its Stokes follows in any case)
@@ -506,7 +532,7 @@ class ContoursMixin:
                 transform = self._contour_transform(layer)
             elif not is_same_image:
                 self._note_contours(
-                    f"Contours of {contour_layer_name(layer)} are drawn pixel on pixel: "
+                    f"Contours of {_in_message(layer)} are drawn pixel on pixel: "
                     + ("the image shown has no sky coordinates to place them by" if CASA_AVAILABLE else NO_COORDINATES)
                 )
             if transform is None:
@@ -515,7 +541,7 @@ class ContoursMixin:
                 ax, layer, contour_data, transform, pos_levels, neg_levels
             )
         except Exception as e:
-            logger.exception(f"Error drawing contours ({contour_layer_name(layer)}): {e}")
+            logger.exception(f"Error drawing contours ({_in_message(layer)}): {e}")
             return self._not_drawn(layer, e)
 
     def _draw_aligned_contours(self, ax, layer, contour_data, pos_levels, neg_levels):
@@ -632,7 +658,7 @@ class ContoursMixin:
 
         except Exception as e:
             logger.error(f"Error drawing {label} contours: {e}, levels: {levels}")
-            self._note_contours(f"The {label} contours of {contour_layer_name(layer)} not drawn: {e}")
+            self._note_contours(f"The {label} contours of {_in_message(layer)} not drawn: {e}")
             return None
 
     def shown_place(self):
@@ -666,7 +692,7 @@ class ContoursMixin:
         mapping = mapping_onto(place, shown)
         if place.shows_the_sun and shown.shows_the_sun and None in (place.observer, shown.observer):
             self._note_contours(
-                f"Contours of {contour_layer_name(layer)} placed without knowing who saw the "
+                f"Contours of {_in_message(layer)} placed without knowing who saw the "
                 f"{'other image' if shown.observer else 'image shown'}, and when: they may be offset"
             )
         return None if mapping is None else PixelToPixel(mapping)

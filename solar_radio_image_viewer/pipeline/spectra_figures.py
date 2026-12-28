@@ -1,7 +1,7 @@
 """
 The spectrum as a Matplotlib figure, drawn as the viewer shows it: each
 channel and sample where it is, UTC along time, the same colours. For the
-comparison with the original and the figures exported to files (a plain
+comparison with the original and the figures saved to files (a plain
 light style whatever the application's theme). No Qt, so a figure is drawn
 and written off the GUI thread.
 """
@@ -19,7 +19,7 @@ from .spectra_range import range_of
 from .spectrum_canvas import log_ticks
 
 DAY0 = mdates.date2num(utc(0))  # (MJD seconds -> Matplotlib's days)
-INK = "black"  # of an exported figure's text and lines
+INK = "black"  # of a saved figure's text and lines
 TEXT = 10  # and its text's size
 
 
@@ -146,6 +146,23 @@ class _Values(Formatter):
         return value_texts([value])[0]
 
 
+def norm_of(mode, gamma, low, high):
+    """The values' colours between two limits, scaled as the viewer's ``mode``
+    (Linear, Log, Sqrt or Gamma, then by ``gamma``) says."""
+    if not high > low:  # (by enough to tell apart, however large)
+        high = low + max(1e-9, abs(low) * 1e-9)
+    if mode == "Log":
+        span, steep = high - low, log_steepness(low, high)
+        top = np.log1p(steep)
+        return FuncNorm(
+            (lambda v: np.log1p(steep * np.clip((np.asarray(v, np.float64) - low) / span, 0, 1)) / top,
+             lambda y: low + np.expm1(np.asarray(y, np.float64) * top) / steep * span),
+            vmin=low, vmax=high,
+        )
+    gamma = {"Sqrt": 0.5, "Gamma": gamma}.get(mode)
+    return Normalize(low, high) if gamma is None else PowerNorm(gamma, low, high)
+
+
 @dataclass
 class SpectrumPicture:
     """What drawing the spectrum takes from the viewer as it is: where its
@@ -162,20 +179,7 @@ class SpectrumPicture:
 
     def norm(self, low, high):
         """The values' colours between two limits, scaled as the view is."""
-        if not high > low:  # (by enough to tell apart, however large)
-            high = low + max(1e-9, abs(low) * 1e-9)
-        if self.mode == "Log":
-            span, steep = high - low, log_steepness(low, high)
-            top = np.log1p(steep)
-            return FuncNorm(
-                (lambda v: np.log1p(steep * np.clip((np.asarray(v, np.float64) - low) / span, 0, 1)) / top,
-                 lambda y: low + np.expm1(np.asarray(y, np.float64) * top) / steep * span),
-                vmin=low, vmax=high,
-            )
-        gamma = {"Sqrt": 0.5, "Gamma": self.gamma}.get(self.mode)
-        if gamma is None:
-            return Normalize(low, high)
-        return PowerNorm(gamma, low, high)
+        return norm_of(self.mode, self.gamma, low, high)
 
     def _x(self, x):
         return DAY0 + x / 86400.0 if self.timed else x
@@ -285,4 +289,21 @@ def write_figure(path, picture, data, limits, bar_label, drift=None, tint=None, 
         (x1, y1), (x2, y2) = drift
         ax.plot([picture._x(x1), picture._x(x2)], [y1, y2], color="#00c8d7", linewidth=1.5, marker="o", markersize=4)
     plain([ax, *bars])
+    fig.savefig(path, metadata=with_source(path, "Dynamic spectrum", source))
+
+
+def write_pair(path, picture, parts, view, source=""):
+    """Two drawings of one spectrum side by side, for a paper. ``parts``: for each
+    its title, its data, the limits of its colours and what they are; ``view``: the
+    limits of both axes, as Matplotlib has them."""
+    fig = light_figure(12, 5, 200)
+    axes, bars = fig.subplots(1, 2, sharex=True, sharey=True), []
+    for ax, (title, data, limits, name) in zip(axes, parts):
+        image = picture.draw(ax, ma.masked_invalid(data), picture.norm(*limits))
+        bars.append(picture.colorbar(fig, image, ax, name).ax)
+        ax.set_title(title, color=INK, fontsize=TEXT)
+    axes[0].set_xlim(*view[0])
+    axes[0].set_ylim(*view[1])
+    picture.label(axes)
+    plain([*axes, *bars])
     fig.savefig(path, metadata=with_source(path, "Dynamic spectrum", source))

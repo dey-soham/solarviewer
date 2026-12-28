@@ -37,7 +37,7 @@ class SmallTool(ToolButton):
             painter.setBrush(_colour("fill_hover" if self.isDown() else "fill"))
             painter.drawRoundedRect(QRectF(self.rect()), RADIUS_S, RADIUS_S)
         ink = "text_off" if not offered else "text" if self.underMouse() else "text_2"
-        at = QRectF((self.width() - 14) / 2, (self.height() - 14) / 2, 14, 14)
+        at = QRectF((self.width() - 16) / 2, (self.height() - 16) / 2, 16, 16)
         draw_icon(painter, self._icon, at, theme_manager.palette[ink])
 
 

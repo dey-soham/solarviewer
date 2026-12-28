@@ -1,7 +1,6 @@
 """
-Background threads of the solar events viewer: fetching the day's data,
-resolving and loading images, the GOES X-ray plot and the radio dynamic
-spectra.
+Background threads of the Solar activity window: fetching the day's data,
+resolving and loading images, the X-ray curve and the radio spectra.
 """
 
 import errno

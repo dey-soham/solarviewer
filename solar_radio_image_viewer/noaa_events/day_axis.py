@@ -192,7 +192,7 @@ class DayBand(QWidget):
         self.axis = axis
         self.lanes = {}  # lane -> [(begin, end, peak or None, label, tooltip, its row)]
         self.unknown = ()  # the lanes whose lists are not here
-        self.chosen = None  # the row of the event that is chosen
+        self.chosen = ()  # the rows of the event that is chosen
         self._image = None  # when the open image was taken, in hours
         self._images = None  # and the first and the last of its folder
         self.flux = None  # one value per minute, None in a gap
@@ -243,9 +243,10 @@ class DayBand(QWidget):
         self.unknown = lanes
         self.update()
 
-    def set_chosen(self, event):
-        """The row of the event that is chosen, None for none."""
-        self.chosen = event
+    def set_chosen(self, rows):
+        """The ``rows`` that are of what is chosen: the event's own, or those of
+        an active region."""
+        self.chosen = tuple(rows)
         self.update()
 
     def set_images(self, image, images):
@@ -492,19 +493,20 @@ class DayBand(QWidget):
         for begin, end, peak, label, _tip, row in self.lanes.get(name, ()):
             if end < self.axis.start or begin > self.axis.end:
                 continue
+            chosen = any(row is one for one in self.chosen)
             x0 = self.axis.x_of(begin, self)
             x1 = max(self.axis.x_of(end, self), x0 + 3)
             if name == "CME":
                 size = height - 6
                 painter.setPen(Qt.NoPen)
-                painter.setBrush(QColor(palette["accent_text" if row is self.chosen else fill]))
+                painter.setBrush(QColor(palette["accent_text" if chosen else fill]))
                 painter.drawPolygon(
                     QPolygonF([QPointF(x0, y + 3), QPointF(x0 + size * 0.85, y + 3 + size / 2), QPointF(x0, y + 3 + size)])
                 )
                 x1 = x0 + size
             else:
                 painter.fillRect(QRectF(x0, y + 2, x1 - x0, height - 4), QColor(palette[fill]))
-                if row is self.chosen:
+                if chosen:
                     painter.setPen(QPen(QColor(palette["accent_text"]), 1))
                     painter.setBrush(Qt.NoBrush)
                     painter.drawRect(QRectF(x0 - 0.5, y + 1.5, x1 - x0 + 1, height - 3))

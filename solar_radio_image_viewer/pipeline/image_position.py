@@ -410,8 +410,8 @@ class ImagePositionMixin:
 
     Host attributes/methods used:
 
-    ``_action``, ``_full_time_axis``, ``_go_to``, ``statusBar``,
-    ``_update_status_summary``, ``_working``, ``canvas``, ``link``, ``minimap``
+    ``_action``, ``_full_time_axis``, ``_go_to``, ``_update_status_summary``,
+    ``_working``, ``canvas``, ``link``, ``minimap``
     """
 
     IMAGE_TIP = "A line at the time of the image on screen in SolarViewer, with a mark at its frequency"
@@ -475,7 +475,7 @@ class ImagePositionMixin:
             for image in images if not image.layer and span[0] - half <= image.time <= span[1] + half
         ])
         away = "" if self.link.connected else (
-            f"Shows where SolarViewer's image is: open this viewer from there ({menu_path('spectrum viewer')})")
+            f"It is of SolarViewer's image: open this window from there ({menu_path('spectrum viewer')})")
         set_usable(self.imagePositionAct, away)
         set_usable(
             self.followImageAct, away or ("" if self.imagePositionAct.isChecked() else "Turn on Image position first")

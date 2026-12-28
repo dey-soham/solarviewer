@@ -8,6 +8,10 @@ today stands beside one of last year.
 No Qt here, so that a script or a worker process can draw with them.
 """
 
+from contextlib import contextmanager
+
+import matplotlib
+
 from .plot_style import font_params
 
 # By the names of the tokens of the windows, as far as something is painted both
@@ -15,6 +19,7 @@ from .plot_style import font_params
 # ``plot_…`` are of figures alone.
 LIGHT = {
     "window": "#f6f7fb",
+    "surface": "#ffffff",
     "line": "#d7d8de",
     "text": "#1d1f2b",
     "text_2": "#4a4e5e",
@@ -31,6 +36,7 @@ LIGHT = {
 }
 DARK = {
     "window": "#161826",
+    "surface": "#161826",
     "line": "#3f424d",
     "text": "#cfd3e5",
     "text_2": "#b2b6ca",
@@ -73,6 +79,14 @@ def figure_params(dark):
         "axes.linewidth": 1.4,
         "font.size": 12,
     }
+
+
+@contextmanager
+def look(dark):
+    """Those settings while a figure with the ``dark`` look, or one for paper, is
+    drawn and written, whichever theme the application is in."""
+    with matplotlib.rc_context(figure_params(dark)):
+        yield
 
 
 def colour_figure(figure, dark):

@@ -253,12 +253,13 @@ class Segments(QFrame):
             chosen = self._rest
         return None if chosen is None else QRectF(chosen.geometry())
 
-    def follow(self):
-        """Another one is chosen: the thumb goes there, and the Tab key comes there."""
+    def follow(self, at_once=False):
+        """Another one is chosen: the thumb goes there, ``at_once`` where what is
+        done for it leaves no time to glide, and the Tab key comes there."""
         self._stop_at_chosen()
         self._glide.stop()  # (it may be on its way to one that was chosen for a moment only)
         target = self._target()
-        if target is None or self._thumb is None:
+        if target is None or self._thumb is None or at_once:
             self._thumb = target
             self.update()
             return

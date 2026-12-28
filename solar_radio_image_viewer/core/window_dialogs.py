@@ -14,6 +14,7 @@ from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 from ..ui.errors import OPEN_FAILED, say_image_needed, show_error
 from ..ui.recent_files import in_own_cache
+from .info_page import VIEWS
 
 logger = logging.getLogger(__name__)
 
@@ -91,11 +92,7 @@ class WindowDialogsMixin:
             from ..dialogs import ImageInfoDialog
 
             # (what is shown may be the file converted, one plane of it, a difference)
-            views = [
-                {"solar": "Solar XY", "radec": "RA/Dec", "k": "K", "jy": "Jy/beam"}[view]
-                for view in current_tab.converted_to()
-                if view
-            ]
+            views = [VIEWS[view] for view in current_tab.converted_to() if view]
             what = [current_tab.plane_shown().label, current_tab.difference_title()]
             shown = [f"is {', '.join(filter(None, what))}"] if any(what) else []
             if views:
@@ -134,7 +131,7 @@ class WindowDialogsMixin:
                 if not self._closing_after:  # (else it is about to close, and this window after it)
                     self._video_dialog.come_back()
             else:
-                with busy("Opening Create video…", self):
+                with busy("Opening Save video…", self):
                     from ..video.dialog import VideoCreationDialog
 
                     self._video_dialog = video = VideoCreationDialog(self, self._current_file())
@@ -148,8 +145,8 @@ class WindowDialogsMixin:
             if only:
                 self._video_dialog.take_only(only, limits)
         except Exception:
-            logger.exception("Could not open Create video")
-            show_error(self, "Could not open Create video", OPEN_FAILED, traceback.format_exc())
+            logger.exception("Could not open Save video")
+            show_error(self, "Could not open Save video", OPEN_FAILED, traceback.format_exc())
 
     def show_noaa_events_viewer(self):
         """Show the NOAA Solar Events Viewer."""

@@ -1,8 +1,7 @@
 """
 A Helioviewer frame in the viewer: the archive's JPEG 2000 image, which the
 window has written as a helioprojective FITS file (``helioviewer_api.fits_for``),
-under the radio image or beside it, as a contour layer, in a tab of its own, or
-saved.
+under the radio image or beside it, as a contour layer, or in a tab of its own.
 
 The functions take the window's ``opener`` (the pane or the main window it was
 opened from) and find the viewer from it. Each has the ``path`` of the FITS
@@ -11,14 +10,11 @@ returns what it made, or None. ``why_not`` says beforehand what is in the way.
 """
 
 import logging
-import os
-import shutil
 
 import numpy as np
 from PyQt5.QtWidgets import QApplication, QWidget
 
 from . import helioviewer_api as hv
-from .ui.errors import show_error
 
 logger = logging.getLogger(__name__)
 
@@ -243,27 +239,9 @@ def why_not(action, opener) -> str:
     return _IN_THE_WAY[action](opener)
 
 
-# ---------------------------------------------------------------- the FITS file
-
-
 def ask_where(parent, frame, name):
-    """Where the frame's FITS file is to go, "" for nowhere."""
+    """Where the frame's FITS file is to be saved, "" for nowhere."""
     from .ui.saving import ask_save_path
 
     default_name = f"{hv.safe_name(name)}_{frame.observed:%Y%m%d_%H%M%S}.fits"
     return ask_save_path(parent, "Save FITS", default_name, "FITS image (*.fits)", ".fits", ".fit", ".fts")[0]
-
-
-def save_fits(path, where, say, parent=None):
-    """The FITS file at ``path`` copied to ``where``; whether it is there."""
-    from .ui.saving import show_in_folder
-    from .utils.whole_files import whole_file
-
-    try:
-        with whole_file(where) as unfinished:
-            shutil.copyfile(path, unfinished)
-    except OSError as e:
-        show_error(parent, "Could not save the FITS file", f"The file could not be written:\n{where}", e)
-        return False
-    say(f"Saved {os.path.basename(where)}", ("Show in folder", lambda: show_in_folder(where)))
-    return True
