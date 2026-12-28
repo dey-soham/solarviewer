@@ -18,7 +18,6 @@ from PyQt5 import QtWidgets
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QImage
 import matplotlib.pyplot as plt
-from ..dialogs.form import readable_number
 from ..ui.busy import busy
 from ..ui.plot_theme import name_style, style_axis
 from ..ui.styles import FONT_CAPTION, palette_for as get_palette, text_font
@@ -37,6 +36,7 @@ from .spectra_common import (
     time_axis_name,
     time_step,
     time_texts,
+    value_text,
     value_texts,
 )
 from .spectra_range import look_at, range_of
@@ -1618,7 +1618,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         it near the right edge), the chip, shorter than the readout:
         11:35:36 · 120.20 MHz · 0.791."""
         if np.isfinite(val):
-            value = readable_number(val, 3)
+            value = value_text(val, 3)
         else:
             value = self.why_blank(*self.hovered) if self.why_blank else "no data"
         time_str, freq_str = self._sample_labels(*self.hovered, least=(0, 2))
