@@ -555,12 +555,12 @@ class DownloadSide(WorkSide):
         self.note_label.setText(text)
         self.note_label.setVisible(bool(text))
 
-    def _offer(self, verb, why_not="", said=False):
-        """The main button is ``verb`` ("Download 13 images"). It waits for what
-        ``why_not`` says is missing, which stands beside it unless that is
-        ``said`` already."""
+    def _offer(self, verb, why_not="", beside=False):
+        """The main button is ``verb`` ("Download 13 images"). ``why_not`` is what it
+        waits for: its tooltip, and written ``beside`` it where the card does not
+        say so."""
         self.download_button.setText(verb)
-        self._say("" if said else why_not, why_not)
+        self._say(why_not if beside else "", why_not)
         if not why_not:
             self.download_button.setToolTip(f"Save in {_short_home(self.output_dir())}")
         self.changed.emit()
@@ -1082,7 +1082,7 @@ class GetData(WorkSides):
     def _side_changed(self):
         side = self.side()
         if side is not None:
-            self.setWindowTitle(f"{side.request_name()} - {NAME}")
+            self.setWindowTitle(f"{side.request_name()} — {NAME}")
         self._show_behind()
 
     def look_at_image(self, anew=False):
@@ -1106,14 +1106,14 @@ class GetData(WorkSides):
         ways = QWidget()
         row = QHBoxLayout(ways)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SPACE_S)
+        row.setSpacing(SPACE_M)
         row.addWidget(_label("At this time", "Label"))
         self.way_links = []
         for name, tip, slot in (
             ("Solar activity", "The flares, radio bursts and mass ejections of the day", self.open_solar_activity),
             ("Helioviewer", "Look at the images of this time before anything is downloaded", self.open_helioviewer),
         ):
-            way = link_button(name, lambda _checked=False, slot=slot: slot())
+            way = link_button(name, lambda _checked=False, slot=slot: slot(), flush=True)
             way.setAutoDefault(False)
             way.setToolTip(tip)
             row.addWidget(way)

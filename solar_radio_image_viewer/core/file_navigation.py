@@ -220,7 +220,7 @@ class ServerImage(NamedTuple):
 
 
 class FileNavigationMixin:
-    """File selection, directory scanning, prev/next/first/last, filter and playlist.
+    """Opening an image and its folder, the steps through that, and which of its files they go through.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
 
@@ -346,7 +346,6 @@ class FileNavigationMixin:
         # Cleared, so that the view of the image before is not put back (a
         # step does that itself where the new image fits it: _step_view)
         clear_figure(self.figure)
-        self.timeline.make_room()
         self.update_tab_name_from_path(path)
 
     def _leave_server(self):
@@ -744,15 +743,36 @@ class FileNavigationMixin:
         return after - 1, after
 
     def _update_nav_buttons(self):
-        """The buttons, the position label and the File list window follow
-        the file list and the place in it of the image shown."""
+        """The buttons and the position label follow the file list and the
+        place in it of the image shown."""
         if not hasattr(self, "_prev_file_btn"):
             return
-        total, line = len(self._file_list), self.timeline
-        place, opened = self.place_on_screen(), bool(self._shown_path())
+        total, place, opened = len(self._file_list), self.place_on_screen(), bool(self._shown_path())
+        which = f"step through a part of the folder only, by their names (now {self._file_filter_pattern})"
+        for button, name, use in (
+            (self._filter_btn, "Which files…", which),
+            (self._playlist_btn, "Find an image… (Ctrl+F)", "by its time, its number, its frequency or a part of its name"),
+        ):
+            button.setEnabled(opened)
+            button.setToolTip(f"{name}: {use}" if opened else f"{name}, once an image is open")
+        self._refresh_overview_button()
+        self.timeline.show_place()  # (and the buttons that step)
+        self.content_changed.emit()
+
+        said = f"{place + 1:,}" if place >= 0 else "—"
+        self._file_pos_label.setText(f"{said}/{total:,}" if opened else "—/—")
+        self.show_time_page()
+
+    def refresh_step_buttons(self):
+        """The buttons that step, and the links to the first image and to the
+        last, are as the place of the image on screen has it: all can be pressed
+        while images play, in which that is another at every moment."""
+        if not hasattr(self, "_prev_file_btn"):
+            return
         # Which image is the first, and the last: on the strip, where that has an order of its own
-        own = line.own_order
-        at, count = (line.place_on_screen(), len(line.steps)) if own else (place, total)
+        line = self.timeline
+        own, plays = line.own_order, line.strip.playing
+        at, count = (line.place_on_screen(), len(line.steps)) if own else (self.place_on_screen(), len(self._file_list))
         before, after = (at - 1, at + 1) if own else self._neighbours()
         planes = line.kind if line.along_planes else ""
         # Nothing to step to while the server of the images is not connected
@@ -764,7 +784,7 @@ class FileNavigationMixin:
             (self._next_file_btn, "Next", "].", after < count, "last"),
             (self._last_file_btn, "Last", "}", count > 0 and at != count - 1, "last"),
         ):
-            name = f"{name} {planes or 'image'}"
+            there, name = there or plays, f"{name} {planes or 'image'}"
             more = looks and end == "last"  # (there may be images written since)
             button.setEnabled((there or more) and not away)
             button.setAccessibleName(name)
@@ -775,21 +795,6 @@ class FileNavigationMixin:
                     ": looks for files written after this one" if more else f": this is the {end} one"
                 )
             button.setToolTip(away or tip)
-
-        which = f"step through a part of the folder only, by their names (now {self._file_filter_pattern})"
-        for button, name, use in (
-            (self._filter_btn, "Which files…", which),
-            (self._playlist_btn, "Find an image… (Ctrl+F)", "by its time, its number, its frequency or a part of its name"),
-        ):
-            button.setEnabled(opened)
-            button.setToolTip(f"{name}: {use}" if opened else f"{name}, once an image is open")
-        self._refresh_overview_button()
-        self.timeline.show_place()
-        self.content_changed.emit()
-
-        said = f"{place + 1:,}" if place >= 0 else "—"
-        self._file_pos_label.setText(f"{said}/{total:,}" if opened else "—/—")
-        self.show_time_page()
 
     def _server_connection(self):
         """The window's connection if it is to the server whose images this
@@ -1439,8 +1444,8 @@ class FileNavigationMixin:
             self._file_base_dir = folder
         if not self._load_file_index(index):
             self._file_filter_pattern = pattern
-        # The pane's own listing (for its filter and playlist) of the folder of
-        # the image it shows now
+        # The pane's own listing (by its filter) of the folder of the image it
+        # shows now
         if self._is_remote_mode:
             self._remote_base_dir = posixpath.dirname(self._server_image.path)
             self._populate_remote_file_list()

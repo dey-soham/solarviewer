@@ -38,7 +38,7 @@ from .screen_plot import LEGEND_GROUND, PIXEL
 INSET = 8  # pixels from the frame of the picture, and between a note and what it keeps clear of
 APART = 4  # between two of them
 HEIGHT, PAD = 24, 8  # of one, and beside its words
-CROSS = 12  # how large the x is
+CROSS = 16  # how large the x is
 FIRST = ("image", "difference", "resolution")  # these come before the others, in this order
 WHITE = "#ffffff"
 

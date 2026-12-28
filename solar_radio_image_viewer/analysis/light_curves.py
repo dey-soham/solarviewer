@@ -5,11 +5,14 @@ or, with images of several frequencies, one for each frequency.
 
 import numpy as np
 
+from ..core.light_curve import standing_out
 from .along import TimeAxis
 from .curves import CurvesPage
 from .output import Drawing, Sheet
 from .page import choice
 from .plot import Curve, SeriesPlot
+
+NUMBER_OF_A_PIXEL = "x_peak", "y_peak"  # (one that is far from the others is no broken image)
 
 
 class LightCurvesPage(CurvesPage):
@@ -51,11 +54,13 @@ class LightCurvesPage(CurvesPage):
         return super().missing() or self._one_image("light curve")
 
     def curve(self, track, region, name, colour, dashed=False, behind=False):
-        values, _unit = self.model.values(region, self.quantity)
-        values = values[track.places]
+        values, table = self.model.values(region, self.quantity)[0][track.places], self.model.table(region)
+        apart = ()
+        if table is not None and self.quantity not in NUMBER_OF_A_PIXEL:
+            apart = standing_out(values, table.done[track.places])
         if self.divided:
             values = values / self._median(track, values)
-        return Curve(name, colour, track.x, values, track.missing_after, dashed, behind, places=track.places)
+        return Curve(name, colour, track.x, values, track.missing_after, dashed, behind, places=track.places, apart=apart)
 
     def _median(self, track, values):
         """Of the values in the time shown; NaN where that is nothing to
@@ -85,6 +90,14 @@ class LightCurvesPage(CurvesPage):
         self.plot.name_axis(self.axis.name())
         self.list.show_curves([(key, curve, key not in self.hidden) for key, _region, _track, curve in self._entries])
         self.move()
+
+    def left_out(self):
+        """(Of the scale: images that stand out of all the others.)"""
+        apart = self.plot.beyond
+        if not apart:
+            return ""
+        which = f"image left out of the scale: {self.axis.text_at(apart[0][0])}" if len(apart) == 1 else "images left out of the scale"
+        return f"{len(apart):,} {which}"
 
     # ------------------------------------------------------- the image on screen
     def move(self):

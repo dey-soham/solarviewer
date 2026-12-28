@@ -22,7 +22,7 @@ from functools import lru_cache
 
 from PyQt5 import sip
 from PyQt5.QtCore import QEasingCurve, QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QVariantAnimation
-from PyQt5.QtGui import QColor, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PyQt5.QtGui import QColor, QCursor, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -81,7 +81,7 @@ def paint_card(painter, card, round_corners=True):
     painter.drawRoundedRect(QRectF(card).adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5)
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=6)  # (of those that are open at once: at twice the pixels one takes up to 5 MB)
 def _shadow(width, height, ratio, tint):
     """The shadow of a card ``width`` by ``height`` as a picture, BLUR pixels
     larger than the card on every side. (A shadow this soft does not show that
@@ -396,38 +396,41 @@ def note(action, words):
     action.setProperty("note", words)
 
 
+def _source_of(menu):
+    """What the ``menu`` came out of: another menu, the menu bar, a button. None
+    if there is no such thing."""
+    for source in menu.menuAction().associatedWidgets():
+        if source.isVisible() and isinstance(source, (QMenu, QMenuBar, QAbstractButton)):
+            return source
+    # (one that a page fills anew each time is only told where to come up: at the foot of a button)
+    above, pointed_at = (QApplication.widgetAt(place) for place in (menu.pos() + QPoint(1, -SPACE_S), QCursor.pos()))
+    return next((one for one in (menu.parentWidget(), above, pointed_at) if isinstance(one, QAbstractButton)), None)
+
+
 def _stand_apart(menu):
     """A little space between a ``menu`` and the button, the word of the menu bar,
     or the menu at its right, that it came out of: Qt has them touch. Out of a
     button it stays over the window, if it can."""
-    x, y = menu.x(), menu.y()
+    x, y, source = menu.x(), menu.y(), _source_of(menu)
     room = geometry.screen_round(menu.geometry().center())
-    for source in menu.menuAction().associatedWidgets():
-        if not source.isVisible():
-            continue
-        if isinstance(source, QMenu):
-            # (Qt has it far off at the left where the other one touches the right edge of the screen)
-            if x < source.x() and source.x() - 1 - menu.width() >= room.left():
-                x = source.x() - 1 - menu.width()
-            break
-        if isinstance(source, QMenuBar):
-            place = source.actionGeometry(menu.menuAction())
-        elif isinstance(source, QAbstractButton):  # (the arrow of a split button opens it for both halves)
-            source = source.parentWidget() if isinstance(source.parentWidget(), SplitButton) else source
-            place = source.rect()
-        else:
-            continue
+    if isinstance(source, QMenu):
+        # (Qt has it far off at the left where the other one touches the right edge of the screen)
+        if x < source.x() and source.x() - 1 - menu.width() >= room.left():
+            x = source.x() - 1 - menu.width()
+    elif source is not None:
+        if isinstance(source.parentWidget(), SplitButton):  # (its arrow opens it for both halves)
+            source = source.parentWidget()
+        place = source.actionGeometry(menu.menuAction()) if isinstance(source, QMenuBar) else source.rect()
         place.moveTopLeft(source.mapToGlobal(place.topLeft()))
-        if abs(y - place.bottom() - 1) <= 2:
+        if -2 <= y - place.bottom() - 1 <= SPACE_XS:
             y = place.bottom() + 1 + SPACE_XS
         elif abs(y + menu.height() - place.top()) <= 2:
             y = place.top() - SPACE_XS - menu.height()
         else:  # (a click of the right button opened it, somewhere else)
-            break
+            return
         if not isinstance(source, QMenuBar):
             x = geometry.edge_along(place, menu.width(), source.window().geometry())
             x = max(min(x, room.right() + 1 - menu.width()), room.left())
-        break
     menu.move(x, y)
 
 

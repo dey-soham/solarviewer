@@ -168,10 +168,19 @@ class Begin(Step):
 class WhatYouSee(Step):
     title = "What you see"
 
+    def bring_up(self, now):
+        if now.pane.composite is not None:
+            now.page.show_page("Images")
+
     def place(self, now):
         return now.place(now.page.header.title, now.page.header.panes)
 
     def says(self, now):
+        if now.pane.composite is not None:
+            return (
+                "Several images in one picture: what they are, and when they were taken. "
+                "The page Images, at the right, has them one by one."
+            )
         if now.pane.stokes_offered():
             return (
                 "When the picture was taken, and at which frequency. Then what of it is shown: the polarization "
@@ -250,9 +259,12 @@ class OnThePicture(Step):
         return f"What helps to read the picture, each with a switch: {beam}the Sun's edge, grids, contours, a scale."
 
     def asks(self, now):
-        disk = now.pane.show_solar_disk_checkbox
-        if any(row.switch is disk for row in self._rows(now)) and not disk.isChecked():
-            return "Switch on Solar disk"
+        pane = now.pane
+        # (a composite has the Sun's edge without it)
+        wanted = pane.show_solar_disk_checkbox if pane.composite is None else pane.show_sun_grid_checkbox
+        for row in self._rows(now):
+            if row.switch is wanted and wanted.isEnabled() and not wanted.isChecked():
+                return f"Switch on {row.label.text()}"
         return "Switch one on or off"
 
     def state(self, now):
