@@ -12,7 +12,6 @@ from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtGui import QFontMetricsF
 from PyQt5.QtWidgets import (
     QGridLayout,
-    QHBoxLayout,
     QLabel,
     QPushButton,
     QToolButton,
@@ -29,7 +28,7 @@ from ..ui.styles import FONT_BODY, SPACE_L, SPACE_S, SPACE_XL, text_font
 from ..ui.value_rows import ValueRows, names_width, true_minus
 from ..ui.widgets import discard, field_row, keeps_its_room, link_button, quiet_button, segmented, toggle_row
 from ..utils.saved_settings import saved
-from .compare import MAX_PANES, overlay_box, pane_name, unfollowed
+from .compare import MAX_PANES, OWN_WAY, overlay_box, pane_name, unfollowed
 from .compare_sync import SYNC_WAYS
 
 # How the images are looked at
@@ -60,6 +59,7 @@ OVERLAYS = (
 OF_A_REGION = [key for key in IN_A_REGION if key == FLUX or key in STATISTICS]
 OF_AN_IMAGE = [key for key in (*IN_AN_IMAGE, *IN_THE_BOX) if key in IMAGE_STATISTICS]
 ALL_NUMBERS = "compare/all_numbers", False
+NO_REGION = "Draw a region on one picture: those that follow it have it too, and here are its numbers"
 
 
 class OneOf(QWidget):
@@ -148,7 +148,7 @@ class Numbers(QWidget):
     def __init__(self, keys, first):
         super().__init__()
         self._keys, self._first = keys, first  # ``first``: those that are there without being asked for
-        self._letters, self._pictures, self._parts, self.tables = [], [], [], []
+        self._letters, self._pictures, self._parts, self._shown, self.tables = [], [], [], [], []
         self.all = False  # all of them are there, not the ``first`` alone
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -156,11 +156,12 @@ class Numbers(QWidget):
 
     def show_of(self, letters, pictures):
         """For each of the ``letters`` its numbers {key: value} and what they are in, or
-        ({}, "") without one. Returns the unit that all have, "" if they have not one."""
+        ({}, "") without one. Returns the unit that all have, "" if they have not one; None
+        where there is no number to show."""
         self._letters, self._pictures = letters, pictures
         self.lay_out()
         units = {unit for numbers, unit in pictures if numbers}
-        return units.pop() if len(units) == 1 else ""
+        return None if not self._shown else units.pop() if len(units) == 1 else ""
 
     def lay_out(self):
         """The tables that there is room for, with all the numbers."""
@@ -177,11 +178,11 @@ class Numbers(QWidget):
                 self.layout().addWidget(table)
         known = [numbers for numbers, _unit in self._pictures if numbers]
         of_flux = flux_unit(*(numbers[FLUX] for numbers in known if FLUX in numbers))
-        shown = [
+        shown = self._shown = [
             key for key in (self._keys if self.all else self._first)
             if any(math.isfinite(numbers.get(key, math.nan)) for numbers in known)
         ]
-        if len({unit for numbers, unit in self._pictures if numbers}) > 1:
+        if shown and len({unit for numbers, unit in self._pictures if numbers}) > 1:
             shown.insert(0, _Table.IN)
         for number, table in enumerate(self.tables):
             table.fill(self._pictures[number * each : (number + 1) * each], shown, of_flux)
@@ -229,7 +230,7 @@ class PanesBlock(QWidget):
         self._region_table = Numbers(OF_A_REGION, OF_A_REGION[:4])
         self._image_table = Numbers(OF_AN_IMAGE, OF_AN_IMAGE[:4])
         self._region = Section("Region", aside="")
-        self._region_hint = QLabel("Draw a region on one picture: those that follow it have it too, and here are its numbers")
+        self._region_hint = QLabel(NO_REGION)
         self._image = Section("Whole image", aside="")
         self._image_hint = QLabel("Loads with the images")
         for section, hint, table in (
@@ -266,12 +267,8 @@ class PanesBlock(QWidget):
                 button.setDefaultAction(action)  # (its icon, its tooltip, whether it can be)
                 button.setAccessibleName(f"Room for {size} images")
                 self.places.append(button)
-        track = QWidget()
-        line = QHBoxLayout(track)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.addWidget(segmented(self.places))
-        line.addStretch()
-        section.body.addWidget(field_row("Layout", track))
+        self.layout_row = field_row("Layout", segmented(self.places, stretch=True))
+        section.body.addWidget(self.layout_row)
         return section
 
     def _following(self):
@@ -322,12 +319,17 @@ class PanesBlock(QWidget):
         for number, pane in enumerate(page.slots):
             if pane is not None:
                 why, note = unfollowed(pane, page)
+                warns = bool(note)
                 if not pane.linked:
-                    why, note = "It does not follow the others: the link at the right of its head has it do so again", "Own way"
+                    why, note = "It does not follow the others: the link at the right of its head has it do so again", OWN_WAY
                 words = " · ".join(filter(None, page.told(pane)))
-                lines.append(PaneLine(number, page.letter(pane), words, note or "", why or "", pane_name(pane)))
+                lines.append(PaneLine(number, page.letter(pane), words, note or "", why or "", warns, pane_name(pane)))
         self.rows.show_lines(lines, page.slots.index(page.active_pane) if page.active_pane is not None else None)
         self.add_button.setVisible(len(page.panes) < MAX_PANES)
+        there = [button for button in self.places if button.defaultAction().isEnabled()]
+        for button in self.places:
+            button.setVisible(button in there)  # (one with fewer places would have no room for them all)
+        self.layout_row.setVisible(len(there) > 1)
 
     def refresh_following(self):
         """What they follow each other on, and whether any goes its own way."""
@@ -359,10 +361,13 @@ class PanesBlock(QWidget):
             (self._image, self._image_table, self._image_hint, _of_image),
         ):
             pictures = [of(pane) for pane in page.panes]
-            there = any(numbers for numbers, _unit in pictures)
-            section.set_aside(table.show_of(letters, pictures) if there else "")
-            table.setVisible(there)
-            hint.setVisible(not there)
+            unit = table.show_of(letters, pictures)
+            section.set_aside(unit or "")
+            table.setVisible(unit is not None)
+            hint.setVisible(unit is None)
+            if table is self._region_table:
+                drawn = any(numbers for numbers, _unit in pictures)
+                hint.setText("There are no values in the region: its pixels are blank" if drawn else NO_REGION)
         self.more_button.setVisible(not self._image_table.isHidden() or not self._region_table.isHidden())
 
     def _turn_all(self):

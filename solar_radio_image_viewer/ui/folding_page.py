@@ -28,8 +28,8 @@ class FoldingPage(ScrollPage):
 
     folded = pyqtSignal(bool)  # the block, by the user or the page
 
-    def __init__(self, body):
-        super().__init__(body, fades=True)
+    def __init__(self, body, parent=None):
+        super().__init__(body, fades=True, parent=parent)
         self._block = None
         self._wanted = False  # something on the block is, folded or not, until the window has another height
         self._growing = None  # what the user has just opened

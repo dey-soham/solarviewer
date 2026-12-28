@@ -29,13 +29,32 @@ WHAT_FOLLOWS = (
 )
 
 
+class _InNumbers(Section):
+    """The box in numbers: ``make`` puts them into it when it is opened first,
+    which it is in few of the panes."""
+
+    def __init__(self, make):
+        self._make = make
+        super().__init__("The box in numbers", fold="noise_box")
+        self.heading.setProperty("small", "true")
+        self.heading.setToolTip("Where the box is, in pixels of the image, and what else is found in it")
+
+    def _show_body(self, opened, remember=True):
+        if opened and self._make is not None:
+            make, self._make = self._make, None
+            make(self.body)
+        super()._show_body(opened, remember)
+
+
 class NoiseBox(Section):
     """What the noise of the image of ``pane`` is and where it is measured. Its
     values and fields begin ``values_at`` pixels from the left."""
 
+    fields = region_link = table = None  # (until the box is wanted in numbers)
+
     def __init__(self, pane, values_at):
         super().__init__("Noise")
-        self._pane = pane
+        self._pane, self._values_at = pane, values_at
         self.moving = False  # whether the box is on the picture, to be dragged
         self._held = None  # (what the mouse has of it, where it took it, the box then) while it is dragged
         self.said = QLabel()
@@ -59,29 +78,45 @@ class NoiseBox(Section):
         row.addStretch()
         self.body.addLayout(row)
 
-        self.numbers = Section("The box in numbers", fold="noise_box")
-        self.numbers.heading.setProperty("small", "true")
-        self.numbers.heading.setToolTip("Where the box is, in pixels of the image, and what else is found in it")
+        self.numbers = _InNumbers(self._make_numbers)
+        self.body.addWidget(self.numbers)
+        self.hide()
+
+    def _make_numbers(self, body):
+        """The edges of the box, to be typed, and what else is found in it."""
         self.fields = box_spins(self._typed)
         for name, (low, high) in (("X", self.fields[:2]), ("Y", self.fields[2:])):
             line, label, between = QHBoxLayout(), QLabel(name), QLabel("to")
             line.setSpacing(SPACE_XS)
             for one in (label, between):
                 one.setObjectName("Label")
-            label.setFixedWidth(values_at - SPACE_XS)
+            label.setFixedWidth(self._values_at - SPACE_XS)
             line.addWidget(label)
             line.addWidget(low, 1)
             line.addWidget(between)
             line.addWidget(high, 1)
-            self.numbers.body.addLayout(line)
+            body.addLayout(line)
         self.region_link = link_button("", self.take_region, flush=True)
         self.region_link.setAccessibleName("Measure the noise in the region")
         self.region_link.setToolTip("The noise is then measured in the box round the pixels of this region")
-        self.numbers.body.addWidget(self.region_link, 0, Qt.AlignLeft)
-        self.table = ValueRows(names_of(IN_THE_BOX), tips_of(IN_THE_BOX), values_at=values_at)
-        self.numbers.body.addWidget(self.table)
-        self.body.addWidget(self.numbers)
-        self.hide()
+        body.addWidget(self.region_link, 0, Qt.AlignLeft)
+        self.table = ValueRows(names_of(IN_THE_BOX), tips_of(IN_THE_BOX), values_at=self._values_at)
+        body.addWidget(self.table)
+        if self._pane.current_image_data is not None:
+            self._fill_numbers()
+
+    def _fill_numbers(self):
+        """(The numbers of the image are known: tools/image_stats.py.)"""
+        if self.fields is None:
+            return
+        box, shape = self._pane.current_rms_box, self._pane.current_image_data.shape
+        for index, field in enumerate(self.fields):
+            field.blockSignals(True)
+            field.setRange(index % 2, shape[index // 2] - 1 + index % 2)
+            field.setValue(box[index])
+            field.blockSignals(False)
+        self._pane.say_numbers(self.table)
+        self.show_region()
 
     # -------------------------------------------------------- what it says
     def show_found(self, box, noise, note=""):
@@ -101,16 +136,14 @@ class NoiseBox(Section):
             )
             self.said.setText(f"{readable_number(noise, 6)} {pane.value_unit()}".rstrip() + f", measured {place}")
         self.usual_link.setVisible(not usual)
-        for index, field in enumerate(self.fields):
-            field.blockSignals(True)
-            field.setRange(index % 2, shape[index // 2] - 1 + index % 2)
-            field.setValue(pane.current_rms_box[index])
-            field.blockSignals(False)
+        self._fill_numbers()
         if self.moving and self._held is None:
             self._draw(pane.current_rms_box)
 
     def show_region(self):
         """Whether there is a region to take the box from, now."""
+        if self.region_link is None:
+            return
         region = self._pane.selected_region
         there = region is not None and self._pane.current_roi is not None
         self.region_link.setVisible(there)
