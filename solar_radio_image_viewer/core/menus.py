@@ -11,14 +11,15 @@ import logging
 import os
 from functools import partial
 
-from PyQt5.QtCore import QEvent, QObject, QSettings, Qt, QTimer
+from PyQt5.QtCore import QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAction, QApplication, QLabel, QMessageBox, QWidget
+from PyQt5.QtWidgets import QAction, QApplication, QMessageBox
 
 from ..processing.dependencies import NO_COORDINATES
 from ..processing.fits_io import IMAGE, SPECTRUM
 from ..processing.stokes import CORRELATIONS
 from ..ui.background import Cancelled, run_in_thread
+from ..ui.app_keys import start_app_keys
 from ..ui.busy import busy
 from ..ui.errors import (
     BACKGROUND_NEEDED,
@@ -42,7 +43,6 @@ from ..ui.errors import (
 )
 from ..ui.file_facts import Facts, day_text, facts_of, joined
 from ..ui.product_names import product_name
-from ..ui.qt_exit import before_qt_exit
 from ..ui.recent_files import (
     ask_disk,
     clear_recent_images,
@@ -200,50 +200,6 @@ MANY_FILES = 12
 SAID_AT_ONCE = 6
 
 
-def tab_step(key, modifiers):
-    """The tabs a key press moves on: 1 for Ctrl+Tab or Ctrl+PgDown, -1 for
-    Ctrl+Shift+Tab or Ctrl+PgUp, else 0. Ctrl+Shift+Tab comes as Tab or as
-    Backtab, with Shift or without, as the system sends it."""
-    if not modifiers & Qt.ControlModifier or modifiers & (Qt.AltModifier | Qt.MetaModifier):
-        return 0
-    if key == Qt.Key_Tab:
-        return -1 if modifiers & Qt.ShiftModifier else 1
-    return {Qt.Key_Backtab: -1, Qt.Key_PageDown: 1, Qt.Key_PageUp: -1}.get(key, 0)
-
-
-class TabKeys(QObject):
-    """The tab keys of the main window, taken from the application's key
-    presses before the widget with the keyboard has them. Not shortcuts: a
-    desktop matches Ctrl+Shift+Tab against both Ctrl+Shift+Tab and
-    Ctrl+Backtab, and a key that matches two shortcuts is ambiguous to Qt,
-    which then does nothing.
-
-    Where words are selected in a label, Ctrl+C is theirs before it is a
-    command's (Edit > Copy picture), in every window."""
-
-    def eventFilter(self, receiver, event):
-        if event.type() == QEvent.ShortcutOverride:
-            if isinstance(receiver, QLabel) and receiver.hasSelectedText() and event.matches(QKeySequence.Copy):
-                event.accept()
-                return True
-        elif event.type() == QEvent.KeyPress and isinstance(receiver, QWidget):
-            step = tab_step(event.key(), event.modifiers())
-            window = receiver.window() if step else None
-            if isinstance(window, MenusMixin):
-                window.step_tab(step)
-                return True
-        return False
-
-
-_tab_keys = None  # the one on the application
-
-
-def _drop_tab_keys():
-    app = QApplication.instance()
-    if _tab_keys is not None and app is not None:
-        app.removeEventFilter(_tab_keys)
-
-
 class MenusMixin:
     """Builds the menu bar and opens images chosen from the File menu.
 
@@ -255,7 +211,7 @@ class MenusMixin:
     ``_pane_to_compare``, ``_show_difference``, ``_show_region_names``, ``full_screen``, ``leave``,
     ``add_new_tab``, ``annotate_with``, ``annotation_command``, ``choose_regions``, ``choose_session``,
     ``clear_regions``, ``_close_composite``, ``close_current_tab``, ``close_tab``, ``copy_as_python``,
-    ``copy_numbers``, ``copy_picture``, ``disconnect_remote``, ``export_all_regions``, ``export_casa_region``,
+    ``copy_numbers``, ``copy_path``, ``copy_picture``, ``disconnect_remote``, ``export_all_regions``, ``export_casa_region``,
     ``export_ds9_region``, ``export_as_casa_image``,
     ``export_as_fits``, ``export_as_hpc_fits``, ``export_data``, ``export_plane``, ``fit_2d_gaussian``,
     ``handle_add_tab``, ``import_regions``, ``launch_data_downloader_gui``, ``launch_radio_data_downloader_gui``,
@@ -296,25 +252,14 @@ class MenusMixin:
         self.auto_preset_act = self._switch(
             None, "Give images of known instruments their usual look", AUTO_PRESETS,
             "Open images of AIA, HMI, LASCO and the like with the colormap and the range usual for them")
-        self._create_tab_keys()
+        start_app_keys(QApplication.instance())  # (these windows too, in a program that has not begun with create_app)
         self.pane_changed.connect(self.place_keys_card)
         theme_manager.register_callback(self._on_theme_changed)
 
-    def _create_tab_keys(self):
-        """Ctrl+Tab and Ctrl+Shift+Tab (or Ctrl+PgDown and Ctrl+PgUp) step
-        through the image tabs, from the last round to the first. The tabs
-        are a strip and a stack of pages (DocumentTabs), not a QTabWidget,
-        which would do this by itself (TabKeys)."""
-        global _tab_keys
-        if _tab_keys is None:
-            _tab_keys = TabKeys()
-            QApplication.instance().installEventFilter(_tab_keys)
-            # Destroying the windows at exit must not run it (see qt_exit)
-            before_qt_exit(_drop_tab_keys)
-
     def step_tab(self, step):
         """Show the tab ``step`` places on (1: the next, -1: the one
-        before), round from one end to the other."""
+        before), round from one end to the other. (The tabs are a strip and a
+        stack of pages, not a QTabWidget, which has keys for this: ui/app_keys.py.)"""
         count = self.tab_widget.count()
         if count > 1:
             self.tab_widget.setCurrentIndex((self.tab_widget.currentIndex() + step) % count)
@@ -579,6 +524,7 @@ class MenusMixin:
             "Copy the numbers of the selected region, or of the whole image, as a table", IMAGE_NEEDED)
         self.copy_python_action = add(
             "copy as python", self.copy_as_python, AS_PYTHON, IMAGE_NEEDED, why=self.why_not_as_python)
+        add("copy path", self.copy_path, "Copy where the file of the image is, for a terminal or a script", IMAGE_NEEDED)
         add("paste path", self.paste_path, "Open the file whose path was copied, in a terminal or a file manager")
         menu.addSeparator()
         add("preferences", self._open_preferences_dialog,
