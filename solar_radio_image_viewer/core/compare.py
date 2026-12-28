@@ -20,6 +20,8 @@ current page's active pane.
 
 import logging
 import os
+import re
+from datetime import datetime, timedelta
 
 from PyQt5.QtCore import (
     QAbstractAnimation,
@@ -54,7 +56,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..processing.composite_choices import listed
+from ..processing.composite_choices import clocks, far_apart, listed
 from ..processing.differences import in_words
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
@@ -363,6 +365,25 @@ def pane_words(pane):
     return " · ".join(what + which)
 
 
+def _taken(pane):
+    """When the image on the screen of ``pane`` was taken, None if it does not say."""
+    found = re.match(r"([\d-]{10})[T ](\d\d:\d\d:\d\d)(\.\d+)?", str(pane.image_on_screen()[2] or ""))
+    return found and datetime.fromisoformat(f"{found[1]}T{found[2]}") + timedelta(seconds=float(found[3] or 0))
+
+
+def words_of(panes):
+    """{pane: what its image is}, as :func:`pane_words` has it. Where images are of several
+    days, or are taken so soon after each other that two would say the same, the time
+    says that, too: "03-09 13:00 · 110.74 MHz", "13:26:41.5 · 110.74 MHz"."""
+    said = {pane: pane_words(pane) for pane in panes}
+    times = {pane: _taken(pane) for pane in panes}
+    times = {pane: time for pane, time in times.items() if time and said[pane].split(" · ")[0] == f"{time:%H:%M:%S}"}
+    if len(times) > 1 and (far_apart(*times.values()) or len({said[pane] for pane in times}) < len(times)):
+        for pane, clock in zip(times, clocks(*times.values())):
+            said[pane] = clock + said[pane][len("13:26:41"):]
+    return said
+
+
 def _caption_tip(pane):
     """What there is no room for in the caption of a pane with a composite."""
     return pane.image_on_screen()[1] if pane.shown_composite() is not None else ""
@@ -380,10 +401,11 @@ class _Name(QLabel):
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
 
     def setFullText(self, text, tip=""):
-        self._full = text
         self.setToolTip(as_typed(tip or text))
-        self.updateGeometry()
-        self._elide()
+        if text != self._full:
+            self._full = text
+            self.updateGeometry()
+            self._elide()
 
     def sizeHint(self):
         metrics = self.fontMetrics()
@@ -562,7 +584,10 @@ class PaneFrame(QFrame):
 
     def refresh(self):
         """The header follows the pane's image."""
-        words, name = self._page.told(self.pane)
+        self.say(*self._page.told(self.pane))
+
+    def say(self, words, name):
+        """The header says what the image is, and the ``name`` of its file."""
         tips = _caption_tip(self.pane), pane_name(self.pane), self.header.toolTip()
         self.caption.setFullText(words, "\n".join(filter(None, tips)))
         self.name.setFullText(name)
@@ -1035,7 +1060,7 @@ class ImagePage(QWidget):
         self._editing_badge.setProperty("letter", letter)
         _repolish(self._editing_badge)
         name = pane_name(pane)
-        self._editing_name.setFullText(pane_words(pane) or name or "No image", name)
+        self._editing_name.setFullText(self.told(pane)[0], name)
         self._editing_apply.setVisible(len(self.panes) > 1)
         self._editing_apply.setEnabled(bool(name))
         self._editing_apply.setToolTip(
@@ -1270,9 +1295,21 @@ class ImagePage(QWidget):
     def told(self, pane):
         """(what the image of ``pane`` is, the name of its file where another pane
         says the same of its own: two versions of one image)."""
-        name, words = pane_name(pane), pane_words(pane)
-        alike = words and any(pane_words(other) == words for other in self.panes if other is not pane)
-        return words or name or "No image", name if alike else ""
+        return self._told(dict.fromkeys([*self.panes, pane]))[pane]
+
+    def _told(self, panes):
+        """{pane: what :meth:`told` says of it}."""
+        words, told = words_of(panes), {}
+        for pane, its in words.items():
+            name = pane_name(pane)
+            alike = its and list(words.values()).count(its) > 1
+            told[pane] = its or name or "No image", name if alike else ""
+        return told
+
+    def _name_panes(self):
+        """The heads say what the images are, each what tells it from the others."""
+        for pane, told in self._told(self.panes).items():
+            self.frames[pane].say(*told)
 
     def letter(self, pane):
         """The letter of ``pane``'s slot (its badge)."""
@@ -1305,8 +1342,7 @@ class ImagePage(QWidget):
 
     def pane_changed(self, pane):
         """``pane``'s image changed: its header and the title follow."""
-        for frame in self.frames.values():
-            frame.refresh()  # (two that say the same say their files' names)
+        self._name_panes()
         self._compare_panel.refresh_overlays()
         self._compare_panel.refresh_stats()
         self._show_editing()
@@ -1843,7 +1879,7 @@ class ImagePage(QWidget):
         """Another image is on the screen of ``pane``, before its own: its
         header and the tab name that one."""
         if self.layout_size > 1:
-            self.frames[pane].refresh()
+            self._name_panes()
         if pane is self._active:
             self.header.refresh()
         self.pane_renamed(pane, pane_name(pane))
