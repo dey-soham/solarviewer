@@ -77,8 +77,9 @@ class SpectraMeasuredMixin:
 
     Host attributes/methods used:
 
-    ``_ask_save_path``, ``_freq_axis``, ``_refresh_card``, ``_time_axis``,
-    ``_unpin_image_time``, ``canvas``, ``current_filename``, ``sideScroll``
+    ``_ask_save_path``, ``_freq_axis``, ``_image_time``, ``_refresh_card``,
+    ``_time_axis``, ``_unpin_image_time``, ``_update_usable``, ``canvas``,
+    ``current_filename``, ``sideScroll``
     """
 
     def _measured_section(self):
@@ -219,7 +220,11 @@ class SpectraMeasuredMixin:
         """The drift as a table of one row; of a profile the curve, as its window
         saves it."""
         if self._measured == "Profile":
-            self.canvas.raise_profiles().save_csv()
+            curves = self.canvas.raise_profiles()
+            if curves is None:
+                self.statusBar().showMessage("The point is not in the part of the file that is shown", 5000)
+            else:
+                curves.save_csv()
             return
         path = self._ask_save_path(
             self, "Save the drift", "_drift.csv", "CSV (*.csv)", stem=file_stem(self.current_filename)

@@ -10,29 +10,21 @@ from dataclasses import dataclass
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt5.QtCore import QRect, Qt, pyqtSignal
-from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import (
-    QApplication,
-    QButtonGroup,
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QSizePolicy,
-    QStackedWidget,
-    QToolButton,
-    QWidget,
-)
+from PyQt5.QtCore import QRect, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QKeySequence
+from PyQt5.QtWidgets import QApplication, QButtonGroup, QPushButton, QShortcut, QStackedWidget, QToolButton
 
 from ..dialogs.form import readable_number
 from ..ui.controls import Switch
 from ..ui.errors import show_error
-from ..ui.geometry import fit_to_screen
 from ..ui.icons import set_icon
+from ..ui.messages import toast
 from ..ui.plot_theme import style_plot
-from ..ui.styles import themed
+from ..ui.status_line import StatusLine, Word
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, themed
 from ..ui.value_axis import ValueAxis
-from ..ui.widgets import button_bar, dialog_layout, segmented
+from ..ui.widgets import segmented
+from ..ui.work_window import ViewWindow
 from .spectra_common import clock, digits_apart, utc, value_texts, write_replacing
 from .spectrum_canvas import FrequencyAxisItem, TimeAxisItem
 
@@ -215,9 +207,9 @@ class _Values(ValueAxis):
 
 class ProfilePlot(pg.PlotWidget):
     """One profile as a curve. ``readoutChanged`` says the sample under the
-    cursor ("13:00:50.00 · 142,000"; "" when there is none)."""
+    pointer: where it is and its value ("13:00:50.00", "142,000"), or twice ""."""
 
-    readoutChanged = pyqtSignal(str)
+    readoutChanged = pyqtSignal(str, str)
 
     def __init__(self, along_time):
         x_axis = TimeAxisItem("bottom") if along_time else FrequencyAxisItem("bottom")
@@ -298,7 +290,7 @@ class ProfilePlot(pg.PlotWidget):
         self.line.show()
         self.dot.setData([x[i]] if known else [], [value] if known else [])
         self.dot.show()
-        self.readoutChanged.emit(f"{self._place(i)} · {readable_number(value) if known else 'no value'}")
+        self.readoutChanged.emit(self._place(i), readable_number(value) if known else "no value")
 
     def _place(self, i):
         p, x = self.profile, self.profile.x[i]
@@ -311,7 +303,7 @@ class ProfilePlot(pg.PlotWidget):
     def _hide_readout(self):
         self.line.hide()
         self.dot.hide()
-        self.readoutChanged.emit("")
+        self.readoutChanged.emit("", "")
 
     def leaveEvent(self, event):
         self._hide_readout()
@@ -327,25 +319,23 @@ class ProfilePlot(pg.PlotWidget):
         self.line.setPen(pg.mkPen(line, width=1))
 
 
-class ProfileWindow(QWidget):
+class ProfileWindow(ViewWindow):
     """The light curve and the spectrum through the sample last clicked with
     the Profile tool (or, once it no longer follows the clicks, through the
     one it has)."""
 
     followed = pyqtSignal(bool)  # it follows the clicks from now on, or no longer
 
+    least = QSize(640, 320)
     _last_place = None  # where the last one closed was: there the next opens
     _last_kind = 0  # and what it showed: the light curve (0) or the spectrum
 
     def __init__(self, viewer):
-        super().__init__(viewer, Qt.Window)
+        super().__init__("Profile", "spectrum_profile", viewer, size=(760, 420))
         self.setAttribute(Qt.WA_ShowWithoutActivating)  # (the clicks go on in the viewer)
         self._viewer = viewer
         self.spot = None  # the time and frequency clicked, in the file shown
-        self.setMinimumSize(560, 300)
-        layout = dialog_layout(self)
 
-        head = QHBoxLayout()
         self.kindButtons = []
         group = QButtonGroup(self)
         for i, (name, tip) in enumerate((
@@ -357,64 +347,51 @@ class ProfileWindow(QWidget):
             button.setToolTip(tip)
             group.addButton(button, i)
             self.kindButtons.append(button)
-        head.addWidget(segmented(self.kindButtons))
-        self.at_label = QLabel()
-        head.addWidget(self.at_label)
-        head.addStretch()
-        self.readout = QLabel()
-        self.readout.setToolTip("The sample under the cursor")
-        head.addWidget(self.readout)
-        self.wholeBtn = QToolButton()
-        set_icon(self.wholeBtn, "maximize")
-        self.wholeBtn.setToolTip("Show the whole curve again (scroll to zoom, drag to move)")
-        self.wholeBtn.setAccessibleName("Show the whole curve")
-        head.addWidget(self.wholeBtn)
-        layout.addLayout(head)
-
-        self.plots = [ProfilePlot(along_time=True), ProfilePlot(along_time=False)]
-        self.stack = QStackedWidget()
-        for plot in self.plots:
-            plot.readoutChanged.connect(self.readout.setText)
-            self.stack.addWidget(plot)
-        layout.addWidget(self.stack, 1)
-
-        foot = QHBoxLayout()
-        self.followSwitch = Switch("Follow clicks")
+        self.head.add_lead(segmented(self.kindButtons))
+        self.followSwitch = Switch("Follow the clicks")
         self.followSwitch.setChecked(True)
         self.followSwitch.setToolTip(
             "The next click on the spectrum is shown here, and so is what cleaning changes.\n"
             "Off, this window keeps what it has, and the next click opens another beside it"
         )
-        foot.addWidget(self.followSwitch)
-        self.saved_note = QLabel()  # (a saved file's name: this window has no status bar)
-        self.saved_note.setObjectName("Hint")
-        self.saved_note.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        foot.addWidget(self.saved_note, 1)
-        box, buttons = button_bar(
-            secondary=("Close", self.close),
-            extras=[("Save CSV…", self.save_csv), ("Save plot…", self.save_plot)],
-        )
-        buttons["Save CSV…"].setToolTip("All of the curve's values, with their times or frequencies")
-        buttons["Save plot…"].setToolTip("The part of the curve in view, as a picture or a PDF")
-        foot.addWidget(box)
-        layout.addLayout(foot)
+        self.add_step(self.followSwitch)
+        self.wholeBtn = QToolButton()
+        self.wholeBtn.setObjectName("IconOnlyNBGButton")
+        set_icon(self.wholeBtn, "maximize")
+        self.wholeBtn.setToolTip("Show the whole curve again (R). Scroll to zoom, drag to move")
+        self.wholeBtn.setAccessibleName("Show the whole curve")
+        self.add_step(self.wholeBtn)
+        self.add_step("Save CSV…", self.save_csv).setToolTip("All of the curve's values, with their times or frequencies")
+        self.add_step("Save figure…", self.save_plot, main=True).setToolTip(
+            "The part of the curve in view, as PNG, PDF or SVG")
+
+        self.plots = [ProfilePlot(along_time=True), ProfilePlot(along_time=False)]
+        self.stack = QStackedWidget()
+        self.stack.setContentsMargins(SPACE_S, SPACE_M, SPACE_L, SPACE_S)
+        for plot in self.plots:
+            plot.readoutChanged.connect(self._show_readout)
+            self.stack.addWidget(plot)
+        self.set_view(self.stack)
+        self.status_line = StatusLine()
+        self.setStatusBar(self.status_line)
 
         group.buttonClicked[int].connect(self._show_kind)
         self.kindButtons[self._last_kind].setChecked(True)
         self.stack.setCurrentIndex(self._last_kind)
-        self.wholeBtn.clicked.connect(lambda: self._plot().set_view(*self._plot().whole))
+        self.wholeBtn.clicked.connect(self._show_whole)
+        for key, slot in (("R", self._show_whole), ("Esc", self.close)):
+            QShortcut(QKeySequence(key), self, slot)
         self.followSwitch.toggled.connect(self.followed)
         themed(self, self._restyle)
-        self._place()
+        self._stand_beside()
 
     def _restyle(self, palette):
         for plot in self.plots:
             plot.restyle(palette)
 
-    def _place(self):
+    def _stand_beside(self):
         """Where the last one was; the first beside the viewer if the screen
         has room there, else over its lower right corner."""
-        fit_to_screen(self, 760, 420)
         if ProfileWindow._last_place is not None:
             self.setGeometry(ProfileWindow._last_place)
             return
@@ -437,7 +414,6 @@ class ProfileWindow(QWidget):
         for plot, profile, part in zip(self.plots, profiles, view):
             plot.show_profile(profile, part)
         self._name_place()
-        self.saved_note.setText("")
 
     def renew(self):
         """The curves through the sample clicked as the viewer shows them
@@ -455,14 +431,20 @@ class ProfileWindow(QWidget):
     def _plot(self):
         return self.stack.currentWidget()
 
+    def _show_whole(self):
+        self._plot().set_view(*self._plot().whole)
+
     def _show_kind(self, i):
         ProfileWindow._last_kind = i
         self.stack.setCurrentIndex(i)
         self._name_place()
-        self.saved_note.setText("")
 
     def _name_place(self):
-        self.at_label.setText(f"at {self._plot().profile.place}")
+        self.set_subject(f"at {self._plot().profile.place}")
+
+    def _show_readout(self, place, value):
+        """The sample of the curve under the pointer, in the status line."""
+        self.status_line.pointed.show_words([Word("", place), Word("", value)] if place else [])
 
     # --------------------------------- Files ------------------------------------
     def save_csv(self):
@@ -470,7 +452,7 @@ class ProfileWindow(QWidget):
 
     def save_plot(self):
         self._save(
-            "plot", ".png", "PNG (*.png);;PDF (*.pdf);;SVG (*.svg);;JPEG (*.jpg)",
+            "figure", ".png", "PNG (*.png);;PDF (*.pdf);;SVG (*.svg);;JPEG (*.jpg)",
             lambda profile, view: lambda path: write_figure(path, profile, view),
         )
 
@@ -480,27 +462,25 @@ class ProfileWindow(QWidget):
         kind = profile.kind.lower()
         place = "".join(c for c in profile.place if c.isalnum() or c in ".-")
         path = self._viewer._ask_save_path(
-            self, f"Save {kind} as {what}" if what == "CSV" else f"Save {kind} {what}",
+            self, f"Save {kind} as {what}" if what == "CSV" else f"Save {what}",
             f"_{kind.replace(' ', '')}_{place}{extension}", filters,
             (".csv",) if what == "CSV" else (".png", ".pdf", ".svg", ".jpg", ".jpeg"),
         )
         if not path:
             return
-        name = os.path.basename(path)
         write = writer(profile, view)
         try:
             self._viewer._server_work(
-                f"Saving {name}…", lambda _, cancelled: write_replacing(path, write, cancelled), self
+                f"Saving {os.path.basename(path)}…", lambda _, cancelled: write_replacing(path, write, cancelled), self
             )
         except Exception as e:
             if type(e).__name__ == "Cancelled":
-                self.saved_note.setText("Saving cancelled")
+                self.status_line.showMessage("Stopped: nothing was saved", 5000)
             else:
                 logger.error(f"Could not save {path}: {e}")
                 show_error(self, f"Could not save the {kind}", f"Nothing was written to {path}.", e)
             return
-        self.saved_note.setText(f"Saved {name}")
-        self.saved_note.setToolTip(path)
+        toast(self, f"{profile.kind} saved", path=path)
 
     def closeEvent(self, event):
         if self._viewer._working:  # (a file of it is being written)
