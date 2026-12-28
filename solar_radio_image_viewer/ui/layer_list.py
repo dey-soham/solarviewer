@@ -314,7 +314,7 @@ class LayerRow(QFrame):
         self.stop_button = QToolButton()
         self.stop_button.setObjectName("RowButton")
         self.stop_button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
-        set_icon(self.stop_button, "x", 14)
+        set_icon(self.stop_button, "x")
         self.stop_button.setFocusPolicy(Qt.NoFocus)  # (so does its menu)
         self.stop_button.setAccessibleName("Stop fetching")
         self.stop_button.setToolTip("Do not wait for it")
