@@ -144,6 +144,7 @@ class OverlaySection(Section):
     def __init__(self, view):
         super().__init__("On the picture")
         self._view = view
+        self.body.setSpacing(0)  # (one row right under the other)
         self.rows, self.switches = {}, {}
         for name, called, icon, tip in SHOWN:
             row = OverlayRow(called, icon, tip, called, lambda: None)

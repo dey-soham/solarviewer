@@ -69,7 +69,7 @@ from .helioviewer_column import (
     PictureColumn,
 )
 from .helioviewer_data import FAILED, LOADING, MOST_WIDTH, PLANNED, READY, Frame, Plan, View, frame_before, plan_frames
-from .helioviewer_export import HelioviewerExportMixin, difference_image
+from .helioviewer_export import ON_ITS_WAY, HelioviewerExportMixin, difference_image
 from .helioviewer_list import FOOT, InstrumentList, cadence_text
 from .helioviewer_loader import FrameLoader, memory_note
 from .helioviewer_start import StartPage
@@ -78,6 +78,7 @@ from .helioviewer_timeline import EventsFetch, HelioAxis, offset_text
 from .noaa_events import cache as noaa_cache
 from .ui.activity import begin_activity
 from .ui.app import SETTINGS
+from .ui.busy import is_busy
 from .ui.controls import SplitButton
 from .ui.date_picker import attach_date_picker
 from .ui.icons import set_icon
@@ -97,6 +98,7 @@ ONE_SPAN = timedelta(hours=1)  # each side of the time: how far around it one im
 
 DIFF_MODES = tuple(mode for mode, _name, _said in DIFFERENCES)
 SOON_MS = 200  # an instrument passed on the way to another is not asked for
+LOOK_MS = 100  # from a change in the main window to looking at its image: several often come at once
 DIFF_CACHE = 48  # difference pixmaps kept, by (frame, mode, base)
 PNG_BYTES_PER_PIXEL = 1.2  # about what a screenshot takes on the wire
 WIDTH_STEP = 100  # px between the widths frames are asked at
@@ -499,6 +501,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.events_thread: Optional[EventsFetch] = None
         self.lwa_loader: Optional[lwa.LwaMovieLoader] = None
         self._soon = QTimer(self, singleShot=True, interval=SOON_MS, timeout=self.load)
+        self._look_soon = QTimer(self, singleShot=True, interval=LOOK_MS, timeout=self._look_once_it_rests)
 
         self._build_ui()
         self._setup_shortcuts()
@@ -506,6 +509,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self._restore_settings()
         self._take_sources(catalog.fallback_catalogue())
         self._look_at_image()
+        viewer_changes = getattr(self.parent(), "pane_changed", None)
+        if viewer_changes is not None:
+            viewer_changes.connect(self._look_soon.start)
         self._apply_target()
         self.load_instruments()
 
@@ -930,6 +936,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     # ------------------------------------------------------------ the image open in the viewer
 
+    def _look_once_it_rests(self):
+        """Another image may be open in the viewer. While that is being read or
+        turned, half of it is there: this waits for the rest."""
+        if self._gone():
+            return
+        pane = use.pane_of(self.opener()) if self.opener() is not None else None
+        if is_busy() or getattr(pane, "passing", None) is not None or getattr(pane, "_converting", None) is not None:
+            self._look_soon.start()
+        elif self.isVisible():
+            self._look_at_image()
+
     def _look_at_image(self):
         """Read the open image's time, field, region and contours, if it is
         another one than before, or shown otherwise."""
@@ -997,7 +1014,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         """Coming back to the window: the image in the viewer may be another one."""
         super().changeEvent(event)
         if event.type() == QEvent.ActivationChange and self.isActiveWindow() and not self._closing and hasattr(self, "column"):
-            QTimer.singleShot(0, lambda: None if self._gone() else self._look_at_image())
+            self._look_soon.start()
 
     # ------------------------------------------------------------ what goes on, and what is said
 
@@ -2650,7 +2667,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             "beside": ("Open beside my image", "columns-2", "The two images in one tab, side by side"),
             "tab": ("Open in SolarViewer", "sun", "The archive's image of this time, with its coordinates, in a tab of its own"),
         }[way]
-        nothing = "OVRO-LWA's pictures have no coordinates to place them by" if self.lwa_mode else "" if self._in_view() else NO_PICTURE
+        nothing = (
+            "OVRO-LWA's pictures have no coordinates to place them by" if self.lwa_mode
+            else NO_PICTURE if not self._in_view() else ON_ITS_WAY if self.fetching_fits else ""
+        )
         if way != self._use_way:
             self._use_way = way
             self.use_split.button.setText(words)
@@ -2666,14 +2686,22 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def use_main(self):
         """What the accented button says."""
-        self._use({"under": self._put_under, "beside": use.open_beside, "tab": use.open_as_new_tab}[self._use_way])
+        if self._use_way == "under":
+            self._use(use.put_under, kind="corona" if self.plan.source.fov >= CORONA_FROM else "euv")
+        else:
+            self._use(use.open_beside if self._use_way == "beside" else use.open_as_new_tab)
 
     def use_beside(self):
         self._use(use.open_beside)
 
-    def _put_under(self, *args, **kwargs):
-        kind = "corona" if self.plan.source.fov >= CORONA_FROM else "euv"
-        return use.put_under(*args, kind=kind, **kwargs)
+    def fits_changed(self):
+        """A FITS file is on its way to the viewer, or no longer."""
+        if not self._gone():
+            self._refresh_use()
+
+    def fits_failed(self, what, error, again):
+        plain = hv.plain_error(error)
+        self._warn(f"{what} did not come: {plain}", hv.advice(error), str(error) if str(error) != plain else None, again, one=True)
 
     def _other_window(self, launch):
         """``launch(parent, when)`` opens another window on the time of the picture."""
@@ -2797,6 +2825,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self._drop_events_fetch()
         _park(self.sources_thread)
         self.loader.close(wait_ms=0)  # a request under way is parked, not waited for
+        if "fits" in self._jobs:
+            self._jobs["fits"][1]()
         self._jobs.clear()
         if self._pill is not None:
             self._pill.finish()
