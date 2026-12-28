@@ -33,7 +33,6 @@ from ..processing.stokes import get_available_stokes, product_title, unit_name, 
 from ..processing.temp_files import folder_beside, remove_abandoned, session_folder
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background, run_in_thread
-from ..ui.busy import busy
 from ..ui.errors import ask, say_image_needed, say_region_needed
 from ..ui.messages import NOT_SAVED, SAVING, THE_IMAGE, fault, toast
 from ..ui.product_names import product_words
@@ -438,7 +437,10 @@ class ExportsMixin:
         try:
             yield
         except Cancelled:
-            self.statusBar().showMessage(NOT_SAVED, 8000)
+            if isinstance(parent, WorkWindow):
+                parent.stopped(NOT_SAVED)
+            else:
+                self.statusBar().showMessage(NOT_SAVED, 8000)
         except Exception as e:
             _export_failed(parent or self, tab, path, e, again)
 
@@ -498,6 +500,8 @@ class ExportsMixin:
     def _save_figure(self, dialog):
         """Save the figure drawn in the window ``dialog``: asks for the file,
         whose name says of which kind it is. Whether it is saved."""
+        from ..dialogs.figure_window import write_page
+
         panes, choices = list(dialog.panes()), dialog.choices
         tab = panes[0]
         name = telling_name([facts_of(pane) for pane in panes])
@@ -518,8 +522,8 @@ class ExportsMixin:
         if path is None:
             return False
         with self._saving(tab, path, dialog.go, parent=dialog):
-            with busy(f"Saving {_name(path)}…", dialog), _written(dialog, path) as partial:
-                dialog.page.write(partial, figure_files.kind_of(path), choices.dpi, choices.transparent)
+            with _written(dialog, path) as partial:
+                write_page(dialog, path, partial)
             self._saved("Figure", path)
             return True
         return False
