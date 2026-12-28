@@ -1,15 +1,21 @@
 """
-The plots of the calibration table visualizer: a ``caltables.CalTable`` drawn
+The plots of the window Calibration tables: a ``caltables.CalTable`` drawn
 into a Matplotlib figure (no Qt here).
 
-Every view is a function ``view(figure, table, choice, palette)`` that draws
+What there is to see are the ``Quantity``s of its solutions (their amplitude,
+their phase...), each in any ``Way``: over frequency or time, a plot for each
+antenna, or of all antennas at once. ``quantities_of`` and ``ways_of`` say which
+of them a table has something for. ``draw(figure, table, choice, palette)`` draws
 into the empty ``figure`` what the ``Choice`` says, or raises
-``caltables.NotShown`` with the reason when the table has nothing for it.
-Flagged solutions are blank in all of them. The axes' ``format_coord`` gives
-the values under the cursor.
+``caltables.NotShown`` with the reason why there is nothing to draw. Flagged
+solutions are blank in all of them.
+
+``words_at(ax, x, y)`` is what there is to say of a place in one of the axes, and
+``mark_antenna`` shows where an antenna is.
 """
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -17,6 +23,7 @@ from matplotlib import colormaps
 from matplotlib.colors import to_rgb
 from matplotlib.dates import date2num
 from matplotlib.lines import Line2D
+from matplotlib.patches import Rectangle
 from matplotlib.ticker import FuncFormatter, Locator, MaxNLocator
 
 from .caltables import (
@@ -32,6 +39,7 @@ from .caltables import (
 
 COLOURS = ("#1f77b4", "#ff7f0e")  # of the first and the second polarization
 FONT_SIZE = 9  # (of all text but titles, as in ui.plot_theme)
+MARK = "mark"  # (the gid of what shows where an antenna is)
 DENSE = 800  # points in a plot, from which on they are small dots
 DAY = 86400  # seconds
 TIME_STEPS = (  # seconds between the ticks of a time axis: parts of a day, then days
@@ -41,15 +49,139 @@ TIME_STEPS = (  # seconds between the ticks of a time axis: parts of a day, then
 )
 
 
+@dataclass(frozen=True)
+class Quantity:
+    """Something there is to see of the solutions."""
+
+    name: str  # as it is chosen
+    tip: str  # what that is
+    axis: str  # what an axis calls it
+    # of(window, solutions, antennas): its values […, antenna, channel, line], NaN where flagged
+    of: Callable
+    title: str = ""  # what a title calls it, if not by its name
+    unit: str = ""
+    # (the values, the palette) -> how imshow is to colour a map of them
+    colours: Callable = lambda values, palette: {"cmap": "viridis"}
+    least: Callable = lambda middle, amplitude: 0.01 * abs(middle)  # what an axis spans at least
+    lines: tuple = None  # what it has a line for; None: each polarization
+
+    def called(self):
+        return self.title or self.name
+
+
+def _amplitude(window, solutions, antennas):
+    return amplitude_or_phase(window.gain[solutions, antennas], "Amplitude")
+
+
+def _phase(window, solutions, antennas):
+    return amplitude_or_phase(window.gain[solutions, antennas], "Phase")
+
+
+def _from_median(what):
+    def of(window, solutions, antennas):
+        by_antenna = median_difference(np.moveaxis(window.gain[solutions], -3, 0), what)
+        return np.moveaxis(by_antenna[antennas], 0, -3)
+
+    return of
+
+
+def _snr(window, solutions, antennas):
+    if window.snr is None:
+        raise NotShown("This table has no SNR column")
+    return window.snr[solutions, antennas]
+
+
+def _dark(palette):
+    return np.mean(to_rgb(palette["surface"])) < 0.5
+
+
+def _phase_colours(_values, palette):
+    """Colours that meet at 180 and -180 degrees, with 0 far from the colour
+    of the background, which is that of flagged channels (in the dark theme,
+    where the card is nearly as dark as 180 degrees, they are holes in it)."""
+    colours = colormaps["twilight_shifted"].with_extremes(bad=palette["canvas"]) if _dark(palette) else "twilight"
+    return {"cmap": colours, "vmin": -180, "vmax": 180}
+
+
+def _difference_colours(values, palette):
+    most = 3 * np.nanstd(values) or 1
+    colours = colormaps["RdBu_r"]
+    if not _dark(palette):
+        # (their middle is white too: a flagged channel would look like one at the median)
+        colours = colours.with_extremes(bad=palette["edge"])
+    return {"cmap": colours, "vmin": -most, "vmax": most}
+
+
+def _snr_colours(values, _palette):
+    return {"extend": "max", "cmap": "plasma", "vmin": 0, "vmax": np.nanpercentile(values, 95) or 1}
+
+
+AMPLITUDE = Quantity("Amplitude", "How strongly each antenna responds", "Amplitude", _amplitude)
+PHASE = Quantity(
+    "Phase", "How far the signal of each antenna is turned, in degrees", "Phase (°)", _phase,
+    unit="°", colours=_phase_colours, least=lambda middle, amplitude: 1,
+)
+UNWRAPPED = Quantity(
+    "Unwrapped phase", "The phase without its jumps at 180°: a straight slope is a delay", "Unwrapped phase (°)",
+    lambda window, solutions, antennas: window.gain[solutions, antennas],  # (over_frequency unwraps it along the channels)
+    unit="°", least=PHASE.least,
+)
+XY_PHASE = Quantity(
+    "X − Y phase", "The phase between the two polarizations", "X − Y phase (°)",
+    lambda window, solutions, antennas: xy_phase(window.gain[solutions, antennas])[..., None],
+    title="Phase of X relative to Y", unit="°", colours=_phase_colours, least=PHASE.least, lines=("X − Y",),
+)
+AMPLITUDE_DIFFERENCE = Quantity(
+    "Δ amplitude", "How far each antenna is from the median of them all", "Δ Amplitude from median",
+    _from_median("Amplitude"), title="Deviation from the median antenna: amplitude",
+    colours=_difference_colours, least=lambda middle, amplitude: 0.01 * amplitude,
+)
+PHASE_DIFFERENCE = Quantity(
+    "Δ phase", "How far each antenna is from the median of them all, in degrees", "Δ Phase (°) from median",
+    _from_median("Phase"), title="Deviation from the median antenna: phase",
+    unit="°", colours=_difference_colours, least=PHASE.least,
+)
+SNR = Quantity(
+    "Signal to noise", "How far each solution is above the noise, as the table has it", "SNR", _snr,
+    title="Signal to noise of the solutions", colours=_snr_colours,
+)
+SCATTER = Quantity(
+    "Scatter", "How much the amplitude of each antenna scatters over the channels", "RMS of the amplitude about its mean",
+    _amplitude, title="Scatter of the amplitude over the channels",
+)
+MORE = (UNWRAPPED, XY_PHASE, AMPLITUDE_DIFFERENCE, PHASE_DIFFERENCE, SNR, SCATTER)
+
+
+@dataclass(frozen=True)
+class Way:
+    """A way to see a quantity."""
+
+    name: str
+    tip: str
+    draw: Callable  # draw(figure, table, choice, palette)
+    paged: bool = False  # a plot for each antenna, a page of them at a time
+    all_windows: bool = False  # it can show all the spectral windows together, not only one
+    times: str = "one"  # the solutions it shows: "one", "all", or "any" of the two
+
+
 @dataclass
 class Choice:
-    """What of a table a plot shows."""
+    """What of a table is shown."""
 
     windows: list  # the SpectralWindow shown
     solution: int  # which solution; None: all of them
-    what: str = "Amplitude"  # or "Phase"
+    quantities: tuple = (AMPLITUDE,)  # of several one is over the other
     grid: int = 3  # plots per page: grid x grid
     page: int = 0
+
+    def antennas(self):
+        """Those of the page."""
+        return slice(self.page * self.grid**2, (self.page + 1) * self.grid**2)
+
+    def called(self):
+        """What a title calls what is shown: "Amplitude and phase"."""
+        first, *others = (quantity.called() for quantity in self.quantities)
+        return " and ".join([first, *(name.lower() for name in others)])
 
 
 # ------------------------------------------------------- pieces of the plots
@@ -132,9 +264,15 @@ def _name_antennas(axis, table):
         FuncFormatter(lambda x, _: table.antenna_name(int(x)) if 0 <= x < count else "")
     )
     axis.set_label_text("Antenna")
+    axis.axes.antennas_along = axis.axis_name
     if axis.axis_name == "x":
         axis.set_tick_params(rotation=90)
         axis.axes.set_xlim(-0.6, count - 0.4)
+
+
+def _lines(table, quantity):
+    """What ``quantity`` has a line for, in COLOURS."""
+    return quantity.lines or table.polarizations
 
 
 def _titled(figure, table, choice, title, palette, marker="+"):
@@ -143,10 +281,10 @@ def _titled(figure, table, choice, title, palette, marker="+"):
     (None: they are not told apart by colour)."""
     if choice.solution is not None and len(table.times) > 1:
         title += f" · {table.time_label(choice.solution)} UTC{table.which(choice.solution)}"
-    names = table.polarizations
-    if len(names) == 1:
+    names = _lines(table, choice.quantities[0])
+    if len(table.polarizations) == 1:
         title += " · one gain for X and Y"
-    elif marker:
+    elif marker and len(names) > 1:
         figure.legend(
             [Line2D([], [], color=colour, marker=marker, linestyle="") for colour in COLOURS],
             names, loc="upper right", ncols=2, frameon=False, fontsize=FONT_SIZE,
@@ -164,10 +302,12 @@ def _blank(choice, antenna, window=None):
     return "flagged" if any(w.solved[which, antenna].any() for w in windows) else "no solution"
 
 
-def _solutions(choice, values):
-    """``values`` of what is shown, or the reason why there are none to draw."""
+def _some(choice, values, quantity):
+    """``values`` of ``quantity``, or the reason why there are none to draw."""
     if not np.isfinite(values).any():
         which = slice(None) if choice.solution is None else choice.solution
+        if quantity is XY_PHASE and any(np.isfinite(w.gain[which]).any() for w in choice.windows):
+            raise NotShown("X or Y is flagged in every channel: there is no phase between them")
         if any(w.solved[which].any() for w in choice.windows):
             raise NotShown("All solutions are flagged")
         raise NotShown("The table has no solutions in this spectral window at this time")
@@ -175,26 +315,61 @@ def _solutions(choice, values):
 
 
 def _said(names, values, blank, unit=""):
-    """``values`` [..., polarization] under the cursor as text: "X 1.31",
-    "X 1.28 to 1.34" for several, and with none, what ``_blank`` calls it."""
+    """``values`` [..., polarization] under the pointer as words (name, value):
+    "X", "1.31"; "1.28 to 1.34" for several, and with none, what ``_blank`` calls it."""
     said = []
     for name, column in zip(names, np.moveaxis(np.asarray(values), -1, 0)):
         column = column[np.isfinite(column)]
         if column.size:
             low, high = f"{column.min():.4g}{unit}", f"{column.max():.4g}{unit}"
-            said.append(f"{name} {low}" if low == high else f"{name} {low} to {high}")
+            said.append((name, low if low == high else f"{low} to {high}"))
         else:
-            said.append(f"{name} {blank}")
-    return " · ".join(said)
+            said.append((name, blank))
+    return said
 
 
-def _not_too_close(ax, what):
+def _reads(ax, reading):
+    """``reading(x, y)`` gives what there is to say of a place in ``ax``."""
+    ax.reading = reading
+    ax.format_coord = lambda x, y: " · ".join(" ".join(filter(None, word)) for word in reading(x, y))
+
+
+def words_at(ax, x, y):
+    """What there is to say of a place in ``ax``: (a name or "", a value) and,
+    where it has one, its unit."""
+    return ax.reading(x, y) if hasattr(ax, "reading") else []
+
+
+def mark_antenna(figure, antenna, colour):
+    """Show in ``colour`` where the ``antenna`` is, by its number among those of
+    the table: its own plot, or its place along an axis with all of them. None:
+    none is marked."""
+    for mark in figure.findobj(lambda artist: artist.get_gid() == MARK):
+        mark.remove()
+    for ax in figure.axes if antenna is not None else ():
+        frame, along = ((0, 0), 1, 1), getattr(ax, "antennas_along", None)
+        place = ax.transAxes
+        if along == "x":
+            frame, place = ((antenna - 0.5, 0), 1, 1), ax.get_xaxis_transform()
+        elif along == "y":
+            frame, place = ((0, antenna - 0.5), 1, 1), ax.get_yaxis_transform()
+        elif getattr(ax, "antenna", None) != antenna:
+            continue
+        ax.add_patch(Rectangle(
+            *frame, transform=place, gid=MARK, fill=False, edgecolor=colour, linewidth=1.5, clip_on=along is not None, zorder=5,
+        ))
+
+
+def _not_too_close(ax, choice, quantity):
     """Keep the y axis of ``ax`` from zooming into rounding errors: it spans
     a degree or, of the amplitude (1 throughout, in a table of phases only),
     a percent at least."""
     low, high = ax.get_ylim()
     middle = (low + high) / 2
-    least = 1 if what == "Phase" else 0.01 * abs(middle)
+    amplitude = 0
+    if quantity is AMPLITUDE_DIFFERENCE:
+        amplitude = np.nanmedian(np.abs(choice.windows[0].gain[slice(None) if choice.solution is None else choice.solution]))
+    least = quantity.least(middle, amplitude)
     if high - low < least:
         ax.set_ylim(middle - least / 2, middle + least / 2)
     ax.yaxis.get_offset_text().set_fontsize(FONT_SIZE)
@@ -206,44 +381,48 @@ def _marks(points):
     return {"marker": ".", "markersize": 2} if points > DENSE else {"marker": "+", "markersize": 6}
 
 
-def _unit(what):
-    return "°" if what == "Phase" else ""
-
-
-def _axis_name(what):
-    return "Phase (°)" if what == "Phase" else "Amplitude"
-
-
-def _antenna_grid(figure, table, choice, palette, xlabel, ylabel, what, plot):
-    """A page of plots of ``what``, one per antenna, on one x axis.
-    ``plot(ax, antenna)`` draws one and says whether it had anything to draw."""
-    size, count = choice.grid, len(table.antennas)
+def _antenna_grid(figure, table, choice, palette, xlabel, plot):
+    """A page of plots, one per antenna, on one x axis. ``plot(ax, quantity,
+    antenna, place)`` draws one, of the antenna at that ``place`` on the page, and
+    says whether it had anything to draw. Of several quantities an antenna has them
+    under each other."""
+    size, count, several = choice.grid, len(table.antennas), len(choice.quantities)
     # (so few that they leave rows or columns of the page empty have it all)
     rows, columns = min(size, math.ceil(count / size)), min(size, count)
-    axes = figure.subplots(rows, columns, sharex=True, squeeze=False)
-    for place, ax in enumerate(axes.flat):
+    axes = figure.subplots(rows * several, columns, sharex=True, squeeze=False)
+    for place in range(rows * columns):
         antenna = choice.page * size**2 + place
-        if antenna >= count:
-            ax.set_visible(False)
-            continue
-        ax.set_title(table.antenna_label(antenna))
-        ax.grid(linewidth=0.5)
-        ax.yaxis.set_major_locator(_ValueLocator(max(3, 7 - rows)))
-        if plot(ax, antenna):
-            _not_too_close(ax, what)
-        else:
-            ax.set_yticks([])
-            ax.text(
-                0.5, 0.5, "All flagged" if _blank(choice, antenna) == "flagged" else "No solutions",
-                transform=ax.transAxes, ha="center", va="center",
-                fontsize=FONT_SIZE, color=palette["text_3"],
-                backgroundcolor=palette["surface"],  # (over the line between two windows)
-            )
-        if antenna + columns >= count:  # (the lowest plot of its column)
-            ax.tick_params(labelbottom=True)
+        row, column = divmod(place, columns)
+        for number, quantity in enumerate(choice.quantities):
+            ax = axes[row * several + number, column]
+            if antenna >= count:
+                ax.set_visible(False)
+                continue
+            ax.antenna = antenna
+            if number == 0:
+                ax.set_title(table.antenna_label(antenna))
+            if several > 1 and column == 0:
+                ax.set_ylabel(quantity.axis)
+            ax.grid(linewidth=0.5)
+            ax.yaxis.set_major_locator(_ValueLocator(max(3, 7 - rows * several)))
+            if plot(ax, quantity, antenna, place):
+                _not_too_close(ax, choice, quantity)
+            else:
+                ax.set_yticks([])
+                ax.text(
+                    0.5, 0.5, "All flagged" if _blank(choice, antenna) == "flagged" else "No solutions",
+                    transform=ax.transAxes, ha="center", va="center",
+                    fontsize=FONT_SIZE, color=palette["text_3"],
+                    backgroundcolor=palette["surface"],  # (over the line between two windows)
+                )
+            if antenna + columns >= count and number == several - 1:  # (the lowest plot of its column)
+                ax.tick_params(labelbottom=True)
     names = {"color": palette["text_3"], "fontsize": FONT_SIZE}
     figure.supxlabel(xlabel, **names)
-    figure.supylabel(ylabel, **names)
+    if several == 1:
+        figure.supylabel(choice.quantities[0].axis, **names)
+    else:
+        figure.align_ylabels(axes[:, 0])
     return axes
 
 
@@ -291,11 +470,12 @@ class _Channels:
                 ax.axvline(gap - 0.5, **gap_line)
 
 
-def _per_channel(figure, table, choice, palette, ylabel, what, values_of, joined=False):
-    """A plot per antenna of ``what`` of each channel and polarization.
-    ``values_of(gain)`` gives it for the gains [channel, polarization] of
-    channels without a gap, whose points are ``joined`` by a line or not."""
-    channels, names = _Channels(choice.windows), table.polarizations
+def over_frequency(figure, table, choice, palette):
+    """A plot per antenna, with a point for each channel and polarization."""
+    channels = _Channels(choice.windows)
+    joined = UNWRAPPED in choice.quantities
+    if joined and channels.alone:
+        raise NotShown("There are no channels next to each other to unwrap the phase along")
     # (a blank at each gap, so that no line crosses it)
     x = np.insert(channels.places.astype(float), channels.gaps, np.nan)
     few = len(channels.freq) <= 200
@@ -305,10 +485,16 @@ def _per_channel(figure, table, choice, palette, ylabel, what, values_of, joined
     )
     # (a margin, so that no channel is cut at the frame)
     margin = 0.03 * np.ptp(channels.places) or channels.step / 2
+    page = {}
+    for quantity in choice.quantities:
+        values = np.concatenate([quantity.of(w, choice.solution, choice.antennas()) for w in choice.windows], axis=1)
+        if joined:  # (from gap to gap: the turns across one are not known)
+            runs = np.split(values, channels.gaps, axis=1)
+            values = np.concatenate([np.apply_along_axis(unwrapped_phase, 1, run) for run in runs], axis=1)
+        page[quantity] = values
 
-    def plot(ax, antenna):
-        gain = np.concatenate([w.gain[choice.solution, antenna] for w in choice.windows])
-        values = np.concatenate([values_of(run) for run in np.split(gain, channels.gaps)])
+    def plot(ax, quantity, antenna, place):
+        values = page[quantity][place]
         for column, colour in zip(values.T, COLOURS):
             ax.plot(x, np.insert(column, channels.gaps, np.nan), color=colour, **style)
         channels.number(ax, max(2, 7 - choice.grid), 10, color=palette["text_2"], linewidth=0.8)
@@ -317,137 +503,63 @@ def _per_channel(figure, table, choice, palette, ylabel, what, values_of, joined
         def reading(x, _y):
             channel = channels.nearest(x)
             blank = _blank(choice, antenna, channels.window[channel])
-            return (
-                f"{table.antenna_label(antenna)} · {channels.freq[channel]:.4f} MHz · "
-                f"{_said(names, values[channel], blank, _unit(what))}"
-            )
+            return [
+                ("", table.antenna_label(antenna)), ("", f"{channels.freq[channel]:.4f}", "MHz"),
+                *_said(_lines(table, quantity), values[channel], blank, quantity.unit),
+            ]
 
-        ax.format_coord = reading
+        _reads(ax, reading)
         return np.isfinite(values).any()
 
-    _antenna_grid(figure, table, choice, palette, channels.name, ylabel, what, plot)
-
-
-def per_antenna(figure, table, choice, palette):
-    what = choice.what
-    _per_channel(
-        figure, table, choice, palette, _axis_name(what), what,
-        lambda gain: amplitude_or_phase(gain, what),
-    )
-    _titled(figure, table, choice, f"{what} vs frequency", palette)
-
-
-def unwrapped(figure, table, choice, palette):
-    # (from gap to gap: the turns across one are not known)
-    if _Channels(choice.windows).alone:
-        raise NotShown("There are no channels next to each other to unwrap the phase along")
-    _per_channel(
-        figure, table, choice, palette, "Unwrapped phase (°)", "Phase",
-        lambda gain: np.column_stack([unwrapped_phase(column) for column in gain.T]), joined=True,
-    )
-    _titled(figure, table, choice, "Unwrapped phase vs frequency", palette, marker=".")
+    _antenna_grid(figure, table, choice, palette, channels.name, plot)
+    _titled(figure, table, choice, f"{choice.called()} vs frequency", palette, marker=style["marker"])
 
 
 # --------------------------------------------------- maps of antenna and channel
 
 
-def _maps(figure, table, choice, palette, maps, names, label, unit="", extend="neither", **colours):
-    """``maps`` ([antenna, channel]) side by side on one colour scale."""
-    channels = _Channels(choice.windows)
-    axes = figure.subplots(1, len(maps), sharex=True, sharey=True, squeeze=False)[0]
-    for ax, name, values in zip(axes, names, maps):
-        image = ax.imshow(
-            values, aspect="auto", origin="lower",
-            extent=(*channels.edges(), -0.5, len(table.antennas) - 0.5), **colours,
-        )
-        image.mouseover = False  # (the axes' own reading has its value)
-        if len(maps) > 1:
-            ax.set_title(name)
-
-        def reading(x, y, name=name, values=values):
-            antenna = min(max(round(y), 0), len(table.antennas) - 1)
-            channel = channels.nearest(x)
-            blank = _blank(choice, antenna, channels.window[channel])
-            return (
-                f"{table.antenna_label(antenna)} · {channels.freq[channel]:.4f} MHz · "
-                f"{_said([name], values[antenna, channel, None], blank, unit)}"
-            )
-
-        ax.format_coord = reading
-        channels.number(ax, 5, 40, color=palette["surface"], linewidth=2)
-    _name_antennas(axes[0].yaxis, table)
-    figure.supxlabel(channels.name, color=palette["text_3"], fontsize=FONT_SIZE)
-    scale = figure.colorbar(image, ax=list(axes), label=label, extend=extend)
-    scale.ax.format_coord = lambda _x, value: f"{value:.4g}{unit}"
-
-
-def _gains(choice):
-    """The gains of all the channels shown, [antenna, channel, polarization]."""
-    return _solutions(choice, np.concatenate([w.gain[choice.solution] for w in choice.windows], axis=1))
-
-
-def _dark(palette):
-    return np.mean(to_rgb(palette["surface"])) < 0.5
-
-
-def _phase_colours(palette):
-    """Colours that meet at 180 and -180 degrees, with 0 far from the colour
-    of the background, which is that of flagged channels (in the dark theme,
-    where the card is nearly as dark as 180 degrees, they are holes in it)."""
-    colours = colormaps["twilight_shifted"].with_extremes(bad=palette["canvas"]) if _dark(palette) else "twilight"
-    return {"cmap": colours, "vmin": -180, "vmax": 180}
-
-
 def waterfall(figure, table, choice, palette):
-    values = amplitude_or_phase(_gains(choice), choice.what)
-    colours = _phase_colours(palette) if choice.what == "Phase" else {"cmap": "viridis"}
-    _maps(
-        figure, table, choice, palette, np.moveaxis(values, 2, 0), table.polarizations,
-        _axis_name(choice.what), _unit(choice.what), **colours,
-    )
-    _titled(figure, table, choice, f"Waterfall: {choice.what.lower()}", palette, marker=None)
+    """All antennas and channels as a map, one for each polarization; of several
+    quantities one row of them under the other, each with its own scale."""
+    channels = _Channels(choice.windows)
+    rows = []
+    for quantity in choice.quantities:
+        values = np.concatenate([quantity.of(w, choice.solution, slice(None)) for w in choice.windows], axis=1)
+        rows.append((quantity, np.moveaxis(_some(choice, values, quantity), 2, 0)))
+    axes = figure.subplots(len(rows), len(rows[0][1]), sharex=True, sharey=True, squeeze=False)
+    for number, (row, (quantity, maps)) in enumerate(zip(axes, rows)):
+        names, colours = _lines(table, quantity), quantity.colours(maps, palette)
+        extend = colours.pop("extend", "neither")
+        for ax, name, values in zip(row, names, maps):
+            image = ax.imshow(
+                values, aspect="auto", origin="lower",
+                extent=(*channels.edges(), -0.5, len(table.antennas) - 0.5), **colours,
+            )
+            image.mouseover = False  # (the axes' own reading has its value)
+            if len(maps) > 1 and number == 0:
+                ax.set_title(name)
 
+            def reading(x, y, name=name, values=values, unit=quantity.unit):
+                antenna = min(max(round(y), 0), len(table.antennas) - 1)
+                channel = channels.nearest(x)
+                blank = _blank(choice, antenna, channels.window[channel])
+                return [
+                    ("", table.antenna_label(antenna)), ("", f"{channels.freq[channel]:.4f}", "MHz"),
+                    *_said([name], values[antenna, channel, None], blank, unit),
+                ]
 
-def median_deviation(figure, table, choice, palette):
-    values = median_difference(_gains(choice), choice.what)
-    most = 3 * np.nanstd(values) or 1
-    colours = colormaps["RdBu_r"]
-    if not _dark(palette):
-        # (their middle is white too: a flagged channel would look like one at the median)
-        colours = colours.with_extremes(bad=palette["edge"])
-    _maps(
-        figure, table, choice, palette, np.moveaxis(values, 2, 0), table.polarizations,
-        f"Δ {_axis_name(choice.what)} from median", _unit(choice.what),
-        cmap=colours, vmin=-most, vmax=most,
-    )
-    _titled(
-        figure, table, choice, f"Deviation from the median antenna: {choice.what.lower()}",
-        palette, marker=None,
-    )
-
-
-def snr(figure, table, choice, palette):
-    if any(w.snr is None for w in choice.windows):
-        raise NotShown("This table has no SNR column")
-    values = _solutions(choice, np.concatenate([w.snr[choice.solution] for w in choice.windows], axis=1))
-    _maps(
-        figure, table, choice, palette, np.moveaxis(values, 2, 0), table.polarizations,
-        "SNR", extend="max", cmap="plasma", vmin=0, vmax=np.nanpercentile(values, 95) or 1,
-    )
-    _titled(figure, table, choice, "Signal to noise of the solutions", palette, marker=None)
-
-
-def xy_difference(figure, table, choice, palette):
-    if len(table.polarizations) == 1:
-        raise NotShown("This table has one gain for X and Y: there is no phase between them")
-    phase = xy_phase(_gains(choice))
-    if not np.isfinite(phase).any():
-        raise NotShown("X or Y is flagged in every channel: there is no phase between them")
-    _maps(
-        figure, table, choice, palette, [phase], ["X − Y"],
-        "X − Y phase (°)", "°", **_phase_colours(palette),
-    )
-    _titled(figure, table, choice, "Phase of X relative to Y", palette, marker=None)
+            _reads(ax, reading)
+            ax.antennas_along = "y"
+            channels.number(ax, 5, 40, color=palette["surface"], linewidth=2)
+        _name_antennas(row[0].yaxis, table)
+        scale = figure.colorbar(image, ax=list(row), label=quantity.axis, extend=extend)
+        _reads(scale.ax, lambda _x, value, unit=quantity.unit: [("", f"{value:.4g}{unit}")])
+        scale.ax.set_navigate(False)
+    figure.supxlabel(channels.name, color=palette["text_3"], fontsize=FONT_SIZE)
+    called = choice.called()
+    if choice.quantities[0] in (AMPLITUDE, PHASE):
+        called = f"Waterfall: {called.lower()}"
+    _titled(figure, table, choice, called, palette, marker=None)
 
 
 # ---------------------------------------------------------------- per antenna
@@ -458,11 +570,11 @@ def _polarization_offsets(names, width):
     return [(p - (len(names) - 1) / 2) * width for p in range(len(names))]
 
 
-def rms_per_antenna(figure, table, choice, palette):
+def scatter(figure, table, choice, palette):
     """The scatter of the amplitude over the channels, a bar per antenna."""
     if sum(len(w.freq) for w in choice.windows) == 1:
         raise NotShown("There is one channel: nothing to scatter over the channels")
-    rms = _solutions(choice, amplitude_rms([w.gain[choice.solution] for w in choice.windows]))
+    rms = _some(choice, amplitude_rms([w.gain[choice.solution] for w in choice.windows]), SCATTER)
     ax = figure.add_subplot()
     names, places = table.polarizations, np.arange(len(table.antennas))
     for values, offset, colour in zip(rms.T, _polarization_offsets(names, 0.4), COLOURS):
@@ -470,7 +582,7 @@ def rms_per_antenna(figure, table, choice, palette):
     _name_antennas(ax.xaxis, table)
     ax.grid(axis="y", linewidth=0.5)
     ax.set_axisbelow(True)
-    ax.set_ylabel("RMS of the amplitude about its mean")
+    ax.set_ylabel(SCATTER.axis)
 
     limit = np.nanmedian(rms) + 2 * np.nanstd(rms)
     top = 1.15 * max(limit, np.nanmax(rms))  # (above the limit there is room for its name)
@@ -484,35 +596,40 @@ def rms_per_antenna(figure, table, choice, palette):
 
     def reading(x, _y):
         antenna = min(max(round(x), 0), len(places) - 1)
-        return f"{table.antenna_label(antenna)} · RMS {_said(names, rms[antenna], _blank(choice, antenna))}"
+        return [("", table.antenna_label(antenna)), ("", "RMS"), *_said(names, rms[antenna], _blank(choice, antenna))]
 
-    ax.format_coord = reading
-    _titled(figure, table, choice, "Scatter of the amplitude over the channels", palette, marker="s")
+    _reads(ax, reading)
+    _titled(figure, table, choice, SCATTER.called(), palette, marker="s")
 
 
-def gain_vs_antenna(figure, table, choice, palette):
-    """The gains of one spectral window over the antennas: a point for each
-    solution shown and channel."""
-    window = choice.windows[0]
-    gain = window.gain if choice.solution is None else window.gain[[choice.solution]]
-    values = _solutions(choice, amplitude_or_phase(gain, choice.what))
-    ax = figure.add_subplot()
-    names, places = table.polarizations, np.arange(len(table.antennas))
-    for p, (offset, colour) in enumerate(zip(_polarization_offsets(names, 0.3), COLOURS)):
-        x = np.broadcast_to((places + offset)[:, None], values.shape[:3])
-        ax.plot(x.ravel(), values[..., p].ravel(), "+", color=colour, markersize=6)
-    _name_antennas(ax.xaxis, table)
-    _not_too_close(ax, choice.what)
-    ax.grid(axis="y", linewidth=0.5)
-    ax.set_ylabel(_axis_name(choice.what))
+def by_antenna(figure, table, choice, palette):
+    """All antennas side by side in one plot, of one spectral window: a point for
+    each solution shown and channel."""
+    window, several = choice.windows[0], len(choice.quantities)
+    solutions = slice(None) if choice.solution is None else [choice.solution]
+    places = np.arange(len(table.antennas))
+    axes = figure.subplots(several, 1, sharex=True, squeeze=False)[:, 0]
+    for number, (ax, quantity) in enumerate(zip(axes, choice.quantities)):
+        values = _some(choice, quantity.of(window, solutions, slice(None)), quantity)
+        names = _lines(table, quantity)
+        for p, (offset, colour) in enumerate(zip(_polarization_offsets(names, 0.3), COLOURS)):
+            x = np.broadcast_to((places + offset)[:, None], values.shape[:3])
+            ax.plot(x.ravel(), values[..., p].ravel(), "+", color=colour, markersize=6)
+        _name_antennas(ax.xaxis, table)
+        if number < several - 1:  # (they are named under the last one)
+            ax.set_xlabel("")
+        _not_too_close(ax, choice, quantity)
+        ax.grid(axis="y", linewidth=0.5)
+        ax.set_ylabel(quantity.axis)
 
-    def reading(x, _y):
-        antenna = min(max(round(x), 0), len(places) - 1)
-        said = _said(names, values[:, antenna], _blank(choice, antenna), _unit(choice.what))
-        return f"{table.antenna_label(antenna)} · {said}"
+        def reading(x, _y, names=names, values=values, unit=quantity.unit):
+            antenna = min(max(round(x), 0), len(places) - 1)
+            return [("", table.antenna_label(antenna)), *_said(names, values[:, antenna], _blank(choice, antenna), unit)]
 
-    ax.format_coord = reading
-    title = f"Selfcal gains: {choice.what.lower()} vs antenna"
+        _reads(ax, reading)
+    if several > 1:
+        figure.align_ylabels(axes)
+    title = f"{choice.called()} vs antenna"
     if choice.solution is None and len(table.times) > 1:
         title += f" · {len(table.times):,} solutions"
     if len(window.freq) > 1:
@@ -520,46 +637,80 @@ def gain_vs_antenna(figure, table, choice, palette):
     _titled(figure, table, choice, title, palette)
 
 
-def gain_vs_time(figure, table, choice, palette):
-    """The gains of one spectral window over time, a plot per antenna, with a
+def over_time(figure, table, choice, palette):
+    """The solutions of one spectral window over time, a plot per antenna, with a
     point for each channel."""
     window, choice = choice.windows[0], replace(choice, solution=None)
     solutions = np.flatnonzero(np.isfinite(window.time))
     if len(solutions) < 2:
         this = "spectral window" if len(table.windows) > 1 else "table"
         raise NotShown(f"This {this} has one solution: there is nothing to follow over time")
-    times, names = window.time[solutions], table.polarizations
+    times = window.time[solutions]
     places = date2num(utc(times))
+    page = {quantity: quantity.of(window, solutions, choice.antennas()) for quantity in choice.quantities}
+    style = _marks(len(solutions) * len(window.freq))
 
-    def plot(ax, antenna):
-        values = amplitude_or_phase(window.gain[solutions, antenna], choice.what)
+    def plot(ax, quantity, antenna, place):
+        values, names = page[quantity][:, place], _lines(table, quantity)
         # (one line for all the channels: thousands of lines take minutes)
         x = np.broadcast_to(places[:, None], values.shape[:2]).ravel()
         for p, colour in zip(range(len(names)), COLOURS):
-            ax.plot(x, values[..., p].ravel(), linestyle="", color=colour, **_marks(x.size))
+            ax.plot(x, values[..., p].ravel(), linestyle="", color=colour, **style)
 
         def reading(x, _y):
             nearest = np.abs(places - x).argmin()
             there = np.abs(times - times[nearest]) <= SAME_TIME  # (several, if some were appended)
             blank = _blank(replace(choice, solution=solutions[there]), antenna)
-            return (
-                f"{table.antenna_label(antenna)} · {table.time_label(solutions[nearest])} UTC · "
-                f"{_said(names, values[there], blank, _unit(choice.what))}"
-            )
+            return [
+                ("", table.antenna_label(antenna)), ("", table.time_label(solutions[nearest]), "UTC"),
+                *_said(names, values[there], blank, quantity.unit),
+            ]
 
-        ax.format_coord = reading
+        _reads(ax, reading)
         return np.isfinite(values).any()
 
-    axes = _antenna_grid(
-        figure, table, choice, palette, "Time (UTC)", _axis_name(choice.what), choice.what, plot
-    )
+    axes = _antenna_grid(figure, table, choice, palette, "Time (UTC)", plot)
     # (all the times, also those with every solution flagged)
     margin = 0.03 * (places[-1] - places[0])
     axes[0, 0].set_xlim(places[0] - margin, places[-1] + margin)
     locator = _TimeLocator()
     axes[0, 0].xaxis.set_major_locator(locator)
     axes[0, 0].xaxis.set_major_formatter(FuncFormatter(locator.text))
-    _titled(figure, table, choice, f"Selfcal gains: {choice.what.lower()} vs time", palette)
+    _titled(figure, table, choice, f"{choice.called()} vs time", palette, marker=style["marker"])
+
+
+# --------------------------------------------------------- what there is to see
+
+FREQUENCY = Way("Over frequency", "A plot for each antenna, against frequency", over_frequency, paged=True, all_windows=True)
+TIME = Way("Over time", "A plot for each antenna, against time", over_time, paged=True, times="all")
+ANTENNA = Way("By antenna", "All antennas side by side in one plot", by_antenna, times="any")
+WATERFALL = Way("Waterfall", "All antennas and channels at once, as colours", waterfall, all_windows=True)
+WAYS = (FREQUENCY, TIME, ANTENNA, WATERFALL)
+_ONLY = {UNWRAPPED: FREQUENCY, SCATTER: Way(ANTENNA.name, ANTENNA.tip, scatter, all_windows=True)}
+
+
+def only_way(quantity):
+    """The one way ``quantity`` can be seen in, or None: in all of them."""
+    return _ONLY.get(quantity)
+
+
+def ways_of(table):
+    """The ways that show something of ``table``."""
+    channels = sum(len(window.freq) for window in table.windows)
+    return [way for way in WAYS if (channels > 1 or not way.all_windows) and (len(table.times) > 1 or way is not TIME)]
+
+
+def quantities_of(table):
+    """Those of MORE that ``table`` has."""
+    has = {
+        UNWRAPPED: not _Channels(table.windows).alone,
+        XY_PHASE: len(table.polarizations) > 1,
+        AMPLITUDE_DIFFERENCE: len(table.antennas) > 2,
+        PHASE_DIFFERENCE: len(table.antennas) > 2,
+        SNR: all(window.snr is not None for window in table.windows),
+        SCATTER: sum(len(window.freq) for window in table.windows) > 1,
+    }
+    return [quantity for quantity in MORE if has[quantity]]
 
 
 # ----------------------------------------------------------------- crossphase
@@ -592,7 +743,7 @@ def crossphase(figure, result, palette):
             said += " (flagged)"
         elif not used[channel]:
             said += " (not in the fit)"
-        return f"{freq[channel]:.4f} MHz · {said}"
+        return [("", f"{freq[channel]:.4f}", "MHz"), ("", said)]
 
-    ax.format_coord = reading
+    _reads(ax, reading)
     figure.suptitle("Crossphase vs frequency")
