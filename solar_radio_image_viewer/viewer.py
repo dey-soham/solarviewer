@@ -1193,8 +1193,8 @@ class SolarRadioImageViewerApp(
 
         on_stage("Building the menus…", 75)
         self.create_menus()
+        self._place_tab_strip()  # (first: a strip in no window would stand on the screen as one)
         self.tab_widget.put_beside(self.make_find_field())
-        self._place_tab_strip()
 
         # Set hand cursor for all interactive elements programmatically
         self._set_hand_cursor_recursive(self)
