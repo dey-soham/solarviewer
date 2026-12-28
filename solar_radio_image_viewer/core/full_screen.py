@@ -20,6 +20,7 @@ class FullScreen(QObject):
     def __init__(self, window):
         super().__init__(window)
         self.on = False
+        self._way_back = None  # the notice that says how to leave it
         self._window = window
         self._pointer = QTimer(self, interval=LOOKS_MS, timeout=self._look)
         window.installEventFilter(self)
@@ -31,7 +32,7 @@ class FullScreen(QObject):
         state = window.windowState() & ~Qt.WindowFullScreen
         window.setWindowState(state | Qt.WindowFullScreen if self.on else state)
         if self.on:
-            toast(window, "F11 or Esc brings the window back", tone="info")
+            self._way_back = toast(window, "F11 or Esc brings the window back", tone="info")
 
     def _stand(self, on):
         """The picture is alone, or has all that stands round it again."""
@@ -42,6 +43,8 @@ class FullScreen(QObject):
         window.statusBar().setVisible(not on)
         for page in window.tabs:
             page.show_frame()
+        if not on and self._way_back is not None and "Esc" in self._way_back.said():
+            self._way_back.hide()
         (self._pointer.start if on else self._pointer.stop)()
 
     def _look(self):
