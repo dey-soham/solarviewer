@@ -17,7 +17,7 @@ It is **highly recommended** to install SolarViewer in a dedicated virtual envir
 ### Step 1: Create Virtual Environment
 
 ```bash
-# Create a virtual environment named '.sv' in your home directory
+# Create a virtual environment named '.sv' in your home folder
 python3 -m venv ~/.sv
 
 # Using uv:
@@ -117,7 +117,7 @@ sv --install
 
 ## 3. Optimal CASA Configuration
 
-To prevent CASA from auto-updating and to disable telemetry/crash reporting, we recommend adding the following configurations to your home directory.
+To prevent CASA from auto-updating and to disable telemetry/crash reporting, we recommend adding the following configurations to your home folder.
 
 > **⚠️ Important**: If these configurations are not set, `solarviewer` may take a long time to load as CASA attempts to perform background updates. The splash screen says so while it happens ("Checking for newer CASA data", "Downloading CASA's measures tables"), and once the window is up **Help > Messages of SolarViewer** says how long it took. With the updates turned off, CASA's data stay as they are until `python -m casaconfig --update-all` is run.
 

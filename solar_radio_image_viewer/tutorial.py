@@ -659,7 +659,7 @@ SECTIONS = (
             Item("{File > Save video…} begins with the images of the folder, shown that way, or with the part of the "
                  "strip that is marked.", "File > Save video…"),
             "What most videos need is at the right: the **Times**, the part that it **Shows**, the **Brightness** "
-            "(**Same for all**, or **Each its own**), the **Speed**, the **Size**, and what stands **In the picture**.",
+            "(**Same for all**, or **Each its own**), the **Speed**, the **Size**, and what stands **Around the image**.",
             "Press **Save video**. The name and the format, MP4 or GIF among them, are chosen under **Save as**.",
         )),
         Bullets((

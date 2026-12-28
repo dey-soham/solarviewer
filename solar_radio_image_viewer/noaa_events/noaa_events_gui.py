@@ -689,7 +689,8 @@ class NOAAEventsViewer(
         for row in range(table.rowCount()):
             table.setRowHidden(row, kind != ALL and table.event_of(row)["kind"] != kind)
         if table.rowCount():
-            table.set_empty_text(self._no_list or f"No {kind} events on this day")
+            of_it = {ALL: "", "Radio": "radio ", "Other": "other "}.get(kind, f"{kind} ")
+            table.set_empty_text(self._no_list or f"No {of_it}events on this day")
         table._show_empty_note()
 
     def choose(self, event):

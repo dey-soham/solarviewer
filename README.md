@@ -64,7 +64,7 @@ New to it? **Try an example** on the start page makes a burst for you to practis
 
 - **Save figure** — With a preview, at the width of a column, a page or a slide, as PDF, PNG, SVG or TIFF; copy the picture, or copy it as a Python script
 - **Annotations** — Text, arrows, shapes and solar-radius circles, put on the image with the mouse
-- **Save video** — MP4, WebM, AVI, GIF or PNG frames from a folder here or on a server, of composites too, with contours, overlays and light curves; what the preview shows is what is written
+- **Save video** — MP4, WebM, AVI, GIF or PNG frames from a folder here or on a server, of composites too, with all that is on the picture and with light curves; what the preview shows is what is written
 
 ### 🌐 Data
 
@@ -288,7 +288,7 @@ viewcaltable bandpass.cal             # Calibration tables
 viewlogs pipeline.log                 # Log files
 ```
 
-The solar data downloader works in a terminal, too: `python -m solar_radio_image_viewer.solar_data_downloader` asks for what it needs, `--help` lists its options.
+Solar images can be downloaded in a terminal, too: `python -m solar_radio_image_viewer.solar_data_downloader` asks for what it needs, `--help` lists its options.
 
 ---
 

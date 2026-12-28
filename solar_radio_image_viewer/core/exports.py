@@ -317,7 +317,7 @@ def _export_failed(parent, tab, what, error):
         )
     if isinstance(parent, WorkWindow):  # (it says so itself, and one goes on from there)
         logger.error(f"Could not save {what}", exc_info=error)
-        parent.fail(f"Could not save {what}. {said}".replace("\n\n", " "), ("Save it elsewhere…", parent.go))
+        parent.fail(f"Could not save {what}. {said}".replace("\n\n", " "), ("Save elsewhere…", parent.go))
         return
     show_error(parent, f"Could not save {what}", said, traceback.format_exc())
 
@@ -354,7 +354,7 @@ class ExportsMixin:
             f"Read {tab.shown_name(path)} again?",
             "It was written again after it was opened, and no longer holds what is on the screen. "
             "What is saved comes from the file: look at it first, then save it.",
-            "Read it again",
+            "Read again",
             loses=False,
         ):
             tab.reload_image()

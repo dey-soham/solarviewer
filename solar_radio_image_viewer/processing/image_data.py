@@ -255,7 +255,7 @@ def get_pixel_values_from_image(
     except (RuntimeError, ImageNotShown):
         raise
     except Exception as e:
-        raise RuntimeError(f"Error reading image metadata: {e}")
+        raise RuntimeError(f"This CASA image could not be read: {e}")
     finally:
         ia_tool.close()
 

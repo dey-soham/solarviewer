@@ -287,7 +287,7 @@ GROUPS = (
         Row(("Right-click",), "One antenna alone, exact limits, and what else can be done there"),
         Row(("Esc",), "Step back: from the antenna found, from one alone, from a zoom"),
         Row(("Ctrl+O",), "Open a table"),
-        Row(("F5",), "Read it again"),
+        Row(("F5",), "Read the table again"),
         Row(("Ctrl+S",), "Save the figure"),
         Row(("Ctrl+C",), "Copy the picture"),
     ), CALIBRATION),
@@ -313,7 +313,7 @@ GROUPS = (
         Row(("Ctrl+C",), "Copy the lines selected"),
         Row(("Double-click", "F2"), "Open a cell, to copy a part of it"),
         Row(("Ctrl+O",), "Open a log"),
-        Row(("F5",), "Read it again"),
+        Row(("F5",), "Read the log again"),
         Row(("Ctrl+S", "Ctrl+E"), "Save the lines as CSV"),
     ), LOG_FILES),
     Group("Messages of SolarViewer", (

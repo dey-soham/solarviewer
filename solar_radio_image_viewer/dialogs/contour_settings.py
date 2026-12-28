@@ -448,7 +448,7 @@ class ContourSettingsDialog(LiveWindow):
         self.threshold_spin.setKeyboardTracking(False)
         self.threshold_spin.setToolTip("Where the image is weaker than this there are no contours of a ratio, nor of the angle")
         self.threshold_spin.valueChanged.connect(self.changed)
-        self._threshold_row = self.add_row("Blank below", self.threshold_spin)
+        self._threshold_row = self.add_row("Blank where weaker than", self.threshold_spin, wide=True)
 
         self.pos_levels_edit = self._levels_field("Levels above zero", "The levels, with commas between. Empty: none")
         self.add_row("Levels", self.pos_levels_edit)

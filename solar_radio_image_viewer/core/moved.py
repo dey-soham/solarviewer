@@ -81,9 +81,10 @@ class Moved(NamedTuple):
 
     @property
     def names(self):
-        """What it was called; what was in another window, where a row can have several
-        things, by each of them too: "Scale (Linear, Log)", "Scale", "Linear" and "Log"."""
-        several = () if self.key else (one for one in _BETWEEN_NAMES.split(self.name) if one.strip("…"))
+        """What it was called; choices by each of them too ("Jy/beam | K"), and what was in
+        another window, where a row can have several things: "Scale (Linear, Log)", "Scale",
+        "Linear" and "Log"."""
+        several = self.name.split(" | ") if self.key else (one for one in _BETWEEN_NAMES.split(self.name) if one.strip("…"))
         return tuple(dict.fromkeys((self.name, *several)))
 
     @property
@@ -593,7 +594,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Auto-scroll, Auto-refresh", LOG_VIEWER, "Go to new lines, Follow", f"{LOGS} > More"),
     ("Clear filters", LOG_VIEWER, "Show all", f"{LOGS}, there while lines are hidden", "Esc"),
     ("Export…", LOG_VIEWER, "Save as CSV…", f"{LOGS}, its first line", "Ctrl+S"),
-    ("Refresh", LOG_VIEWER, "Read it again", f"{LOGS} > ⋯", "F5"),
+    ("Refresh", LOG_VIEWER, "Read again", f"{LOGS} > ⋯", "F5"),
     ("Top, Bottom, Previous error, Next error", LOG_VIEWER, "First line, Last line, Previous error, Next error", f"{LOGS}, over the lines"),
 
     ("Fetch", ACTIVITY, "Fetch again", f"{ACTIVITY}, at the upper right: a day is fetched as soon as it is chosen", "F5"),
@@ -679,7 +680,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("From, To, Use every … frame", f"{CREATE_VIDEO} > Frames", "Times", VIDEO),
     ("Include all frames", f"{CREATE_VIDEO} > Frames", "Take all again", f"{VIDEO} > Leave out images"),
     ("Colormap, Stretch, Gamma", f"{CREATE_VIDEO} > Display", "Colormap, Stretch, Gamma", f"{VIDEO} > Colours"),
-    ("Show colorbar", f"{CREATE_VIDEO} > Display", "Colorbar", f"{VIDEO} > In the picture"),
+    ("Show colorbar", f"{CREATE_VIDEO} > Display", "Colorbar", f"{VIDEO} > Around the image"),
     ("Display presets (Auto min/max, AIA 171Å preset, HMI preset)", f"{CREATE_VIDEO} > Display", "Range, Colormap", f"{VIDEO} > Colours"),
     ("Reference image", f"{CREATE_VIDEO} > Display", "By hand, Min, Max", f"{VIDEO} > Colours (the image is the one in the preview)"),
     ("Range scaling (Fixed range, Auto per frame, Global auto)", f"{CREATE_VIDEO} > Display", "Brightness", VIDEO),
@@ -693,11 +694,11 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Quick presets (Center 25%, Center 50%, Center 75%)", f"{CREATE_VIDEO} > Region", "The middle", f"{VIDEO} > Part of the image"),
     ("Follow solar rotation", f"{CREATE_VIDEO} > Region", "Go with the Sun's rotation", f"{VIDEO} > Part of the image"),
     ("Solar disk, Beam, Coordinate grid, Style…", f"{CREATE_VIDEO} > Overlays", "Solar disk, Beam, Coordinate grid",
-     f"{VIDEO} > Overlays, the mark in their rows"),
-    ("Add timestamp", f"{CREATE_VIDEO} > Overlays", "Time", f"{VIDEO} > In the picture"),
-    ("Add frame number, Add filename", f"{CREATE_VIDEO} > Overlays", "Frame number, Name of the file", f"{VIDEO} > Overlays"),
-    ("Main window annotations, Copy from main window", f"{CREATE_VIDEO} > Overlays", "Annotations", f"{VIDEO} > Overlays"),
-    ("Plot appearance", f"{CREATE_VIDEO} > Overlays", "Labels, fonts", f"{VIDEO} > Overlays"),
+     f"{VIDEO} > On the picture, the mark in their rows"),
+    ("Add timestamp", f"{CREATE_VIDEO} > Overlays", "Time", f"{VIDEO} > Around the image"),
+    ("Add frame number, Add filename", f"{CREATE_VIDEO} > Overlays", "Frame number, Name of the file", f"{VIDEO} > On the picture"),
+    ("Main window annotations, Copy from main window", f"{CREATE_VIDEO} > Overlays", "Annotations", f"{VIDEO} > On the picture"),
+    ("Plot appearance", f"{CREATE_VIDEO} > Overlays", "Labels, fonts", f"{VIDEO} > On the picture"),
     ("Line plot, Add curve", f"{CREATE_VIDEO} > Overlays", "Light curve, Add a curve", VIDEO),
     ("X axis, Y axis, Log scale", f"{CREATE_VIDEO} > Overlays > Line plot", "Along, Values, Log", f"{VIDEO} > Light curve"),
     ("Choose on preview, Show the box in the video", f"{CREATE_VIDEO} > Overlays > Line plot",
@@ -749,7 +750,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Layers (Add, Duplicate, Remove)", CONTOUR_SETTINGS, "Sets of contours", ALL_OF_CONTOURS),
     ("Current image, External, Series", f"{CONTOUR_SETTINGS} > Source", "This image, Another image…", CONTOURS),
     ("Path, Folder, Pattern", f"{CONTOUR_SETTINGS} > Source", "Image, Folder, Files", ALL_OF_CONTOURS),
-    ("Threshold (σ)", f"{CONTOUR_SETTINGS} > Source", "Blank below", ALL_OF_CONTOURS),
+    ("Threshold (σ)", f"{CONTOUR_SETTINGS} > Source", "Blank where weaker than", ALL_OF_CONTOURS),
     ("Level type (Fraction, Sigma, Absolute)", f"{CONTOUR_SETTINGS} > Levels", "% of peak, × noise, Values", CONTOURS),
     ("5 levels, 3 levels, Dense", f"{CONTOUR_SETTINGS} > Levels", "Levels", CONTOURS),
     ("Colour, Style, Width", f"{CONTOUR_SETTINGS} > Appearance", "Colour, Line", ALL_OF_CONTOURS),

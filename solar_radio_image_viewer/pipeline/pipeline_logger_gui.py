@@ -1045,7 +1045,7 @@ class PipelineLoggerGUI(FileViewer):
             self.addAction(act)
             return act
 
-        self.action_refresh = action("Read it again", "the whole file, from its start", self._refresh_monitor, "F5")
+        self.action_refresh = action("Read again", "the whole file, from its start", self._refresh_monitor, "F5")
         self.action_export = action(
             "Save as CSV…", "the lines as a table, for a spreadsheet or a script", self._export_logs, "Ctrl+S", "Ctrl+E"
         )

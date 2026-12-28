@@ -373,7 +373,7 @@ def _written(window, name):
         with busy(f"Saving {os.path.basename(path)}…", window), whole_file(path) as unfinished:
             window.page.write(unfinished, kind_of(path), window.choices.dpi, window.choices.transparent)
     except (OSError, ValueError) as e:
-        window.fail(f"Could not save the figure. {reason(e)}", ("Save it elsewhere…", window.go))
+        window.fail(f"Could not save the figure. {reason(e)}", ("Save elsewhere…", window.go))
         return False
     toast(window.parent(), "Figure saved", path=path)
     return True

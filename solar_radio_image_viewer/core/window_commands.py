@@ -131,9 +131,15 @@ WHILE_IT_PLAYS = (STRIP, PAGE_TIME, "Open tab", PANEL, *(menu_path(name).split(B
                   "stokes", "move", "play", "composite", "calculator", "about")))
 
 
-def _once(names):
-    """The ``names`` that something had, as the finder compares them."""
+def _as_typed(names):
+    """``names`` as the finder compares them."""
     return tuple(name.lower().rstrip("…").replace("–", "-") for name in names)
+
+
+def _once(one):
+    """What ``one`` was called. What was one of several things in another window ("Remove")
+    and is in this one now is known by that word, among others, and was not called so."""
+    return _as_typed(one.names if one.key or one.window else (one.name,))
 
 
 def _as_they_were():
@@ -145,9 +151,9 @@ def _as_they_were():
         if one.window:
             continue
         names, places, words = said.setdefault(one.now.name if isinstance(one.now, Now) else one.now, ([], [], []))
-        names += _once(one.names)
+        names += _once(one)
         places.append(one.place.lower())
-        words.append(KNOWN_BY.get(one.key, "").lower())
+        words += (*_as_typed(one.names), KNOWN_BY.get(one.key, "").lower())
     return {now: tuple(map(tuple, of_it)) for now, of_it in said.items()}
 
 
@@ -305,11 +311,11 @@ def _of_what_is_shown(window, entries):
         text.rstrip("…") for entry in entries if entry.place != "Stretch" for text in (entry.text, entry.name)}
     return [
         Entry(one.new_name, one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
-              also=" ".join((*names, KNOWN_BY.get(one.key, "").lower())), first=FIRST.get(one.new_name, ()), once=names,
+              also=" ".join((*(name for then in of_it for name in _as_typed(then.names)), KNOWN_BY.get(one.key, "").lower())),
+              first=FIRST.get(one.new_name, ()), once=tuple(name for then in of_it for name in _once(then)),
               was=one.place.lower(), shows=True, elsewhere=bool(one.window))
         for one in (*MOVED, *IN_WINDOWS) if one.window or isinstance(one.now, Now) and one.new_name.rstrip("…") not in there
-        for names in (_once(name for then in ([then for then in BEFORE if then.key == one.key] if one.key else [one])
-                            for name in then.names),)
+        for of_it in ([then for then in BEFORE if then.key == one.key] if one.key else [one],)
     ]
 
 

@@ -213,7 +213,7 @@ class VisualizationApp(FileViewer):
         menu.clear()
         menu.addAction("Open a crossphase file…", self.choose_crossphase)
         if self.path is not None:
-            menu.addAction("Read it again\tF5", self.read_again)
+            menu.addAction("Read again\tF5", self.read_again)
             menu.addSeparator()
             menu.addAction("Copy picture\tCtrl+C", self.copy_picture).setEnabled(self.plot.is_drawn())
         menu.addSeparator()

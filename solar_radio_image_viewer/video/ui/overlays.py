@@ -72,10 +72,10 @@ class OverlaysMixin(DiskSwitchMixin):
             setattr(self, name, check)
         self.timestamp_check.setChecked(True)
         self.colorbar_check.setChecked(True)
-        self.add_row("In the picture", chips((self.timestamp_check, self.colorbar_check, self.line_plot_check)), wide=True)
+        self.add_row("Around the image", chips((self.timestamp_check, self.colorbar_check, self.line_plot_check)), wide=True)
 
     def _make_overlays_block(self):
-        block = self._overlays_block = self.add_block("Overlays", "overlays")
+        block = self._overlays_block = self.add_block("On the picture", "overlays")
         self._overlay_rows = {}
         for name, text, icon, key, tip in OVERLAYS:
             row = OverlayRow(
