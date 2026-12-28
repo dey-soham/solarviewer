@@ -1,6 +1,6 @@
 """
 Opening the main window's tool windows: batch conversions, phase shift,
-Create Video, the solar events viewer, metadata and the log.
+Create Video, the solar events viewer, image information and the log.
 """
 
 import logging
@@ -85,7 +85,7 @@ class WindowDialogsMixin:
         try:
             metadata = run_in_background(
                 self,
-                f"Reading the metadata of {current_tab.shown_name()}…",
+                f"Reading the header of {current_tab.shown_name()}…",
                 get_image_metadata,
                 current_tab.source_path(),
             )
@@ -109,8 +109,8 @@ class WindowDialogsMixin:
         except Exception as e:
             show_error(
                 self,
-                "Metadata unavailable",
-                f"Could not read the image's metadata.\n\n{reason(e)}",
+                "No image information",
+                f"The header of {current_tab.shown_name()} could not be read.\n\n{reason(e)}",
                 traceback.format_exc(),
             )
 

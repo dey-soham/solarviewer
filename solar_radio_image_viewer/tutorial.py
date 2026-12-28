@@ -243,7 +243,7 @@ SECTIONS = (
             "**Previous** and **Next** at the bottom go through the topics in order. The tutorial "
             "opens again where you left it.",
             "Names in **bold** are written as the window shows them; keys look like `Ctrl+O`; and "
-            "{Measure > Fit a source} means the **Fit 2D Gaussian** item of the **Image** menu.",
+            "{Measure > Fit a source} means the item **Fit a source** of the menu **Measure**.",
             "Most controls say what they do when the pointer rests on them, and a greyed command says "
             "what it needs: an image, or a region.",
         )),
@@ -278,9 +278,9 @@ SECTIONS = (
             "stretch in the top bar. More in [[display]].",
             "Look closer: scroll over the image to zoom at the pointer, drag with the middle button to "
             "move it, and press `R` to see all of it again. More in [[navigation]].",
-            "Measure a source: press `B` for the **Region** tool and drag a box round it, then "
-            "click the **Statistics** tab of the inspector: it gives the Min, Max, Mean, Std dev, Sum "
-            "and RMS of the pixels inside. More in [[regions]].",
+            "Measure a source: press `B` for the **Region** tool and drag a box round it. The page "
+            "**Measure** opens with its numbers: the flux density, the peak and where it is, the mean, how "
+            "much the values vary. More in [[regions]].",
             "Go through the folder: `]` opens the next image of the same folder and `[` the one "
             "before, with the same view, and `Space` plays them all. More in [[opening]] and "
             "[[timeline]].",
@@ -372,9 +372,10 @@ SECTIONS = (
         )),
         Heading("Good to know"),
         Bullets((
-            Item("{Image > Image information…|Ctrl+M} tells what the file says of the image: observation, "
-                 "frequency, beam and coordinates, and every line of the header under **Header**, with "
-                 "a filter. **Copy** copies it all.",
+            Item("The page **Info** has the file, what it says of the image (telescope, time, frequency, beam) "
+                 "and where the Sun was at that time: a click on a value copies it. "
+                 "{Image > Image information…|Ctrl+M} has every line of the header too, with one search over "
+                 "all of it; **Copy all** takes it along.",
                  "Image > Image information…"),
             "An image with several frequency or time planes (a cube) opens at its first; `,` and `.` "
             "step through them ([[planes]]).",
@@ -415,7 +416,7 @@ SECTIONS = (
         Bullets((
             "It is measured while you work, and grows as it is. The **…** menu chooses what it shows: "
             "**Peak**, **Mean**, **Flux density**, **Peak brightness temperature** or **RMS**, as the "
-            "**Statistics** tab gives them for each image.",
+            "page **Measure** gives them for each image.",
             "Select a region ([[regions]]) and the curve is that of the region; the words beside it "
             "say what it shows. In **Solar XY** the region stays at its place on the Sun, in **RA/Dec** "
             "it has the same pixels in every image; only where the pixels are of another size, as another "
@@ -586,7 +587,7 @@ SECTIONS = (
                  "and what the dynamic ranges are over, so choose a part with no source in it. It applies to the "
                  "image shown: each new image, the next one with `]` too, starts again with the usual box.",
                  "Measure > Where the noise is measured…"),
-            "**Read again** reads the file again from disk, after it was written anew.",
+            "**Read again**, on the page **Info**, reads the file again from disk, after it was written anew.",
         )),
     )),
     Section("stokes", "Images", "Stokes and polarization", (
@@ -642,7 +643,7 @@ SECTIONS = (
              "either: **Copy coordinates** (\"J2000 23h20m11.7s -4d08m37s\", as CASA takes them) or "
              "**Copy value**."),
         Tip("For a value to keep, such as the exact peak of a source, draw a region round it: the "
-            "**Statistics** tab gives its Max ([[regions]])."),
+            "page **Measure** gives its **Peak** and where that is ([[regions]])."),
     )),
     Section("planes", "Images", "Cubes and differences", (
         Para("Two ways to choose what is shown of the data. Everything after it is of what is on "
@@ -798,38 +799,42 @@ SECTIONS = (
         )),
     )),
     # ------------------------------------------------------------ Measure and annotate
-    Section("regions", "Measure and annotate", "Regions and statistics", (
+    Section("regions", "Measure and annotate", "Regions and their numbers", (
         Para("A region is a rectangle or an ellipse drawn on the image to measure what is inside it."),
         Steps((
             "Choose **Region** (`B`) at the left of the image, and on its card **Rectangle** or "
             "**Ellipse** (`E`), and drag on the image. Hold `Shift` for a square or a circle. Then the "
             "tool goes back to **Move**, unless **Keep drawing** is on.",
-            "The **Statistics** tab of the inspector shows the region's Min, Max, Mean, Std dev, Sum "
-            "and RMS, of the pixels whose middles it holds, its flux density where the image says "
-            "enough for it, and above them its centre and size on the sky and how many pixels that "
-            "is; the status bar repeats the main ones.",
+            "The page **Measure** opens with the region's numbers, of the pixels whose middles it holds: "
+            "its **Flux density** where the image says enough for it, its **Peak** and where that is "
+            "(**Show** marks it on the picture), **Mean**, **RMS**, **Standard deviation**, **Lowest**, "
+            "**Sum** and **Pixels**. A click on a number copies it with all its digits. They follow while "
+            "you drag the region, and the line at the foot of the window repeats the main ones.",
             "Click a region to select it: drag its line to move it, its handles to resize it and the "
             "round handle to turn it (`Shift`: in 15° steps). With **Region** in the hand the arrow keys "
             "move it by a pixel, with `Shift` by ten.",
-            "To type where it is, its size and its angle, in RA/Dec, Solar XY or pixels, choose "
-            "**Name, place, size and angle** on the page Measure of the inspector.",
+            "To type where it is, its size and its angle, use the fields under its numbers, in RA/Dec, "
+            "Solar XY or pixels: `Enter` moves the region. A click on its name changes that.",
             "`Delete` or `Backspace` removes the selected region and `Esc` deselects it; **Delete**, "
             "beside its name, does the same, and "
             "{Measure > Delete all regions} removes every region (Undo brings them back).",
             "`Ctrl+Z` undoes the last change to the regions, a deletion too, and `Ctrl+Shift+Z` "
             "makes it again.",
         )),
-        Para("With more than one region, a table at the top of the **Statistics** tab has them all, with "
-             "their peak, mean and flux density: a click selects one, a double-click on its name changes "
-             "that, and **Copy table** and **Save table…** take the numbers along, with the units (`Ctrl+C` in "
-             "the table: those of the selected region). The names stand on the image, too: {Measure > "
-             "Names on the picture} takes them off."),
+        Para("With more than one region, a table at the top of the page has them all, with their peak and "
+             "flux density: a click selects one, a double-click on its name changes that, and **Copy** and "
+             "**Save…** take all the numbers along, with the units (`Ctrl+C` in the table: those of the "
+             "selected region). The names stand on the picture, too: {Measure > Names on the picture} takes "
+             "them off."),
         Para("Under the region's numbers:"),
         Bullets((
-            "**Histogram**: the region's pixel values in a window of their own, with the number of "
-            "bins, a log scale, and a Gaussian or Poisson fit.",
             "**Fit a source**: a 2D Gaussian fitted in the region ([[measuring]]).",
-            "**Export**: the region as a sub-image, or as a region file for CASA or DS9 ([[exporting]]).",
+            "**Histogram**: how many of its pixels have which value. It follows the region and the image. "
+            "**Large…** opens it in a window of its own, with the number of bars and a Gaussian or Poisson "
+            "curve.",
+            "**Light curve**: the region measured in all images ([[time-series]]).",
+            "**Copy**: its numbers, for a spreadsheet or a text.",
+            "**Save…**: its pixels as an image, or the region as a file for CASA or DS9 ([[exporting]]).",
         )),
         Para("Regions stay when you step to the next file (`[`, `]`) and are measured again on it, so "
              "one box follows a source through a series; annotations stay too. On an image that another "
@@ -837,15 +842,16 @@ SECTIONS = (
              "the new image, or behind the Sun there, has no numbers, and has them again on the next image "
              "that reaches it. The [[time-series|Time series window]] measures all the images at once."),
         Heading("The whole image"),
-        Para("Under **Whole image**, the page **Measure** gives the same of the whole image, then the "
+        Para("Under **Whole image**, the page **Measure** gives the same of the whole image, with the "
              "**Noise**, which is the RMS in the noise box, and the **Dynamic range**: the peak over that "
-             "noise. {Measure > Where the noise is measured…} moves the box ([[display]])."),
+             "noise. **Move the box…** puts the box on the picture, to be dragged; **Back to the usual "
+             "place** undoes that ([[display]])."),
         Tip("An exported figure is without the regions, unless you turn on **Regions** under **Shown** "
             "in {File > Save figure…}. For a box of another colour or with a label, use the "
             "**Annotate** tool ([[annotations]])."),
     )),
     Section("measuring", "Measure and annotate", "Fitting, profiles and the ruler", (
-        Heading("Fit a 2D Gaussian"),
+        Heading("Fit a source: a 2D Gaussian"),
         Steps((
             "Draw a region round the source, a little larger than it ([[regions]]).",
             Item("{Measure > Fit a source|Ctrl+G}, or **Fit a source** on the page **Measure**.",
@@ -1189,8 +1195,7 @@ SECTIONS = (
             "(.crtf), for CASA tasks such as imstat. Drawn on a converted **Solar XY** view, it is "
             "saved in RA/Dec, to use on the image itself.",
             "{File > Save regions > The selected one, for DS9…}: the same for SAOImage DS9 (.reg).",
-            "These are under **Export** in the **Statistics** tab too. Draw the region first "
-            "([[regions]]).",
+            "**Save…** under the region's numbers has these too. Draw the region first ([[regions]]).",
             "{File > Save regions > All regions…} saves all the regions in one file, for CASA or DS9, in "
             "RA/Dec or pixels, for DS9 in Solar XY too, and {Measure > Regions from a file…} puts the "
             "rectangles and ellipses of such a file on the image, whatever coordinates they are in: so "
