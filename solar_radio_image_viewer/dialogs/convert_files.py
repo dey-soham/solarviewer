@@ -189,7 +189,7 @@ class ConvertFiles(BatchWindow):
 
     def _follow_unit(self, kinds):
         scales = {kind.scale for kind in kinds}
-        units = sorted({unit_name(kind.unit) for kind in kinds}, key=str.lower)
+        units = sorted({unit_name(kind.unit) for kind in kinds}, key=lambda unit: (not unit, unit.lower()))
         if scales == {None}:
             unit = units[0] if len(units) == 1 else "Several"
             self.unit.say(unit or "Not said")
@@ -291,6 +291,7 @@ class ConvertFiles(BatchWindow):
             return ""
         ways = ["another unit"] if self.unit.track is not None else []
         ways += ["other coordinates"] if self.frame.track is not None else []
+        ways += ["single Stokes planes"] if not self._stokes_label.isHidden() else []
         ways.append("another file format")
         return f"Choose {_listed(ways, 'or')}."
 
