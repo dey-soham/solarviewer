@@ -217,10 +217,12 @@ class _ValueLocator(MaxNLocator):
         self._most = most
 
     def tick_values(self, vmin, vmax):
-        line = FONT_SIZE * self.axis.figure.dpi / 72 * 1.35  # (its height, px)
-        room = int(self.axis.axes.bbox.height / line) - 1
-        self.set_params(nbins=max(1, min(self._most, room)))
-        return super().tick_values(vmin, vmax)
+        line, height = FONT_SIZE * self.axis.figure.dpi / 72 * 1.35, self.axis.axes.bbox.height  # (in pixels)
+        self.set_params(nbins=max(1, min(self._most, int(height / line) - 1)))
+        ticks = super().tick_values(vmin, vmax)
+        seen = ticks[(ticks >= vmin) & (ticks <= vmax)]
+        # (of an axis from -180 to 180 there are three still)
+        return seen[::2] if len(seen) > 2 and (len(seen) - 1) * line > height * (seen[-1] - seen[0]) / (vmax - vmin) else ticks
 
 
 class _TimeLocator(Locator):
