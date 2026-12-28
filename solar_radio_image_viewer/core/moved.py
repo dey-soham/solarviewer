@@ -267,7 +267,7 @@ MOVED = tuple(Moved(*one) for one in (
     ("region-gaussian", "Fit 2D Gaussian", "Image", "fit a source"),
     ("region-copy", "Copy", "Inspector > Statistics > Region", "copy numbers"),
     ("region-numbers", "Region (Min, Max, Mean, Std dev, Sum, RMS, Flux density)", "Inspector > Statistics",
-     Now("The numbers of the region", REGION, "stats_table")),
+     Now("Flux density and the other numbers of the region", REGION, "stats_table")),
     ("copy-coordinates", "Copy coordinates", "Right click on the image", Now("Copy the place", RIGHT)),
     ("copy-value", "Copy value", "Right click on the image", Now("Copy the value", RIGHT)),
     ("escape", "Esc", "Window", Now("Esc: leave what is under way", WINDOW)),
