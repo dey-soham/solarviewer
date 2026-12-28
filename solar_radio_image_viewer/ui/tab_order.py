@@ -72,6 +72,8 @@ class ReadingOrder:
         if not order or order == [now]:
             return False
         place = order.index(now) if now in order else -1 if forward else 0
+        if now is order[-1] and not (now.isVisible() and now.isEnabled()):
+            forward = False  # (it has gone, with nothing after it: the first of the window is far from there)
         following = self.came_by_tab = order[(place + (1 if forward else -1)) % len(order)]
         following.setFocus(Qt.TabFocusReason if forward else Qt.BacktabFocusReason)
         page = following.parentWidget()
