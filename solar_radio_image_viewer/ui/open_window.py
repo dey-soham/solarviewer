@@ -784,7 +784,8 @@ class _Cell(QStyledItemDelegate):
         if column == NAME:
             ink = "accent_text" if chosen else "text_2" if file.kind == FOLDER else "text_3"
             place = QRect(rect.left(), rect.center().y() - 7, 16, 16)
-            draw_icon(painter, ICONS[file.kind], place, palette[ink if there else "text_off"])
+            table = file.kind == FOLDER and file.name.lower().endswith(".ms")  # (a Measurement Set)
+            draw_icon(painter, "table" if table else ICONS[file.kind], place, palette[ink if there else "text_off"])
             rect.setLeft(rect.left() + 16 + SPACE_S)
             text = elide_name(text, metrics, rect.width())
         elif column == SIZE and file.kind == FOLDER and metrics.horizontalAdvance(text) > rect.width():

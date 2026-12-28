@@ -88,7 +88,7 @@ GROUPS = (
     Group("Combine", (
         "composite",
         Row(("D",), "The difference from the image before, or the one shown last; again, the image itself",
-            "less the image before running base difference subtract"),
+            "minus the image before running base difference subtract"),
     )),
     Group("Files", (
         "open", "paste path", "connect", "save figure", "save fits", "save solar xy", "save part", "save region casa")),

@@ -90,7 +90,9 @@ def kind_of(entry):
         table = entry.table_type
         if table == "Image" or (table is None and named_as_casa_image(entry.name)):
             return CASA
-        return TABLE if table else FOLDER
+        if table or (table is None and entry.name.lower().endswith(".ms")):
+            return TABLE
+        return FOLDER
     if named_as_fits(entry.name):
         return SPECTRUM if named_as_spectrum(entry.name) else FITS
     return OTHER

@@ -438,7 +438,7 @@ SECTIONS = (
              "written, and shows each new one while the last is on screen. One that is written again "
              "under its name is read again, and a composite ([[composites]]) takes in its images of "
              "other frequencies as they come."),
-        Tip("{View > Timeline} hides the timeline, or brings it back. With **Frame stepping** on, the "
+        Tip("{View > Strip under the picture} hides it, or brings it back. With **Frame stepping** on, the "
             "panes of a tab play together, each showing its image nearest in time ([[comparing]])."),
     )),
     Section("overview", "Images", "The overview", (
@@ -666,12 +666,12 @@ SECTIONS = (
         Heading("Difference images"),
         Para("{Combine} shows what changed: the image minus another one."),
         Bullets((
-            "{Combine > Less the image before} takes away the image before it in time, at the same "
-            "frequency; {Combine > Less the image some time before…} the one so many images or seconds "
+            "{Combine > Minus the image before} takes away the image before it in time, at the same "
+            "frequency; {Combine > Minus the image some time before…} the one so many images or seconds "
             "before. In a cube of times that is the time before.",
-            "{Combine > Less the first image} takes away one and the same image: the first in time, or the "
-            "one you choose with {Combine > Less this image} or "
-            "{Combine > Less another image…}. {Combine > Divided by the first image} divides "
+            "{Combine > Minus the first image} takes away one and the same image: the first in time, or the "
+            "one you choose with {Combine > Minus this image} or "
+            "{Combine > Minus another image…}. {Combine > Divided by the first image} divides "
             "by it. The file list marks the base.",
             "The title names both: 13:25:05.6 minus 13:25:00.3 UTC. `[` and `]` go on from difference "
             "to difference, and {Combine > The image itself} shows the image itself again.",
@@ -981,7 +981,7 @@ SECTIONS = (
             "map, as `Delete` does the one clicked last.",
         )),
         Bullets((
-            "**Map**: **Running difference**, each image less the one before, brings out what moves; "
+            "**Map**: **Running difference**, each image minus the one before, brings out what moves; "
             "**Divided by the median** makes what stays the same fade.",
             "**Width** averages that many pixels across the line, for less noise. The distance is in "
             "**arcsec**, **R☉** or **Mm**.",
@@ -1620,7 +1620,7 @@ SECTIONS = (
             "installed: python-casacore for [[calibration-logs|Calibration tables]], "
             "and for reading Measurement Sets on this computer in **Create dynamic spectra** (a server "
             "can read them instead); paramiko for servers. The message says what to install. Without "
-            "the keyring package, **Remember in system keyring** is greyed (its tooltip says so).",
+            "the keyring package, **Remember it on this computer** is greyed (its tooltip says so).",
             "**FITS images show pixels, not coordinates, and CASA images do not open.** CASA does not "
             "load: the message in the status bar, or in the window that needs it, says why and how to "
             "install it.",

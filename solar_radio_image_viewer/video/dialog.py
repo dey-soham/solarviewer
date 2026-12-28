@@ -148,6 +148,7 @@ class VideoCreationDialog(
         self._moved_in = None  # the coordinates and images of a frame that has the region at others
         self._preview_renderer = PreviewRenderer()
         self._preview_renderer.rendered.connect(self._on_preview_rendered)
+        self._preview_renderer.ahead.connect(self._on_preview_ahead)
         self._preview_renderer.status.connect(self._on_preview_status)
         # Which frames: planned in the background, too
         self._planner = FramePlanner()
@@ -267,6 +268,7 @@ class VideoCreationDialog(
             "colorbar": self.colorbar_check.isChecked(),
             "width": self.width_spinbox.value(),
             "height": self.height_spinbox.value(),
+            "fitted": self._fitted,
             "wcs_enabled": self.wcs_coords_check.isChecked(),
             "coordinates": self.coordinates_combo.currentData(),
             "coordinate_cache": self._coordinate_cache,
@@ -338,9 +340,8 @@ class VideoCreationDialog(
         elif self._preview_files:
             self.will(self._will_be())
             self.create_btn.setToolTip("Make the video (Ctrl+Enter)")
-        else:  # (the images are being looked for)
-            self.will("")
-            self.create_btn.setEnabled(False)
+        else:
+            self._say("", why_not="The images are being looked for")
 
     def create_video(self):
         """Make the video of what is set."""

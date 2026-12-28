@@ -95,7 +95,7 @@ class DisplayPageMixin:
         body = QWidget()
         layout = _rows_of(body, APART)
         layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
-        page = FoldingPage(body)
+        page = FoldingPage(body, self.place_of_page("Display"))
         # What is of the pane's own image: a composite in its place has its own
         # colours (composite_layers.show_layers)
         self.intensity_block = QWidget(body)
