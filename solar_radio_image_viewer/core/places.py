@@ -92,6 +92,7 @@ COMMANDS = {
     "copy picture": Command("Edit > Copy picture", ("Ctrl+C",), "clipboard image screenshot", ("copy",)),
     "copy numbers": Command("Edit > Copy numbers", (), "clipboard table values statistics flux peak"),
     "copy as python": Command("Edit > Copy as Python", (), "clipboard script code matplotlib astropy"),
+    "copy path": Command("Edit > Copy path", (), "file name folder clipboard where is the file"),
     "paste path": Command("Edit > Paste path", ("Ctrl+V",), "clipboard open file"),
     "preferences": Command("Edit > Preferences…", ("Ctrl+,",),
                            "settings options configure theme ui scale bigger text font size updates wayland",

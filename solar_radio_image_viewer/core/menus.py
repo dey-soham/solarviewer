@@ -211,7 +211,7 @@ class MenusMixin:
     ``_pane_to_compare``, ``_show_difference``, ``_show_region_names``, ``full_screen``, ``leave``,
     ``add_new_tab``, ``annotate_with``, ``annotation_command``, ``choose_regions``, ``choose_session``,
     ``clear_regions``, ``_close_composite``, ``close_current_tab``, ``close_tab``, ``copy_as_python``,
-    ``copy_numbers``, ``copy_picture``, ``disconnect_remote``, ``export_all_regions``, ``export_casa_region``,
+    ``copy_numbers``, ``copy_path``, ``copy_picture``, ``disconnect_remote``, ``export_all_regions``, ``export_casa_region``,
     ``export_ds9_region``, ``export_as_casa_image``,
     ``export_as_fits``, ``export_as_hpc_fits``, ``export_data``, ``export_plane``, ``fit_2d_gaussian``,
     ``handle_add_tab``, ``import_regions``, ``launch_data_downloader_gui``, ``launch_radio_data_downloader_gui``,
@@ -524,6 +524,7 @@ class MenusMixin:
             "Copy the numbers of the selected region, or of the whole image, as a table", IMAGE_NEEDED)
         self.copy_python_action = add(
             "copy as python", self.copy_as_python, AS_PYTHON, IMAGE_NEEDED, why=self.why_not_as_python)
+        add("copy path", self.copy_path, "Copy where the file of the image is, for a terminal or a script", IMAGE_NEEDED)
         add("paste path", self.paste_path, "Open the file whose path was copied, in a terminal or a file manager")
         menu.addSeparator()
         add("preferences", self._open_preferences_dialog,
