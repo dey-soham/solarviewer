@@ -126,15 +126,16 @@ def what_is_shown(pane):
             return Shown(os.path.basename(place["path"]), f"Waits for {place['server']}", whole=place["path"])
         return Shown(name, "Loading…", whole=str(path)) if name else Shown("No image", "Open one, or drop it here")
     line = pane.timeline  # (its places are those of the strip, at one frequency of several)
-    place, total = line.place_on_screen(), len(line.steps)
-    if line.along_planes:
+    place, total, of_times = line.place_on_screen(), len(line.steps), line.along_planes and line.kind == "image"
+    if line.along_planes and not of_times:
         place, total = pane.place_on_screen(), len(pane._file_list)
     at = f"image {place + 1:,} of {total:,}" if total > 1 and place >= 0 else ""
     when = str(time).replace("T", " ", 1)
     parts = [part for part in str(title).split(" · ") if part != name and not (when and part.startswith(when))]
     cube = [_of_cube(part) for part in parts]
     of_what = [without_spacecraft(part) for part, plane in zip(parts, cube) if not plane]
-    cube, day, clock = " · ".join(filter(None, cube)), day_text(time), clock_text(time)
+    cube = "" if of_times else " · ".join(filter(None, cube))
+    day, clock = day_text(time), clock_text(time)
     clock = f"{clock} UTC" if clock else ""
     kind = ""
     compared = pane.compared_on_screen()

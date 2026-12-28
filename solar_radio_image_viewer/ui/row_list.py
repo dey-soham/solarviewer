@@ -7,6 +7,7 @@ bar, and a number at the right.
 A row is asked for as it comes into sight: there may be ten thousand.
 """
 
+import math
 from typing import NamedTuple, Optional
 
 from PyQt5.QtCore import QAbstractListModel, QModelIndex, QRectF, QSize, Qt, pyqtSignal
@@ -142,8 +143,9 @@ class RowList(QListView):
     ``pictures`` or without.
 
     ``show_rows(count, row)`` fills it: ``row(place)`` gives a :class:`Row`. The
-    current row is the one gone to: ``moved`` tells that the user went to one,
-    ``taken`` that it is the one looked for (Enter, a double-click)."""
+    current row is the one gone to: ``moved`` tells that the user went to one (with
+    the mouse ``pressed`` does so, too), ``taken`` that it is the one looked for
+    (Enter, a double-click)."""
 
     moved = pyqtSignal(int)
     taken = pyqtSignal(int)
@@ -212,9 +214,12 @@ class RowList(QListView):
         self._bring_into_sight(self.EnsureVisible if by_user else self.PositionAtCenter)
 
     def _bring_into_sight(self, how):
-        index = self.currentIndex()
+        """The current row, if it is not there: with whole rows at the upper edge."""
+        index, bar = self.currentIndex(), self.verticalScrollBar()
         if index.isValid() and not self.viewport().rect().contains(self.visualRect(index)):
             self.scrollTo(index, how)
+            up = how == self.EnsureVisible and self.visualRect(index).top() > 0
+            bar.setValue((math.ceil if up else round)(bar.value() / self._painter.high) * self._painter.high)
 
     def step(self, key):
         """An arrow key, or Page up or down, pressed elsewhere."""
@@ -237,6 +242,7 @@ class RowList(QListView):
         row = self._pressed_row(event)
         if row >= 0:
             self.go_to(row, by_user=True)
+            self.pressed.emit(self.currentIndex())
 
     def mouseMoveEvent(self, event):
         if not event.buttons():  # (a drag chooses nothing)
