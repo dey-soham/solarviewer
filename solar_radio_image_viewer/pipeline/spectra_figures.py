@@ -94,6 +94,17 @@ def in_view(parts, view):
     return found
 
 
+def value_at(parts, x, y):
+    """The value that the ``parts`` of a spectrum (see SpectrumPicture.parts) have at a
+    place in the view's units, NaN where there is none."""
+    for block, (x0, x1, y0, y1) in parts:
+        if x0 <= x <= x1 and y0 <= y <= y1:
+            across, up = block.shape
+            return float(block[min(int((x - x0) / (x1 - x0) * across), across - 1),
+                               min(int((y - y0) / (y1 - y0) * up), up - 1)])
+    return np.nan
+
+
 def _means(values, cells, axis):
     """``values`` in as many ``cells`` along ``axis``, fewer than there are of
     them: each the mean of what falls on it (NaN ignored), of a value that falls
@@ -304,10 +315,13 @@ class SpectrumPicture:
         ax.set_ylim(*y)
         return image
 
+    def along(self, x):
+        """The place along the times, in the view's units, that is ``x`` where it is drawn."""
+        return (x - DAY0) * 86400 if self.timed else x
+
     def seen_on(self, ax):
         """The same with that in view which ``ax`` shows, on which it was drawn."""
-        x = ax.get_xlim()
-        return replace(self, view=(tuple((v - DAY0) * 86400 for v in x) if self.timed else x, ax.get_ylim()))
+        return replace(self, view=(tuple(map(self.along, ax.get_xlim())), ax.get_ylim()))
 
     def label(self, axes):
         """``axes`` (side by side, of one drawing each) named as the view."""
@@ -320,6 +334,9 @@ class SpectrumPicture:
             axes[0].set_ylabel("Channel")
         else:
             name_frequencies(axes[0].yaxis, 1000.0 if self.freq_unit == "kHz" else 1.0, self.log_freq)
+            channels = self.layouts[1].centers
+            if len(channels) == 1:  # (how wide it is no file says)
+                axes[0].yaxis.set_major_locator(FixedLocator(channels))
 
     def colorbar(self, fig, image, ax, label=""):
         """A colorbar of ``image`` beside ``ax``."""

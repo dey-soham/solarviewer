@@ -132,13 +132,12 @@ class ExternalToolsMixin:
         These tools are launched as separate processes to avoid memory
         conflicts between python-casacore and casatasks/casatools.
         """
-        import os
         import subprocess
         import sys
 
         from ..app_logging import tool_log
         from ..pipeline.launch import NAMES
-        from ..utils.own_process import own_environment
+        from ..utils.own_process import own_environment, working_folder
 
         name = NAMES[tool]
         starting = self.__dict__.setdefault("_tools_starting", [])  # (a tool, its process), till it is up
@@ -171,11 +170,6 @@ class ExternalToolsMixin:
 
             if link is not None:
                 env[ENV] = link.name
-            launch_cwd = (
-                os.getcwd()
-                if os.access(os.getcwd(), os.W_OK)
-                else os.path.expanduser("~")
-            )
             command = [
                 sys.executable,
                 "-m",
@@ -188,7 +182,7 @@ class ExternalToolsMixin:
             log = tool_log(tool)
             already = log.stat().st_size if log.exists() else 0  # (written by earlier runs)
             process = subprocess.Popen(
-                command, start_new_session=True, env=env, cwd=launch_cwd
+                command, start_new_session=True, env=env, cwd=working_folder()
             )
         except Exception:
             logger.exception(f"Could not start {name}")

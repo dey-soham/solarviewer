@@ -44,6 +44,7 @@ from ..processing.companions import frequency_folders, images_in, list_folder, n
 from ..processing.composite_words import offset_text
 from ..processing.fits_io import is_casa_image
 from ..processing.image_meta import casa_header, exposure_time, image_header
+from ..processing.temp_files import socket_folder
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
 from .external_tools import SPECTRUM_MAKER, SPECTRUM_VIEWER
@@ -113,6 +114,8 @@ class ToolLink(QObject):
         self.main_window = main_window
         # One name per window: a process may make more than one
         self.name = f"solarviewer-{os.getpid()}-{next(_link_numbers)}"
+        if os.name == "posix":  # (by its name alone Qt would look for it in TMPDIR, however long that is)
+            self.name = os.path.join(socket_folder(), self.name)
         self._times = {}  # (remote, folder files) -> the Images, of the last few
         self._listings = {}  # (what lists it, remote, folder) -> (stamp, listing)
         self._request = 0  # the latest request (earlier ones are dropped)

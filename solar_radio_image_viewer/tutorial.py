@@ -23,12 +23,14 @@ Inline markup in the text:
 """
 
 import html
+import math
 import re
 from collections import namedtuple
 
 from PyQt5.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QKeySequence, QLinearGradient, QPainter, QPen, QPolygonF, QRadialGradient
 from PyQt5.QtWidgets import (
+    QAbstractSlider,
     QDialog,
     QFrame,
     QGridLayout,
@@ -63,7 +65,8 @@ from .ui.styles import (
     text_font,
     theme_manager,
 )
-from .ui.widgets import ScrollPage, empty_note, foot_buttons, key_caps
+from .ui.tab_order import ReadingOrder
+from .ui.widgets import LinkedLabel, ScrollPage, empty_note, foot_buttons, joined, key_caps, units_kept
 from .ui.work_window import FOOT, _KeepsItsSize
 from .utils.saved_settings import saved
 
@@ -103,7 +106,7 @@ GROUPS = (
     "Images",
     "Combine images",
     "Measure and annotate",
-    "Save",
+    "Save and convert",
     "Other windows",
     "Reference",
 )
@@ -157,12 +160,12 @@ SECTIONS = (
             "Rest the pointer on a control, and it says what it is for. What is greyed says what it needs. For the rest "
             "there is [[troubleshooting]].",
         )),
-        Heading("These pages"),
+        Heading("This window"),
         Bullets((
-            "Type a word in the field over the list (`Ctrl+F`): the pages that have it stay, and `Enter` opens the "
+            "Type a word in the field over the list (`Ctrl+F`): the topics that have it stay, and `Enter` opens the "
             "best one.",
-            "**Try it** does a step in the main window, and **Show me** points at the place there. This window stays "
-            "open beside it.",
+            "**Try it** does a step in the main window, while this one stays open. **Show me** points at the place there, "
+            "and a link beside it leads back here.",
             "The keys work in the main window. Click the picture there first. [[keyboard]] has those used most.",
             "Names in **bold** are written as the window has them: {Measure > Fit a source} is an entry of the menu "
             "**Measure**, and `Ctrl+O` a key.",
@@ -234,8 +237,8 @@ SECTIONS = (
             "pass.",
             "`[` and `]` go to the image before and after, `{` and `}` to the first and the last. The left and right "
             "arrow keys go on by one, too, while the whole image is shown.",
-            Item("A click on the time beside the strip finds an image ({Time > Find an image…|Ctrl+F}): type a time, a "
-                 "number or a part of the name.", "Time > Find an image…"),
+            Item("{Time > Find an image…|Ctrl+F}, or a click on the time beside the strip: type a time, a number or a "
+                 "part of the name.", "Time > Find an image…"),
             "{Time > Which files…} goes through a part of the folder only: a part of the names, or a pattern such as "
             "%%*-image.fits%%.",
             "{View > All images|O} shows all of them at a glance ([[overview]]).",
@@ -319,13 +322,13 @@ SECTIONS = (
             "instrument reset radial filter nrgf fnrgf auto-apply instrument presets give images of known instruments their "
             "usual look", places=("Image > Range", "Image > Colormap")),
     Section("on-the-picture", "Images", "On the picture", (
-        Item("What helps to read the picture, each with a switch: {Page Display > On the picture}. The mark beside a "
+        Item("{Page Display > On the picture} has what helps to read the picture, each with a switch. The mark beside a "
              "switch that is on has its settings.", "Page Display > On the picture"),
         Bullets((
             "**Beam**: the finest detail there can be.",
             "**Solar disk**: the Sun's edge, where the image's coordinates have it. If they have it wrong, its "
             "settings put it at a place **By hand**. They draw **Circles of the plasma levels**, too: how high in the "
-            "corona the radiation of this frequency comes from.",
+            "corona the radiation of this frequency comes from. The numbers are in the [[calculator]].",
             "**Solar grid**: the Sun's longitudes and latitudes, counted from the meridian that faces the Earth "
             "(**Stonyhurst**), or turning with the Sun (**Carrington**).",
             "**Coordinate grid**: lines of the coordinates at the axes.",
@@ -348,8 +351,9 @@ SECTIONS = (
         )),
         Heading("Where a ratio is blank"),
         Item("A ratio or an angle means nothing where there is hardly any light. So it is blank where the light is "
-             "weaker than 10 times the noise, and further than 55′ from the Sun's centre. While one is shown both numbers "
-             "can be changed: {Page Display > Polarization}. The noise is that of the noise box ([[regions]]).",
+             "weaker than 10 times the noise, and further than 55′ from the Sun's centre. While one is shown, "
+             "{Page Display > Polarization} has both numbers, to be changed. The noise is that of the noise box "
+             "([[regions]]).",
              "Page Display > Polarization"),
     ), also="stokes parameters linear circular degree fraction threshold within lfrac vfrac pang u/v q/i u/i polarisation",
         places=("Over the picture",)),
@@ -585,7 +589,7 @@ SECTIONS = (
     Section("contours", "Measure and annotate", "Contours", (
         Para("Lines of equal brightness, of this image or of another over it."),
         Steps((
-            Item("Switch on **Contours**: {Page Display > On the picture}. The mark beside the switch has their "
+            Item("Switch on **Contours**, under {Page Display > On the picture}. The mark beside the switch has their "
                  "settings.", "Page Display > On the picture"),
             "**Levels**: a click on a number takes a line in, or leaves it out. They are parts of the peak (**% of "
             "peak**), so many **× noise**, or **Values** in the unit of the image.",
@@ -613,7 +617,7 @@ SECTIONS = (
     ), also="annotations annotation text arrow box oval circle shape marker label draw properties edge outline duplicate",
         places=("The card of the tool Annotate", "Right click on an annotation")),
     # ------------------------------------------------------------ Save
-    Section("exporting", "Save", "Save", (
+    Section("exporting", "Save and convert", "Save", (
         Para("**Save** writes the picture as a figure, for a paper or a slide. Its arrow has the rest: copy the picture, "
              "save its data, make a video ([[videos]])."),
         Heading("A figure"),
@@ -642,7 +646,7 @@ SECTIONS = (
         )),
     ), also="exporting export print png pdf svg tiff eps resolution dpi publication paper one column two columns as on screen "
             "transparent background clipboard script subimage sub-image cutout crop helioprojective write"),
-    Section("videos", "Save", "Videos", (
+    Section("videos", "Save and convert", "Videos", (
         Steps((
             "Make the picture as you want it: its colours, its range, the part in view, and what lies on it.",
             Item("{File > Save video…} begins with the images of the folder, shown that way, or with the part of the "
@@ -659,7 +663,7 @@ SECTIONS = (
             "**Settings** keeps all of them in a file, and brings them back.",
         )),
     ), also="video movie film animation create video mp4 gif webm avi frames fps export quality file format range from the first frame"),
-    Section("sessions", "Save", "Sessions", (
+    Section("sessions", "Save and convert", "Sessions", (
         Para("A session is all that is open, as you have arranged it: the tabs, and of each image its range and colours, "
              "what lies on it, the zoom, the regions and the annotations. The images themselves stay where they are."),
         Bullets((
@@ -670,7 +674,7 @@ SECTIONS = (
             "{Edit > Preferences…|Ctrl+,}, on the page **Starting**, has it opened at every start.",
         )),
     ), also="session workspace project svsession restore what was open reopen crash"),
-    Section("convert", "Save", "Convert files, move the Sun", (
+    Section("convert", "Save and convert", "Convert files, move the Sun", (
         Para("Both make new files. The images themselves stay as they are."),
         Heading("Convert files"),
         Item("{Tools > Convert files…} makes other files of the image shown, of its folder, or of files you choose: in K "
@@ -686,13 +690,8 @@ SECTIONS = (
             "itself. Choose a quiet one: a burst draws the fit away.",
             "In both windows, what **You will get** is told before anything is written. **Stop** keeps what is done.",
         )),
-        Heading("Solar radio calculator"),
-        Item("{Tools > Solar radio calculator…} has the small sums on one page: from a frequency to the density and the "
-             "height in the corona, from the drift of a burst to its speed, from Jy/beam to K, and the Sun's distance "
-             "and size on a day. The frequency, the beam and the time of the image on the picture stand in it. Type "
-             "another value, and the others follow.", "Tools > Solar radio calculator…"),
     ), also="tools menu batch conversion converter phase shift phase centre center solar centre brightness temperature helioprojective "
-            "split stokes calculator plasma frequency newkirk gyrofrequency ephemeris resolution sfu overwrite skip"),
+            "split stokes overwrite skip"),
     # ------------------------------------------------------------ Other windows
     Section("downloads", "Other windows", "Get data", (
         Para("One window with two sides, **Images of the Sun** and **Radio spectra**. At the right it asks what, when "
@@ -710,8 +709,8 @@ SECTIONS = (
         Item("{File > Get data > Download dynamic spectra…} has the stations on the ground and the instruments in space: "
              "around your image, for a **Whole day**, or for a **Range**. The bursts that were reported on the day are "
              "in a list; press one to have its time.", "File > Get data > Download dynamic spectra…"),
-        Tip("The files go into **Save in**, in a folder for each day. A download goes on in the background when the window "
-            "is closed with `Esc`; the line at the foot of the main window shows how far it is."),
+        Tip("**Save in** says where the files go, into a folder for each day. A download goes on in the background when "
+            "the window is closed with `Esc`; the line at the foot of the main window shows how far it is."),
     ), "other", also="download downloading data fetch jsoc vso archive email aia hmi soho stereo suvi iris callisto rstn learmonth wind waves "
                      "ovro time range cadence prepare level 1.5"),
     Section("activity", "Other windows", "Solar activity", (
@@ -724,6 +723,8 @@ SECTIONS = (
             "The line over it says what was on at that time, and leads on from there: to your own image nearest to it, "
             "to Helioviewer, to the data.",
             "**Its place on your image** draws a ring where a flare or an active region was when your image was taken.",
+            "A click on one of the images of the Sun there shows it large. **Put under my image** makes a "
+            "[[composites|composite]] of it and yours.",
             "`Alt+Left` and `Alt+Right` go to the day before and after. **What is this?** says what the words of a page "
             "mean.",
         )),
@@ -750,7 +751,7 @@ SECTIONS = (
                  "%%~/.ssh/config%%.", "File > Connect to a server…"),
             "The first time you are asked whether it is the right computer: compare the key it shows with the one that "
             "its administrators give.",
-            "Its files are then in a window like that of **Open…**. Open an image, or a folder of them, and go through "
+            "A window like that of **Open…** then has its files. Open an image, or a folder of them, and go through "
             "them as always.",
         )),
         Bullets((
@@ -833,13 +834,25 @@ SECTIONS = (
         )),
     ), "other", also="calibration tables and logs caltable visualizer gaintable bandpass gaincal kcross crossphase flagged log viewer pipeline "
                      "traceback debug"),
+    Section("calculator", "Other windows", "Solar radio calculator", (
+        Item("{Tools > Solar radio calculator…} has the small sums of solar radio astronomy on one page: from a frequency to "
+             "the density and the height in the corona, from the drift of a burst to its speed, from Jy/beam to K, and the "
+             "Sun's distance and size on a day.", "Tools > Solar radio calculator…"),
+        Bullets((
+            "The frequency, the beam and the time of the image on the picture stand in it, marked **Of the open image**. "
+            "They change as you go through the images.",
+            "Type another value, and those that follow from it change with it. The line under it then says what the image "
+            "has. A click on that line takes it back.",
+            "Point at a value: the mark that comes up in its field copies it, with its unit.",
+        )),
+    ), also="calculator plasma frequency density height newkirk drift rate speed gyrofrequency magnetic field ephemeris distance size "
+            "radius resolution baseline sfu solar flux units jansky kelvin"),
     # ------------------------------------------------------------ Reference
     Section("keyboard", "Reference", "Keys and mouse", (
         Item("The few that are used most. {Help > Keyboard shortcuts|F1} has every one of them, and finds one by its key "
              "or by what it does. In another window `F1` has the keys of that window.", "Help > Keyboard shortcuts"),
         Keys(ON_A_CARD),
-        Heading("Measure"),
-        Keys(_keys_of("Measure")),
+        Para("What the mouse does on the picture is in [[navigation]]."),
     ), also="keyboard and mouse keyboard shortcuts hotkeys key gestures double-click middle-click",
         places=("The window > Esc",)),
     Section("troubleshooting", "Reference", "When something does not work", (
@@ -956,21 +969,16 @@ def key_html(key, palette):
     )
 
 
-def unbroken(text):
-    """A name the window shows, kept whole at a hyphen, slash or dash (a
-    line can still break at its spaces): "1–99%", "Auto-flag", "min/max"."""
-    return text.replace("-", "‑").replace("/", "/⁠").replace("–", "⁠–⁠")
-
-
 def _plain(text):
-    """Plain ``text`` as rich text: no line break after a slash ("Jy/beam",
-    "RA/Dec")."""
-    return html.escape(text, quote=False).replace("/", "/\u2060")
+    """Plain ``text`` as rich text: no line ends after a slash ("Jy/beam",
+    "RA/Dec"), or between a number and its unit."""
+    return joined(html.escape(units_kept(text), quote=False), "/")
 
 
 def _name(text):
-    """The name ``text`` as rich text, in the weight of names."""
-    return strong(unbroken(html.escape(text, quote=False)))
+    """The name ``text`` as rich text, in the weight of names. A line can end at its
+    spaces, but not at a hyphen, a slash or a dash ("1–99%")."""
+    return strong(joined(html.escape(text, quote=False)))
 
 
 def to_html(text, palette):
@@ -987,7 +995,7 @@ def to_html(text, palette):
         elif match.group("code"):
             parts.append(
                 f'<span style="font-family:monospace; color:{palette["text"]};">'
-                f"{html.escape(match.group('code'), quote=False).replace(' ', '&nbsp;').replace('/', '/&#8288;')}"
+                f"{joined(html.escape(match.group('code'), quote=False)).replace(' ', '&nbsp;')}"
                 "</span>"
             )
         elif match.group("page"):
@@ -995,7 +1003,7 @@ def to_html(text, palette):
         elif match.group("menu"):
             names = [
                 # (a long one breaks at its spaces, for the smallest window to have room for it)
-                unbroken(html.escape(name, quote=False)).replace(" ", " " if len(name) > 18 else "&nbsp;")
+                joined(html.escape(name, quote=False)).replace(" ", " " if len(name) > 18 else "&nbsp;")
                 for name in map(str.strip, match.group("menu").split(BETWEEN.strip()))
             ]
             parts.append(strong("&nbsp;&gt; ".join(names)))
@@ -1126,7 +1134,7 @@ class _Plan:
     theme's colours, which are named as in ui/styles.py."""
 
     SMALLEST = 7.5  # px on the screen: words that would be smaller are left out...
-    KEPT = 8.5  # ...but the names of the parts are never smaller than this
+    KEPT = 8.5  # ...but the names of the parts are never smaller than this, where there is room for them
 
     def __init__(self, painter, scale):
         self._painter, self._scale = painter, scale
@@ -1147,15 +1155,18 @@ class _Plan:
         """The icon ``name``, its middle at (x, y)."""
         draw_icon(self._painter, name, QRectF(x - size / 2, y - size / 2, size, size), theme_manager.palette[ink])
 
-    def words(self, x, y, text, ink="text", size=15, weight="regular", at="left", kept=False):
+    def words(self, x, y, text, ink="text", size=15, weight="regular", at="left", kept=False, room=math.inf):
         """``text``, its middle at the height y, beginning at x, ending there
-        (``at`` "right") or with its middle there. Returns where it ends."""
+        (``at`` "right") or with its middle there. Returns where it ends: x if it
+        takes more than ``room``, and is left out."""
         if kept:
             size = max(size, self.KEPT / self._scale)
         font = text_font(FONT_CAPTION, weight)
         font.setPixelSize(max(1, round(size)))
         self._painter.setFont(font)
         width = self._painter.fontMetrics().horizontalAdvance(text)
+        if width > room:
+            return x
         left = x - {"left": 0, "middle": width / 2, "right": width}[at]
         if size * self._scale >= self.SMALLEST:
             self._painter.setPen(self.ink(ink))
@@ -1189,7 +1200,8 @@ class MainWindowFigure(QWidget):
     drawing to be read when it is small."""
 
     PLAN = QSize(1000, 600)
-    NUMBER = 11  # px on the screen, the radius of its disc
+    NUMBER, SMALL_NUMBER = 11, 9  # px on the screen, the radius of its disc; in a small drawing
+    SMALL = 520  # px, the width of one
     LEAST = 320  # px, the narrowest that it can be read
     MENUS, HEAD, FOOT = 34, 88, 570  # where the menus and the head end, and the line at the foot begins
     RAIL, PANEL, STRIP = 82, 750, 500  # where the tools end, the panel begins, and the strip
@@ -1201,7 +1213,7 @@ class MainWindowFigure(QWidget):
         self.setSizePolicy(sizing)
         self.setMinimumWidth(self.LEAST)
         self.setAccessibleName("The main window, its parts numbered")
-        self._marks = []  # where the numbers stand on the plan, as drawn last
+        self._marks = []  # where the numbers stand in it, as drawn last
 
     def hasHeightForWidth(self):
         return True
@@ -1223,7 +1235,9 @@ class MainWindowFigure(QWidget):
         painter.scale(scale, scale)
         plan = _Plan(painter, scale)
         plan.box(1, 1, 998, 598, "window", "edge", 8)
-        after_menus = self._draw_menus(plan)
+        radius = self.SMALL_NUMBER if self.width() < self.SMALL else self.NUMBER
+        room = (radius + 5) / scale
+        self._draw_menus(plan, 2 * room)
         after_title, before_combine = self._draw_head(plan)
         self._draw_tools(plan)
         self._draw_picture(plan, painter)
@@ -1233,50 +1247,53 @@ class MainWindowFigure(QWidget):
         plan.words(14, 585, "Solar X 412″   Solar Y −288″   1,240 Jy/beam", "text_3", 12)
         plan.words(986, 585, "59 images opened", "text_3", 12, at="right")
         painter.restore()
-        room = (self.NUMBER + 5) / scale
-        self._marks = [
-            (after_menus + room, self.MENUS / 2),
+        marks = (
+            (room, self.MENUS / 2),
             (after_title + room, 61),
             (before_combine - room, 61),
             (self.RAIL, 122),
             (self.RAIL + 96, 128),
             (self.RAIL + 72, self.STRIP),
-            (self.PANEL, 108),
+            (self.PANEL - 6, 150),
             ((self.RAIL + self.PANEL) / 2, 585),
+        )
+        self._marks = [  # (inside the drawing, whatever its size)
+            (min(max(x * scale, radius + 1), self.width() - radius - 1),
+             min(max(y * scale, radius + 1), self.height() - radius - 1)) for x, y in marks
         ]
-        self._draw_numbers(painter, scale)
+        self._draw_numbers(painter, radius)
         painter.end()
 
-    def _draw_menus(self, plan):
-        x = 16
+    def _draw_menus(self, plan, x):
+        """The menus, the first one at x, and the field at their end."""
         for title in MENUS:
             x = plan.words(x, 18, title.replace("&", ""), size=14, kept=True) + 20
-        plan.box(804, 6, 184, 23, "fill", radius=6)
-        plan.icon("search", 818, 17.5, 14)
-        plan.words(830, 18, "Find a command", "text_2", 13)
-        plan.words(980, 18, "Ctrl+K", "text_3", 12, at="right")
-        return x - 20
+        if x < 804:
+            plan.box(804, 6, 184, 23, "fill", radius=6)
+            plan.icon("search", 818, 17.5, 14)
+            plan.words(830, 18, "Find a command", "text_2", 13)
+            plan.words(980, 18, "Ctrl+K", "text_3", 12, at="right")
 
     def _draw_head(self, plan):
-        """What stands over the picture. Returns where its title ends, and where
-        Combine begins."""
+        """What stands over the picture. Returns where its words end (in a small
+        drawing there are none), and where Combine begins."""
         middle = 61
         plan.box(12, 45, 88, 32, "fill", radius=6)
         plan.icon("folder-open", 28, middle)
-        plan.words(42, middle, "Open…", size=14, weight="medium", kept=True)
+        plan.words(42, middle, "Open…", size=14, weight="medium", kept=True, room=56)
         plan.words(114, 53, "13:26:41 UTC · 110.74 MHz", size=14, weight="medium")
         plan.words(114, 70, "10 March 2023 · image 21 of 59", "text_3", 12)
         plan.words(342, middle, "Stokes I", "text_2", 13)
         plan.segments(404, 46, 30, (("Jy/beam", 72), ("K", 36)), 0)
         plan.segments(522, 46, 30, (("RA/Dec", 72), ("Solar XY", 78)), 1)
         plan.icon("combine", 798, middle)
-        plan.words(812, middle, "Combine", size=14, kept=True)
+        plan.words(812, middle, "Combine", size=14, kept=True, room=70)
         plan.box(888, 45, 72, 32, "fill", radius=6)
         plan.icon("save", 904, middle)
-        plan.words(918, middle, "Save", size=14, weight="medium", kept=True)
+        plan.words(918, middle, "Save", size=14, weight="medium", kept=True, room=40)
         plan.icon("panel-right", 978, middle)
         plan.line(1, self.HEAD, 999, self.HEAD)
-        return 672, 788
+        return 672 if self.width() >= self.SMALL else 100, 788
 
     def _draw_tools(self, plan):
         plan.line(self.RAIL, self.HEAD, self.RAIL, self.FOOT)
@@ -1293,9 +1310,9 @@ class MainWindowFigure(QWidget):
             ink = "accent_text" if index == 0 else "text_2"
             plan.icon(icon, self.RAIL / 2, y + 18, 20, ink)
             plan.words(self.RAIL / 2, y + 39, name, ink, 12, at="middle")
-        plan.icon("minus", 16, top + 434, 14)
+        plan.icon("minus", self.RAIL / 2 - 28, top + 434, 16)
         plan.words(self.RAIL / 2, top + 434, "100%", "text_2", 12, at="middle")
-        plan.icon("plus", self.RAIL - 16, top + 434, 14)
+        plan.icon("plus", self.RAIL / 2 + 28, top + 434, 16)
 
     def _draw_picture(self, plan, painter):
         """The Sun at radio wavelengths, with a burst at its edge, and the colorbar."""
@@ -1351,7 +1368,9 @@ class MainWindowFigure(QWidget):
         left, right = self.PANEL + 20, 984
         x = left
         for index, name in enumerate(("Display", "Measure", "Time", "Info")):
-            begins, x = x, plan.words(x, 108, name, "text" if index == 0 else "text_2", 14, kept=True)
+            begins, x = x, plan.words(x, 108, name, "text" if index == 0 else "text_2", 14, kept=True, room=right - x)
+            if x == begins:
+                break
             if index == 0:
                 plan.line(begins, 124, x, 124, "accent", 2.4)
             x += 16
@@ -1380,13 +1399,11 @@ class MainWindowFigure(QWidget):
             plan.words(left + 26, y, name, size=13)
             plan.switch(right, y, index == 0)
 
-    def _draw_numbers(self, painter, scale):
-        """Discs that stand out from the drawing, inside it whatever its size."""
-        radius, palette = self.NUMBER, theme_manager.palette
+    def _draw_numbers(self, painter, radius):
+        """Discs that stand out from the drawing."""
+        palette = theme_manager.palette
         painter.setFont(text_font(FONT_CAPTION, "semibold"))
         for number, (x, y) in enumerate(self._marks, start=1):
-            x = min(max(x * scale, radius + 1), self.width() - radius - 1)
-            y = min(max(y * scale, radius + 1), self.height() - radius - 1)
             painter.setPen(QPen(QColor(palette["window"]), 2))
             painter.setBrush(QColor(palette["text"]))
             painter.drawEllipse(QPointF(x, y), radius, radius)
@@ -1403,6 +1420,17 @@ PAGE_WIDTH = 680  # the text's widest, for lines that read easily
 _TOPIC, _GROUP = Qt.UserRole, Qt.UserRole + 1  # what a row of the list is: a topic's id, or a group's name
 
 
+class _Topics(QListWidget):
+    """The topics under the names of their groups, which the keys pass over."""
+
+    def moveCursor(self, to, modifiers):
+        rows = range(self.count())
+        for row in {self.MoveHome: rows, self.MoveEnd: reversed(rows)}.get(to, ()):
+            if self.item(row).data(_TOPIC) and not self.isRowHidden(row):
+                return self.model().index(row, 0)
+        return super().moveCursor(to, modifiers)
+
+
 class _Search(QLineEdit):
     """The field over the list: while one types the arrows go through that, and Esc
     empties the field before it closes the window."""
@@ -1416,7 +1444,7 @@ class _Search(QLineEdit):
         as_search_field(self)
 
     def keyPressEvent(self, event):
-        if event.key() in (Qt.Key_Up, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_PageDown):
+        if event.key() in (Qt.Key_Up, Qt.Key_Down):
             self._listed.keyPressEvent(event)
         elif event.key() == Qt.Key_Escape and self.text():
             self.clear()
@@ -1424,7 +1452,7 @@ class _Search(QLineEdit):
             super().keyPressEvent(event)
 
 
-class TutorialDialog(TryIt, _KeepsItsSize, QDialog):
+class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
     """The tutorial, beside the main window (``parent``), whose commands its links
     run and at whose places they point. Opens on ``section`` (an id), else on the
     one read last."""
@@ -1472,7 +1500,7 @@ class TutorialDialog(TryIt, _KeepsItsSize, QDialog):
         layout.setContentsMargins(SPACE_M, SPACE_L, SPACE_M, 0)  # (the list goes on to the window's edge)
         layout.setSpacing(SPACE_S)
 
-        self.nav = QListWidget()
+        self.nav = _Topics()
         self.nav.setObjectName("NavList")
         self.nav.setAccessibleName("Topics")
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -1487,6 +1515,10 @@ class TutorialDialog(TryIt, _KeepsItsSize, QDialog):
                     item = QListWidgetItem(section.title)
                     item.setData(_TOPIC, section.id)
                     self.nav.addItem(item)
+        end = QListWidgetItem()  # (room between the last topic and the window's edge)
+        end.setFlags(Qt.NoItemFlags)
+        end.setSizeHint(QSize(0, SPACE_M))
+        self.nav.addItem(end)
         self._style_headings()
         self.nav.currentItemChanged.connect(self._on_nav_changed)
         self.search = _Search(self.nav)
@@ -1501,7 +1533,7 @@ class TutorialDialog(TryIt, _KeepsItsSize, QDialog):
         # As wide as the longest title, with the room round a row and that of the scroll bar
         self.nav.ensurePolished()
         widest = max(self.nav.fontMetrics().horizontalAdvance(s.title) for s in SECTIONS)
-        sidebar.setFixedWidth(widest + 2 * SPACE_M + 2 * SPACE_M + SPACE_L)
+        sidebar.setFixedWidth(widest + 2 * SPACE_M + 2 * SPACE_M + SPACE_XL)
         return sidebar
 
     def _style_headings(self):
@@ -1544,10 +1576,12 @@ class TutorialDialog(TryIt, _KeepsItsSize, QDialog):
         return foot
 
     def _label(self, text, role=None):
-        label = QLabel(to_html(text, theme_manager.palette))
+        """The words ``text``, to be copied. The keys go to its links, and stop at
+        none that has no link."""
+        label = LinkedLabel(to_html(text, theme_manager.palette))
         label.setTextFormat(Qt.RichText)
         label.setWordWrap(True)
-        label.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        label.setTextInteractionFlags(Qt.TextBrowserInteraction if links(text) else Qt.TextSelectableByMouse)
         label.setOpenExternalLinks(False)
         label.linkActivated.connect(self._follow_link)
         if role:
@@ -1661,7 +1695,8 @@ class TutorialDialog(TryIt, _KeepsItsSize, QDialog):
         self.nav.blockSignals(True)
         self.nav.setCurrentRow(row)
         self.nav.blockSignals(False)
-        self.nav.scrollToItem(self.nav.item(row))
+        for near in (row + 1, row - 1, row):  # (with what comes before and after it)
+            self.nav.scrollToItem(self.nav.item(near))
         self.position.setText(f"{index + 1} of {len(SECTIONS)}")
         self.prev_button.setEnabled(index > 0)
         self.next_button.setEnabled(index < len(SECTIONS) - 1)
@@ -1705,7 +1740,7 @@ class TutorialDialog(TryIt, _KeepsItsSize, QDialog):
     def _filter(self, text):
         shown = set(self.matches(text))
         groups = {section_by_id(topic).group for topic in shown}
-        for item in map(self.nav.item, range(self.nav.count())):
+        for item in map(self.nav.item, range(self.nav.count() - 1)):  # (after them is the room at the end)
             item.setHidden(item.data(_TOPIC) not in shown and item.data(_GROUP) not in groups)
         self.nav.setVisible(bool(shown))
         self.no_match.setVisible(not shown)
@@ -1756,6 +1791,14 @@ class TutorialDialog(TryIt, _KeepsItsSize, QDialog):
         found = self.best_match(self.search.text())
         if found:
             self.show_section(found)
+
+    def keyPressEvent(self, event):
+        """Page Up and Page Down turn the page that is read (in the list they are the list's)."""
+        turns = {Qt.Key_PageUp: QAbstractSlider.SliderPageStepSub, Qt.Key_PageDown: QAbstractSlider.SliderPageStepAdd}
+        if event.key() in turns:
+            self.stack.currentWidget().verticalScrollBar().triggerAction(turns[event.key()])
+        else:
+            super().keyPressEvent(event)
 
     # -- the links to the main window
     def changeEvent(self, event):
