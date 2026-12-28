@@ -634,6 +634,7 @@ class DisplayPageMixin:
             its = OverlayRow(name, icon, tip, called, settings)
             its.switch.stateChanged.connect(changed)
             its.switch.toggled.connect(self._say_what_is_on)
+            its.switch.clicked.connect(lambda _on: self.close_overview())  # (the small pictures have none of these)
             its.cameOrWent.connect(self._say_what_is_on)
             rows.addWidget(its)
             self._overlay_rows.append(its)
@@ -694,6 +695,7 @@ class DisplayPageMixin:
         if row.isHidden():
             self.show_status_message(switch.toolTip())  # (why this image has none)
             return
+        self.close_overview()  # (what is set is seen on the image)
         self.display_page.bring(row)
         show_overlay_card(self, key, row)
 
