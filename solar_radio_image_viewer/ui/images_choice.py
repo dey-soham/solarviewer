@@ -14,7 +14,7 @@ import threading
 from concurrent.futures import Future, wait
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QLineEdit, QWidget
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
 
 from ..processing.conversions import Kind, kind_of
 from ..processing.fits_io import image_stem, is_casa_image, is_fits
@@ -22,7 +22,7 @@ from ..utils.words import counted
 from .card import Card
 from .controls import Segments
 from .download_parts import ask_in_background
-from .open_image import choose_images
+from .open_image import choose_folder, choose_images
 from .recent_files import last_image_folder
 from .saving import told_path
 from .styles import SPACE_S, set_tone
@@ -314,8 +314,7 @@ class ImagesChoice(QObject):
 
     def choose_folder(self):
         """Ask for a folder; whether one was chosen."""
-        folder = QFileDialog.getExistingDirectory(
-            self.window, "Choose the folder of the images", self.folder or last_image_folder())
+        folder = choose_folder(self.window, "Choose the folder of the images", self.folder)
         if folder:
             self.take_folder(folder)
         return bool(folder)

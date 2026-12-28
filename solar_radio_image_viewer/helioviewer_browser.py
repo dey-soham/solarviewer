@@ -23,7 +23,6 @@ All times are naive UTC datetimes.
 import dataclasses
 import logging
 import math
-import re
 import threading
 import weakref
 from collections import OrderedDict
@@ -34,7 +33,7 @@ from time import monotonic
 from typing import List, Optional, Tuple
 
 from PyQt5 import sip
-from PyQt5.QtCore import QEvent, QRectF, QSettings, QThread, QTimer, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QRectF, QSettings, QSize, QThread, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QKeySequence, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractButton,
@@ -89,6 +88,7 @@ from .ui.widgets import link_button, vrule, with_widest_digits
 from .ui.work_window import ViewWindow
 from .utils.saved_settings import saved
 from .utils.sizes import size_text
+from .utils.typed_times import TYPE_A_TIME, TYPE_EITHER, typed_time
 
 logger = logging.getLogger(__name__)
 
@@ -143,20 +143,11 @@ def _park(thread):
 
 
 def parse_field(text, day: Optional[datetime] = None) -> Optional[datetime]:
-    """``2024-05-14 16:15:00`` (seconds and the time optional) as a datetime,
-    also as a header or a message has it to copy (``2024-05-14T16:15:00.352Z``,
-    ``2024-05-14 16:15 UTC``); a time alone (``16:15``) is of the ``day``, if
-    one is given; or None."""
-    text = re.sub(r"\s*(UTC?|Z)$", "", (text or "").strip())
-    text = re.sub(r"(?<=:\d\d)\.\d*$", "", re.sub(r"(?<=\d)T(?=\d)", " ", text))
-    if day is not None and re.fullmatch(r"\d\d?:\d\d(:\d\d)?", text):
-        text = f"{day:%Y-%m-%d} {text}"
-    for fmt in (TIME_FORMAT, "%Y-%m-%d %H:%M", "%Y-%m-%d"):
-        try:
-            return datetime.strptime(text, fmt)
-        except ValueError:
-            continue
-    return None
+    """The time typed in ``text``, to the second, or None. One without its day
+    is of the ``day``, if there is one."""
+    typed = typed_time(text or "")
+    when = typed and typed.on(day)
+    return when and when.replace(microsecond=0)
 
 
 def span_text(start: datetime, end: datetime) -> str:
@@ -438,6 +429,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     main window that widget is in, and closes with that one only."""
 
     time_chosen = pyqtSignal(object)  # the user chose a time on the band (a datetime)
+    least = QSize(0, 0)  # (as small as its parts let it be: the column and the list stand beside the picture)
 
     def __init__(self, opener=None, target: Optional[Target] = None, loader: Optional[FrameLoader] = None, settings: Optional[QSettings] = None):
         super().__init__(TITLE, "helioviewer", use.main_window(opener) if opener is not None else None)
@@ -596,6 +588,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.time_edit.setAccessibleName("Time of the image, UTC")
         attach_date_picker(self.time_edit, lambda _text: self._time_entered(), now=("Now", "The latest image", lambda: datetime.utcnow()))
         self.time_edit.returnPressed.connect(self._time_entered)
+        self.time_edit.textChanged.connect(lambda _text: set_tone(self.time_edit, None))
         self.time_edit.ensurePolished()
         metrics = self.time_edit.fontMetrics()
         self.time_edit.setFixedWidth(metrics.horizontalAdvance(with_widest_digits(metrics, "0000-00-00 00:00:00")) + 52)
@@ -716,6 +709,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             field.setAccessibleName(f"{name}, UTC")
             field.setToolTip(f"{name} of the movie, YYYY-MM-DD HH:MM:SS, UTC")
             field.editingFinished.connect(self._fields_committed)
+            field.textChanged.connect(lambda _text, field=field: set_tone(field, None))
             attach_date_picker(
                 field, lambda _text: self._fields_committed(), band=partial(self._other_end, field),
                 now=("Until now", "Moves the whole range, so that it ends now", self._until_now) if field is self.start_edit else None,
@@ -882,14 +876,14 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def _start(self, text, name):
         """Show, on that page."""
-        when = parse_field(text)
+        when = parse_field(text, self.start_page.day)
         if when is None:
-            self.start_page.refuse("Give a day as 2023-03-10, or a time as 2023-03-10 13:25, in UTC")
+            self.start_page.refuse(TYPE_EITHER)
             return
         if when > datetime.utcnow():
             self.start_page.refuse("That time is still to come")
             return
-        a_day = when.time() == time() and len(text.strip()) <= 10
+        a_day = typed_time(text).clock is None
         if a_day:
             when = datetime.combine(when.date(), time(12))
         self.select_named(name)
@@ -1072,9 +1066,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         """The range in Start and End, or None (and a note, the field at
         fault selected) when it cannot be loaded."""
         start, end = self._fields()
-        for field, when, name in ((self.start_edit, start, "start"), (self.end_edit, end, "end")):
+        for field in (self.start_edit, self.end_edit):
+            set_tone(field, None)
+        for field, when in ((self.start_edit, start), (self.end_edit, end)):
             if when is None:
-                self._refuse(field, f"Enter the {name} as YYYY-MM-DD HH:MM:SS, UTC")
+                self._refuse(field, TYPE_A_TIME)
                 return None
         problem = range_problem(start, end)
         if problem:
@@ -1084,8 +1080,14 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def _refuse(self, field, text):
         self.column.movie.set_open(True, remember=False)
-        self.say(text, tone="warning")
+        self._mark(field, text)
         field.setFocus()
+
+    def _mark(self, field, text):
+        """What is in ``field`` cannot be taken, and why; it is outlined until
+        something else is typed."""
+        self.say(text, tone="warning")
+        set_tone(field, "error")
         field.selectAll()
 
     def set_range(self, start: datetime, end: datetime, focus: Optional[datetime] = None):
@@ -1273,8 +1275,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         """A time was typed or picked: to the image nearest to it."""
         when = parse_field(self.time_edit.text(), self._time_shown() or self._focus)
         if when is None:
-            self.say("Give a time as 2023-03-10 13:25, or 13:25 for the same day, in UTC", tone="warning")
-            self.time_edit.selectAll()
+            self._mark(self.time_edit, TYPE_A_TIME)
             return
         self.view.setFocus()
         shown = self._time_shown()

@@ -37,8 +37,6 @@ from ..ui.download_window import (
     CANCELLED,
     IMAGES,
     IN_FUTURE,
-    TIME_FORMAT,
-    TIME_HINT,
     DownloadSide,
     apart_text,
     aside,
@@ -46,7 +44,6 @@ from ..ui.download_window import (
     first_up,
     how_long,
     link,
-    read_time,
     shortened,
     show_get_data,
     times_text,
@@ -58,6 +55,7 @@ from ..ui.timeline import EPOCH
 from ..ui.widgets import segmented
 from ..utils.own_process import working_folder
 from ..utils.sizes import size_text
+from ..utils.typed_times import TYPE_A_TIME
 from ..utils.whole_files import UNFINISHED
 
 try:
@@ -864,12 +862,10 @@ class SolarSide(DownloadSide):
         self.at_edit = self.time_field("At", self._at_edited)
         self.at_note = LinkText("Hint")
         self.at_label = self.add_row("At", self.at_edit, note=self.at_note)
+        self.at_note.linkActivated.connect(self._summary_link)
         self._range_fields()
-        self.range_note = LinkText("Hint")
         self.start_label = self.add_row("From", self.start_edit)
         self.end_label = self.add_row("To", self.end_edit, note=self.range_note)
-        for note in (self.at_note, self.range_note):
-            note.linkActivated.connect(self._summary_link)
         self.cadence_combo = SteadyCombo("How often")
         self.cadence_combo.activated.connect(self._cadence_picked)
         self.cadence_label = self.add_row("How often", self.cadence_combo)
@@ -957,7 +953,7 @@ class SolarSide(DownloadSide):
 
     def moment(self):
         """That moment, None where the field is no time."""
-        return read_time(self.at_edit.text(), TIME_FORMAT)
+        return self.time_in(self.at_edit)
 
     def cadence_seconds(self):
         """One image every so many seconds, None: every image there is."""
@@ -1288,7 +1284,8 @@ class SolarSide(DownloadSide):
             return self._range_problem()
         good = self.moment() is not None
         set_tone(self.at_edit, None if good else "error")
-        return "" if good else f"Write the time as {TIME_HINT}"
+        self._say_how(self.at_note, "" if good else TYPE_A_TIME)
+        return "" if good else "The time cannot be read"
 
     def update_summary(self, *args):
         if self._updating:

@@ -42,12 +42,11 @@ from PyQt5.QtWidgets import (
 from ..processing.figure_colours import colour_figure, figure_palette, look
 from ..processing.figure_files import ALSO, INCH, KINDS, MOST_PIXELS, OF_PIXELS, NoRoom, Page, kind_of
 from ..processing.figure_names import break_titles
-from ..processing.workers import reason
 from ..ui.activity import begin_activity
 from ..ui.busy import busy, is_busy
 from ..ui.controls import show_state
 from ..ui.messages import toast
-from ..ui.saving import ask_save_path
+from ..ui.saving import ask_save_path, why_not_written
 from ..ui.styles import (
     FONT_CAPTION,
     RADIUS_LG,
@@ -373,7 +372,7 @@ def _written(window, name):
         with busy(f"Saving {os.path.basename(path)}…", window), whole_file(path) as unfinished:
             window.page.write(unfinished, kind_of(path), window.choices.dpi, window.choices.transparent)
     except (OSError, ValueError) as e:
-        window.fail(f"Could not save the figure. {reason(e)}", ("Save elsewhere…", window.go))
+        window.fail(f"The figure could not be saved: {why_not_written(e, path)}.", ("Save elsewhere…", window.go))
         return False
     toast(window.parent(), "Figure saved", path=path)
     return True

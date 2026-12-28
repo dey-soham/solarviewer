@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import QFileDialog
 from ..ui.activity import track_thread
 from ..ui.errors import show_error
 from ..ui.messages import toast
-from ..ui.saving import save_folder
+from ..ui.saving import not_written, save_folder
 from ..utils.words import counted
 from .rfi_flagging import FILL_METHODS, channels_alone, of_a_front, why_no_edges
 from .spectra_common import _RemoteRead, file_stem, listed, set_tip, set_usable, write_replacing
@@ -184,7 +184,7 @@ class SpectraMasksMixin:
         try:
             write_replacing(fileName, write, lambda: False)
         except OSError as e:
-            show_error(self, "Could not save the masks", f"{fileName} could not be written.", e)
+            show_error(self, "Could not save the masks", not_written(fileName, e), e)
             return
         toast(self, f"{_first_upper(listed(self._mask_words()))} saved", path=fileName)
 

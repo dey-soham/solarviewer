@@ -39,6 +39,7 @@ from ..processing.image_data import (
     read_new_image,
 )
 from ..processing.stokes import StokesUnavailable, missing_planes, uses_rms
+from ..tools.converted_view import what_it_lacks
 from ..ui.errors import show_error
 from ..ui.messages import toast
 from ..ui.product_names import product_words
@@ -105,11 +106,11 @@ class LoadingMixin:
 
     Host attributes/methods used:
 
-    ``_against``, ``all_contour_sets``, ``_cached_imagename``,
+    ``_against``, ``all_contour_sets``, ``_cached_imagename``, ``closed``, ``convert_first``,
     ``go_over_to_look``, ``_is_already_hpc``,
     ``current_roi``, ``downsample_toggle``, ``empty_canvas``, ``give_up_measuring``,
     ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``lacks``, ``measured_points``,
-    ``noaa_events_btn``, ``note_what_it_lacks``, ``open_image_path``, ``open_path``, ``open_server_place``, ``_plane_to_read``,
+    ``noaa_events_btn``, ``open_image_path``, ``open_path``, ``open_server_place``, ``_plane_to_read``,
     ``schedule_plot``, ``session_waiting``,
     ``show_beam_checkbox``, ``show_image_stats``, ``show_status_message``,
     ``source_path``, ``stokes_combo``, ``stokes_picker``,
@@ -122,6 +123,9 @@ class LoadingMixin:
     stokes_note = ""  # why the image just opened is not in the product shown before it
     no_image = None  # a NoImage, which the pane says in the place of the start page
     goes_again = False  # made for an image, and closed if that does not open: who made it says so
+    # While an image that was converted takes the place of another: the ImageRead of
+    # its file as it is, by which it gets its range
+    read_as_it_is = None
 
     def await_image(self, path, at_once=False):
         """The pane is to show the image at ``path``. Without another it says so,
@@ -289,11 +293,13 @@ class LoadingMixin:
         fallback_stokes,
         against,
         new_image=False,
+        label=None,
     ):
         """The :class:`ImageRead` of these inputs, and of the plane shown (of
         an image with as many): read ahead by the prefetcher, or now in the
-        worker process (``new_image``: as read_new_image does, in one job)."""
-        label = self.load_label(imagename)
+        worker process (``new_image``: as read_new_image does, in one job).
+        Raises Cancelled, also if the tab was closed meanwhile."""
+        label = label or self.load_label(imagename)
         # Let a background read of this file finish before reading it again
         image_prefetcher.settle(
             imagename, wait=lambda future: wait_for(self, label, future)
@@ -319,6 +325,15 @@ class LoadingMixin:
                 against,
             )
             read.remember()
+        if self.closed:
+            raise Cancelled()
+        if new_image and read.pix is not None and uses_rms(read.stokes):
+            # Its ratios are measured against its own noise box, not the previous image's
+            own = tuple(default_rms_box(read.pix.shape))
+            if own not in (rms_box, read.rms_box):  # read ahead
+                return self._read_image(
+                    imagename, read.stokes, threshold, own, target_size, None, against, label=label
+                )._replace(available=read.available)
         return read
 
     def load_data(
@@ -329,6 +344,7 @@ class LoadingMixin:
         auto_adjust_rms=False,
         fallback_stokes=None,
         on_read=None,
+        view=(None, None),
     ):
         """Read the ``stokes`` product of ``imagename`` and make it the tab's
         image; returns the product shown.
@@ -338,7 +354,9 @@ class LoadingMixin:
         says so), and the Stokes choices are limited to those the image offers.
 
         ``on_read`` is called once the image is read, before anything of the
-        tab changes (a new image: the tab takes its name then).
+        tab changes (a new image: the tab takes its name then). That is first
+        converted to ``view``, a sky frame and a unit, each None for its own,
+        and ``on_read`` is given what convert_first gives.
 
         Raises Cancelled if the user cancels the read, StokesUnavailable or
         ImageUnreadable if it fails; the tab is unchanged then.
@@ -348,39 +366,19 @@ class LoadingMixin:
         target_size = self._load_target_size()
         rms_box = tuple(self.current_rms_box)
         against = self._against(imagename, self._plane_to_read()[0])
-        read = self._read_image(
-            imagename,
-            stokes,
-            threshold,
-            rms_box,
-            target_size,
-            fallback_stokes,
-            against,
-            new_image=auto_adjust_rms,
-        )
-        if (
-            auto_adjust_rms
-            and read.pix is not None
-            and uses_rms(read.stokes)
-            and tuple(default_rms_box(read.pix.shape)) != rms_box
-        ):
-            # A new image's ratios are measured against its own noise box, not
-            # the previous image's
-            rms_box = tuple(default_rms_box(read.pix.shape))
-            if read.rms_box != rms_box:  # read ahead
-                read = self._read_image(
-                    imagename,
-                    read.stokes,
-                    threshold,
-                    rms_box,
-                    target_size,
-                    None,
-                    against,
-                )._replace(available=read.available)
+        how = threshold, rms_box, target_size, fallback_stokes
+        read = self._read_image(imagename, stokes, *how, against, new_image=auto_adjust_rms)
+        own = read if self.source_path(imagename) == imagename else None  # (of the file as it is)
         if on_read is not None:
-            on_read()
+            of_copy = against and against._replace(source=(imagename, own.plane))
+            coming = self.convert_first(
+                imagename, view, own, lambda copy, label: self._read_image(copy, own.stokes, *how, of_copy, True, label)
+            )
+            on_read(coming)
+            if coming is not None:
+                imagename, read, against, self.read_as_it_is = coming.shown, coming.read, of_copy, own
         self.current_rms_box = list(rms_box)
-        self._take_plane(imagename, read)
+        self._take_plane(read, own)
         self._take_comparison(read, against)
         if fallback_stokes is not None:
             self._offer_available_stokes(read.available, stokes, read.stokes)
@@ -460,7 +458,7 @@ class LoadingMixin:
         unit or coordinates it is, and no unit of a ratio or an angle. What the image
         lacks for the other unit or coordinates is said there."""
         frame, self.file_unit = own_view(path)
-        self.note_what_it_lacks(path, (frame, self.file_unit))
+        self.lacks = what_it_lacks(self.source_path(path), (frame, self.file_unit), self.current_wcs)
         unit = None if uses_rms(stokes) else self.file_unit
         self.tb_btn.setEnabled(unit is not None)
         if unit is not None:

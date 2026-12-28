@@ -107,6 +107,7 @@ from ..ui.widgets import (
 from ..ui.work_window import WorkWindow
 from ..utils.own_process import own_environment, working_folder
 from ..utils.sizes import progress_text, size_text
+from ..utils.typed_times import TYPE_A_TIME, typed_time
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
 
@@ -403,46 +404,40 @@ def mjd_seconds_to_text(seconds):
         return "?"
 
 
-NOT_A_TIME = "is not a time: write it as 13:20 or 2023-03-10T13:20:00 (UTC)"
-
-
 def parse_time_text(text):
-    """MJD seconds for an ISO time ("2023-03-10T10:00:00", a space, a date
-    alone or a trailing Z are fine) or a number (MJD seconds; below 1e6 MJD
-    days, as the engine reads it); None if blank.
+    """MJD seconds for a time with its day, a day alone or a number (MJD seconds;
+    below 1e6 MJD days, as the engine reads it); None if blank.
     Raises ValueError with a message for the user."""
     text = (text or "").strip()
     if not text:
         return None
+    typed = typed_time(text)
+    when = typed and typed.on()
+    if when is not None:
+        return (when - _MJD_EPOCH).total_seconds()
     try:
         value = float(text)
     except ValueError:
         value = None
-    if value is not None:
-        if not math.isfinite(value) or value < 0:
-            raise ValueError(NOT_A_TIME)
-        return value * 86400.0 if value < 1e6 else value  # MJD days or seconds, as the engine reads it
-    clean = text.rstrip("Zz").replace(" ", "T")
-    for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
-        try:
-            return (datetime.strptime(clean, fmt) - _MJD_EPOCH).total_seconds()
-        except ValueError:
-            continue
-    raise ValueError(NOT_A_TIME)
+    if value is None or not math.isfinite(value) or value < 0:
+        raise ValueError(TYPE_A_TIME)
+    return value * 86400.0 if value < 1e6 else value
 
 
 def full_time(text, first, last):
-    """A time of day alone ("13:20", "13:20:30") with the date it has in data
-    that runs from ``first`` to ``last`` (MJD seconds, None if not known);
-    any other text as it is."""
+    """What was typed as the engine reads it: a time of day alone with the date it
+    has in data that runs from ``first`` to ``last`` (MJD seconds, None if not
+    known), and any other text, a number too, as it is."""
     text = (text or "").strip()
-    if not re.fullmatch(r"\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?", text) or first is None or last is None:
+    typed = typed_time(text)
+    if typed is None:
         return text
-    try:
-        clock = datetime.strptime(text, "%H:%M:%S.%f" if "." in text else "%H:%M:%S" if text.count(":") == 2 else "%H:%M")
-    except ValueError:  # (25:00)
+    if typed.day is not None:
+        when = typed.on()
+        return text if when is None else when.isoformat()
+    if first is None or last is None:
         return text
-    seconds = (clock - datetime(1900, 1, 1)).total_seconds()
+    seconds = typed.clock.total_seconds()
     # of the days of the data, the one on which it falls in the data or nearest to it
     at = min((day * 86400 + seconds for day in range(int(first // 86400), int(last // 86400) + 1)),
              key=lambda t: max(first - t, t - last, 0))
@@ -1124,7 +1119,7 @@ def validate_params(p, summary=None):
         try:
             value = parse_time_text(p.get(key))
         except ValueError as e:
-            err(field, f"\"{p[key]}\" {e}.")
+            err(field, f"{e}.")
             continue
         if field == "tstart":
             tstart = value

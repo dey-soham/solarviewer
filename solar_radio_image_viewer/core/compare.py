@@ -59,7 +59,7 @@ from ..processing.composite_choices import clocks, far_apart, listed
 from ..processing.differences import in_words
 from ..processing.image_meta import utc_time
 from ..ui.activity import FRAME_MS, begin_activity
-from ..ui.busy import busy, is_busy
+from ..ui.busy import busy, delete_after_work, is_busy
 from ..ui.controls import show_state
 from ..ui.empty_canvas import Small, SmallForm, Start
 from ..ui.geometry import COVERED
@@ -1164,7 +1164,7 @@ class ImagePage(QWidget):
         for stack, widget in self._chrome(pane):
             stack.removeWidget(widget)  # (it stays its child until it is deleted: without a parent Qt would
             theme_manager.forget_with(widget)  # give all in it their look once more. Each may be the last to go)
-            widget.deleteLater()
+            delete_after_work(widget)
         if self._active is pane:
             self._active = None
             # The nearest pane after it takes over, else the nearest before
@@ -1175,7 +1175,7 @@ class ImagePage(QWidget):
         self._grid.removeWidget(frame)
         frame.hide()
         theme_manager.forget_with(frame)
-        frame.deleteLater()
+        delete_after_work(frame)
         if has_keys and self._active.canvas_shown():  # (or what comes next in the window would have them)
             self._active.canvas.setFocus()
         if len(self.panes) == 1 and not self._active.linked:

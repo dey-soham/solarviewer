@@ -42,7 +42,6 @@ from .ui.file_viewer import EmptyPage
 from .ui.icons import as_search_field, set_icon
 from .ui.messages import toast
 from .ui.saving import show_in_folder, told_path
-from .ui.status_line import StatusLine
 from .ui.styles import SPACE_L, SPACE_M, theme_manager
 from .ui.widgets import ElidedLabel, link_button, linked, segmented
 from .ui.work_window import ViewWindow
@@ -274,7 +273,7 @@ class LogConsole(ViewWindow):
         self.search_input.setMaximumWidth(260)
         self.head.layout().setStretchFactor(self.search_input, 100)
         self.search_input.textChanged.connect(lambda _text: self._sift_all())
-        self.btn_copy = self.add_step("Copy all", self.copy_logs, "copy")
+        self.btn_copy = self.add_step("Copy all", self.copy_logs, icon="copy")
         self.add_step(self._more())
 
     def _more(self):
@@ -314,8 +313,7 @@ class LogConsole(ViewWindow):
 
     def _foot(self):
         log = app_logging.current_log()
-        self.status_line = StatusLine()
-        self.setStatusBar(self.status_line)
+        self.add_status_line()
         self.new_button = link_button("New messages below", self._to_the_end)
         self.new_button.setObjectName("SmallLink")
         self.new_button.setToolTip("Go to them (End)")

@@ -238,6 +238,7 @@ class MainWindowMixin:
         _, coordinates, unit = viewer_image(self._main_window)
         self.coordinates_combo.setCurrentIndex(self.coordinates_combo.findData(coordinates))
         self.unit_combo.setCurrentIndex(self.unit_combo.findData(unit))
+        self._unit = unit
         self.wcs_coords_check.setChecked(tab.current_wcs is not None)
 
     def _take_viewer_difference(self, tab):

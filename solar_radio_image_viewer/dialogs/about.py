@@ -98,7 +98,7 @@ class AboutDialog(QDialog):
         body = dialog_layout(content)
         self.facts = QWidget()
         rows = Rows()
-        rows.setVerticalSpacing(SPACE_M)
+        rows.setVerticalSpacing(0)  # (words alone, which have room round them)
         self.facts.setLayout(rows)
         for name, text, links, tip in (
             ("Developed by", f"{AUTHOR} · {{}}", [(EMAIL, f"mailto:{EMAIL}")], f"Write to {EMAIL}"),
@@ -110,10 +110,7 @@ class AboutDialog(QDialog):
         ):
             line = linked(text, links)
             line.setToolTip(tip)
-            for words in (rows.add(name, line), line):
-                rows.setAlignment(words, Qt.AlignTop)  # (on one line: each finds a middle of its own)
-        for row in range(rows.rowCount()):
-            rows.setRowMinimumHeight(row, 0)  # (words alone: no field needs the room)
+            rows.add(name, line)
         rows.setRowStretch(rows.rowCount(), 1)
         body.addWidget(self.facts)
         body.addSpacing(SPACE_M)

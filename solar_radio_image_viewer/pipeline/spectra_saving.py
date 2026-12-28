@@ -21,7 +21,7 @@ from ..ui.busy import busy
 from ..ui.errors import ask, ask_text, message_box, show_error, show_warning
 from ..ui.messages import toast
 from ..ui.recent_files import recent_spectra
-from ..ui.saving import ask_save_path
+from ..ui.saving import ask_save_path, not_written
 from .spectra_common import NAMES, QUANTITIES, file_stem, rebin, times_text, utc, write_replacing
 
 logger = logging.getLogger(__name__)
@@ -187,7 +187,7 @@ class SpectraSavingMixin:
         try:
             self._save_to(fileName, extent)
         except Exception as e:
-            self._say_not_saved(e, "Could not save the file", f"Nothing was written to {fileName}.")
+            self._say_not_saved(e, "Could not save the file", not_written(fileName, e))
             return
         toast(self, "Cleaned spectrum saved", path=fileName)
 

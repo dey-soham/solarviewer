@@ -174,6 +174,7 @@ class FilesTable(QTreeView):
         self.doubleClicked.connect(lambda index: self._open(index.row()))
         self._under = -1  # the row under the pointer
         self._follows = True  # the run is kept in sight, until the user looks elsewhere
+        self._come_to = 0  # the row that it has come to
         self.verticalScrollBar().sliderPressed.connect(self._look_elsewhere)
 
     # -------------------------------------------------------------- what is in it
@@ -181,7 +182,7 @@ class FilesTable(QTreeView):
         """The rows are ``lines``. Where the table is ``signs``, their icons have a
         place of their own."""
         self.signs = signs
-        self._follows = True
+        self._follows, self._come_to = True, 0
         self._lines.beginResetModel()
         self._lines.lines = list(lines)
         self._lines.endResetModel()
@@ -205,8 +206,11 @@ class FilesTable(QTreeView):
     def put(self, row, line):
         self._lines.lines[row] = line
         self._lines.dataChanged.emit(self._lines.index(row, IMAGE), self._lines.index(row, OUTPUT))
-        if self._follows and line.state in (MADE, FAILED):
-            self.scrollTo(self._lines.index(min(row + 2, len(self._lines.lines) - 1), IMAGE))
+        if line.state in (MADE, FAILED):
+            # (never back up: images are worked on side by side, and one of the first may be done late)
+            self._come_to = max(self._come_to, min(row + 2, len(self._lines.lines) - 1))
+            if self._follows:
+                self.scrollTo(self._lines.index(self._come_to, IMAGE))
 
     def _look_elsewhere(self):
         self._follows = False

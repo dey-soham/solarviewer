@@ -596,8 +596,6 @@ class MeasuringMixin:
     def redraw_measurements(self):
         """The tools' lines with the image as it is drawn now. A line begun on
         another image is given up, and what lies off this one goes."""
-        if getattr(self, "_passing_image", False):
-            return  # (as RoiStatsMixin.init_region_editor)
         if self._measured_image != self.imagename and self._on_screen():
             self.give_up_measuring()
         nx, ny = self.current_image_data.shape[:2]

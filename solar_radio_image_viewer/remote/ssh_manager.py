@@ -170,7 +170,7 @@ class HostKeyChanged(LoginRefused):
         super().__init__(
             f"The key of {hostname} is not the one it had when it was trusted. Somebody "
             "may be posing as the server: ask its administrators before you connect.\n\n"
-            "If the server was really set up anew, remove its old key with "
+            "If they confirm that it was set up again, remove its old key with "
             f"{'these commands' if len(commands) > 1 else 'this command'}, then connect again:\n"
             + "\n".join(commands)
         )

@@ -120,15 +120,25 @@ def why_not_written(error, path):
     says only that it has ended: so the disk is looked at as well. Not on the
     window's thread: a disk of the network can take its time."""
     folder = os.path.dirname(os.path.abspath(path))
-    if not os.path.isdir(folder):
-        return "its folder is not there"
     number = getattr(error, "errno", None)
-    if number in NO_ROOM or shutil.disk_usage(folder).free < LEAST_FREE:
+    there = os.path.isdir(folder)  # (if not, it may be that one that could not be made)
+    if number in NO_ROOM or there and shutil.disk_usage(folder).free < LEAST_FREE:
         return "the disk is full"
-    if number in NOT_ALLOWED or not os.access(folder, os.W_OK):
+    if number in NOT_ALLOWED or there and not os.access(folder, os.W_OK):
         return "files cannot be written in this folder"
+    if number == errno.ENOTDIR:
+        return "there is a file with the name of its folder"
+    if not there:
+        return "its folder is not there"
+    if number == errno.EISDIR:
+        return "there is a folder with this name"
     said = getattr(error, "strerror", None) or str(error).strip() or type(error).__name__
     return said.splitlines()[0]
+
+
+def not_written(path, error):
+    """That the file ``path`` could not be written, and why, in a sentence."""
+    return f"{told_path(path)} could not be written: {why_not_written(error, path)}."
 
 
 def told_path(path):

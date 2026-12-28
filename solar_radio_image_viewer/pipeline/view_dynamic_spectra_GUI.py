@@ -62,7 +62,7 @@ from ..ui.icons import add_icon, set_icon
 from ..ui.messages import toast
 from ..ui.open_image import copied_paths
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
-from ..ui.status_line import StatusLine
+from ..ui.saving import not_written
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager, themed
 from ..ui.styles import palette_for as get_palette
 from ..ui.widgets import segmented
@@ -522,8 +522,7 @@ class MainWindow(
         except Cancelled:
             return
         except OSError as e:
-            where, why = e.filename or example_folder(), e.strerror or e
-            show_error(self, "No example", f"It is made the first time, and {where} could not be written: {why}.")
+            show_error(self, "No example", f"It is made the first time. {not_written(e.filename or example_folder(), e)}", e)
             return
         self.openFile(str(example.spectrum))
 
@@ -535,9 +534,9 @@ class MainWindow(
         self.openField.left.connect(lambda: self.canvas.graphics_widget.setFocus())
         self.head.add_lead(self.openField)
         self.head.layout().setStretchFactor(self.openField, 100)
-        self.saveBtn = self.add_step("Save cleaned FITS…", self.saveCleanedData)
+        self.saveBtn = self.add_step("Save cleaned FITS…", self.saveCleanedData, icon="spectrum")
         self.saveBtn.setToolTip("The spectrum as it is cleaned here, in a new file (Ctrl+S)")
-        self.exportBtn = self.add_step("Save figure…", self.exportFigure, main=True)
+        self.exportBtn = self.add_step("Save figure…", self.exportFigure, icon="save")
         self.exportBtn.setToolTip("The part in view, for a paper, a slide or the web (Ctrl+E)")
         self.moreBtn = QToolButton()
         self.moreBtn.setObjectName("IconOnlyNBGButton")
@@ -706,8 +705,7 @@ class MainWindow(
     # --------------------------------------------------- what is said of it
     def _createStatusBar(self):
         """The part shown at the left; at the right end what is taken out of it."""
-        self.status_line = StatusLine()
-        self.setStatusBar(self.status_line)
+        self.add_status_line()
         self.cleanStatus = QLabel()
         self.cleanStatus.setObjectName("Caption")
         self.status_line.add(self.cleanStatus)
