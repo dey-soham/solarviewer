@@ -25,7 +25,7 @@ from ..processing.composite_choices import TITLES
 from ..processing.series import QUANTITIES
 from ..ui.command_palette import CommandPalette, Entry, FindField, FolderFiles
 from ..ui.controls import Section
-from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED, SERVER_NEEDED
+from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED
 from ..ui.recent_files import recent_images, told_apart
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.product_names import product_name
@@ -127,8 +127,6 @@ PANEL = COMMANDS["inspector"].name  # where the pages are
 PAGE_TIME, STRIP = "Page Time", "The strip under the picture"
 WHILE_IT_PLAYS = (STRIP, PAGE_TIME, "Open tab", PANEL, *(menu_path(name).split(BETWEEN)[0] for name in ("open", "undo", "timeline",
                   "stokes", "move", "play", "composite", "calculator", "about")))
-# Commands about a server, which are there only while there is one
-OF_A_SERVER = ("open from server", "reconnect", "create there", "other server", "disconnect")
 
 
 def _once(one):
@@ -265,7 +263,7 @@ def _said(tip):
 def _of_commands(window):
     """The commands of the menus, in their order, those that a menu does not
     show now too."""
-    entries, served = [], window.remote_connection is not None
+    entries = []
     often = AT_START if window.tab_widget.currentWidget().current_image_data is None else OFTEN
     for name, action in window.commands.items():
         command = COMMANDS[name]
@@ -277,9 +275,6 @@ def _of_commands(window):
                     entries.append(entry)
             continue
         needs, tip = window._commands.get(action, ((), action.statusTip()))
-        why_not = "" if action.isEnabled() else action.statusTip()
-        if name in OF_A_SERVER and not served:
-            why_not = SERVER_NEEDED
         state = ""
         if action.isCheckable():  # (a way to look at the images is no switch either: it is on, or it is not)
             chosen = "in use" if name in CHOICES else "on"
@@ -289,7 +284,7 @@ def _of_commands(window):
         if command.full and text == command.name:
             text, first = command.full, (*first, command.name.lower().rstrip("…"))
         entry = Entry(
-            text, command.place.rpartition(BETWEEN)[0], action.trigger, tip, keys, why_not, state,
+            text, command.place.rpartition(BETWEEN)[0], action.trigger, tip, keys, window.why_not(name), state,
             also=command.also, first=first, name=command.name, often=name in often)
         _give_words(entry, name)
         entries.append(entry)
