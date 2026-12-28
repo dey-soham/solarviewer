@@ -50,9 +50,10 @@ STEPS = (("Every image", None), ("One a minute", 60), ("One every 5 min", 300), 
 DIFFERENCES = (  # (mode, name, what a closed block says)
     ("None", "Nothing", "none"),
     ("Running", "The image before", "from the image before"),
-    ("Base", "The first image", "from one image"),
+    ("Base", "The first image", "from the first image"),
     ("Base = radio time", "The image at my time", "from my image's time"),
 )
+THIS_ONE = "this one"  # (no mode: the image shown is to be the one that is subtracted from the others)
 OVERLAY_OPACITY = 60  # % of a second instrument when it is laid over
 SHOWN = (  # (overlay, its name, icon, tip)
     ("contours", "Contours of my image", "contours", "The image open in SolarViewer as contours, at the levels it has there"),
@@ -167,7 +168,8 @@ class OverlaySection(Section):
 
 class DifferenceBlock(Block):
     """Another image taken from each one. ``chosen`` sends a mode (DIFFERENCES);
-    ``base_wanted`` that the image shown is to be the one that is taken."""
+    ``base_wanted`` that the image shown is to be the one that is taken from
+    the others: "Base" is that one then, by its time."""
 
     chosen = pyqtSignal(str)
     base_wanted = pyqtSignal()
@@ -175,38 +177,48 @@ class DifferenceBlock(Block):
     def __init__(self):
         super().__init__("Difference", "none", "helioviewer_difference")
         self.box = _box("Subtract", "What is subtracted from each image: brighter than it shows light, darker shows dark (D goes through them)")
-        self.box.activated.connect(lambda _i: self.chosen.emit(self.box.currentData()))
+        self.box.activated.connect(lambda _i: self._activated())
         self.add_row("Subtract", self.box)
         self.note = QLabel()
         self.note.setObjectName("Caption")
         self.note.setWordWrap(True)
         self.body.addWidget(self.note)
-        self.base_link = link_button("Subtract the image shown", self.base_wanted.emit, flush=True)
-        self.base_link.setToolTip("Take the image shown now from all the others")
-        self.body.addWidget(self.base_link, 0, Qt.AlignLeft)
+        self._mode, self._base = "None", ""
         self.offer(False)
         self.show_mode("None")
 
     def offer(self, my_time):
         """The one at the time of an image that is open is there with one."""
-        mode = self.box.currentData() or "None"
         self.box.clear()
         for key, name, _said in DIFFERENCES:
             if my_time or key != "Base = radio time":
-                _add(self.box, name, key)
-        _choose(self.box, mode)
+                _add(self.box, f"The image of {self._base}" if key == "Base" and self._base else name, key)
+        _add(self.box, "The image shown now", THIS_ONE)
+        _choose(self.box, self._mode)
 
     def modes(self):
-        return [self.box.itemData(i) for i in range(self.box.count())]
+        return [self.box.itemData(i) for i in range(self.box.count()) if self.box.itemData(i) != THIS_ONE]
 
-    def show_mode(self, mode, note="", another=False):
+    def show_mode(self, mode, note="", base=""):
         """The ``mode`` that is on, with a ``note`` on which image is taken;
-        ``another`` can be."""
+        "Base" is the first one, or the one of the time ``base``."""
+        self._mode = mode
+        if base != self._base:
+            self._base = base
+            self.offer("Base = radio time" in self.modes())
         _choose(self.box, mode)
-        self.set_aside(next(said for key, _name, said in DIFFERENCES if key == mode))
+        said = next(said for key, _name, said in DIFFERENCES if key == mode)
+        self.set_aside(f"from the image of {base}" if mode == "Base" and base else said)
         self.note.setText(note)
         self.note.setVisible(bool(note))
-        self.base_link.setVisible(another)
+
+    def _activated(self):
+        key = self.box.currentData()
+        if key == THIS_ONE:
+            _choose(self.box, self._mode)  # (until it is that one)
+            self.base_wanted.emit()
+        else:
+            self.chosen.emit(key)
 
 
 class SecondBlock(Block):

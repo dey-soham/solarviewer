@@ -477,7 +477,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.events_rows = None
         self.diff_mode_name = "None"
         self.diff_base_index = 0
-        self._base_time: Optional[datetime] = None  # what "Subtract the image shown" chose, for the loads to come too
+        self._base_time: Optional[datetime] = None  # what "The image shown now" chose, for the loads to come too
         self._diff_cache: "OrderedDict[tuple, QPixmap]" = OrderedDict()
         self._jobs = OrderedDict()
         self._pill = None
@@ -647,11 +647,15 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         zoom = QHBoxLayout(self.zoom_row)
         zoom.setContentsMargins(0, 0, 0, 0)
         zoom.setSpacing(0)
-        self.zoom_label = QLabel("100%")
-        self.zoom_label.setObjectName("Label")
-        self.zoom_label.setAlignment(Qt.AlignCenter)
+        self.zoom_label = QPushButton()
+        self.zoom_label.setObjectName("GhostButton")
+        self.zoom_label.setAccessibleName("100%")
+        self.zoom_label.setToolTip("One pixel of the picture to one of the screen (1)")
+        self.zoom_label.setAutoDefault(False)
+        self.zoom_label.clicked.connect(lambda: self.actual_size())
         self.zoom_label.ensurePolished()
-        self.zoom_label.setMinimumWidth(self.zoom_label.fontMetrics().horizontalAdvance("1600%") + SPACE_XS)
+        self.zoom_label.setText(with_widest_digits(self.zoom_label.fontMetrics(), "0000%"))
+        self.zoom_label.setFixedWidth(self.zoom_label.sizeHint().width())  # (what is beside it stays)
         self.zoom_buttons = [
             self._icon_button("minus", "Zoom out (-)", self.zoom_out),
             self._icon_button("plus", "Zoom in (+)", self.zoom_in),
@@ -735,32 +739,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         movie.go.connect(lambda: self.make_movie())
         self._strength = QTimer(self, singleShot=True, interval=400, timeout=self._show_look)  # (a slider passes many values)
 
-    KEYS = (
-        ("The picture", (
-            ("[  or  ]", "The image before, the next one", "step"),
-            ("Shift+[  or  Shift+]", "The first, the last one of a movie", "Home End"),
-            ("Alt+Left  or  Alt+Right", "Earlier, later by the whole span", ""),
-            ("+  or  -", "Zoom in and out", "="),
-            ("R", "The whole picture", "fit"),
-            ("G", "Draw a box round the part to show", "region reframe"),
-            ("D", "What is subtracted: the next in the list", "difference running base"),
-            ("Ctrl+L", "Look again, for newer images too", "load"),
-        )),
-        ("A movie", (
-            ("Space  or  P", "Make one, play and pause it", ""),
-            (">  or  <", "Faster, slower", ". ,"),
-            ("Alt+[  or  Alt+]", "The flare before, the next one", ""),
-        )),
-        ("This window", (
-            ("Ctrl+F", "Find an instrument", "filter"),
-            ("Ctrl+S", "Save the picture", ""),
-            ("Ctrl+E", "Save a movie", "export animation"),
-            ("Esc", "Leave the box, the words to find, the zoom of the times", ""),
-            ("Ctrl+W", "Close it", "Ctrl+Q"),
-            ("F1", "These keys", "help"),
-        )),
-    )
-
     def _setup_shortcuts(self):
         """The keys; a field typed into keeps those that are text to it (Qt
         gives it the key press before a shortcut)."""
@@ -770,7 +748,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             ("Shift+[", self.first_frame), ("{", self.first_frame), ("Home", self.first_frame),
             ("Alt+]", lambda: self.step_flare(1)), ("Alt+[", lambda: self.step_flare(-1)),
             ("P", self.toggle_play),
-            ("+", self.zoom_in), ("=", self.zoom_in), ("-", self.zoom_out), ("R", self.fit),
+            ("+", self.zoom_in), ("=", self.zoom_in), ("-", self.zoom_out), ("R", self.fit), ("1", self.actual_size),
             (">", lambda: self.playback.step_fps(1)), (".", lambda: self.playback.step_fps(1)),
             ("<", lambda: self.playback.step_fps(-1)), (",", lambda: self.playback.step_fps(-1)),
             ("D", self.cycle_diff_mode),
@@ -781,16 +759,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             ("Alt+Left", lambda: self.step_range(-1)), ("Alt+Right", lambda: self.step_range(1)),
             ("Esc", self._escape),
             ("Ctrl+Q", self.close),
-            ("F1", self.show_keys),
         ):
             QShortcut(QKeySequence(keys), self).activated.connect(slot)
-
-    def show_keys(self):
-        """The shortcuts window on this window's own keys."""
-        from .dialogs.shortcuts import ShortcutsDialog
-
-        picture, movie, window = self.KEYS
-        ShortcutsDialog([[picture], [movie, window]], self).exec_()
 
     def keyPressEvent(self, event):
         """Space plays and Return looks again when no control took the key (a
@@ -2500,8 +2470,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def _find_base(self):
         """The base among the frames that have an image or are to get one:
-        the one nearest the radio image's time, or the time last set by
-        "Subtract the image shown" when the range holds it, else the first."""
+        the one nearest the radio image's time, or the time last set by "The
+        image shown now" when the range holds it, else the first."""
         when = self._base_time
         if self.diff_mode_name == "Base = radio time" and self.mark is not None:
             when = self.mark[1]
@@ -2529,7 +2499,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
                     note = f"The image of {self.frames[subtracted].observed:%H:%M:%S} is subtracted: what is lighter than grey was brighter then"
             elif mode == "Base":
                 note = "This is the image that is subtracted from the others"
-        block.show_mode(self.diff_mode_name, note, another=self.current is not None and (mode != "Base" or self._reference_of(self.current) is not None))
+        first = next((frame.index for frame in self.frames if self._to_be_had(frame)), 0)
+        chosen = self.diff_mode_name == "Base" and self.diff_base_index != first
+        block.show_mode(self.diff_mode_name, note, f"{self.frames[self.diff_base_index].observed:%H:%M:%S}" if chosen else "")
 
     def diff_mode(self) -> str:
         """(For the exports.) "None", "Running" or "Base"."""
@@ -2611,6 +2583,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def fit(self):
         self.view.fit()
+
+    def actual_size(self):
+        self.view.actual_size()
 
     def _zoom_changed(self, view):
         self.zoom_label.setText(view.zoom_text())
