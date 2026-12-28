@@ -661,6 +661,10 @@ def _words(p):
     {_of("QLabel, QLabel#Hint, QLabel#Caption, QLabel#Meta, QLabel#SecondaryText", '[tone="error"]')} {{
         color: {p['error']};
     }}
+    QLabel#Badge[tone="warning"] {{
+        color: {p['warning']};
+        background-color: {p['warning_soft']};
+    }}
     /* (a role's own colour would outrank that of a label that is greyed: a form
        that is locked dims all its text, not all but these) */
     {_of("QLabel, QLabel#Label, QLabel#SecondaryText, QLabel#Hint, QLabel#Caption, QLabel#Meta", ":disabled")},
