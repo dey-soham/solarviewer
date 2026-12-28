@@ -467,6 +467,22 @@ class Key:
         self.columns, self.below, self.after, self.apart = columns, below, after, apart
         self.settle()
 
+    def leave_out(self, told):
+        """Do not say how the images are scaled where the text ``told`` does, which stands
+        under a figure for several of them; with "" say it (again)."""
+        words_ = words(self.drawing.facts, self.kelvin)
+        if told and (words_.short in told or all(line in told for line in words_.foot)):
+            words_ = words_._replace(short="")
+        if words_ != self.words:
+            self.words = words_
+            self.taken = self.room = self._needs(words_)
+            self.settle()
+
+    @property
+    def small_print(self):
+        """How the lines under its colours are written, where it is not on the image."""
+        return dict(color=_INKS[self.dark][1], fontsize=self.size - 0.5, linespacing=1.35)
+
     def width(self, columns, room=None):
         """How far beside the image it reaches with so many ``columns``, in points;
         ``room``: with that of another, which has the same rows."""
@@ -640,8 +656,7 @@ class Key:
     def _foot(self, lines, soft):
         from matplotlib.offsetbox import TextArea
 
-        style = dict(color=soft, fontsize=self.size - 0.5, linespacing=1.35)
-        return TextArea("\n".join(lines), textprops=style)
+        return TextArea("\n".join(lines), textprops={**self.small_print, "color": soft})
 
     def wide_below(self, room):
         """How wide it is under the axes, in points, where it may have so much ``room``."""
