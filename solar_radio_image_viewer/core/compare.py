@@ -60,7 +60,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.differences import in_words
 from ..processing.regions import STATISTICS
-from ..tools.image_stats import IMAGE_STATISTICS
+from ..tools.image_stats import IMAGE_STATISTICS, IN_A_REGION, IN_AN_IMAGE, IN_THE_BOX, names_of
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
 from ..ui.controls import Switch
@@ -599,25 +599,28 @@ class ComparePanel(QWidget):
         if page.layout_size == 1:
             return  # (this page is not there then, and tables take a while)
         letters = [page.letter(pane) for pane in page.panes]
+        # (the names and the order of the page Measure, of what every image has)
+        of_region = [key for key in IN_A_REGION if key in STATISTICS]
+        of_image = [key for key in (*IN_AN_IMAGE, *IN_THE_BOX) if key in IMAGE_STATISTICS]
         if letters != self._letters:
             # (made anew at each image of a series they would take longer than it does)
             for old in (self._region_table, self._image_table):
                 if old is not None:
                     discard(old)
-            self._region_table = _stats_table(STATISTICS, letters)
-            self._image_table = _stats_table(IMAGE_STATISTICS, letters)
+            self._region_table = _stats_table(names_of(of_region).values(), letters)
+            self._image_table = _stats_table(names_of(of_image).values(), letters)
             self._region_layout.addWidget(self._region_table)
             self._image_layout.addWidget(self._image_table)
             self._letters = letters
-        for table, hint, names, own in (
-            (self._region_table, self._region_hint, STATISTICS, "stats_table"),
-            (self._image_table, self._image_hint, IMAGE_STATISTICS, "image_stats_table"),
+        for table, hint, keys, own in (
+            (self._region_table, self._region_hint, of_region, lambda pane: (pane.stats_table,)),
+            (self._image_table, self._image_hint, of_image, lambda pane: (pane.image_stats_table, pane.noise_box.table)),
         ):
-            shown = [not getattr(pane, own).isHidden() for pane in page.panes]
+            shown = [not own(pane)[0].isHidden() for pane in page.panes]
             for column, (pane, there) in enumerate(zip(page.panes, shown), start=1):
-                for row in range(len(names)):
-                    item = getattr(pane, own).item(row, 1) if there else None
-                    table.item(row, column).setText(item.text() if item else "—")
+                for row, key in enumerate(keys):
+                    text = next(rows.text(key) for rows in own(pane) if key in rows) if there else "—"
+                    table.item(row, column).setText(text)
             table.setVisible(any(shown))
             hint.setVisible(not any(shown))
 

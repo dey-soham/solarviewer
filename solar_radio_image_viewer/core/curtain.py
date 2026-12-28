@@ -13,6 +13,8 @@ of another image) stays; the pane's own contours, which are not of that image,
 are left out while it is there.
 """
 
+import time
+
 import numpy as np
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import to_rgba
@@ -20,6 +22,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Ellipse
 from matplotlib.ticker import FixedFormatter, FixedLocator
 from matplotlib.transforms import Bbox
+from PyQt5.QtCore import QTimer
 
 from ..coordinates.sun_globe import pixels_of
 from ..processing.contour_layers import say_times
@@ -39,6 +42,7 @@ from ..processing.sky_view import goes_with_the_sun, suns_middle
 from .on_screen import time_on_screen
 
 FITTED_STRETCHES = ("zscale", "histeq")  # they find their scale in each image
+NUMBERS_MS = 90  # so long the numbers on the colorbar stay in a fast movie: they take as long to draw as all the rest
 
 
 class Curtain:
@@ -63,6 +67,9 @@ class Curtain:
         self._bar = None  # the picture whose scale the colorbar on the canvas shows
         self._key = None  # the rows and columns the key of a composite is in, beside the image
         self._numbers = None  # what draws such a scale: see _bar_without_numbers
+        self._numbers_drawn = 0.0  # when it last did as a picture came (time.monotonic)
+        self._numbers_due = QTimer(pane, singleShot=True, interval=NUMBERS_MS)
+        self._numbers_due.timeout.connect(self._draw_late_numbers)
 
     # ------------------------------------------------------------ pictures
     def show(self, picture, title):
@@ -127,7 +134,7 @@ class Curtain:
     def redrawn(self):
         """The canvas was drawn afresh, with the pane's own image."""
         self._over = self._sun = self._above = self._bar = self._key = self._numbers = None
-        self._untitled = False
+        self._untitled, self._numbers_drawn = False, 0.0
         self.place = self._place_now()
         if self.picture is not None:
             if self.place is None:
@@ -413,12 +420,17 @@ class Curtain:
     def _draw_bar(self, picture):
         """The colorbar with the scale of the picture, where that is not the
         one it has. Its colours are the same from the lowest to the highest
-        for any scale: only the numbers along it are others."""
+        for any scale: only the numbers along it are others. Where pictures come
+        faster than one can read these, those of a few are left out, never of the last."""
         pane, bar = self._pane, self._pane.colorbar
         vmin, vmax, stretch, _gamma = pane._last_norm_params
         shown = self._bar.range if self._bar is not None else (vmin, vmax)
         if bar is None or (picture.range == shown and (stretch not in FITTED_STRETCHES or picture is self._bar)):
             return
+        if time.monotonic() - self._numbers_drawn < NUMBERS_MS / 1000:
+            self._numbers_due.start()
+            return
+        self._numbers_due.stop()
         scale = ScalarMappable(picture.norm, pane.image_plot.get_cmap())
         if self._numbers is None:
             self._numbers = self._bar_without_numbers(scale)
@@ -429,7 +441,16 @@ class Curtain:
         line.draw(pane.canvas.get_renderer())
         # (with the bar itself: the ticks between the two are in neither's box)
         self._numbers = numbers, line, bare, self._pixels_of(line, line.axes.bbox)
-        self._bar = picture
+        self._bar, self._numbers_drawn = picture, time.monotonic()
+
+    def _draw_late_numbers(self):
+        """No other picture came after the one whose numbers were left out. (While the
+        pane goes over to that image it has no plot: redrawn() sees to it then.)"""
+        if self.picture is not None and self._pane.image_plot is not None and self._as_drawn():
+            with_one = self._numbers_drawn
+            self._draw_bar(self.picture)
+            self._numbers_drawn = with_one  # (else those of the next would be late again, and so on)
+            self._pane.canvas.update()
 
     def _draw_key(self, picture):
         """The key beside a composite, in the place of the one there."""

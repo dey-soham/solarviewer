@@ -1,7 +1,7 @@
 """
-The solar events viewer's Context Images tab: images of the Sun from
-several instruments, in groups that each ask for their images only when
-they are on, downloaded a few at a time.
+The page Images of the Solar activity window: images of the Sun from several
+instruments, in groups that each ask for their images only when they are on,
+downloaded a few at a time.
 """
 
 import logging
@@ -19,7 +19,6 @@ from PyQt5.QtWidgets import (
     QFrame,
     QMenu,
     QScrollArea,
-    QSizePolicy,
 )
 from PyQt5.QtCore import QEvent, QSettings, Qt, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QImage, QPainter, QPixmap
@@ -27,14 +26,25 @@ from ..solar_context import context_images as ci
 from ..solar_context import radio_images as ri
 from ..solar_context.archives import still_growing, utc_today
 from ..ui.activity import ActivityLabel
+from ..ui.busy import busy
 from ..ui.download_parts import abandon, abandoned
 from ..ui.errors import OPEN_FAILED, show_error
+from ..ui.messages import toast
 from ..ui.saving import ask_save_path
 from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import chips, empty_note, link_button, quiet_button
 
 from .cache import _noaa_cache, keep
-from .widgets import ClickableLabel, ElidedLabel, FullImageViewer, image_problem, megabytes_text, source_note
+from .pages import SharedLine
+from .widgets import (
+    NOT_LOADED,
+    ClickableLabel,
+    ElidedLabel,
+    FullImageViewer,
+    image_problem,
+    megabytes_text,
+    source_note,
+)
 from .workers import (
     ImageSaver, MovieStillLoader, StoppableThread, Stopped, ThumbnailLoader, saved_early, thumbnail_image,
 )
@@ -44,6 +54,7 @@ MAX_CONCURRENT = 4
 MOST_LEFT_BEHIND = 2 * MAX_CONCURRENT  # stalled downloads a change of tiles has left: no more start until they end
 WAIT_FOR_THREADS_MS = 1000
 LEAST_TILE = 140  # of an image to make out what it shows
+ROOM_TO_SAY = 340  # for how many images there are, of when, and the link to others, in pixels
 CLICK_TILE = "Click to view the high-resolution image"
 RECENT_DAYS = 30  # archives can still add to a date this recent, so it is asked again each day
 GROUP_HINTS = {"viewpoints": "Not the Sun as seen from Earth: each caption says where it was seen from"}
@@ -61,7 +72,7 @@ IMAGE_CREDITS = {
 
 
 def is_lwa_movie(image):
-    """OVRO-LWA's daily movie, which the Helioviewer browser plays."""
+    """OVRO-LWA's daily movie, which Images of the Sun plays."""
     return bool(image.link) and image.key == "OVRO-LWA movie" and image.proved_day is not None
 
 
@@ -578,7 +589,7 @@ class ContextImagesTabMixin:
 
     ``begin_job``, ``day_axis``, ``day_band``, ``download_queue``, ``end_job``,
     ``fetch_data``, ``go_to``, ``image_downloads``, ``image_savers``,
-    ``image_viewers``, ``say``, ``shown_date``, ``tabs``, ``update_job``
+    ``image_viewers``, ``pages``, ``say``, ``shown_date``, ``update_job``
     """
 
     def _create_context_images_tab(self):
@@ -603,7 +614,7 @@ class ContextImagesTabMixin:
 
         images_tab = QWidget()
         images_layout = QVBoxLayout(images_tab)
-        images_layout.setContentsMargins(0, SPACE_M, 0, 0)
+        images_layout.setContentsMargins(0, 0, 0, 0)
         images_layout.setSpacing(SPACE_S)
 
         self.group_buttons = {}
@@ -613,31 +624,23 @@ class ContextImagesTabMixin:
             button.setToolTip(self._group_tip(key))
             button.clicked.connect(lambda _on, k=key: self._group_toggled(k))
             self.group_buttons[key] = button
-        chooser = QHBoxLayout()
-        chooser.addWidget(chips(list(self.group_buttons.values())))
-        chooser.addStretch()
-        images_layout.addLayout(chooser)
-
-        # Set to the buttons' height, so that they do not move the tiles
-        self.images_header = QWidget()
-        self.images_header.setMinimumHeight(CONTROL_HEIGHT)
-        header_layout = QHBoxLayout(self.images_header)
-        header_layout.setContentsMargins(0, 0, 0, 0)
-        header_layout.setSpacing(SPACE_S)
+        # At the end of the groups' line: how many there are, of when, and the
+        # way to those of another time
+        said = QWidget()
+        said.setFixedHeight(CONTROL_HEIGHT)
+        said_layout = QHBoxLayout(said)
+        said_layout.setContentsMargins(0, 0, 0, 0)
+        said_layout.setSpacing(SPACE_XS)
         self.images_status = ActivityLabel()
-        self.images_status.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
-        header_layout.addWidget(self.images_status)
         self.images_near = QLabel()
-        self.images_near.setObjectName("Hint")
-        header_layout.addWidget(self.images_near)
-        header_layout.addStretch()
+        for label in (self.images_status.label, self.images_near):
+            label.setObjectName("SecondaryText")
         self.images_noon_btn = quiet_button("", self.display_day_images)
-        header_layout.addWidget(self.images_noon_btn)
         self.images_cursor_btn = quiet_button("", self.show_images_at_cursor)
-        header_layout.addWidget(self.images_cursor_btn)
-        self.browse_btn = quiet_button("", self.browse_around_cursor)
-        self.browse_btn.setToolTip("Helioviewer's images an hour each side of the cursor, in the Helioviewer browser")
-        header_layout.addWidget(self.browse_btn)
+        for widget in (self.images_status, self.images_near, self.images_noon_btn, self.images_cursor_btn):
+            said_layout.addWidget(widget)
+        self.images_header = SharedLine(chips(list(self.group_buttons.values())), room=ROOM_TO_SAY)
+        self.images_header.offer(said)
         images_layout.addWidget(self.images_header)
 
         self.images_empty = empty_note("")
@@ -664,9 +667,9 @@ class ContextImagesTabMixin:
         footer.addStretch(1)  # with no note, the sources stay together
         images_layout.addLayout(footer)
 
-        self.tabs.addTab(images_tab, "Context images")
+        self.pages.add("Images", images_tab)
         self.day_axis.cursor_changed.connect(self._show_image_times)
-        self.clear_context_images()
+        self.clear_context_images("")
 
     @staticmethod
     def _group_tip(key):
@@ -676,7 +679,6 @@ class ContextImagesTabMixin:
 
     def _group_toggled(self, key):
         """A group on or off: its images are only looked up when it is on."""
-        self.day_band.setFocus()  # the button stays, and the arrow keys stay on the cursor
         self.image_groups = {k for k, button in self.group_buttons.items() if button.isChecked()}
         save_image_groups(self.image_groups)
         if self.day_images is not None:
@@ -688,11 +690,12 @@ class ContextImagesTabMixin:
         images = self.images_at.get((self.shown_date, when)) if when else self.day_images
         self.display_context_images(images, when)
 
-    def clear_context_images(self):
-        """Nothing fetched for the date: no tiles, nothing left of another date."""
+    def clear_context_images(self, text):
+        """Nothing fetched for the date: no tiles, nothing left of another date,
+        and ``text`` in their place."""
         self.day_images = None
         self.leave_image_lookups()
-        self._show_tiles([], [], None, "Fetch a date to see its context images")
+        self._show_tiles([], [], None, text)
 
     def leave_image_lookups(self):
         """Forget what the groups were asking for (the date has gone, or the window)."""
@@ -802,7 +805,7 @@ class ContextImagesTabMixin:
         unknown = [image.title for image in images if ci.image_day(image) is None]
         images = [image for image in images if ci.image_day(image) is not None]
         if unknown and any(ci.image_day(image) for image in images + (self.day_images or [])):
-            self.say(f"Could not reach Helioviewer for {', '.join(unknown)}. Press Fetch to ask again.")
+            self.say(f"Could not reach Helioviewer for {', '.join(unknown)}")
         self.layers_asked |= {(day, when, image.title) for image in images}
         if when:
             self.images_at[day, when] = (self.images_at.get((day, when)) or []) + images
@@ -828,19 +831,19 @@ class ContextImagesTabMixin:
         elif self.image_groups == {"radio"} and self.radio_worker is not None:
             empty = f"Finding the radio images of {day}…"
         elif self.image_groups == {"radio"} and self.radio_day != day:
-            empty = f"The radio images of {day} are not fetched. Press Fetch to load them"
+            empty = f"The radio images of {day} are not fetched"
         elif self.image_groups == {"radio"} and self.radio_notes.get("trouble"):
-            empty = f"Could not fetch the radio images of {day}. Check the connection and press Fetch."
+            empty = f"Could not fetch the radio images of {day}"
         elif self.image_groups == {"radio"}:
             empty = f"No radio images from {day}"
         elif any(ci.image_day(image) for image in left_out):
-            empty = f"No context images from {day}"
+            empty = f"No images from {day}"
         elif left_out:
-            empty = f"The dates of the images for {day} could not be confirmed. Check the connection and press Fetch."
+            empty = f"The dates of the images of {day} could not be confirmed"
         elif not self.images_fetched:
-            empty = f"The context images of {day} are not fetched. Press Fetch to load them"
+            empty = f"The images of {day} are not fetched"
         else:
-            empty = f"Could not fetch the context images for {day}. Check the connection and press Fetch."
+            empty = f"Could not fetch the images of {day}"
         self._show_tiles(kept, left_out, when, empty)
 
     def _group_on(self, image):
@@ -896,7 +899,7 @@ class ContextImagesTabMixin:
             caption = caption_time(img, near, noon=when is None)
             tile = ImageTile(tile_title(img), *caption, "\n".join(image_details(img, near)))
             if is_lwa_movie(img):
-                tile.label.setToolTip("Click to play the movie in the Helioviewer browser")
+                tile.label.setToolTip("Click to play the movie in Images of the Sun")
             elif img.link:
                 tile.label.setToolTip("Click to open the movie")
             if img.key.startswith("EOVSA"):
@@ -972,8 +975,7 @@ class ContextImagesTabMixin:
 
     def _go_to_map(self, day):
         """To another date: a step, so its data is asked for here."""
-        if self.go_to(date.fromisoformat(day)):
-            self.fetch_data()
+        self.go_to(date.fromisoformat(day))
 
     def _radio_said(self):
         """What the radio archives said of the date on show, and all they noted."""
@@ -986,8 +988,8 @@ class ContextImagesTabMixin:
         self._show_current_list()
 
     def _open_image(self, img):
-        """A tile's click: the large view, OVRO-LWA's movie in the
-        Helioviewer browser, or another movie in the web browser."""
+        """A tile's click: the large view, OVRO-LWA's movie in Images of the
+        Sun, or another movie in the web browser."""
         if is_lwa_movie(img):
             self._play_lwa_movie(img)
         elif img.link:
@@ -997,7 +999,7 @@ class ContextImagesTabMixin:
 
     def _play_lwa_movie(self, img):
         """The movie's frames from its first to its last, at their own times,
-        in the Helioviewer browser, opened at the cursor's time."""
+        in Images of the Sun, opened at the time marked."""
         from .. import helioviewer_lwa as lwa
 
         self._open_browser(at=self._cursor_datetime(), instrument=lwa.ALL_BANDS, movie_day=img.proved_day)
@@ -1009,27 +1011,21 @@ class ContextImagesTabMixin:
             return None
         return datetime.combine(self.shown_date, cursor)
 
-    def browse_around_cursor(self):
-        """The Helioviewer browser an hour each side of the cursor, the cursor marked."""
-        when = self._cursor_datetime()
-        if when is None:
-            return
-        self._open_browser(at=when, span=3600, mark=("Solar activity cursor", when))
-
     def _open_browser(self, **target):
-        """The Helioviewer browser on ``target``; a time it chooses moves this tab's cursor."""
-        from ..helioviewer_browser import open_helioviewer
-
+        """Images of the Sun (Helioviewer) on ``target``; a time chosen there moves this window's cursor."""
         try:
-            browser = open_helioviewer(self.window(), **target)
+            with busy("Opening Images of the Sun…", self):
+                from ..helioviewer_browser import open_helioviewer
+
+                browser = open_helioviewer(self.window(), **target)
         except Exception as e:
-            show_error(self, "Could not open the Helioviewer browser", OPEN_FAILED, e)
+            show_error(self, "Could not open Images of the Sun", OPEN_FAILED, e)
             return None
         browser.time_chosen.connect(self._time_chosen_in_browser)
         return browser
 
     def _time_chosen_in_browser(self, when):
-        """The browser's cursor, on this tab's band when it is on the day shown."""
+        """The browser's cursor, on the band here when it is on the day shown."""
         if self.shown_date is None or when is None or when.date() != self.shown_date:
             return
         self.day_axis.set_cursor(when.hour + when.minute / 60 + when.second / 3600)
@@ -1037,8 +1033,8 @@ class ContextImagesTabMixin:
     def _show_tile_menu(self, tile, pos, img):
         menu = QMenu(tile)
         if is_lwa_movie(img):
-            menu.addAction("Play in the Helioviewer browser", lambda: self._open_image(img))
-            menu.addAction("Open in web browser", lambda: QDesktopServices.openUrl(QUrl(img.link)))
+            menu.addAction("Play in Images of the Sun", lambda: self._open_image(img))
+            menu.addAction("Open in the web browser", lambda: QDesktopServices.openUrl(QUrl(img.link)))
         elif img.link:
             menu.addAction("Open the movie", lambda: self._open_image(img))
         else:
@@ -1062,24 +1058,24 @@ class ContextImagesTabMixin:
         text = ""
         if any(ci.image_moment(image) for image in self.images_shown):
             text = f"near {when:%H:%M} UTC"
-            if cursor is not None and cursor != when:
-                minutes = (cursor.hour - when.hour) * 60 + cursor.minute - when.minute
-                text += f", {span_text(minutes)} {'before' if minutes > 0 else 'after'} the cursor"
         elif any(image.credits == "SolarMonitor" for image in self.images_shown):
             text = "SolarMonitor gives the date, not the time"
         self.images_near.setText(text)
 
         self.images_noon_btn.setText(f"Show images at {ci.NOON:%H:%M}")
+        self.images_noon_btn.setToolTip("The day's own images, those nearest to noon")
         self.images_noon_btn.setVisible(self.images_when is not None)
         # (the noon list has a button of its own)
         offer = self.day_images is not None and cursor is not None and cursor not in (when, ci.NOON)
         self.images_cursor_btn.setVisible(offer)
         if offer:
+            minutes = (cursor.hour - when.hour) * 60 + cursor.minute - when.minute
             self.images_cursor_btn.setText(f"Show images at {cursor:%H:%M}")
+            self.images_cursor_btn.setToolTip(
+                "The images nearest to the time marked. "
+                f"Those on show are from {span_text(minutes)} {'before' if minutes > 0 else 'after'} it"
+            )
             self.images_cursor_btn.setEnabled(self.images_lookup is None)
-        self.browse_btn.setVisible(cursor is not None)
-        if cursor is not None:
-            self.browse_btn.setText(f"Browse around {cursor:%H:%M}")
 
     def show_images_at_cursor(self):
         """The images nearest the cursor. A dozen requests, so only when asked."""
@@ -1098,7 +1094,7 @@ class ContextImagesTabMixin:
             lambda done, total: self.update_job("images_at", f"{label} {done} of {total}")
         )
         self.images_lookup.found.connect(lambda images: self._on_images_found(day, when, images))
-        self.images_lookup.failed.connect(self._on_images_lookup_failed)
+        self.images_lookup.failed.connect(lambda detail: self._on_images_lookup_failed(when, detail))
         self.begin_job("images_at", label, self._leave_images_lookup)
         self.images_lookup.start()
         self._show_image_times()
@@ -1115,15 +1111,19 @@ class ContextImagesTabMixin:
         self._leave_images_lookup()
         if not ci.images_of_date(images, day)[0]:
             # (not kept: this may only be the connection)
-            self.say(f"No images found near {when:%H:%M} on {day}. Check the connection and try again.")
+            self.say(f"No images found near {when:%H:%M} on {day}")
             return
         self.images_at[day, when] = images
         self.display_context_images(images, when)
         self._ask_more_layers(day)
 
-    def _on_images_lookup_failed(self, message):
+    def _on_images_lookup_failed(self, when, detail):
         self._leave_images_lookup()
-        show_error(self, "Could not find the images", "Check the connection and try again.", message)
+        logger.warning("The images at %s could not be looked up: %s", when, detail)
+        toast(
+            self, f"Could not find the images at {when:%H:%M}", "Check the connection to the internet.",
+            link=("Try again", self.show_images_at_cursor), tone="error",
+        )
 
     def leave_image_downloads(self):
         """Forget the images under way and waiting (the labels they were for
@@ -1140,9 +1140,9 @@ class ContextImagesTabMixin:
         if done < self.images_total:
             self.images_status.start(f"Loading images… {done} of {self.images_total}")
         elif self.images_failed:
-            self.images_status.stop(f"{self.images_loaded} of {self.images_total} images loaded")
+            self.images_status.stop(f"{self.images_loaded} of {self.images_total} images")
         else:
-            self.images_status.stop(f"{self.images_total} image{'' if self.images_total == 1 else 's'} loaded")
+            self.images_status.stop(f"{self.images_total} image{'' if self.images_total == 1 else 's'}")
 
     def show_high_res_image(self, img_obj):
         """Open dialog to show full resolution image."""
@@ -1184,12 +1184,11 @@ class ContextImagesTabMixin:
 
         file_path, _ = ask_save_path(self, "Save high-resolution image", default_name, kind, suffix)
 
-        if not file_path:
-            return  # User cancelled
-        if file_path in self.image_savers:
-            return
+        if file_path and file_path not in self.image_savers:
+            self._start_saving(img_obj, file_path)
 
-        # The window stays free meanwhile: this can take a while
+    def _start_saving(self, img_obj, file_path):
+        """The window stays free meanwhile: this can take a while."""
         saver = ImageSaver(img_obj.page_url, file_path, ci.image_day(img_obj) or self.shown_date)
         self.image_savers[file_path] = saver
         label = f"Saving {img_obj.title}…"
@@ -1198,7 +1197,7 @@ class ContextImagesTabMixin:
             lambda done, total: self.update_job(file_path, f"{label} {megabytes_text(done, total)}")
         )
         saver.saved.connect(self._on_image_saved)
-        saver.error.connect(lambda message: self._on_save_error(file_path, message))
+        saver.error.connect(lambda message: self._on_save_error(img_obj, file_path, message))
         saver.start()
 
     def _leave_saver(self, file_path):
@@ -1217,17 +1216,24 @@ class ContextImagesTabMixin:
         if not self._leave_saver(file_path):
             return
         self.end_job(file_path)
-        self.say(f"Image saved to {file_path}")
+        toast(self, "Image saved", path=file_path)
 
-    def _on_save_error(self, file_path, message):
+    def _on_save_error(self, img_obj, file_path, message):
         if not self._leave_saver(file_path):
             return
         self.end_job(file_path)
-        show_error(self, "Could not save the image", f"The image could not be saved to:\n{file_path}", message)
+        why = image_problem(message)
+        toast(
+            self, f"Could not save {img_obj.title}", message if why == NOT_LOADED else why,
+            link=("Try again", lambda: self._start_saving(img_obj, file_path)), tone="error",
+        )
 
     def _process_download_queue(self):
         """Start next downloads if under limit. A stalled download cannot be
-        stopped, so those left behind count too, however often the tiles change."""
+        stopped, so those left behind count too, however often the tiles change.
+        Nothing is downloaded that nobody looks at."""
+        if self.pages.name() != "Images":
+            return
         if self.download_queue and abandoned(ThumbnailLoader) >= MOST_LEFT_BEHIND:
             self._queue_timer.start()
             return

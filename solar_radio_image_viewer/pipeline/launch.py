@@ -31,14 +31,14 @@ TOOLS = {
 # (as the tools' own windows are titled: the small window hands over to them)
 TITLES = {
     "dynamic_spectrum_viewer": "Dynamic spectrum viewer",
-    "caltable_visualizer": "Calibration table visualizer",
+    "caltable_visualizer": "Calibration tables",
     "log_viewer": "Log viewer",
     "create_dynamic_spectra": "Create dynamic spectra",
 }
 # (and as they are called in a sentence)
 NAMES = {
     "dynamic_spectrum_viewer": "the dynamic spectrum viewer",
-    "caltable_visualizer": "the calibration table visualizer",
+    "caltable_visualizer": "Calibration tables",
     "log_viewer": "the log viewer",
     "create_dynamic_spectra": "Create dynamic spectra",
 }
@@ -131,6 +131,9 @@ def main(argv=None):
         apply_theme(app)  # (Matplotlib's colours, now that it is loaded)
         keep_what_is_loaded()
         window = window_class(theme=theme) if takes_theme else window_class()
+        if path and hasattr(window, "open_first"):  # (it does not show itself empty before)
+            window.open_first(path)
+            path = None
     window.show()
     starting.close()
     crash_handler.set_main_window(window)  # (from here on an error is told, and the window stays)
