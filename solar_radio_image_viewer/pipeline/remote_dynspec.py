@@ -395,24 +395,22 @@ def _classify_failure(label, text, is_container):
                 ["Check the path and that your account can read it: %s" % label])
     if "_array_api" in low or "multiarray failed" in low or "numpy.core" in low:
         return ("%s: numpy/casacore ABI mismatch (%s)" % (label, tail),
-                ["numpy/casacore ABI mismatch: python-casacore was built against a different numpy major "
-                 "version: use the Singularity container that ships casacore, or "
-                 "install a matching pair (e.g. pip install 'numpy<2' python-casacore)"])
+                ["The python-casacore there was built for another numpy (an ABI mismatch): use a container "
+                 "that has casacore, or install two that fit (pip install 'numpy<2' python-casacore)"])
     if "no module named 'casacore'" in low or "no module named casacore" in low:
         return ("%s: python-casacore is not installed (%s)" % (label, tail),
                 ["Use a container image with python-casacore, or install it "
                  "(pip install python-casacore)"])
     if "no module named 'astropy'" in low or "no module named astropy" in low:
         return ("%s: astropy is not installed (%s)" % (label, tail),
-                ["The engine writes the FITS file with astropy: use a container image or "
-                 "python that has it, or install it (pip install astropy)"])
+                ["The FITS file is written with astropy: use a container or a Python that "
+                 "has it, or install it (pip install astropy)"])
     if "svcheck untrusted" in low:
         return ("%s: not run (not owned by you or root, or writable by others)" % label,
-                ["Give the image explicitly (the Container field) or set SOLARVIEWER_SIF: "
-                 "images found in a folder are only run when owned by you or root and "
-                 "not writable by group or others"])
+                ["Give the container itself (How it runs) or set SOLARVIEWER_SIF on the server: one that is "
+                 "found in a folder is run only if it is yours or root's and nobody else can write to it"])
     if "no module named 'numpy'" in low:
-        return ("%s: numpy is not installed" % label, ["Install numpy in that python"])
+        return ("%s: numpy is not installed" % label, ["Install numpy for that Python (pip install numpy)"])
     if "no such file" in low or "not found" in low:
         return ("%s: not found (%s)" % (label, tail),
                 ["Check the path of %s" % label])
@@ -487,9 +485,8 @@ def detect_runtime(conn, probe_ms=None, hints=(), on_candidate=None):
         if kind == "container":
             if not tool:
                 details.append("%s: no singularity/apptainer on PATH" % path)
-                if "Ask the administrators for singularity/apptainer, or give a python with casacore" not in fixes:
-                    fixes.append("Ask the administrators for singularity/apptainer, "
-                                 "or give a python with casacore")
+                ask = "Ask the administrators for Singularity or Apptainer, or give a Python that has casacore"
+                fixes += [ask] if ask not in fixes else []
                 continue
             rt = Runtime("container", path, "python3", binds, tool)
             argv = rt.command()

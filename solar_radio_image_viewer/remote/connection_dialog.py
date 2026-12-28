@@ -48,9 +48,9 @@ from ..ui.errors import ask
 from ..ui.icons import add_icon, set_icon
 from ..ui.messages import toast
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
-from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, discard, link_button, quiet_button
+from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, WrappedLabel, discard, link_button, quiet_button
 from ..ui.work_window import REACH, WorkWindow, YouWillGet
-from .browser_parts import SmallLink, WrappedLabel, waited
+from .browser_parts import SmallLink, waited
 from .connection_parts import (
     AskDialog,
     ChangedKeyDialog,

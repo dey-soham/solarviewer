@@ -358,17 +358,23 @@ class Update:
     available: bool = False
     latest: str = ""  # what is there: "1.3.1", or "2 new commits on v1.3 (5957f0e)"
     target: str = ""  # the version or the commit an update should reach
-    message: str = ""  # the line that says it
+    headline: str = ""  # how things are, in plain words
+    message: str = ""  # and what that goes by, or what to do
     notes: str = ""  # what is new, as Markdown
     notes_url: str = ""  # where to read more
     blocked: str = ""  # why it cannot be installed here (this Python is too old)
+    by_hand: str = ""  # and what to do about that
     error: str = ""  # why nothing is known
+
+
+class _Refused(requests.HTTPError):
+    """An answer that is a no, with words to pass on."""
 
 
 def _get(url, **params):
     response = requests.get(url, params=params or None, timeout=TIMEOUT, headers={"Accept": "application/vnd.github+json"} if "api.github.com" in url else None)
     if response.status_code in (403, 429) and "api.github.com" in url:
-        raise requests.HTTPError("GitHub has had too many unsigned requests from this address for now; try again in an hour")
+        raise _Refused("GitHub has had too many unsigned requests from this address for now; try again in an hour")
     response.raise_for_status()
     return response
 
@@ -417,18 +423,22 @@ def _look_release(install: Install, notes: bool) -> Update:
     update = Update(latest=latest, target=latest)
     current, newest = Version(install.version), Version(latest)
     if newest < current:
-        update.message = f"This build ({install.version}) is newer than the latest release ({latest})."
+        update.headline = "You have a newer version than any release"
+        update.message = f"This is SolarViewer {install.version}. The newest release is {latest}."
         return update
     if newest == current:
-        update.message = "You are using the latest version."
+        update.headline = "You have the newest version"
+        update.message = f"This is SolarViewer {latest}."
         return update
     update.available = True
-    update.message = "A new version of SolarViewer is available."
+    update.headline = f"SolarViewer {latest} is available"
+    update.message = f"You have {install.version}."
     wants = data["info"].get("requires_python") or ""
     running = ".".join(str(part) for part in sys.version_info[:3])
     try:
         if wants and not SpecifierSet(wants).contains(running, prereleases=True):
             update.blocked = f"Version {latest} needs Python {wants}; this environment has Python {running}"
+            update.by_hand = "Install it in an environment with a newer Python (see INSTALLATION.md)."
     except InvalidSpecifier:
         pass
     if notes:
@@ -491,17 +501,21 @@ def _look_git(install: Install) -> Update:
     update = Update(target=head, notes_url=page)
     if not new:
         update.latest = f"{head[:7]} on {branch}"
-        update.message = f"You have the latest commit of {branch}."
+        update.headline = "You have the newest version"
+        update.message = f"This is SolarViewer {install.version}, with the latest commit of {branch} ({head[:7]})."
         return update
     update.available = True
-    update.message = f"{branch} has new commits."
+    update.headline = "A newer version is available"
     if not any(subject for _sha, subject in commits):
         # Only the branch's head is known (asked with git): how many, and what, is not
         update.latest = f"new commits on {branch} ({head[:7]})"
+        update.message = f"You have SolarViewer {install.version}. There are {update.latest}."
         return update
     more = len(new) == len(commits) and len(commits) >= MOST_COMMITS
     count = f"{len(new)} or more" if more else str(len(new))
-    update.latest = f"{count} new commit{'' if len(new) == 1 and not more else 's'} on {branch} ({head[:7]})"
+    one = count == "1"
+    update.latest = f"{count} new commit{'' if one else 's'} on {branch} ({head[:7]})"
+    update.message = f"You have SolarViewer {install.version}. There {'is' if one else 'are'} {update.latest}."
     lines = [f"- {subject or 'A new commit'} (`{sha[:7]}`)" for sha, subject in new]
     if more:
         lines.append("- … and earlier ones")
@@ -517,15 +531,24 @@ def look(notes=True) -> Tuple[Install, Update]:
         if install.kind == RELEASE:
             update = _look_release(install, notes)
         elif install.kind == FOLDER or (install.kind == CHECKOUT and not install.remote):
-            update = Update(message=install.blocked + ".")
+            update = Update(headline="A newer version cannot be looked for", message=install.blocked + ".")
         else:
             update = _look_git(install)
+    except _Refused as e:
+        update = unknown(f"Network error: {e}", f"{e}.")
+    except requests.HTTPError as e:
+        update = unknown(f"Network error: {e}", "The server answered with an error. Try again later.")
     except requests.RequestException as e:
-        update = Update(error=f"Network error: {e}")
+        update = unknown(f"Network error: {e}", "There was no answer. Check the network and try again.")
     except Exception as e:  # an answer that does not read as one
         logger.warning("Could not check for updates: %s", e, exc_info=True)
-        update = Update(error=f"Error checking for updates: {e}")
+        update = unknown(f"Error checking for updates: {e}", "The answer could not be read. Try again later.")
     return install, update
+
+
+def unknown(error, message) -> Update:
+    """That nothing is known, because of ``error``: ``message`` says it in plain words."""
+    return Update(error=error, headline="Could not look for a newer version", message=message)
 
 
 def check_for_updates(current_version_str=None):
@@ -596,6 +619,7 @@ def failure_reason(output: str, exit_code: Optional[int] = None) -> str:
         ("no module named pip", "This environment has no pip."),
         ("permission denied", "The files could not be written: permission denied."),
         ("read-only file system", "The files could not be written: the folder is read-only."),
+        ("no space left on device", "The disk is full. Free some space, then update again."),
         ("no matching distribution", "No release fits this Python and system."),
         ("could not resolve host", "The network could not be reached."),
         ("temporary failure in name resolution", "The network could not be reached."),
