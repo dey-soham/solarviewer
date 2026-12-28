@@ -42,8 +42,10 @@ from ..ui.recent_files import (
 )
 from ..ui.styles import theme_manager
 from ..ui.widgets import as_typed
+from .compare import INSPECTOR_SHOWN
 from .composite_controls import NOT_OF_THIS, needs_of
 from .file_navigation import what_to_open
+from .put_it import PutIt, is_of_another
 from .region_commands import REGIONS, is_region_file
 from .session import SESSION
 from .timeline import TIMELINE
@@ -565,14 +567,16 @@ class MenusMixin:
 
     def open_recent_image(self, path):
         """Open ``path`` where it belongs (File > Open Recent)."""
-        return self.open_path(path)
+        return self.open_path(path, chosen=True)
 
-    def open_path(self, path, tab=None, new_tab=False):
+    def open_path(self, path, tab=None, new_tab=False, chosen=False):
         """Open the local ``path`` where it belongs: a dynamic spectrum in
         the dynamic spectrum viewer, a region file on the image of ``tab``,
         an image, or the first one of a folder, in ``tab``, else in the
         current tab (in a new one if that shows an image from a server or,
-        with ``new_tab``, any image). Every way of
+        with ``new_tab``, any image). One that the user has ``chosen`` does not
+        take the place of an image of another instrument: it opens in a new
+        tab, with a line that puts it on that one or beside it. Every way of
         opening a file comes through here or ``open_paths``. Returns whether
         it loaded (None if the user cancelled), as ``open_image_path``."""
         kind, found = self._look_into(path)
@@ -582,6 +586,12 @@ class MenusMixin:
             tab = self.tab_widget.currentWidget()
             if tab is None or getattr(tab, "_is_remote_mode", False) or (new_tab and tab.imagename):
                 tab = self.add_new_tab(os.path.basename(found.rstrip("/")))
+        if chosen and is_of_another(tab, found):
+            opened = self._open_in_own_tab(found, None, None)
+            if opened:
+                new = self.tab_widget.currentWidget()
+                new.page.put_line = PutIt(new, tab)
+            return opened
         return tab.open_image_path(found)
 
     def open_paths(self, paths):

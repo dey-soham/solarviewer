@@ -406,6 +406,8 @@ class ToolCardMixin:
         page = getattr(self, "page", None)
         if page is None or page.active_pane is not self:
             return
+        if page.put_line is not None and self.tool_in_hand() != MOVE:
+            page.put_line.leave()  # (it stands where the card comes)
         if page.tool_card is None:
             if self.tool_in_hand() == MOVE:
                 return

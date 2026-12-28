@@ -270,15 +270,15 @@ class FileNavigationMixin:
 
         path = choose_image(self, directory=self.source_folder())
         if path:
-            self.open_path(path)
+            self.open_path(path, chosen=True)
 
-    def open_path(self, path):
+    def open_path(self, path, chosen=False):
         """Open ``path`` where it belongs: an image in this tab, a dynamic
         spectrum in the Dynamic Spectrum Viewer (see the window's
         ``open_path``)."""
         main_window = self.window()
         if hasattr(main_window, "open_path"):
-            return main_window.open_path(path, tab=self)
+            return main_window.open_path(path, tab=self, chosen=chosen)
         return self.open_image_path(path)
 
     def open_image_path(self, path):

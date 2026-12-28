@@ -1289,7 +1289,9 @@ class SolarRadioImageViewerApp(
             QTimer.singleShot(100, lambda: self._process_dropped_urls(urls))
             return
         paths = [url.toLocalFile() for url in urls if url.isLocalFile()]
-        if paths:
+        if len(paths) == 1:
+            self.open_path(paths[0], chosen=True)
+        elif paths:
             self.open_paths(paths)
 
     def _on_update_available(self, latest_ver):

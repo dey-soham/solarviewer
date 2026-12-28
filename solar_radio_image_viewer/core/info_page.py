@@ -100,7 +100,7 @@ class InfoPageMixin:
             closed = isinstance(e, PermissionError)  # (the folder it is in)
             self.show_status_message(f"{e.strerror if closed else 'No such file or image'}: {path}")
         else:
-            opened = self.open_path(os.path.abspath(path))
+            opened = self.open_path(os.path.abspath(path), chosen=True)
         if sip.isdeleted(self) or path_from_text(self.dir_entry.text()) != path:
             return  # (a session took its place, or the image shown is named again)
         if opened is False:

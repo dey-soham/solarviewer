@@ -87,7 +87,7 @@ from .compare_sync import (
     has_steps,
     sync_button,
 )
-from .header import PageHeader, clock_text
+from .header import PageHeader, clock_text, without_spacecraft
 from .playback import Player
 from .region_commands import is_region_file
 from .status_line import PaneValues
@@ -895,6 +895,7 @@ class ImagePage(QWidget):
         self.player = Player(self)
         self.sharing_tool = False  # (a pane is giving the others its tool)
         self.tool_card = None  # of the tool in the hand (core/tool_card.py)
+        self.put_line = None  # of an image that came beside one of another instrument (core/put_it.py)
         self.undo_offered = None  # (the notice with Undo, what it says of the last change)
 
         layout = QVBoxLayout(self)
@@ -1386,6 +1387,8 @@ class ImagePage(QWidget):
         self.refresh_sync()
         self.header.refresh()
         self.update_title()
+        if self.put_line is not None:
+            self.put_line.refresh()
 
     # ------------------------------------------------------------ sync
     def set_sync(self, key, on):
@@ -1913,7 +1916,7 @@ class ImagePage(QWidget):
             return ""
         compared = self.panes[0].compared_on_screen()
         times = in_words(compared).clocks if compared is not None else ""
-        return times or " · ".join(reversed(pane_caption(self.panes[0]).split(" · ")))
+        return times or " · ".join(without_spacecraft(part) for part in reversed(pane_caption(self.panes[0]).split(" · ")))
 
     # --------------------------------------------------------- lifetime
     def refresh_icons(self):
