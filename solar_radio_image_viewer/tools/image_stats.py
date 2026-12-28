@@ -79,7 +79,8 @@ class ImageStatsMixin:
     ``_get_wcs_object``, ``image_info_label``, ``image_kind``, ``image_peak_link``,
     ``image_stats_table``, ``_nav_axes``, ``noise_box``, ``on_visualization_changed``, ``page``,
     ``plane_shown``, ``_refresh_metadata_cache``, ``_region_layer``, ``region_peak_link``,
-    ``selected_region``, ``show_image_summary``, ``show_status_message``, ``value_unit``, ``_view_target``
+    ``selected_region``, ``show_image_summary``, ``show_status_message``, ``show_words``, ``value_unit``,
+    ``_view_target``
     """
 
     _peak_shown = None  # whose peak is marked on the picture: "image", "region" or None
@@ -117,6 +118,7 @@ class ImageStatsMixin:
         self.image_stats_table.show()  # (hidden until there is an image)
         self.noise_box.setVisible(radio)
         self.noise_box.show_found(box, rms, note)
+        self.show_words()
         self.mark_peak()
 
         width, height = data.shape
