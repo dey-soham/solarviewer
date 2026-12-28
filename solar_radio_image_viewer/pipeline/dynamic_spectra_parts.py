@@ -191,7 +191,13 @@ class Page(ScrollPage):
         actions.addStretch(1)
         self._actions.hide()
         self.column.addWidget(self._actions)
-        super().__init__(body)
+        super().__init__(body, fades="surface")
+
+    def set_foot(self, height):
+        """The room left under what is in it, in pixels."""
+        margins = self.column.contentsMargins()
+        margins.setBottom(height)
+        self.column.setContentsMargins(margins)
 
     def add_action(self, verb, slot):
         """A button of the page, seen once ``offer`` names it. Returns it."""

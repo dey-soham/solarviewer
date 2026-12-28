@@ -82,7 +82,7 @@ from .dynamic_spectra_parts import (
 from .viewer_link import ViewerLink
 from ..remote.file_cache import server_name
 from ..remote.ssh_manager import UnknownHostKey, trust_host_key
-from ..ui.activity import Spinner, begin_activity
+from ..ui.activity import begin_activity
 from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.controls import FOLD_MS, Section, Switch
@@ -100,7 +100,6 @@ from ..ui.widgets import (
     PathEdit,
     as_typed,
     discard,
-    kicker,
     link_button,
     segmented,
     toggle_row,
@@ -292,6 +291,28 @@ def percent(share):
     return f"{value:.1f}%" if value < 1 or value > 99 else f"{value:.0f}%"
 
 
+# why Slurm keeps a job waiting -> the same in words
+_WAITS = {
+    "Priority": "other jobs go first",
+    "Resources": "there is no room for it yet",
+    "PartitionTimeLimit": "its time limit is longer than the partition allows",
+    "ReqNodeNotAvail": "the computers it needs are not to be had",
+    "JobHeldUser": "it is held back by its owner",
+    "JobHeldAdmin": "it is held back by an administrator",
+    "QOSMaxJobsPerUserLimit": "as many jobs of yours run as may at a time",
+    "AssocMaxJobsLimit": "as many jobs of yours run as may at a time",
+}
+
+
+def queue_text(reason):
+    """Why a job waits in the queue, after the words that it does: in words where
+    they are known, with Slurm's own in brackets."""
+    if not reason:
+        return ""
+    words = _WAITS.get(reason.split(",")[0].strip("() "))
+    return f": {words} ({reason})" if words else f" ({reason})"
+
+
 def _short(value):
     text = json.dumps(value) if isinstance(value, (dict, list)) else str(value)
     return text if len(text) <= 80 else text[:77] + "…"
@@ -473,6 +494,12 @@ def default_output_path(paths, remote=False, writable=True, home=None):
     if not writable and home:
         folder = home
     return mod.join(folder or home or ".", f"{stem}_dynspec.fits")
+
+
+def told_folder(folder):
+    """``folder`` as a message says it."""
+    told = told_path(folder)
+    return "your home folder" if told == "~" else told
 
 
 def default_download_dir():
@@ -1571,7 +1598,8 @@ class DynamicSpectraDialog(WorkWindow):
         self._remote_error = ""
         self._conn = None
         self._conn_connecting = False
-        self._connect_error = ""  # why the main window's server could not be used
+        self._main_server = {}  # that of SolarViewer's main window, as it is signed in to
+        self._connect_error = ""  # ... and why it could not be used
         self._runtime = None
         self._partitions = None
         self._summary = None
@@ -1714,14 +1742,17 @@ class DynamicSpectraDialog(WorkWindow):
         self._remarks.setSpacing(SPACE_S)
         self.coverage = Coverage()
         self.get_facts = Facts()
-        self.data_heading = kicker("The data")
-        self.data_facts = Facts()
         column_of_page = self.get_page.column
         column_of_page.addLayout(self._remarks)
         column_of_page.addWidget(self.coverage, 3)
-        for part in (self.get_facts, self.data_heading, self.data_facts):
-            column_of_page.addWidget(part)
+        column_of_page.addWidget(self.get_facts)
         column_of_page.addStretch(1)
+        self.connect_page = Page("The server")
+        self.connect_page.spinner.show()
+        stop = self.connect_page.add_action("Stop", self._stop_connecting)
+        stop.setToolTip("Give up connecting")
+        self.connect_page.offer(stop)
+        self.connect_page.column.addStretch(1)
         self.trouble_page = Page("The data could not be read")
         self.software_btn = self.trouble_page.add_action("Give the path of one…", lambda: self._show_field("container"))
         self.software_btn.setToolTip("The field Container, under How it runs")
@@ -1747,7 +1778,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.run_page.column.addWidget(self.run_facts)
         self.run_page.column.addWidget(self.plot_picture, 1)
         self.run_page.column.addStretch(0)
-        for page in (self.empty_page, self.get_page, self.trouble_page, self.run_page):
+        for page in (self.empty_page, self.connect_page, self.get_page, self.trouble_page, self.run_page):
             self.pages.addWidget(page)
         column.addWidget(self.pages, 1)
 
@@ -1765,7 +1796,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.log_section.body.addWidget(self.log_view)
         self.log_box = QWidget()  # (not there before the first run)
         around = QVBoxLayout(self.log_box)
-        around.setContentsMargins(SPACE_XL - 2, 0, SPACE_XL, SPACE_L)
+        around.setContentsMargins(SPACE_XL - 2, SPACE_S, SPACE_XL, SPACE_L)
         around.addWidget(self.log_section)
         self.log_box.hide()
         column.addWidget(self.log_box)
@@ -1816,15 +1847,15 @@ class DynamicSpectraDialog(WorkWindow):
         self.run_group = QButtonGroup(self)
         self.run_group.addButton(self.local_btn)
         self.run_group.addButton(self.server_btn)
-        self.conn_spinner = Spinner(14)
-        self.conn_label = ElidedLabel(role="Caption")
-        self.connect_btn = link_button("Connect…", self._connect_clicked, flush=True)
-        self.conn_row = QWidget()
+        self.conn_label = ElidedLabel(role="Caption", mode=Qt.ElideRight)
+        self.connect_btn = link_button("Change…", self._connect_dialog, flush=True)
+        self.connect_btn.setToolTip("Sign in to another server")
+        self.conn_row = QWidget()  # (there once there is a server: the large part says how to get one)
         row = QHBoxLayout(self.conn_row)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(SPACE_S)
-        for widget, stretch in ((self.conn_spinner, 0), (self.conn_label, 1), (self.connect_btn, 0)):
-            row.addWidget(widget, stretch)
+        row.addWidget(self.conn_label, 1)
+        row.addWidget(self.connect_btn)
         self.conn_row.hide()
         self.add_row("Run on", segmented([self.local_btn, self.server_btn], stretch=True), note=self.conn_row)
 
@@ -1835,7 +1866,7 @@ class DynamicSpectraDialog(WorkWindow):
         add_clear_button(self.data_edit)
         self.data_edit.setAcceptDrops(False)  # (what is dropped on it is for the window)
         self.data_note = self._setting("data", self.data_edit)
-        self.add_row("Data", self.data_edit, note=self.data_note)
+        self.data_name = self.add_row("Data", self.data_edit, note=self.data_note)
 
         self.binwidth_spin = self._spin(0.01, 3600.0, 1.0, 2, " s", step=0.5)
         self.binwidth_spin.setToolTip("The time between two samples of the spectrum; the data in between is averaged. "
@@ -2013,8 +2044,10 @@ class DynamicSpectraDialog(WorkWindow):
             w.valueChanged.connect(self._setting_changed)
         for w in self.column.findChildren(QComboBox):
             w.currentIndexChanged.connect(self._setting_changed)
+        # (a block that opens changes nothing, and _switch_view sees to the choice of the computer)
+        others = [self.local_btn, self.server_btn, *(block.heading for block in self.blocks.values())]
         for w in self.column.findChildren(QAbstractButton):
-            if w.isCheckable() and w not in (block.heading for block in self.blocks.values()):
+            if w.isCheckable() and w not in others:
                 w.toggled.connect(self._setting_changed)
 
     @staticmethod
@@ -2101,12 +2134,12 @@ class DynamicSpectraDialog(WorkWindow):
         which = self.baselines_combo.currentData()
         self.uv_box.setVisible(which == BY_LENGTH)
         said, tip = {
-            BY_LENGTH: ("A baseline is a pair of stations; 130 to 500 wavelengths suit LOFAR's Sun.",
-                     "Which pairs of stations count: those as far apart as the limits under it say"),
-            EVERY_ONE: ("Every pair of stations counts, however close or far apart.", "Every pair of stations counts"),
-            AUTOCORR: ("The total power that each station measures by itself, without any other.",
-                   "Make the spectrum from the autocorrelations alone: the total power each antenna measures by "
-                   "itself. No baseline is used, so there is no length to choose by."),
+            BY_LENGTH: ("Pairs of stations, by how far apart they are; 130 to 500 λ suit LOFAR.",
+                        "Which pairs of stations count: those as far apart as the limits under it say"),
+            EVERY_ONE: ("Every pair of stations, however close or far apart.", "Every pair of stations counts"),
+            AUTOCORR: ("The total power that each station measures by itself, without another.",
+                       "Make the spectrum from the autocorrelations alone: the total power each antenna measures by "
+                       "itself. No baseline is used, so there is no length to choose by."),
         }[which]
         self.uv_note.say(said)
         self.baselines_combo.setToolTip(tip)
@@ -2159,6 +2192,16 @@ class DynamicSpectraDialog(WorkWindow):
             self._switch_view("server")  # (as it was left; Connect… is there, and nothing pops up)
         else:
             self._set_run_on("local")
+        self._begin_with()
+
+    def _begin_with(self):
+        """The keys go to what a new spectrum begins with: the way to a server, or
+        the field for the data."""
+        button = self.empty_page.form.button
+        if self._away() and button is not None:
+            button.setFocus()
+        elif not self._away() and not self.data_edit.text():
+            self.data_edit.setFocus()
 
     def _remote(self):
         """remote_dynspec, or None (paramiko may be missing; local mode still works)."""
@@ -2190,7 +2233,7 @@ class DynamicSpectraDialog(WorkWindow):
         if self._state != IDLE:
             self._sync_run_on_buttons()
             return
-        if kind == self._last_view and (kind == "local" or self._conn is not None):
+        if kind == self._last_view and (kind == "local" or self._conn is not None or self._conn_connecting):
             return  # (what was entered and found there stays)
         if kind == "local":
             self._drop_connect_attempt()  # or its answer would bring the Server view back
@@ -2198,12 +2241,13 @@ class DynamicSpectraDialog(WorkWindow):
             if self._remote() is None:
                 self.banner.say(self._server_unavailable_text(), "error")
                 kind = "local"
-            elif self._conn is None:
+            elif self._conn is None and startup_params is not None:
                 self._switch_view("server")
-                if startup_params is not None:
-                    self._connect_silently(startup_params)
-                else:
-                    self._connect_dialog()
+                self._connect_silently(startup_params)
+                return
+            elif self._conn is None:  # (who thinks better of it finds all as it was)
+                self._sync_run_on_buttons()
+                self._connect_dialog()
                 return
         self._switch_view(kind)
         self._offer_resume()
@@ -2254,29 +2298,26 @@ class DynamicSpectraDialog(WorkWindow):
     def _show_connection(self):
         """The server connected to, under the choice of it, and what the link
         after it does."""
-        server, connected = self._is_server(), self._connected()
-        connecting = server and self._conn_connecting
         host = server_name(self._conn) if self._conn is not None else ""
         self.server_btn.setToolTip(
             f"The data is on {host or 'a server, reached over SSH,'} and is read there. Only the result comes here.")
-        self.conn_row.setVisible(server)
-        self.conn_spinner.setVisible(connecting)
-        self.conn_label.setFullText(
-            "Connecting…" if connecting else "Not connected" if not host
-            else f"{self._conn.username} on {host}" if connected else "Connection lost")
-        self.conn_label.setToolTip(f"Connected to {host} as {self._conn.username}" if host and connected else "")
-        text, tip = (
-            ("Cancel", "Stop trying to connect") if connecting
-            else ("Connect…", "Sign in to a server over SSH, to read the data that is there") if not host
-            else ("Change…", "Sign in to another server") if connected
-            else ("Sign in again…", "A lost connection is made again by itself when it is needed. If that fails, "
-                                    "the server may want a password or a code."))
+        self.conn_row.setVisible(self._is_server() and bool(host))
+        if not host:
+            return
+        connected = self._connected()
+        self.conn_label.setFullText(host if connected else "Connection lost")
+        self.conn_label.setToolTip(f"Connected to {host} as {self._conn.username}" if connected else "")
+        text, tip = ("Change…", "Sign in to another server") if connected else (
+            "Sign in again…", "A lost connection is made again by itself when it is needed. If that fails, "
+                              "the server may want a password or a code.")
         self.connect_btn.setText(text)
         self.connect_btn.setToolTip(tip)
 
     def _connect_silently(self, params):
         """Reuse the main window's server (keys or agent; no password asked)."""
         self._conn_connecting = True
+        self._main_server = params
+        self._connect_error = ""
         self._connect_try += 1
         token = self._connect_try
         self._update_state()
@@ -2307,17 +2348,16 @@ class DynamicSpectraDialog(WorkWindow):
         self._connect_try += 1
         self._conn_connecting = False
 
-    def _connect_clicked(self):
-        if self._conn_connecting:
-            self._drop_connect_attempt()
-            self._update_state()
-            return
-        self._connect_dialog()
+    def _stop_connecting(self):
+        self._drop_connect_attempt()
+        self._update_state()
+        self._begin_with()
 
     def _silent_failed(self, error):
         self._conn_connecting = False
         self._connect_error = plain_error(error)
         self._update_state()
+        self._begin_with()
 
     def _connect_dialog(self):
         if self._remote() is None:
@@ -2328,6 +2368,7 @@ class DynamicSpectraDialog(WorkWindow):
         except ImportError as e:
             self.banner.say(f"The window for servers could not be loaded: {plain_error(e)}", "error")
             return
+        self._drop_connect_attempt()  # (nothing lands behind the dialog)
         dialog = ConnectionDialog(self)
         following = self._state == REMOTE  # (a job, whose server gives no answer)
         env = os.environ.get("SOLARVIEWER_SSH")
@@ -2344,9 +2385,8 @@ class DynamicSpectraDialog(WorkWindow):
                 self._signed_in_again(conn)
         elif conn is not None:
             self._connected_ok(conn)
-        elif self._conn is None and self._is_server():
-            self._switch_view("local")
-            self._scan_soon()
+        else:
+            self._update_state()
 
     def _signed_in_again(self, conn):
         """Go on following the job over a new connection to its server."""
@@ -2392,6 +2432,7 @@ class DynamicSpectraDialog(WorkWindow):
             self.container_edit.clear()
         self._last_container = self.container_edit.text().strip()
         self._switch_view("server")
+        self._begin_with()
         self._offer_resume()
         self._scan_soon()
 
@@ -2647,21 +2688,30 @@ class DynamicSpectraDialog(WorkWindow):
     def _show_subject(self):
         """The head: what the window is for, until there is data; then what that is."""
         name, data = self._data_name(), self._summary
-        there = self._is_server() and self._conn is None
+        if self._away():
+            self.set_subject(self.WHAT)
+            return
         if not name:
-            self.set_subject(self.WHAT, None if there else self._choose_data, "Choose data…")
+            self.set_subject(self.WHAT, self._choose_data, "Choose data…")
             return
         facts = [name]
         if data:
-            facts += [] if len(split_paths(self.data_edit.text())) > 1 else [f"{count_sets(data['count'])}"]
+            facts += [count_sets(data["count"])] if data["count"] > 1 and len(split_paths(self.data_edit.text())) == 1 else []
             facts += [text for label, text in describe_summary(data, self._gather()) if label in ("Frequency", "Time")]
-        self.set_subject(" · ".join(facts), None if there else self._choose_data)
+        self.set_subject(" · ".join(facts), self._choose_data)
+
+    def _away(self):
+        """Whether the data is on a server that nobody has signed in to yet."""
+        return self._is_server() and self._conn is None
 
     def _show_left(self):
         """The page of the large part that says how things stand."""
         if self._state != IDLE or self._final_status and self._shows_result:
             page = self.run_page
-        elif self._is_server() and self._conn is None:
+        elif self._away() and self._conn_connecting:
+            page = self.connect_page
+            page.say("Connecting…", f"Signing in to {self._main_server.get('host')}, the server of SolarViewer's main window")
+        elif self._away():
             self._offer_connection()
             page = self.empty_page
         elif self._scanning or self._summary is not None:
@@ -2687,17 +2737,13 @@ class DynamicSpectraDialog(WorkWindow):
 
     def _offer_connection(self):
         """Nobody is signed in to the server that the data is on."""
-        if self._conn_connecting:
-            self._offer("connecting", lambda: Small(
-                "server", "Connecting…", "Signing in to the server of SolarViewer's main window.",
-                links=(Start("", "Cancel", "Stop trying to connect", self._connect_clicked),)))
-            return
-        why = self._connect_error
-        first = f"The server of SolarViewer's main window could not be reached: {why.rstrip('.')}. " if why else ""
-        self._offer(("connect", why), lambda: Small(
+        why, host = self._connect_error, self._main_server.get("host") or "The server"
+        again = Start("", "Try again", f"Sign in to {host} once more", lambda: self._connect_silently(self._main_server))
+        self._offer(("connect", why, host), lambda: Small(
             "server", "Connect to the server that has the data",
-            f"{first}The Measurement Sets are read there, and only the spectrum comes to this computer.",
-            Start("server", "Connect…", "Sign in to a server over SSH", self._connect_clicked)))
+            f"{host} could not be reached: {why.rstrip('.')}." if why
+            else "The Measurement Sets are read there, and only the spectrum comes to this computer.",
+            Start("server", "Connect…", "Sign in to a server over SSH", self._connect_dialog), links=(again,) if why else ()))
 
     def _offer_data(self):
         """There is no data yet: how to choose some."""
@@ -2724,7 +2770,7 @@ class DynamicSpectraDialog(WorkWindow):
 
     def _show_range(self, summary):
         """What Auto stands for at each end of the range, once the data is
-        known: the ends of the data, which are on another tab."""
+        known: the ends of the data."""
         lo, hi, first, last = (summary[k] if summary else None for k in ("fmin", "fmax", "tmin", "tmax"))
         for w, value, what, end in ((self.startfreq_spin, lo, "Lowest", "begins"), (self.endfreq_spin, hi, "Highest", "ends")):
             known = value is not None  # (four digits fit the field at the window's smallest)
@@ -2744,7 +2790,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._show_range(summary)
         while self._remarks.count():
             discard(self._remarks.takeAt(0).widget())
-        for part in (self.coverage, self.get_facts, self.data_heading, self.data_facts):
+        for part in (self.coverage, self.get_facts):
             part.setVisible(bool(summary))
         self.freqres_combo.setItemText(0, "Auto")
         if not summary:
@@ -2770,8 +2816,8 @@ class DynamicSpectraDialog(WorkWindow):
         for label in ("Skipped", "Overlap", "Blank"):
             if label in rows:
                 self._remarks.addWidget(Remark(f"{rows[label]}.", "warning", self._row_tip(label, summary)))
-        self.get_facts.say(self._result_facts(summary, p, bins, channels, how))
-        self.data_facts.say([(label, rows[label], "") for label in ("Layout", "Size")])  # (more of it is in the head)
+        self.get_facts.say(self._result_facts(summary, p, bins, channels, how) + [
+            ("From", f"{rows['Layout']}\n{rows['Size']}", "")])  # (more of the data is in the head)
         self._show_coverage(summary, p)
 
     def _result_facts(self, summary, p, bins, channels, how):
@@ -2784,7 +2830,7 @@ class DynamicSpectraDialog(WorkWindow):
             low, high = frequencies_of(summary, p)
             how = how.replace("one per", "one channel per").replace("each the", "each channel the").replace("as in", "channels as in")
             facts.append(("Frequencies", f"{low:.3f} to {high:.3f} MHz, {how}", ""))
-        if not p["output"]:
+        if not p["output"] or not channels or bins == 0:  # (nothing is written then)
             return facts
         path = posixpath if p["remote"] else os.path
         files = [path.basename(p["output"]) + (f", {format_size(fits_size(bins, channels))}" if bins and channels else "")]
@@ -2796,9 +2842,9 @@ class DynamicSpectraDialog(WorkWindow):
         if p["remote"]:
             where = f"{folder} on {server_name(self._conn)}"
             if p["download"] and p["download_dir"]:
-                where += f"\nthen copied to {told_path(p['download_dir'])}"
+                where += f"\nthen copied to {told_folder(p['download_dir'])}"
         else:
-            where = told_path(folder)
+            where = told_folder(folder)
         facts.append(("Saved in", where, ""))
         run_time = self._run_time_text(summary, p)
         if run_time and bins and channels:
@@ -2839,7 +2885,8 @@ class DynamicSpectraDialog(WorkWindow):
     def _show_settings(self):
         """What can be set is there once there is data to set it for, and beside the
         titles of the blocks stands what is set in them."""
-        there = bool(self._data_name()) and not (self._is_server() and self._conn is None)
+        self.show_row(self.data_name, not self._away())
+        there = bool(self._data_name()) and not self._away()
         if there != self._settings_there:
             self._settings_there = there
             for name in (self.time_bin_name, self.freq_bin_name, self.baselines_name, self.product_name, self.output_name):
@@ -3315,7 +3362,7 @@ class DynamicSpectraDialog(WorkWindow):
             return False, "One run at a time: this waits for the one under way"
         if self._is_server() and self._conn_connecting:
             return False, "Connecting to the server…"
-        if self._is_server() and self._conn is None:
+        if self._away():
             return False, "Connect to a server first"
         if not self._paths():
             return False, self.NO_DATA
@@ -3601,7 +3648,13 @@ class DynamicSpectraDialog(WorkWindow):
     def _new_log(self):
         self.log_view.clear()
         self.log_section.set_aside("")
+        self._show_log_box()
+
+    def _show_log_box(self):
+        """The log is there from the first run on, close under the page."""
         self.log_box.show()
+        for page in (self.get_page, self.trouble_page, self.run_page):
+            page.set_foot(SPACE_S)
 
     def _reset_run_view(self):
         self._ended = None
@@ -3627,7 +3680,7 @@ class DynamicSpectraDialog(WorkWindow):
 
     def _fail_start(self, text):
         self._log("Error: " + text)
-        self.log_box.show()
+        self._show_log_box()
         self._leave()
         self.fail(text, ("Show the log", self._show_log))
         self._run_ended("Failed")
@@ -3951,7 +4004,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._remote_result = remote_path
         self._enter(DOWNLOADING)
         self._show_title("Downloading")
-        self._say_run("Downloading", f"The spectrum is made. It is copied to {told_path(self._p['download_dir'])}")
+        self._say_run("Downloading", f"The spectrum is made. It is copied to {told_folder(self._p['download_dir'])}")
         self._fetch = _Fetch(
             self._remote(), self._conn, self._handle, self._p["download_dir"],
             self._p["saveplot"],
@@ -4170,7 +4223,7 @@ class DynamicSpectraDialog(WorkWindow):
             figure = "Stopping…"
         elif pending:
             figure = "In the queue"
-            lines.append("Waiting in the Slurm queue" + (f" ({self._slurm_reason})" if self._slurm_reason else ""))
+            lines.append(f"Waiting in the Slurm queue{queue_text(self._slurm_reason)}")
         elif stage and log.total <= 0:
             figure = "Starting"
             lines.append(stage)
@@ -4265,8 +4318,9 @@ class DynamicSpectraDialog(WorkWindow):
             facts.append(("Makes", f"{info['ntime']:,} times × {info['nfreq']:,} channels", ""))
         fits = self._params.get("outfits", "")
         if self._state == REMOTE and handle is not None:
-            job = f"Slurm job {handle.pid_or_slurm_id} on {handle.host}" if handle.mode == "slurm" else handle.host
-            facts += [("File", posixpath.basename(fits), fits), ("Runs on", job, ""), ("Its log", handle.log_path, "")]
+            job = ("Job", f"Slurm job {handle.pid_or_slurm_id} on {handle.host}", "") if handle.mode == "slurm" else (
+                "Runs on", handle.host, "")
+            facts += [("File", posixpath.basename(fits), fits), job, ("Its log", handle.log_path, "")]
         else:
             facts.append(("File", os.path.basename(fits), as_typed(fits)))
             if info.get("ncpu"):
@@ -4289,7 +4343,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._show_what_came(path, plot, host, text.split("\n")[1:], tone if tone == "warning" else None)
         if remote:
             self.finish(f"Dynamic spectrum saved on {host}", next=("Copy it here", self._retry_download))
-            self.open_btn.setToolTip(f"Copy it to {told_path(self._download_dir() or default_download_dir())}")
+            self.open_btn.setToolTip(f"Copy it to {told_folder(self._download_dir() or default_download_dir())}")
         else:
             self.finish("Dynamic spectrum saved", path, next=("Open it", self._open_viewer))
             self.open_btn.setToolTip("Look at the spectrum in the dynamic spectrum viewer, clean it and measure in it")
@@ -4470,6 +4524,7 @@ class DynamicSpectraDialog(WorkWindow):
         task.result.connect(answered)
         task.start()
 
+    # how an earlier job stands -> (in words, what its button does, more on that)
     JOB_STANDS = {
         "PENDING": ("waiting in the queue",),
         "RUNNING": ("running",),
@@ -4673,8 +4728,8 @@ class DynamicSpectraDialog(WorkWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if not event.spontaneous() and not self.data_edit.text():
-            self.data_edit.setFocus()  # (what a new spectrum begins with)
+        if not event.spontaneous():
+            self._begin_with()
         if self._closed:  # shown again after a close: timers and state agree again
             self._closed = False
             self._closing = False
