@@ -464,16 +464,18 @@ def _paint_colormap(painter, rect, name):
 
 class FindField(QPushButton):
     """The field "Find a command" at the end of the menu bar, with its ``key``:
-    a press opens the finder. (A button: the typing is done there.)"""
+    a press opens the finder. (A button: the typing is done there.) Where many
+    tabs need the room beside the menus it is its lens alone (``show_brief``)."""
 
     WIDE = 208
     HEIGHT = 22
+    TIP = "Any command, setting, colormap, tab or image, by a few letters of its name"
 
     def __init__(self, text, key, parent=None):
         super().__init__(parent)
         self.setObjectName("FindField")
         self.setAccessibleName(text)
-        self.setToolTip("Any command, setting, colormap, tab or image, by a few letters of its name")
+        self.setToolTip(self.TIP)
         self.setFocusPolicy(Qt.NoFocus)  # (Ctrl+K is its key)
         row = QHBoxLayout(self)
         row.setContentsMargins(SPACE_S, 0, SPACE_XS, 0)
@@ -491,6 +493,16 @@ class FindField(QPushButton):
         row.addWidget(self._cap, 0, Qt.AlignVCenter)
         self.setFixedSize(self.WIDE, self.HEIGHT)
         themed(self, lambda palette: self._lens.setPixmap(icon_pixmap("search", 14, palette["text_3"])))
+
+    def width_for(self, brief):
+        return 14 + 2 * SPACE_S if brief else self.WIDE
+
+    def show_brief(self, brief):
+        """The lens alone, or the words and the key too."""
+        for label in (self._words, self._cap):
+            label.setVisible(not brief)
+        self.setFixedWidth(self.width_for(brief))
+        self.setToolTip(f"{self._words.text()} ({self._cap.text()})\n{self.TIP}" if brief else self.TIP)
 
 
 class _Field(QLineEdit):
