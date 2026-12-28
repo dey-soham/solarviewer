@@ -325,9 +325,12 @@ viewer"), "folder" rather than "directory". One name for one thing, in windows, 
 `--help` and documents: a window is called what its command is called in
 `core/places.py`; a *picture* is what one sees (a `pane` in the code), an
 *image* the data, a file; the *noise box* is where the noise is measured (`rms_box`);
-the *strip* is what is under the picture (`timeline`); what the program chooses
-by itself is *Automatic*; the ends of a range are *Lowest* and *Highest*; times
-are in UTC, and the view beside RA/Dec is Solar XY. `ONE_NAME` in
+the *strip* is what is under the picture (`timeline`); a difference is from *the
+first image*, or from another by its time (`base`); what the program chooses
+by itself is *Automatic*, of one or many *One for all* or *Each its own*; the ends
+of a range are *Lowest* and *Highest*; times are in UTC, and the view beside
+RA/Dec is Solar XY. Counts, sizes of files and durations are written by
+`utils/words.py` and `utils/sizes.py`. `ONE_NAME` in
 `tests/test_documents.py` has the names that are no longer used. What gets
 another name in a window beside the main one has its row in `IN_WINDOWS` in
 `core/moved.py`.
