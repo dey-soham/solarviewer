@@ -239,7 +239,7 @@ class ScreenPlotMixin:
         it without being smaller. ``tall``: the room there is for its height."""
         if self.image_plot is None or self.image_plot.axes is None:
             return left, right
-        (x0, x1), (y0, y1) = self.image_plot.axes.get_xlim(), self.image_plot.axes.get_ylim()
+        x0, x1, y0, y1 = self.image_plot.get_extent()  # (not the view: that comes and goes without a new layout)
         wide = min(width - left - right, tall * abs((x1 - x0) / (y1 - y0)))
         beside = (width - wide) / 2
         if beside >= max(left, right):
