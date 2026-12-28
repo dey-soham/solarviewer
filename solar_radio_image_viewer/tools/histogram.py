@@ -11,13 +11,16 @@ from typing import NamedTuple
 import numpy as np
 
 from ..dialogs.form import readable_number
+from ..processing.figure_names import names_over
 from ..ui.styles import palette_for
 
 BINS, FEWEST, MOST = 50, 10, 500  # bars, as it opens and at least and at most
 AT_ONCE = 300_000  # so many values are counted between two moves of the mouse
 # The most points the Poisson curve is worked out at
 POISSON_POINTS = 2000
-FLOOR = 0.5  # pixels at the foot of a logarithmic scale: a curve goes on to nothing, a bar has a pixel
+# Of a logarithmic scale: the pixels at its foot (a curve goes on to nothing, a bar has a
+# pixel), and how many times the highest bar or curve there is room for
+FLOOR, LOG_ROOM = 0.5, 1.6
 COLOURS = {"Gaussian": 1, "Poisson": 2}  # of the palette's for curves; the bars have the first
 APART = 150  # bars at most with a gap between them, in a figure
 
@@ -183,12 +186,15 @@ class Histogram:
         for name, style, values in self.marks_over(bars) if marked else ():
             for number, value in enumerate(values):
                 ax.axvline(value, linestyle=style, label=None if number else name, **ink)
+        most = [bars.counts.max()]
         for curve in curves:
             if curve.x is not None:
                 ax.plot(curve.x, curve.y, color=palette["curve_colors"][COLOURS[curve.name]], linewidth=2, label=curve.name)
+                most.append(curve.y.max())
         if logarithmic:
             ax.set_yscale("log")
-            ax.set_ylim(bottom=FLOOR)
+            # (a curve goes on to nothing: by itself Matplotlib left as much room over it, up to 10¹⁷)
+            ax.set_ylim(FLOOR, max(most) * LOG_ROOM if len(most) > 1 else None)
         ax.set_xlim(bars.edges[0], bars.edges[-1])
         if title:
             ax.set_title(self.short_title, wrap=True)
@@ -196,5 +202,5 @@ class Histogram:
         ax.set_ylabel("Pixels")
         if grid:
             ax.grid(True, alpha=0.3)
-        if legend and ax.get_legend_handles_labels()[0]:  # (above the axes, where it covers no bars)
-            figure.legend(loc="outside upper center", ncols=5, frameon=False)
+        if legend and ax.get_legend_handles_labels()[0]:
+            names_over(figure)

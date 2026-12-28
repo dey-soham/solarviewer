@@ -15,7 +15,7 @@ from ..dialogs.form import readable_number
 from ..ui.painted_plot import ROW, PaintedPlot, paint_reading
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager
 from ..ui.value_rows import true_minus
-from .histogram import AT_ONCE, COLOURS, FLOOR
+from .histogram import AT_ONCE, COLOURS, FLOOR, LOG_ROOM
 from .profile_plot import TICK, round_numbers, scaled
 
 LEAST_BAR = 3  # pixels of a bar and the gap after it: narrower ones have none
@@ -86,7 +86,7 @@ class HistogramPlot(PaintedPlot):
         tops = [int(self._bars.counts.max()), *(float(np.max(curve.y)) for curve in self._curves if len(curve.y))]
         most = max(1.0, *tops)
         if self._logarithmic:
-            most *= 1.6
+            most *= LOG_ROOM
             powers = range(math.floor(math.log10(most)) + 1)
             every = math.ceil(len(powers) / max((self.height() - 4 * ROW) // ROW, 2))
             numbers = [10**power for power in powers[::every]]
