@@ -521,16 +521,19 @@ class ProfilePanel(Floating):
         return [self.kept_in(QPoint(*place)) for place in places]
 
     def _in_the_way(self, corner, beside):
-        """What it would cover there, in pixels: of the cut, the middle of the picture
-        and the tool's card; of the panels of other panes; and, ``beside`` the
-        picture, of that. (As without its lines: where it stands is not for them.)"""
+        """What it would cover there, in pixels: of the cut, the noise box, the middle
+        of the picture and the tool's card; of the panels of other panes; and, ``beside``
+        the picture, of that. (As without its lines: where it stands is not for them.)"""
         box, card, low = QRect(corner, self.size()), self._tools_card(), corner.y() > self._room().top()
         box.adjust(0, self._more if low else 0, 0, 0 if low else -self._more)
         others = [
             pane.profile_panel.geometry() for pane in self.pane.page.panes
             if pane is not self.pane and pane.profile_panel is not None and pane.profile_panel.isVisible()
         ]
-        work = [self.cut_on_picture(), middle_of(self.picture_area()), *([card.geometry()] if card is not None else [])]
+        work = [
+            self.cut_on_picture(), self.noise_on_picture(), middle_of(self.picture_area()),
+            *([card.geometry()] if card is not None else []),
+        ]
         return (
             sum(covered(box, one) for one in work), sum(covered(box, one) for one in others),
             covered(box, self.picture_area()) if beside else 0,
@@ -554,10 +557,19 @@ class ProfilePanel(Floating):
 
     def cut_on_picture(self):
         """The rectangle round the cut, in what the panel stands on; an empty one without."""
-        layer, cut = self.pane._measure_layer, self.pane._profile_cut
-        if cut is None or layer is None or self.pane._nav_axes() is None:
+        cut = self.pane._profile_cut
+        return QRect() if cut is None else self._on_picture(cut["x1"], cut["y1"], cut["x2"], cut["y2"])
+
+    def noise_on_picture(self):
+        """That round the noise box, while it is there to be moved."""
+        noise = self.pane.noise_box
+        return self._on_picture(*noise.corners(self.pane.current_rms_box)) if noise.moving else QRect()
+
+    def _on_picture(self, x1, y1, x2, y2):
+        layer = self.pane._measure_layer
+        if layer is None or self.pane._nav_axes() is None:
             return QRect()
-        begin, end = layer.to_widget([(cut["x1"], cut["y1"]), (cut["x2"], cut["y2"])])
+        begin, end = layer.to_widget([(x1, y1), (x2, y2)])
         return self.over_canvas(QRect(begin.toPoint(), end.toPoint()).normalized().adjusted(-8, -8, 8, 8))
 
     def put_back(self):
