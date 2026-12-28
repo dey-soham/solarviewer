@@ -7,7 +7,7 @@ says of its images, is in core/status_line.py.
 
 from typing import NamedTuple
 
-from PyQt5.QtCore import QRectF, QSize, Qt, QTimer
+from PyQt5.QtCore import QObject, QRectF, QSize, Qt, QTimer
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter
 from PyQt5.QtWidgets import QHBoxLayout, QSizePolicy, QStatusBar, QStyle, QStyleOption, QWidget
 
@@ -119,6 +119,39 @@ class Pointed(QWidget):
             if word.unit:
                 write(x + width, metrics.horizontalAdvance(f" {word.unit}") + 1, f" {word.unit}", "text_2")
         painter.end()
+
+
+class UnderPointer(QObject):
+    """What a ``status_line`` says of the place under the pointer, or, while that is
+    elsewhere, ``how`` to go about the window."""
+
+    def __init__(self, status_line, how):
+        super().__init__(status_line)
+        self._line, self._how, self._words = status_line.pointed, how, []
+        self._read_on = QTimer(self, singleShot=True, interval=READ_ON_MS)
+        self._read_on.timeout.connect(lambda: self.say(()))
+        self.say(())
+
+    def explain(self, how):
+        """Another ``how`` to go about the window: it shows something else, or nothing."""
+        self._how = how
+        if not self._words:
+            self._line.show_line(how)
+
+    def say(self, words):
+        """``words``: a tuple as of a Word for each thing that there is to say."""
+        self._read_on.stop()
+        self._words = [Word(*word) for word in words]
+        if self._words:
+            self._line.show_words(self._words)
+        else:
+            self._line.show_line(self._how)
+
+    def leave(self):
+        """The pointer is elsewhere: what was said can still be read, to write it down."""
+        if self._words and not self._read_on.isActive():
+            self._line.show_words(self._words, left=True)
+            self._read_on.start()
 
 
 class StatusLine(QStatusBar):
