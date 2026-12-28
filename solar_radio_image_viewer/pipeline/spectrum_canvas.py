@@ -16,7 +16,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5 import QtWidgets
 from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QColor
+from PyQt5.QtGui import QColor, QImage
 import matplotlib.pyplot as plt
 from ..dialogs.form import readable_number
 from ..ui.busy import busy
@@ -32,8 +32,8 @@ from .spectra_common import (
     clock,
     dark_in_linear,
     digits_apart,
-    limit_texts,
     log_steepness,
+    time_axis_name,
     utc,
     value_texts,
 )
@@ -82,6 +82,17 @@ def prefers_logarithmic(freqs):
     return bool(freqs.size >= 3 and high > 10 * low and np.median(freqs) - low < 0.4 * (high - low))
 
 
+def round_steps(low, high, most):
+    """Round values from ``low`` to ``high``, evenly spaced, with ``most`` spaces
+    between them at most."""
+    raw = (high - low) / most
+    power = 10.0 ** np.floor(np.log10(raw))
+    step = next(m * power for m in (1, 2, 5, 10) if m * power >= raw)
+    # (a value at an end counts, whatever its last digit)
+    values = np.arange(np.ceil(low / step - 1e-9), np.floor(high / step + 1e-9) + 1) * step
+    return [float(v) for v in values]
+
+
 # Multiples of a power of ten labelled within a decade, from the most to
 # the fewest: the first whose closest two are far enough apart is taken
 _DECADE_TICKS = ((1, 2, 3, 4, 5, 6, 7, 8, 9), (1, 2, 3, 5, 7), (1, 2, 5), (1, 3), (1,))
@@ -96,14 +107,8 @@ def log_ticks(low, high, size, apart=22):
         return []
     if span < 0.5:
         # Less than a factor of three: evenly spaced round values
-        first, last = 10.0**low, 10.0**high
-        wanted = max(2.0, size / (2.0 * apart))
-        raw = (last - first) / wanted
-        power = 10.0 ** np.floor(np.log10(raw))
-        step = next(m * power for m in (1, 2, 5, 10) if m * power >= raw)
-        # (a value at an end of the axis counts, whatever its last digit)
-        values = np.arange(np.ceil(first / step - 1e-9), np.floor(last / step + 1e-9) + 1) * step
-        return [float(v) for v in values if v > 0]
+        values = round_steps(10.0**low, 10.0**high, max(2.0, size / (2.0 * apart)))
+        return [v for v in values if v > 0]
     per_decade = size / span
     decades = range(int(np.floor(low)), int(np.floor(high)) + 1)
     for multiples in _DECADE_TICKS:
@@ -297,6 +302,7 @@ class TimeAxisItem(pg.AxisItem):
     # Seconds between labels, from which the first with room is taken
     STEPS = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
     ROOM = 100  # px from a label to the next, at least
+    ROOM_OF_MINUTES = 72  # where they are as short as "13:05"
 
     numbered = False
 
@@ -305,6 +311,9 @@ class TimeAxisItem(pg.AxisItem):
         if self.numbered or not least > 0:
             return super().tickSpacing(minVal, maxVal, size)
         if self.STEPS[0] <= least <= self.STEPS[-1]:
+            if minVal // 86400 == maxVal // 86400:  # (else the day stands before them)
+                shorter = least * self.ROOM_OF_MINUTES / self.ROOM
+                least = min(least, max(shorter, 60))
             return [(next(step for step in self.STEPS if step >= least), 0)]
         unit = self.STEPS[-1] if least > self.STEPS[-1] else 1.0  # (days, or parts of a second)
         power = 10.0 ** np.floor(np.log10(least / unit))
@@ -379,8 +388,19 @@ class PyQtGraphSpectrumCanvas(QWidget):
     timesInView = pyqtSignal()
     # The spectrum was drawn (again), or taken off
     drawn = pyqtSignal()
+    # The limits of the colours are worked out (the drawing goes on)
+    limitsFound = pyqtSignal()
+    # The plot itself ends so many pixels from the left and the right edge of this
+    plotPlaced = pyqtSignal(int, int)
+    # A tool is at work at this place of the scene; and it is done
+    workingAt = pyqtSignal(float, float)
+    workOver = pyqtSignal()
+    # Drift: the beginning of a burst was clicked, or is no longer wanted
+    driftBegun = pyqtSignal()
+    # Profiles were taken through this sample of the data shown
+    profileTaken = pyqtSignal(int, int)
 
-    AXIS_WIDTH = 52  # of the frequency axis (the time bar lines up with it)
+    AXIS_WIDTH = 60  # of the frequency axis (the strip and the time bar line up with it)
     AXIS_HEIGHT = 30  # of the time axis
     COLORBAR_STRIP = 10  # the colorbar's own width, its plot's margins included
 
@@ -419,8 +439,10 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._cursor_at = None  # where the cursor is over the plots (scene position)
         self.hovered = None  # (time index, frequency index) of the sample under the cursor
         self.why_blank = None  # says why the sample at two such has no value
+        self.values_name = ""  # what the values are: the colorbar's name
         self._follower = None  # the profile window that follows the clicks
         self._profile_mark = None  # the cross where its profiles were taken
+        self._profiled = None  # the point where the last ones were: its place along both axes
         self._drift_points = []
         self._drift_items = []
         self._drift_line = None  # from the start clicked to the cursor
@@ -468,15 +490,15 @@ class PyQtGraphSpectrumCanvas(QWidget):
         # share of each channel when the automatic flags are on
         self.graphics_widget = pg.GraphicsLayoutWidget()
         self.graphics_widget.setFocusPolicy(Qt.StrongFocus)  # (for the arrow keys)
-        self.graphics_widget.setBackground(self._theme_palette()["window"])
+        self.graphics_widget.setBackground(self._theme_palette()["canvas"])
         grid = self.graphics_widget.ci.layout
         # (room above for the top tick labels, half of each sticking out)
         grid.setContentsMargins(0, 8, 0, 0)
         grid.setHorizontalSpacing(0)
         grid.setVerticalSpacing(0)
 
-        # Main plot with custom time axis; no title (the file's name is in
-        # the menu bar) and no autoscale button (Reset view in the toolbar)
+        # Main plot with custom time axis; no title (the file's name is over
+        # it) and no autoscale button (Show all is beside it)
         self.freq_axis_item = FrequencyAxisItem(orientation="left")
         self.time_axis_item = TimeAxisItem(orientation="bottom")
         self.time_axis_item.enableAutoSIPrefix(False)
@@ -485,7 +507,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         )
         self.plot_item.hideButtons()
         self.plot_item.setMenuEnabled(False)
-        self.plot_item.setLabel("left", "MHz")
+        self.plot_item.setLabel("left", "Frequency (MHz)")
         self.plot_item.getAxis("left").setWidth(self.AXIS_WIDTH)
         self.plot_item.getAxis("bottom").setHeight(self.AXIS_HEIGHT)
 
@@ -507,7 +529,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.colorbar_plot.hideAxis("left")
         self.colorbar_plot.showAxis("right")
         self.colorbar_plot.getAxis("bottom").setHeight(self.AXIS_HEIGHT)
-        self.colorbar_plot.getAxis("bottom").setStyle(showValues=False, tickLength=0)
+        self.colorbar_plot.getAxis("bottom").setStyle(showValues=False, tickLength=0, tickAlpha=0)
         self.colorbar_plot.getAxis("right").setWidth(44)  # (then as its values need)
         self.colorbar_plot.setFixedWidth(self.COLORBAR_STRIP + 44)
         self.colorbar_vb = self.colorbar_plot.vb
@@ -544,8 +566,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.flag_plot.setMaximumWidth(0)
         self.flag_plot.hide()
 
-        # The date under the time ticks, at the right ("UTC · 2022-03-28")
-        self.date_label = pg.LabelItem("", justify="right")
+        # The name of the time axis, with the date ("Time on 2022-03-28 (UTC)")
+        self.date_label = pg.LabelItem("", justify="center")
         self.share_label = pg.LabelItem("", justify="center")
         for column, label in ((0, self.date_label), (2, self.share_label)):
             label.setMaximumHeight(18)
@@ -569,11 +591,18 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
         self.plot_item.vb.sigXRangeChanged.connect(lambda *_: self.timesInView.emit())
         self.plot_item.vb.sigRangeChanged.connect(lambda *_: self._read_again())
+        self.plot_item.vb.sigResized.connect(lambda *_: self._say_place())
         # Connect mouse events
         self.image_item.scene().sigMouseMoved.connect(self._on_mouse_move)
         self.image_item.scene().sigMouseClicked.connect(self._on_mouse_click)
 
         layout.addWidget(self.graphics_widget)
+
+    def _say_place(self):
+        """(What is about its times is drawn exactly under it.)"""
+        view, plot = self.graphics_widget, self.plot_item.vb.sceneBoundingRect()
+        left, right = (view.mapFromScene(corner).x() for corner in (plot.topLeft(), plot.topRight()))
+        self.plotPlaced.emit(left, view.width() - right)
 
     def _build_lut(self, cmap_name):
         """Build a 256-color LUT from a matplotlib colormap."""
@@ -622,27 +651,44 @@ class PyQtGraphSpectrumCanvas(QWidget):
         except Exception as e:
             self.logger.warning(f"Failed to update colorbar: {e}")
 
+    def _named_values(self):
+        """The values to name beside the colorbar: round ones, each at least a
+        tenth of the bar from the next, and zero before any near it."""
+        low, high = float(self._vmin), float(self._vmax)
+        if not high > low:
+            return [low]
+        if self._scale_mode == "Log" and 0 < 10 * low <= high:
+            return log_ticks(math.log10(low), math.log10(high), 1.0, apart=0.15)
+        values = round_steps(low, high, 6)
+        if self._scale_mode != "Linear" and low >= 0:  # (the small ones have more of the bar than their share)
+            top = math.floor(math.log10(high))
+            values += [v for k in range(top - 3, top + 1) for m in (1, 2, 5) if low < (v := m * 10.0**k) < high]
+        zero = float(self._apply_scaling(0.0)) if low <= 0 <= high else -1.0
+        chosen, last = [], 2.0
+        for value in sorted(values, reverse=True):
+            place = float(self._apply_scaling(value))
+            if min(last - place, abs(place - zero) if value else 1.0) > 0.099:
+                chosen.append(value)
+                last = place
+        return chosen
+
     def _update_colorbar_labels(self):
         """Update colorbar Y axis to show vmin/vmax range with correct scale."""
         if not hasattr(self, "colorbar_vb") or self._vmin is None:
             return
         try:
-            # The limits and three values between them, evenly along the bar
-            # (its 0 to 255): those whose colours are there in the scaling shown
-            along = np.linspace(0, 1, 5)
-            if self._scale_mode == "Log":
-                steep = log_steepness(self._vmin, self._vmax)
-                part = np.expm1(along * np.log1p(steep)) / steep
-            else:
-                part = along ** (1 / max({"Sqrt": 0.5, "Gamma": self._gamma}.get(self._scale_mode, 1.0), 0.01))
-            tick_values = self._vmin + part * (self._vmax - self._vmin)
-            ticks = [(float(y) * 255.0, text) for y, text in zip(along, value_texts(tick_values))]
+            values = self._named_values()
+            places = self._apply_scaling(np.array(values))
+            ticks = [(float(place) * 255.0, text) for place, text in zip(places, value_texts(values))]
 
             self.colorbar_axis.setTicks([ticks])
             # As wide as its longest value ("4.18 × 10¹⁰"): pyqtgraph hides a
             # tick value that runs past the axis rather than cut it
             widest = max(value_width(text, tick_font()) for _, text in ticks)
             width = self.colorbar_axis.style["tickTextOffset"][0] + math.ceil(widest) + 4
+            self.colorbar_axis.setLabel(self.values_name, **name_style(self._theme_palette()))
+            if self.values_name:
+                width += math.ceil(self.colorbar_axis.label.boundingRect().height()) - 2
             if width != self.colorbar_axis.width():
                 self.colorbar_axis.setWidth(width)
                 self.colorbar_plot.setFixedWidth(self.COLORBAR_STRIP + width)
@@ -734,15 +780,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
         self._vmin, self._vmax = self._limits()
 
-        # Push limits to UI
-        if hasattr(self.main_window, "vminEntry") and self.main_window is not None:
-            entries = self.main_window.vminEntry, self.main_window.vmaxEntry
-            for entry, text in zip(entries, limit_texts(self._vmin, self._vmax)):
-                if not entry.hasFocus():
-                    entry.setText(text)
-        levels = getattr(self.main_window, "levels", None)
-        if levels is not None:
-            levels.set_range(self._vmin, self._vmax)
+        self.limitsFound.emit()
 
         image = self._to_lut_indices(self._data)
         step = max(1, int(np.ceil(max(image.shape) / 128)))
@@ -848,6 +886,12 @@ class PyQtGraphSpectrumCanvas(QWidget):
         if self._smart_scale != AUTO:
             return np.ones(self._data.shape[1], bool)
         return self._look().clear
+
+    def values_told(self):
+        """The values that the histogram is of: those that the range is taken from
+        (among those of strong interference the Sun's would be a single bar)."""
+        clear = self.clear_channels()
+        return self._data if clear.all() else self._data[:, clear]
 
     def _look(self):
         if self._looked is None:
@@ -1093,8 +1137,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
         return data_norm
 
     def _setup_time_axis(self):
-        """The time axis in UTC, with the date (or the first and the last)
-        under it; by sample number without times."""
+        """The time axis in UTC, its name with the date, or the first and the last;
+        by sample number without times."""
         ax = self.time_axis_item
         ax.numbered = self._time_axis is None
         ax.picture = None  # (drawn again, though the view may stay)
@@ -1102,10 +1146,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._date_text = "Sample"
         if self._time_axis is not None and len(self._time_axis):
             try:
-                first, last = (utc(self._time_axis[i], 3) for i in (0, -1))
-                self._date_text = f"UTC · {first:%Y-%m-%d}"
-                if last.date() != first.date():
-                    self._date_text += f" – {last:%Y-%m-%d}"
+                self._date_text = time_axis_name(self._time_axis[0], self._time_axis[-1])
             except (OverflowError, ValueError) as e:
                 self.logger.warning(f"The times are no dates: {e}")
         self._style_date_label()
@@ -1137,6 +1178,34 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 item.setLookupTable(self._transparent_lut)
             self._judge_lightness()
             self.drawn.emit()
+
+    def colours(self):
+        """(the colormap, the norm the values go through): Matplotlib's, for the
+        histogram of the values."""
+        from .spectra_figures import norm_of
+
+        return plt.get_cmap(self._cmap), norm_of(self._scale_mode, self._gamma, self._vmin, self._vmax)
+
+    STRIP_ROWS = 256  # of a picture of a longer part, at most
+
+    def picture_of(self, data):
+        """``data`` ((time, freq), its channels those of the data shown) as a small
+        QImage in the colours of the plot, a column for each of its times, each
+        channel at its place along the frequency axis."""
+        layout = self._layouts[1]
+        low, high = layout.extent()
+        rows = min(self.STRIP_ROWS, max(len(layout.centers), 64))
+        at = high - (np.arange(rows) + 0.5) * (high - low) / rows
+        nearest = np.clip(np.searchsorted(layout.lo_sorted, at, "right") - 1, 0, None)
+        picture = self._to_lut_indices(data[:, layout.order[nearest]])
+        picture[:, at > layout.hi_sorted[nearest]] = 0  # (a gap between channels)
+        rgba = np.ascontiguousarray(self._transparent_lut[picture.T])
+        return QImage(rgba.data, rgba.shape[1], rgba.shape[0], 4 * rgba.shape[1], QImage.Format_RGBA8888).copy()
+
+    def ground(self):
+        """The colour under what is hidden: of the image's own lightness, whatever
+        the theme, so that on a dark image it is dark."""
+        return get_palette("light" if self._image_is_light else "dark")["surface"]
 
     def set_smart_scale(self, scale_option):
         """Set the percentile scale option."""
@@ -1197,7 +1266,14 @@ class PyQtGraphSpectrumCanvas(QWidget):
         """A plain left click in region mode (a drag never comes here)."""
         if self.roi_active and event.button() == Qt.LeftButton and not event.double():
             point = self.plot_item.vb.mapSceneToView(event.scenePos())
+            self._work(event.scenePos(), over=True)
             self.regionClicked.emit(point.x(), point.y())
+
+    def _work(self, pos, over=False):
+        """A tool is at work there (what lies over the plot makes way)."""
+        self.workingAt.emit(pos.x(), pos.y())
+        if over:
+            self.workOver.emit()
 
     def _roi_drag_event(self, ev, axis=None):
         """Handle the full drag lifecycle for ROI selection.
@@ -1214,6 +1290,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             return
 
         ev.accept()
+        self._work(ev.scenePos(), over=ev.isFinish())
 
         # Current mouse position in data (view) coordinates
         pos = self.plot_item.vb.mapSceneToView(ev.scenePos())
@@ -1361,6 +1438,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             dot = pg.ScatterPlotItem([t1], [f1], size=9, brush=self._mark_pen(1).color(), pen=None)
             self.plot_item.vb.addItem(dot)
             self._drift_items.append(dot)
+            self.driftBegun.emit()
             return
         (t2, f2) = self._drift_points[1]
         self._clear_drift()
@@ -1423,6 +1501,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
         sample = self._index_at(point.x(), point.y())
         if sample is None:
             return
+        if self.drift_active or self.cross_section_active:
+            self._work(event.scenePos(), over=True)
         if self._time_axis is not None:
             self.samplePicked.emit(*self._sample_values(*sample))
         if self.drift_active:
@@ -1442,11 +1522,32 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 window = self._follower = ProfileWindow(self.main_window)
                 window.followed.connect(lambda on: self._follow(window, on))
             window.show_profiles(*profiles_at(self, ti, fi))
+            self._profiled = window.spot
             if window in self._popups:
                 window.raise_()
             else:
                 self.show_popup(window)
         self._mark_profile()
+        self.profileTaken.emit(ti, fi)
+
+    def profile_sample(self):
+        """The sample of the data shown where the last profiles were taken, None if
+        that is not among them."""
+        if self._profiled is None or self._data is None:
+            return None
+        return self._index_at(self._profiled[0], self._y_of(self._profiled[1]))
+
+    def raise_profiles(self):
+        """The window with the last profiles in front, opened again if it was
+        closed; None if their point is not among the data shown any more."""
+        if self._follower is None:
+            sample = self.profile_sample()
+            if sample is None:
+                return None
+            self.show_profiles(*sample)
+        self._follower.raise_()
+        self._follower.activateWindow()
+        return self._follower
 
     def renew_profiles(self):
         """The data shown changed (cleaned, averaged, a longer part of the
@@ -1457,6 +1558,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
     def forget_profiles(self):
         """Another spectrum is coming: the window that follows the clicks
         keeps its curves, of the file before, until the next click."""
+        self._profiled = None
         if self._follower is not None:
             self._follower.spot = None
             self._mark_profile()
@@ -1514,6 +1616,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 return
             time_idx, freq_idx = self.hovered = sample
             if self.drift_active and len(self._drift_points) == 1:
+                self._work(pos)
                 self._stretch_drift(x, y)
             time_str, freq_str = self._sample_labels(time_idx, freq_idx)
 
@@ -1633,10 +1736,10 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._style_label(self.date_label, getattr(self, "_date_text", ""))
 
     def _apply_canvas_theme_colors(self):
-        """As every plot (ui/plot_theme.py), but on the window's own ground:
-        the image's only frame is a 1px edge."""
+        """As every plot (ui/plot_theme.py), but on the ground of the main window's
+        picture: the image's only frame is a 1px edge."""
         p = self._theme_palette()
-        self.graphics_widget.setBackground(p["window"])
+        self.graphics_widget.setBackground(p["canvas"])
 
         edge = p["line"]
         for axis in (
@@ -1647,7 +1750,11 @@ class PyQtGraphSpectrumCanvas(QWidget):
         ):
             style_axis(axis, p)
         self.colorbar_plot.getAxis("bottom").setPen(pg.mkPen(None))
-        self.plot_item.getAxis("left").setLabel(text=self._freq_unit, **name_style(p))
+        unit = self._freq_unit
+        self.plot_item.getAxis("left").setLabel(
+            text="Channel" if unit == "Channel" else f"Frequency ({unit})", **name_style(p)
+        )
+        self.colorbar_axis.setLabel(self.values_name, **name_style(p))
         self.plot_item.vb.setBorder(pg.mkPen(edge, width=1))
         self.flag_plot.vb.setBorder(pg.mkPen(edge, width=1))
         self._style_date_label()
@@ -1657,10 +1764,9 @@ class PyQtGraphSpectrumCanvas(QWidget):
         # dark theme's colours over a dark image, the light theme's over
         # a light one, whatever the theme)
         over = get_palette("light" if self._image_is_light else "dark")
-        # Masked and flagged pixels (NaN, not drawn) show the plot's ground:
-        # a surface of the image's own lightness, so that on a dark image
-        # they are dark in the light theme too, never a white box
-        self.plot_item.vb.setBackgroundColor(over["surface"] if self._data is not None else None)
+        # Masked and flagged pixels (NaN, not drawn) show the plot's ground,
+        # never a white box on a dark image
+        self.plot_item.vb.setBackgroundColor(self.ground() if self._data is not None else None)
         ink, ground = over["text"], over["canvas"]
         line = QColor(ink)
         line.setAlphaF(0.55)
@@ -1675,11 +1781,11 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
 
 class OverviewStrip(QWidget):
-    """The whole file in a strip under the spectrum: veiled, but for the
-    part shown, outlined. A click or a drag moves the outline; on release
-    it asks for that time (seekRequested, the fraction of the file). Dragging
-    an edge of the outline changes how much it holds (resizeRequested, on
-    release).
+    """The whole file in a strip under the spectrum, in its colours (``show_as``)
+    or in some of its own: veiled, but for the part shown, outlined. A click or a
+    drag moves the outline; on release it asks for that time (seekRequested, the
+    fraction of the file). Dragging an edge of the outline changes how much it holds
+    (resizeRequested, on release).
 
     Painted with QPainter (never a Matplotlib blit, which misplaces
     sub-rectangles at fractional display scales)."""
@@ -1693,7 +1799,8 @@ class OverviewStrip(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._image = None  # QImage of the file (columns: time, low frequency at the bottom)
+        self._image = None  # QImage of the file in colours of its own (columns: time, low frequency at the bottom)
+        self._as_plot = None  # (one in the colours of the spectrum over it, the ground of that), if it is to be so
         self._data = None  # what it is drawn from: (freq, time), each channel over its median
         self._percentiles = (1.0, 99.0)  # the limits of its colours
         self._view = (0.0, 1.0)  # the part shown, as fractions of the file
@@ -1791,6 +1898,12 @@ class OverviewStrip(QWidget):
             self._image = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         self.update()
 
+    def show_as(self, image=None, ground=None):
+        """Show the QImage ``image`` of the whole file, on this ``ground``, in the
+        colours of the spectrum; or, without one, in its own."""
+        self._as_plot = None if image is None else (image, ground)
+        self.update()
+
     def drawer(self):
         """What draws the small picture of the file for the recent list
         (ui/previews.py), None with no file."""
@@ -1817,9 +1930,14 @@ class OverviewStrip(QWidget):
         clip = QPainterPath()
         clip.addRoundedRect(rect, 4, 4)
         painter.setClipPath(clip)
-        painter.fillRect(rect, QColor(p["canvas"]))
-        if self._image is not None:
-            painter.drawImage(rect, self._image)
+        if self._as_plot is not None and self._image is not None:
+            image, ground = self._as_plot
+            painter.fillRect(rect, QColor(ground))
+            painter.drawImage(rect, image)
+        else:
+            painter.fillRect(rect, QColor(p["canvas"]))
+            if self._image is not None:
+                painter.drawImage(rect, self._image)
 
         # The veil, but over the part shown: black whatever the theme, as
         # the image's own ground is, so that it dims and never greys it
@@ -1829,9 +1947,7 @@ class OverviewStrip(QWidget):
         x0 = rect.left() + self._view[0] * rect.width()
         x1 = rect.left() + self._view[1] * rect.width()
         whole = self._view[1] - self._view[0] >= 0.999
-        if whole:
-            painter.fillRect(rect, veil)
-        else:
+        if not whole:
             painter.fillRect(QRectF(rect.left(), rect.top(), x0 - rect.left(), rect.height()), veil)
             painter.fillRect(QRectF(x1, rect.top(), rect.right() - x1, rect.height()), veil)
             # The outline, 2px inside the part (at least 4px wide)
