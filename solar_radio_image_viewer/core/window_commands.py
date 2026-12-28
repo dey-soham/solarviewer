@@ -19,6 +19,8 @@ from PyQt5.QtCore import QSettings
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QAbstractButton, QCheckBox, QLabel, QPushButton, QWidget
 
+from ..processing.combine_choices import BESIDE, COMPOSITE, SIDE_BY_SIDE
+from ..processing.composite_choices import TITLES
 from ..processing.series import QUANTITIES
 from ..ui.command_palette import CommandPalette, Entry, FindField, FolderFiles
 from ..ui.controls import Section
@@ -30,6 +32,7 @@ from ..ui.stokes_picker import MEANINGS
 from ..ui.stretch_combo import STRETCHES, ZSCALE
 from ..utils.saved_settings import saved
 from .compare import PAGES, PANES
+from .composite_controls import NOT_OF_THIS, needs_of
 from .light_curve import CURVES
 from .moved import MOVED, PREFERENCES, Now
 from .places import BETWEEN, COMMANDS, menu_path
@@ -61,6 +64,17 @@ ALSO = {
     "L/I · how much of the light is linearly polarized": "lfrac fraction",
     "V/I · how much of the light is circularly polarized": "vfrac fraction",
     "Angle · which way the light is polarized, in degrees": "pang polarization angle",
+}
+# The rows of the card "Combine" that are found by themselves, by their kind, and what else they may be looked for as
+IN_ONE = {
+    "frequencies": "multi frequency spectrum rgb colours", "euv": "aia radio overlay superimpose sdo suvi",
+    "corona": "lasco soho cor radio aia coronagraph cme", "radio": "overlay superimpose contours", "channels": "aia rgb colours",
+    "contours": "overlay levels", "times": "three rgb colours motion", "stokes": "circular polarization",
+    "page": "side by side panes into one overlay",
+}
+BESIDE_IT = {
+    "spectrum": "multi frequency four six panels", "three": "panels series evolution", "peak": "burst evolution panels",
+    "next": "compare two panes",
 }
 # The page that a word means before anything else: 1.4 had a tab Statistics
 FIRST = {"Measure": ("statistics", "stats", "numbers")}
@@ -165,6 +179,7 @@ def window_entries(window):
     entries += _of_timeline(page, pane, named)
     entries += _of_choices(pane)
     entries += _of_looks(pane)
+    entries += _of_combinations(pane)
     entries += _of_fields(page, pane)
     entries += _of_inspector_tabs(page)
     entries += _of_sections(page, pane)
@@ -365,6 +380,27 @@ def _of_looks(pane):
               also="preset display presets euv")
         for name, instrument in INSTRUMENTS.items() if instrument.in_menu
         for variant, preset in instrument.presets.items() if preset.label not in commands
+    ]
+
+
+def _of_combinations(pane):
+    """What can be made of the image and others: the card opens at that row,
+    which says of which images."""
+    needed = IMAGE_NEEDED if pane.current_image_data is None else ""
+
+    def why_not(kind):
+        """(From a difference the card goes back to the images themselves.)"""
+        return needed or ("" if pane.compared is not None or needs_of(kind)(pane) else NOT_OF_THIS[kind])
+
+    in_one, beside = (f"Combine{BETWEEN}{part}" for part in ("Composite", "Side by side"))  # (the parts of the card)
+    return [
+        Entry(TITLES[kind], in_one, lambda kind=kind: pane.open_combine_card(COMPOSITE, kind),
+              "Several images in one picture", why_not=why_not(kind), also=also)
+        for kind, also in IN_ONE.items()
+    ] + [
+        Entry(SIDE_BY_SIDE[kind], beside, lambda kind=kind: pane.open_combine_card(BESIDE, kind),
+              "Several images beside one another", why_not=needed, also=also)
+        for kind, also in BESIDE_IT.items()
     ]
 
 
