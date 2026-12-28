@@ -145,7 +145,7 @@ class MenusMixin:
     ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
     ``show_radio_calculator``,
     ``show_remote_connection_dialog``, ``show_remote_file_browser``,
-    ``show_time_series``, ``show_unit_conversion_dialog``, ``show_update_dialog``, ``show_whats_new``,
+    ``show_first_steps``, ``show_time_series``, ``show_unit_conversion_dialog``, ``show_update_dialog``, ``show_whats_new``,
     ``tab_widget``,
     ``tabs``, ``toggle_theme``
     """
@@ -494,8 +494,10 @@ class MenusMixin:
                      "View, search and follow a log: of the SIMPL pipeline, CASA, SolarViewer or any program")
 
     def _create_help_menu(self, menubar):
-        """Help: what is new, shortcuts, updates, about."""
+        """Help: the first steps, what is new, shortcuts, updates, about."""
         menu = menubar.addMenu("&Help")
+        self._action(menu, "First steps", self.show_first_steps,
+                     "Cards on the window itself show the main things, one after the other")
         self._action(menu, "What's new", self.show_whats_new,
                      "The main things new in this version, with a link to try each")
         self._action(menu, "Keyboard shortcuts", self.show_keyboard_shortcuts,
