@@ -181,7 +181,7 @@ class StartPageMixin:
         except Cancelled:
             return
         except OSError as e:
-            fault(self, f"The example is made the first time. {not_written(e.filename or example_folder(), e)}")
+            fault(self, "The example could not be made", not_written(e.filename or example_folder(), e))
             return
         remember_image(example.spectrum)
         window = self.window()
