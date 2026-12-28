@@ -26,7 +26,6 @@ MINUTE = 1 / 60
 NEAR = 3 * MINUTE  # how far the ends of one burst are from each other in two lists
 CME_SEEN = 1.0  # the hours after its first sight that a CME is on its way through the pictures
 S1_PFU = 10.0  # protons from where NOAA counts a radiation storm
-STORM_KP = 5  # and Kp a geomagnetic one, G1
 
 # What NOAA calls the kinds without a lane of their own: (what it is, what happened)
 OTHERS = {

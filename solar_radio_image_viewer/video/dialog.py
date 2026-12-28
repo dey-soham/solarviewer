@@ -13,7 +13,7 @@ import tempfile
 import threading
 
 import psutil
-from PyQt5.QtCore import QEvent, QSettings, Qt, QTimer, QUrl
+from PyQt5.QtCore import QEvent, QSettings, QSize, Qt, QTimer, QUrl
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import QApplication, QDialog, QMenu, QPushButton
 
@@ -134,6 +134,7 @@ class VideoCreationDialog(
     of its folder, seen as the one there is seen."""
 
     TITLE = "Save video"
+    least = QSize(0, 0)  # (as small as its parts let it be: with a picture that is more than of other windows)
 
     def __init__(self, parent=None, current_file=None):
         super().__init__(parent, self.TITLE, self.TITLE, remembers="video", size=(1200, 760), leave="Close")

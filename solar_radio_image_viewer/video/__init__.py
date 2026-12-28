@@ -2,12 +2,12 @@
 Video creation from sequences of FITS/CASA images.
 
 - ``creator``: frame rendering and encoding (``create_video``)
-- ``dialog``: the Create Video dialog (``VideoCreationDialog``), made of the
-  tabs, preview and worker in ``ui``
+- ``dialog``: the window Save video (``VideoCreationDialog``), made of the
+  rows, blocks, preview and worker in ``ui``
 - ``frame_data``: the image of a frame, as the main window shows it
 - ``coordinates``, ``titles``, ``overlays``, ``annotations``, ``lightcurve``,
   ``utils``: frames in other coordinates; their titles; solar disk, beam,
-  grids and scale bar; the main window's annotations; the line plot; contour
+  grids and scale bar; the main window's annotations; the light curve; contour
   layers
 - ``output``: the files a video is saved as; ``remote_video``: images on a server
 
