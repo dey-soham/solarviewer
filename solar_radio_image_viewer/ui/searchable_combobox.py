@@ -19,6 +19,7 @@ from PyQt5.QtCore import (
     QAbstractListModel,
     QEvent,
     QModelIndex,
+    QPoint,
     QRect,
     QRectF,
     QSettings,
@@ -34,6 +35,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QListView,
+    QSizePolicy,
     QStyle,
     QStyleOptionComboBox,
     QStylePainter,
@@ -42,10 +44,11 @@ from PyQt5.QtWidgets import (
 )
 
 from ..utils.saved_settings import saved
+from . import geometry
 from .card import Popover
 from .icons import as_search_field
 from .item_delegates import KIND_ROLE, NOTE_ROLE, ROW, ListRows
-from .styles import SPACE_S, SPACE_XS, theme_manager
+from .styles import SPACE_L, SPACE_S, SPACE_XS, theme_manager
 from .widgets import link_button
 
 STRIP = QSize(48, 10)
@@ -198,7 +201,8 @@ class ColormapCard(Popover):
     events in, and Qt is still in the list then, at work on the click.)"""
 
     seen = pyqtSignal(str)  # to be shown on the image, for as long as nothing is chosen
-    WIDTH, ROWS = 300, 13
+    WIDTH = 300
+    ROWS, ENOUGH, FEWEST = 13, 8, 6  # rows in sight: usually, if that keeps it over the window, on a small screen
 
     def __init__(self, selector):
         super().__init__(selector)
@@ -226,6 +230,7 @@ class ColormapCard(Popover):
         self.view.setIconSize(STRIP)
         self.view.setVerticalScrollMode(QListView.ScrollPerPixel)
         self.view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.view.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)  # (as high as the card is made)
         self.view.setAccessibleName("Colormaps")
         self.model = _Rows(self)
         self.view.setModel(self.model)
@@ -241,7 +246,7 @@ class ColormapCard(Popover):
         beside.addWidget(self.view)
         layout.addLayout(beside, 1)
         foot = QHBoxLayout()
-        foot.setContentsMargins(SPACE_S, 0, SPACE_S, 0)
+        foot.setContentsMargins(SPACE_S, 0, SPACE_L, 0)  # (as far from the one edge as from the other)
         self.all_button = link_button("All colormaps", lambda: self._go_to("all"), flush=True)
         self.looks_button = link_button("Looks of instruments", lambda: self._go_to("looks"), flush=True)
         for button in (self.all_button, self.looks_button):
@@ -382,21 +387,25 @@ class ColormapCard(Popover):
 
     def open_under(self, box):
         """Open under the ``box``, or over it where there is more room."""
-        rows = min(self.ROWS, max(6, self._fitting_rows(box)))
-        self.view.setMinimumHeight(rows * ROW + ROW // 2)  # (half a row says that there is more)
-        self.setFixedSize(max(self.WIDTH, box.width()), self.sizeHint().height())
-        self.view.setMinimumHeight(0)  # (it takes the room of the links as well, while they are not there)
+        self.of = box
+        around = self.sizeHint().height() + ROW // 2  # (half a row says that there is more)
+        self.setFixedSize(max(self.WIDTH, box.width()), around + ROW * self._rows_beside(box, around))
         self.place_at(box, "below", apart=SPACE_XS)
         self.show()
         self.search.setFocus(Qt.PopupFocusReason)
         self._stand_on(self._row_kept())
 
-    def _fitting_rows(self, box):
-        """How many rows there is room for on that side of ``box`` that has more."""
-        self.of = box
-        room, top = self._room(), box.mapToGlobal(box.rect().topLeft()).y()
-        free = max(room.bottom() - top - box.height(), top - room.top())
-        return (free - 90) // ROW  # (the field, the line under the list, the margins)
+    def _rows_beside(self, box, around):
+        """How many rows there is room for, with ``around`` pixels for the rest
+        of the card: under ``box`` as far as its window goes, if they are enough
+        there, else on that side of it that has more of the screen."""
+        room, window = self._room(), geometry.window_under(box).geometry()
+        top = box.mapToGlobal(QPoint(0, 0)).y() - SPACE_XS
+        under = top + box.height() + 2 * SPACE_XS
+        rows = (min(window.bottom() + 1 - SPACE_S, room.bottom() + 1) - under - around) // ROW
+        if rows < self.ENOUGH:
+            rows = (max(room.bottom() + 1 - under, top - room.top()) - around) // ROW
+        return max(self.FEWEST, min(rows, self.ROWS))
 
 
 class _Box(QComboBox):

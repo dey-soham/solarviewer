@@ -874,12 +874,13 @@ class Words(QPushButton):
         self.second.setText(second)
         self.second.setVisible(bool(second))
 
-    def keep_room(self, first, second=""):
-        """As wide as these words need from now on: nothing moves as others of
-        that length come and go."""
-        for label, text in ((self.first, first), (self.second, second)):
+    def keep_room(self, first, second):
+        """As wide as any of the words, two lists, need in the ``first`` line and in the
+        ``second`` from now on: nothing moves as others as long come and go."""
+        for label, texts in ((self.first, first), (self.second, second)):
             metrics = QFontMetricsF(label.font())
-            label.setMinimumWidth(math.ceil(metrics.horizontalAdvance(with_widest_digits(metrics, text))) if text else 0)
+            widths = (metrics.horizontalAdvance(with_widest_digits(metrics, text)) for text in texts)
+            label.setMinimumWidth(math.ceil(max(widths, default=0)))
         self.updateGeometry()
 
     def sizeHint(self):
@@ -1155,7 +1156,7 @@ class TimelineStrip(QFrame):
         button.setVisible(arrows.wanted)
         if names != self._frequencies:
             self._frequencies = names
-            button.keep_room(max(names, key=len, default=""), f"{len(names):,} of {len(names):,}")
+            button.keep_room(names, [f"{len(names):,} of {len(names):,}"])
         button.set_words(names[current] if there else "Frequency", f"{current + 1:,} of {len(names):,}" if there else "")
         arrows.tell(current if there else -1, len(names), *FREQUENCY_STEPS)
         self.give_way()
@@ -1195,7 +1196,9 @@ class TimelineStrip(QFrame):
         last = self.track.count - 1
         if last >= 0:
             some = range(last + 1)[:: max(1, last)] if self._name is not None and not self.timed else [last]
-            self.place_button.keep_room(max(map(self._time_of, some), key=len), self._place_text(last))
+            # (the times of some are only just being read, and would take room from the track then)
+            later = ["00:00:00"] if self._name is None and not self.timed else []
+            self.place_button.keep_room([*map(self._time_of, some), *later], [self._place_text(last)])
         self._say_place()
         self.give_way()
 

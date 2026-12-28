@@ -20,7 +20,7 @@ from .controls import SplitButton
 from .styles import SPACE_M, SPACE_S, SPACE_XS
 from .widgets import link_button, rule, segmented
 
-WIDTH = 484
+WIDTH = 504
 WORDS = {COMPOSITE: "Composite", BESIDE: "Side by side", LESS: "Difference"}
 WHAT = {
     COMPOSITE: "Several images in one picture, one on top of the other",
