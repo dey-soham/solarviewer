@@ -20,12 +20,13 @@ from matplotlib.transforms import ScaledTranslation
 
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS, ground_is_dark, title_height
 from ..processing.sky_view import wcs_kind
-from ..processing.sun_artists import casing, shade
+from ..processing.sun_artists import LABEL_PT, casing, shade
 from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS, palette_for, theme_manager
 
 # In points, of which the canvas has 100 pixels to 72: a pixel of a screen that is not scaled
 PIXEL = 0.72
 TEXT, TITLE = FONT_CAPTION * 96 / 72 * PIXEL, FONT_BODY * 96 / 72 * PIXEL  # as large as the text of the window
+SIZES_THERE = TEXT, TITLE, LABEL_PT, LABEL_PT + 1, 8  # of all text that nobody chose a size for (8: of the contours)
 LINE = 1.25  # how tall a line of text is, of its size
 TICK, TICK_GAP = 4 * PIXEL, 3 * PIXEL  # how long a tick is, and how far its number is from it
 NAME_GAP = 5 * PIXEL  # between the numbers of an axis and its name

@@ -42,6 +42,7 @@ from ..ui.errors import (
     SERIES_NEEDED,
     SERVER_NEEDED,
     UNIT_NEEDED,
+    VALUES_NEEDED,
     show_error,
 )
 from ..ui.file_facts import Facts, day_text, facts_of, joined
@@ -96,7 +97,8 @@ NEEDS = {
     ITSELF_NEEDED: lambda pane: pane.compared is None,
     CUBE_NEEDED: lambda pane: pane.plane_count > 1,
     POLARIZATION_NEEDED: lambda pane: len(pane._available_stokes) > 1,
-    UNIT_NEEDED: lambda pane: _offered(pane.tb_btn),
+    UNIT_NEEDED: lambda pane: pane.file_unit is not None,
+    VALUES_NEEDED: lambda pane: _offered(pane.tb_btn),
     PLACE_NEEDED: lambda pane: _offered(pane.hpc_btn),
     BACKGROUND_NEEDED: lambda pane: pane.has_background(),
     # (what makes a new image of the file: of a difference that is another one)
@@ -108,7 +110,8 @@ NEEDS = {
 # in the menus: of most images they would be greyed for ever. (The finder has
 # them, and says what they need: core/window_commands.py.)
 THERE_OR_NOT = frozenset((
-    FREQUENCIES_NEEDED, COMPOSITE_NEEDED, CUBE_NEEDED, POLARIZATION_NEEDED, UNIT_NEEDED, PLACE_NEEDED, BACKGROUND_NEEDED,
+    FREQUENCIES_NEEDED, COMPOSITE_NEEDED, CUBE_NEEDED, POLARIZATION_NEEDED, UNIT_NEEDED, VALUES_NEEDED, PLACE_NEEDED,
+    BACKGROUND_NEEDED,
 ))
 
 # Commands about a server, which are there only while there is one, and why there is
@@ -626,9 +629,9 @@ class MenusMixin:
         self._heading(menu, of=POLARIZATION_NEEDED)
         self._stokes_menu = self._submenu(menu, "stokes", (IMAGE_NEEDED, POLARIZATION_NEEDED))
         self._stokes_menu.aboutToShow.connect(self._fill_stokes_menu)
-        self._heading(menu, "Values in", of=UNIT_NEEDED)
+        self._heading(menu, "Values in", of=VALUES_NEEDED)
         for name in ("jy/beam", "kelvin"):
-            self._add_conversion(menu, name, "tb_btn", UNIT_NEEDED)
+            self._add_conversion(menu, name, "tb_btn", VALUES_NEEDED)
 
         menu.addSeparator()
         # (a composite has colours of its own, a difference a look of its own)
@@ -923,7 +926,7 @@ class MenusMixin:
         add("example", self._with_pane(lambda pane: pane.open_example()),
             "Images of a made-up burst at several frequencies, and its spectrum, to try things on")
         menu.addSeparator()
-        add("what's new", self.show_whats_new, "The main things new in this version, with a link to try each")
+        add("what's new", self.show_whats_new, "The main new things, a picture of each, and where they are")
         add("where is it now", self.show_where_is_it,
             "What you know from an earlier version: what it is called now, and where it is")
         menu.addSeparator()

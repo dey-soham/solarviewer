@@ -14,18 +14,20 @@ from .styles import SPACE_S
 
 class SliderField(QWidget):
     """From ``low`` to ``high`` in steps of ``step``, all whole numbers of
-    ``unit``; one that is typed may lie between the steps. ``changed`` is for
-    what the user does, not for ``set_value``."""
+    ``unit``; one that is typed may lie between the steps. A double click on the
+    slider goes back to the ``usual`` one, if that is given. ``changed`` is for what
+    the user does, not for ``set_value``."""
 
     changed = pyqtSignal(int)
 
-    def __init__(self, low, high, step, unit="%", name="", parent=None):
+    def __init__(self, low, high, step, unit="%", name="", parent=None, usual=None):
         super().__init__(parent)
-        self._value, self._unit = low, unit
+        self._value, self._unit, self._usual = low, unit, usual
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(low, high)
         self.slider.setSingleStep(step)
         self.slider.setPageStep(2 * step)
+        self.slider.setProperty("usual", usual)  # (controls.SliderClicks)
         self._step = step
         self.entry = QLineEdit()
         self.entry.setObjectName("Value")
@@ -44,6 +46,8 @@ class SliderField(QWidget):
         self._write()
 
     def setToolTip(self, tip):
+        if self._usual is not None:
+            tip += f". A double-click sets it back to {self._usual}{self._unit}"
         super().setToolTip(tip)
         self.slider.setToolTip(tip)
         self.entry.setToolTip(tip)

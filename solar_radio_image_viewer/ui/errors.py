@@ -40,6 +40,7 @@ CUBE_NEEDED = "This image is no cube: it has one channel"
 RADIO_NEEDED = "This is no radio image: its noise is not measured"
 POLARIZATION_NEEDED = "This image has one Stokes parameter, or none"
 UNIT_NEEDED = "This needs an image in Jy/beam or K that says what its beam is"
+VALUES_NEEDED = "This needs values in Jy/beam or K, not a ratio or an angle, and the size of the beam"
 PLACE_NEEDED = "This needs an image with coordinates on the sky"
 NOT_ON_SERVER = "These images are on a server, and this reads all of the folder: copy it to this computer first"
 BACKGROUND_NEEDED = "This image has no background stored with it, as the prepared images of LASCO, COR1 and COR2 have"
@@ -211,11 +212,12 @@ def ask(parent, title, message, yes, no="Cancel", icon=QMessageBox.Question, har
     return box.clickedButton() is go_on
 
 
-def ask_text(parent, title, message, name, text, yes, select=None):
+def ask_text(parent, title, message, name, text, yes, select=None, empty=None):
     """One line that ``title`` needs, as a box: the field, its ``name`` for a
     screen reader, begins with ``text``, the first ``select`` letters of it (all)
     marked to be typed over. The button that takes it says ``yes``, and Enter
-    presses it. Returns the line, or None if there is to be none."""
+    presses it. Left empty it is no answer, unless ``empty`` says in the field
+    what it is then. Returns the line, or None if there is to be none."""
     box = message_box(parent, QMessageBox.Question, title, as_typed(message), buttons=QMessageBox.NoButton)
     go_on = box.addButton(yes, QMessageBox.AcceptRole)
     stop = box.addButton("Cancel", QMessageBox.RejectRole)
@@ -225,11 +227,16 @@ def ask_text(parent, title, message, name, text, yes, select=None):
     dress(box)
     field = QLineEdit(text)
     field.setAccessibleName(name)
-    field.textChanged.connect(lambda typed: go_on.setEnabled(bool(typed.strip())))
+    if empty is None:
+        field.textChanged.connect(lambda typed: go_on.setEnabled(bool(typed.strip())))
+    else:
+        field.setPlaceholderText(empty)
     under = QVBoxLayout()
     under.setContentsMargins(0, SPACE_M, 0, 0)
     under.addWidget(field)
     box.layout().addLayout(under, 2, 1)
+    field.ensurePolished()  # (so that it knows its letters)
+    field.setMinimumWidth(min(field.fontMetrics().horizontalAdvance(text) + 2 * SPACE_L, 480))  # (to see all of it)
     field.setFocus()
     field.setSelection(0, len(text) if select is None else select)
     box.exec_()

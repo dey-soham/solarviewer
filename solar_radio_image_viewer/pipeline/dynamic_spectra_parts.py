@@ -223,7 +223,7 @@ def on_pixels(painter, rect):
     """``rect`` with its edges on whole pixels of the screen, and at least one
     wide and high: what is filled has sharp edges then."""
     to_screen = painter.deviceTransform()
-    there = to_screen.mapRect(QRectF(rect))
+    there = to_screen.mapRect(QRectF(rect)).translated(1e-3, 1e-3)  # (two that meet on half a pixel go to the same one)
     left, top = round(there.left()), round(there.top())
     size = max(1, round(there.right()) - left), max(1, round(there.bottom()) - top)
     return to_screen.inverted()[0].mapRect(QRectF(left, top, *size))
@@ -232,8 +232,8 @@ def on_pixels(painter, rect):
 class Coverage(QWidget):
     """What the data covers, drawn as the spectrum will be: time to the right,
     frequency upwards, and a block for each piece of the band of each Measurement
-    Set. What the ranges chosen leave out is only outlined, and what no data
-    covers stays empty."""
+    Set. What the ranges chosen leave out is grey, and what no data covers stays
+    empty."""
 
     AXIS = 18  # px, under it, for the times
     LEAST, MOST = 96, 190  # px: its height with them
@@ -288,7 +288,7 @@ class Coverage(QWidget):
             taken = on_pixels(painter, self._place(ground, self.used))
             for block in blocks:
                 painter.fillRect(block & taken, QColor(palette["accent_soft"]))
-            ratio = self.devicePixelRatioF()
+            ratio = painter.deviceTransform().m11()
             line = max(1, round(ratio)) / ratio
             for edge in (QRectF(taken.left(), taken.top(), taken.width(), line),
                          QRectF(taken.left(), taken.bottom() - line, taken.width(), line),
@@ -311,7 +311,7 @@ class PlotPicture(QWidget):
     def __init__(self):
         super().__init__()
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.setMinimumHeight(160)
+        self.setMinimumHeight(120)
         self.setAccessibleName("The plot of the dynamic spectrum")
         self._image = self._fitted = None
 
