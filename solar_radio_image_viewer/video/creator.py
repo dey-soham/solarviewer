@@ -5,6 +5,7 @@ import os
 import re
 import numpy as np
 from bisect import bisect_left
+from collections import deque
 from contextlib import contextmanager, suppress
 from functools import lru_cache
 from typing import NamedTuple
@@ -1206,21 +1207,21 @@ def _scan_frames(files, options, needs, executor=None, progress=None):
         if frame_needs:
             tasks.append((i, path, options, frame_needs))
 
-    results = [{} for _ in files]
-    if executor is None:
-        done = (_scan_one(task) for task in tasks)
-    else:
-        futures = [executor.submit(_scan_one, task) for task in tasks]
-        done = (future.result() for future in futures)
+    results, todo, futures = [{} for _ in files], deque(tasks), deque()
     try:
-        for count, (i, result) in enumerate(done, 1):
+        for count in range(1, len(tasks) + 1):
+            if executor is None:
+                i, result = _scan_one(todo.popleft())
+            else:  # (few wait at a time: a frame that is asked for meanwhile comes between them)
+                while todo and len(futures) < 32:
+                    futures.append(executor.submit(_scan_one, todo.popleft()))
+                i, result = futures.popleft().result()
             results[i] = result
             if progress and progress(count, len(tasks)) is False:
                 raise _Cancelled()
     finally:
-        if executor is not None:
-            for future in futures:
-                future.cancel()
+        for future in futures:
+            future.cancel()
     return results
 
 

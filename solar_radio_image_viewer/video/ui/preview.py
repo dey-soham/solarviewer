@@ -7,6 +7,7 @@ import logging
 import multiprocessing
 import os
 import threading
+import time
 from collections import OrderedDict
 from concurrent.futures import as_completed
 from concurrent.futures.process import BrokenProcessPool
@@ -51,6 +52,8 @@ logger = logging.getLogger(__name__)
 SHARED = 120
 # Rendered frames are kept up to this much memory (100 frames of 1000 x 1000)
 FRAMES_KEPT_BYTES = 300e6
+AT_ONCE = -1  # the id of a request for something to see while the frames are looked for
+LONG_S = 0.4  # reading all images is not over in a moment, if it has gone on for so many seconds
 
 
 def _setup_key(files, options):
@@ -68,12 +71,14 @@ class PreviewRenderer(QObject):
     settings follow the app's theme). What was read of all frames (the global
     range, the line plot's curves, steady contour levels) and recent frames
     are kept, so stepping through frames, replaying them and changing their
-    look is quick.
+    look is quick. If the range of all takes long to find, the frame comes in
+    that of its own image first, as in the main window (``ahead``).
     """
 
     # request id, RGB frame or None, problems (without a frame: why there is
     # none), geometry (see creator.process_image)
     rendered = pyqtSignal(int, object, object, object)
+    ahead = pyqtSignal(int, object, object)  # request id, frame, geometry: until ``rendered``
     status = pyqtSignal(int, str, int, int)  # request id, what is being done, done, total
 
     def __init__(self):
@@ -84,7 +89,7 @@ class PreviewRenderer(QObject):
         self._scans = OrderedDict()  # (scan, key) -> what it gave (see creator.scan_keys)
         # (setup key, frame index) -> (frame, problems, geometry)
         self._frames = OrderedDict()
-        self._executor = None  # one worker process, started on first use
+        self._executor = None  # the worker processes
         self._converted = {}  # (coordinates, cache folder) -> images converted
         # Images on a server (RemoteFiles): fetched as previewed (the first,
         # middle and last frames, and those shown), or all with render_all
@@ -117,9 +122,25 @@ class PreviewRenderer(QObject):
     def _say(self, request_id, text, done=0, total=0):
         self.status.emit(request_id, text, done, total)
 
+    def _start_workers(self):
+        """Frames are drawn one at a time; reading all of them (range, line plot,
+        steady levels) uses all the processes."""
+        from ...processing.workers import import_modules, process_pool_executor
+
+        drawing = "solar_radio_image_viewer.video.creator"
+        workers = max(1, min(4, multiprocessing.cpu_count() - 1))
+        self._executor = process_pool_executor(workers, preload=[drawing])
+        for _ in range(workers):
+            self._executor.submit(import_modules, (drawing,))
+
     def _run(self):
         from ..creator import NothingToShow
 
+        try:  # (that takes a second or two: they start while the images are being looked for)
+            self._start_workers()
+        except Exception as e:  # (the window has closed again, or the first frame will say why)
+            logger.debug(f"The preview's processes did not start: {e}")
+            self._executor = None
         while True:
             with self._condition:
                 while self._request is None and not self._stopped:
@@ -127,6 +148,8 @@ class PreviewRenderer(QObject):
                 if self._stopped:
                     self._frames.clear()  # (the window may be kept after it closed)
                     self._scans.clear()
+                    if self._executor is not None:
+                        self._executor.shutdown(wait=False, cancel_futures=True)
                     return
                 request, self._request = self._request, None
             request_id, self.failure = request[0], ""
@@ -144,11 +167,14 @@ class PreviewRenderer(QObject):
                 logger.error(f"Preview failed: {e}")
                 self.failure = str(e)
                 frame, problems, geometry = None, [], {}
-            if not self._stopped:
+            if self._stopped:
+                continue
+            if request_id != AT_ONCE:
                 self.rendered.emit(request_id, frame, problems, geometry)
+            elif geometry:
+                self.ahead.emit(request_id, frame, geometry)
 
     def _render(self, request_id, files, index, options):
-        from ...processing.workers import process_pool_executor
         from ..creator import (
             SCANS,
             calculate_global_stats,
@@ -171,13 +197,9 @@ class PreviewRenderer(QObject):
             return self._frames[frame_key]
 
         if self._executor is None:
+            self._start_workers()
+        if not self._frames:
             self._say(request_id, "Getting ready to draw…")
-            # Frames are rendered one at a time; reading all of them (range,
-            # line plot, steady levels) uses all the processes
-            self._workers = max(1, min(4, multiprocessing.cpu_count() - 1))
-            self._executor = process_pool_executor(
-                self._workers, preload=["solar_radio_image_viewer.video.creator"]
-            )
         self._convert(request_id, files, index, options)
         scans = {(SCANS[scan], scan, key) for scan, key in scan_keys(files, options).items()}
         # The workers keep contour images between frames (one video id)
@@ -186,7 +208,12 @@ class PreviewRenderer(QObject):
             if tuple(scan) in self._scans:
                 options[option] = self._scans[tuple(scan)]
 
+        only_range = [option for option, *_ in scans if option not in options] == [SCANS["range"]]
+        begun = time.monotonic()
+        drawn_for = own = None  # the request whose frame is being drawn in its own range, and that
+
         def progress(done, total):
+            nonlocal drawn_for, own
             # A newer request that needs this scan, too, now waits for it; any
             # other does not
             newer = self._request
@@ -194,8 +221,15 @@ class PreviewRenderer(QObject):
                 newer is not None and not asked.items() <= scan_keys(newer[1], newer[3]).items()
             ):
                 return False
-            waiting = request_id if newer is None else newer[0]
-            self._say(waiting, "Reading the images…", done, total)
+            waiting = newer or (request_id, files, index, options)
+            self._say(waiting[0], "Reading the images…", done, total)
+            long = 2 * done < total and time.monotonic() - begun > LONG_S
+            if only_range and long and waiting[0] != drawn_for and (newer is None or self.remote is None):
+                drawn_for, own = waiting[0], self._draw_alone(*waiting[1:])
+            elif own is not None and own.done():
+                (_, frame, _, geometry), own = own.result(), None
+                if geometry:  # (what is wrong with it is said when that range is there)
+                    self.ahead.emit(drawn_for, frame, geometry)
             return True
 
         options = prepare_video_options(files, options, self._executor, progress)
@@ -222,6 +256,14 @@ class PreviewRenderer(QObject):
             geometry = {**geometry, "of_all": global_stats if options.get("range_mode") == 2 else None}
         self._keep_frame(frame_key, (frame, problems, geometry))
         return frame, problems, geometry
+
+    def _draw_alone(self, files, index, options):
+        """The frame ``index`` in the range of its own image: a Future of what
+        process_image_wrapper gives."""
+        from ..creator import prepare_video_options, process_image_wrapper
+
+        options = prepare_video_options(files, {**options, "range_mode": 1})
+        return self._executor.submit(process_image_wrapper, (files[index], index, options, None))
 
     def _keep_frame(self, key, rendered):
         self._frames[key] = rendered

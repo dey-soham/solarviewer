@@ -148,6 +148,7 @@ class VideoCreationDialog(
         self._moved_in = None  # the coordinates and images of a frame that has the region at others
         self._preview_renderer = PreviewRenderer()
         self._preview_renderer.rendered.connect(self._on_preview_rendered)
+        self._preview_renderer.ahead.connect(self._on_preview_ahead)
         self._preview_renderer.status.connect(self._on_preview_status)
         # Which frames: planned in the background, too
         self._planner = FramePlanner()
