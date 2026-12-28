@@ -268,12 +268,16 @@ class _Engine(QIconEngine):
         return _Engine(*self._what)
 
 
-@lru_cache(maxsize=None)
 def icon(name, size=16, ink="text_2", on="accent_text", over="text"):
     """A QIcon of ``name``, to be drawn ``size`` pixels large in the theme's
     colours (the names of tokens in ui.styles): ``ink``, ``over`` under the
     pointer, ``on`` while its button is checked or its row chosen, and the
     colour of greyed text while it is disabled."""
+    return _icon(name, size, ink, on, over)
+
+
+@lru_cache(maxsize=None)
+def _icon(name, size, ink, on, over):
     from .styles import theme_manager
 
     _markup(name)  # (a name there is not is told here, not while Qt paints)
