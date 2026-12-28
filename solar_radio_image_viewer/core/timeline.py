@@ -107,8 +107,7 @@ class Line:
     @classmethod
     def of_series(cls, series, frequency, growing=()):
         """The images of ``series`` at ``frequency`` (None: those without
-        one); its ``indices`` are their places in the series. What is no image
-        is not among them, nor are the files ``growing``."""
+        one). What is no image is not among them, nor are the files ``growing``."""
         frames = series.frames
         indices = series.times(frequency)
         if frequency is None and series.frequencies:
@@ -117,9 +116,7 @@ class Line:
         times = [frames[index].time for index in indices]
         places = {index: place for place, index in enumerate(indices)}
         gaps = [places[after] - 1 for _before, after in series.gaps(among=indices)]
-        line = cls([frames[index].path for index in indices], times, gaps)
-        line.indices = np.array(indices, int)
-        return line
+        return cls([frames[index].path for index in indices], times, gaps)
 
     @classmethod
     def between(cls, steps, known):

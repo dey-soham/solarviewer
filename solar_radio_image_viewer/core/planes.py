@@ -16,6 +16,7 @@ from ..processing.temp_files import session_folder
 from ..tools.converted_view import CONVERTING, FAILED
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
+from ..ui.errors import CUBE_NEEDED
 from ..ui.timeline import Arrows, Words
 from .session import pane_entry
 
@@ -80,14 +81,14 @@ class PlanesMixin:
 
     Host attributes/methods used:
 
-    ``compared``, ``contour_layers``, ``_conversion_failed``,
+    ``channels``, ``compared``, ``contour_layers``, ``_conversion_failed``,
     ``converted_to``, ``_copy_in``, ``current_image_data``,
-    ``difference_suffix``, ``difference_words``, ``_drop_copies``,
+    ``difference_suffix``, ``difference_words``, ``display_to_hold``, ``_drop_copies``,
     ``end_passing``, ``image_file``, ``imagename``, ``_marks_carried``,
     ``on_visualization_changed``, ``page``, ``passing``, ``_prefetch_neighbour_files``,
-    ``range_locked``, ``range_rule``, ``show_own``, ``show_range``, ``show_range_preset``,
-    ``show_status_message``, ``_shown_display``, ``shown_name``,
-    ``source_path``, ``step_by_key``, ``_step_view``, ``_taken_range``,
+    ``range_by_hand``, ``range_chosen``, ``range_locked``, ``range_rule``, ``show_own``, ``show_range``,
+    ``show_range_preset``, ``show_status_message``, ``_shown_display``, ``shown_name``,
+    ``source_path``, ``step_by_key``, ``_step_view``, ``_taken_range``, ``timeline``, ``usual_range``,
     ``_view_kind``, ``_view_shown``
     """
 
@@ -260,8 +261,7 @@ class PlanesMixin:
         if not 0 <= plane < len(planes):
             kind = planes.kind.lower()
             self.show_status_message(
-                f"This is the {'last' if by > 0 else 'first'} {kind}" if len(planes) > 1
-                else "This image is no cube: it has one plane"
+                f"This is the {'last' if by > 0 else 'first'} {kind}" if len(planes) > 1 else CUBE_NEEDED
             )
             return False
         return self.go_to_plane(plane)
@@ -292,9 +292,8 @@ def _say_other_planes(pane, saved, files):
     planes: which of them is the one it had cannot be told."""
     now, before = pane.plane_count, int(saved["of"])
     if now != before:
-        files.notes.append(
-            f"{pane.shown_name()} has {now} plane{'' if now == 1 else 's'} now, not {before}: its first is shown."
-        )
+        kind = f"{pane.planes().kind.lower()}{'' if now == 1 else 's'}"
+        files.notes.append(f"{pane.shown_name()} has {now} {kind} now, not {before}: its first is shown.")
 
 
 pane_entry("plane", _save_plane, _restore_plane, _say_other_planes)

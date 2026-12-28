@@ -477,9 +477,9 @@ class ImageRangeMixin:
 
     Host attributes/methods used:
 
-    ``cmap_combo``, ``_current_gamma``, ``current_image_data``, ``keep_range_switch``, ``_light_the_rule``,
-    ``linked``, ``page``, ``plot_image``, ``range_locked``, ``range_rule``, ``_shown_display``, ``stretch_combo``,
-    ``take_range``, ``timeline``
+    ``choose_stretch``, ``cmap_combo``, ``_current_gamma``, ``current_image_data``, ``keep_range_switch``,
+    ``_light_the_rule``, ``linked``, ``page``, ``plot_image``, ``range_locked``, ``range_rule``,
+    ``_shown_display``, ``stretch_combo``, ``take_range``
     """
 
     # The rule the user chose for the range, which holds for the images stepped
