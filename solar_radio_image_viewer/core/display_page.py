@@ -109,26 +109,27 @@ class DisplayPageMixin:
         body = QWidget()
         layout = _rows_of(body, APART)
         layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
+        page = FoldingPage(body)
         # What is of the pane's own image: a composite in its place has its own
         # colours (composite_layers.show_layers)
-        self.intensity_block = QWidget()
+        self.intensity_block = QWidget(body)
         own = _rows_of(self.intensity_block, APART)
-        for section in (self._polarization_section(), self._colours_section(), self._range_section()):
-            own.addWidget(section)
-        overlays, reading = self._overlays_section(), self._reading_section()
+        for section in (self._polarization_section, self._colours_section, self._range_section):
+            own.addWidget(section(self.intensity_block))
+        overlays, reading = self._overlays_section(body), self._reading_section(body)
         for block in (self.intensity_block, overlays, reading):
             layout.addWidget(block)
         layout.addStretch()
-        page = FoldingPage(body, overlays, within=(own,))
+        page.fold(overlays, within=(own,))
         page.follow(reading)
         page.folded.connect(self._say_what_is_on)
         return page
 
     # ------------------------------------------------------- the polarization
-    def _polarization_section(self):
+    def _polarization_section(self, page):
         """How much of a ratio or of the polarization angle is shown: there only
         with one of those (_follow_threshold_use)."""
-        self.polarization_block = section = Section("Polarization")
+        self.polarization_block = section = Section("Polarization", parent=page)
         self.threshold_entry = QLineEdit("10")
         self.threshold_entry.setAccessibleName("Threshold")
         self.threshold_entry.editingFinished.connect(self._on_threshold_edited)
@@ -180,13 +181,13 @@ class DisplayPageMixin:
             widget.setToolTip(tip if used else f"{note}\n\n{tip}")
 
     # ------------------------------------------------------------ the colours
-    def _colours_section(self):
+    def _colours_section(self, page):
         self.reset_display_btn = _quiet_button(
             "Reset", self.reset_display,
             "Back to the usual look of this kind of image: its colormap, stretch, gamma and range",
             "Reset the display",
         )
-        section = Section("Colours", action=self.reset_display_btn)
+        section = Section("Colours", action=self.reset_display_btn, parent=page)
 
         # Colormap and stretch (as take_usual_look sets them)
         self.cmap_combo = ColormapSelector(preferred_items=RADIO_COLORMAPS)
@@ -427,8 +428,8 @@ class DisplayPageMixin:
         self._light_the_rule()
 
     # -------------------------------------------------------------- the range
-    def _range_section(self):
-        section = Section("Range", aside="")
+    def _range_section(self, page):
+        section = Section("Range", aside="", parent=page)
         self.range_unit_label = section.aside
         # What the range is by, where no button says it
         self.range_state_label = QLabel("")
@@ -645,14 +646,16 @@ class DisplayPageMixin:
         self._light_the_rule()
 
     # ---------------------------------------------------------- on the picture
-    def _overlays_section(self):
+    def _overlays_section(self, page):
         """What lies on the picture, a row each. The switches are read by what
         draws them; a row's button opens its settings."""
         self.plot_style_btn = _quiet_button(
             "Title and labels…", self.show_plot_customization_dialog,
             "The title, the names of the axes and of the colorbar, the size of the text, and the ground of the picture",
         )
-        self.overlays_block = section = Section("On the picture", action=self.plot_style_btn, fold="on_the_picture")
+        self.overlays_block = section = Section(
+            "On the picture", action=self.plot_style_btn, fold="on_the_picture", parent=page
+        )
         self._overlay_rows = []
         one_list = QWidget()  # (one row right under the other)
         rows = _rows_of(one_list, 0)
@@ -764,10 +767,10 @@ class DisplayPageMixin:
         self.canvas.draw_idle()
 
     # -------------------------------------------------------- how it is read
-    def _reading_section(self):
+    def _reading_section(self, page):
         """How the image is read: at which resolution, and again; with it, its
         size and three of its statistics (the page of those has them all)."""
-        section = Section("Reading", aside="", fold="reading")
+        section = Section("Reading", aside="", fold="reading", parent=page)
         section.heading.setToolTip("How large images are read, and reading this one again")
         # Says "preview" while the image shown is a reduced one (show_image_stats)
         self.downsample_status = section.aside
