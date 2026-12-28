@@ -60,7 +60,7 @@ from PyQt5.QtWidgets import (
 from ..processing.composite_choices import clocks, far_apart, listed
 from ..processing.differences import in_words
 from ..ui.activity import FRAME_MS, begin_activity
-from ..ui.busy import busy, is_busy
+from ..ui.busy import busy, delete_after_work, is_busy
 from ..ui.empty_canvas import Small, SmallForm, Start
 from ..ui.geometry import COVERED
 from ..ui.icons import icon, set_icon
@@ -1181,7 +1181,9 @@ class ImagePage(QWidget):
         pane.cleanup()
         self._grid.removeWidget(frame)
         theme_manager.forget_with(frame)
-        discard(frame)
+        frame.hide()
+        frame.setParent(None)
+        delete_after_work(frame)
         if has_keys and self._active.canvas_shown():  # (or what comes next in the window would have them)
             self._active.canvas.setFocus()
         if len(self.panes) == 1 and not self._active.linked:

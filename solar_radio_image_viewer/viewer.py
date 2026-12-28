@@ -105,7 +105,7 @@ from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
-from .ui.busy import busy, is_busy, is_showing, show_now, waiting
+from .ui.busy import busy, delete_after_work, is_busy, is_showing, show_now, waiting
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE, NO_CASA
 from .processing.prefetch import image_prefetcher
@@ -834,6 +834,8 @@ class SolarRadioImageTab(
                 QTimer.singleShot(0, self._prefetch_neighbour_files)
             return True
         except Exception as e:
+            if self.closed:
+                return None
             import traceback
 
             name = self.shown_name(path)
@@ -1349,7 +1351,7 @@ class SolarRadioImageViewerApp(
             # A removed page is not deleted by Qt: free it and its images
             page.cleanup()
             theme_manager.forget_with(page)
-            page.deleteLater()
+            delete_after_work(page)
             # (closing the current tab moves on without always saying so)
             self.update_window_title()
             if has_keys:  # (or what comes next in the window would have them)
