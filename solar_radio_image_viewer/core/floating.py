@@ -13,7 +13,7 @@ from ..ui.styles import RADIUS_LG, theme_manager
 
 
 MIDDLE = 8  # the part of a picture either way of its middle that is left in sight
-EDGE = 3  # as near as a floating thing comes to the edges of the page
+EDGE = 2  # as near as a floating thing comes to the edges of the page
 
 
 def covered(box, other):
