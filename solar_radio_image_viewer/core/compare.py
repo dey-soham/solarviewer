@@ -129,7 +129,7 @@ PAGES = (
 INSPECTOR_WIDTH = "main/inspector_width"
 INSPECTOR_PAGE = "main/inspector_page"
 INSPECTOR_SHOWN = "main/inspector_shown"
-WIDTH, NARROWEST, WIDEST = 336, 316, 440  # (all of its tabs stand beside each other in the narrowest)
+WIDTH, NARROWEST, WIDEST = 336, 320, 440  # (all of its tabs stand beside each other in the narrowest)
 PICTURE_LEAST = 400  # pixels that the image always has
 
 

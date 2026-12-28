@@ -1714,9 +1714,11 @@ def main():
     """The command viewlogs."""
     import argparse
 
+    from ..crash_handler import look_after
     from ..ui.app import create_app
     from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command
+    from .launch import NAMES
 
     parser = command("Log files: read and search the logs of pipelines, and follow them as they grow")
     parser.add_argument("logfile", nargs="?", help="A log file to open")
@@ -1728,6 +1730,7 @@ def main():
     if args.logfile:
         window.open_first(args.logfile)
     window.show()
+    look_after(window, NAMES["log_viewer"])
     close_on_interrupt(window)
     sys.exit(app.exec_())
 

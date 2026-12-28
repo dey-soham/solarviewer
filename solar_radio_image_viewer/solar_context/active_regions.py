@@ -338,32 +338,3 @@ def get_ar_statistics(regions: List[ActiveRegion]) -> Dict[str, Any]:
         )
 
     return stats
-
-
-if __name__ == "__main__":
-    # Test with sample date
-    from datetime import date
-
-    test_date = date(2024, 6, 9)
-    print(f"Fetching active regions for {test_date}...")
-
-    regions = fetch_and_parse_active_regions(test_date)
-    if regions:
-        print(f"Found {len(regions)} active regions:")
-        for r in regions:
-            prob_str = ""
-            if r.prob_c is not None:
-                prob_str = f" | C:{r.prob_c}% M:{r.prob_m}% X:{r.prob_x}%"
-            print(
-                f"  AR{r.noaa_number} | {r.location} | {r.mcintosh_class} | {r.mag_type}{prob_str}"
-            )
-
-        stats = get_ar_statistics(regions)
-        print("\nStatistics:")
-        print(f"  Total area: {stats['total_area']} millionths")
-        print(f"  Complex regions: {stats['complex_count']}")
-        if stats["highest_risk_region"]:
-            hr = stats["highest_risk_region"]
-            print(f"  Highest risk: AR{hr.noaa_number} ({hr.flare_risk_level})")
-    else:
-        print("No active regions found or fetch failed")

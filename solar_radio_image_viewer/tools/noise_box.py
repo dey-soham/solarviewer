@@ -27,6 +27,7 @@ WHAT_FOLLOWS = (
     "Drag the box to a part without a source, or make it larger. The dynamic range, contours in σ and the threshold "
     "of ratios and angles follow. The next image opens with the usual box."
 )
+WHAT_TO_DO = "Drag the box, or its corners. Esc when it is where you want it"
 
 
 class _InNumbers(Section):
@@ -151,17 +152,24 @@ class NoiseBox(Section):
             self.region_link.setText(f"Measure it in {region.name}")
 
     # ----------------------------------------------------- moved on the picture
+    @property
+    def hint(self):
+        """What to do with the box, while it is on the picture."""
+        return WHAT_TO_DO if self.moving else ""
+
     def start_moving(self):
         """The box is on the picture, with handles."""
+        self._pane.close_overview()  # (All images would lie over the box)
         self._pane.end_tool()  # (with another tool the mouse does something else)
         self.moving = True
         self.move_button.setText("Done")
         self.advice.show()
+        self._pane._go_to_block(self)  # (the button goes down with the advice)
         self._draw(self._pane.current_rms_box)
         panel = self._pane.profile_panel
         if panel is not None:
             panel.make_way(panel.noise_on_picture())
-        self._pane.show_status_message("Drag the box, or its corners. Esc when it is where you want it")
+        self._pane.cursor_readout.refresh()  # (which says the hint)
 
     def stop_moving(self):
         if not self.moving:
@@ -170,6 +178,7 @@ class NoiseBox(Section):
         self.move_button.setText("Move the box…")
         self.advice.hide()
         self._draw(None)
+        self._pane.cursor_readout.refresh()
 
     def hideEvent(self, event):
         super().hideEvent(event)

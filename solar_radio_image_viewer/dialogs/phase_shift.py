@@ -578,7 +578,7 @@ class PhaseShiftDialog(BatchWindow):
         return sum(each) / len(each) * len(files) if each else None
 
     def seconds(self, kinds, files):
-        return (3 if self.each() else 1) + (1.5 if self.each() else 0.3) * len(files) / min(processes_at_once(), len(files))
+        return (5 if self.each() else 1) + (1 if self.each() else 0.3) * len(files) / min(processes_at_once(), len(files))
 
     # ------------------------------------------------------------------------ the run
     def run(self, tasks):
