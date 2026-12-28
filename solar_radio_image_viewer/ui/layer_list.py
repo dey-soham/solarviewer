@@ -441,6 +441,7 @@ class LayersBlock(QWidget):
         self.own_button, self.one_button = self.scales.findChildren(QPushButton)
         self.own_button.setToolTip("Every image is in full colour at its own peak: how strong they are, the key says")
         self.scales.chosen.connect(lambda index: self.changed.emit({"scale": ("own", "one")[index]}))
+        self.ways.glides = self.scales.glides = False
         self.scale_row = field_row("100% is", self.scales)
         self.floor = PercentEdit(0, 95)
         self.floor.setAccessibleName("Colour from, in per cent of the peak")

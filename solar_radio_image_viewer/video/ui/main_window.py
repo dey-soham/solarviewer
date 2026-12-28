@@ -95,11 +95,11 @@ class MainWindowMixin:
             contours and (tab.contour_layers, tab.contour_options), self._view_of(tab), self._marked_part(tab),
             [
                 (switch.isChecked(), style) for switch, style in (
-                    (tab.show_solar_disk_checkbox, tab.solar_disk_style), (tab.show_beam_checkbox, tab.beam_style),
-                    (tab.show_grid_checkbox, tab.grid_style), (tab.show_sun_grid_checkbox, tab.sun_grid_style),
-                    (tab.show_scale_bar_checkbox, tab.scale_bar_style),
+                    (tab.show_beam_checkbox, tab.beam_style), (tab.show_grid_checkbox, tab.grid_style),
+                    (tab.show_sun_grid_checkbox, tab.sun_grid_style), (tab.show_scale_bar_checkbox, tab.scale_bar_style),
                 )
             ],
+            tab.disk_is_drawn(), tab.solar_disk_style, tab.edge_on_composites,
             tab.plot_settings,
         ))
 

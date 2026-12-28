@@ -303,7 +303,7 @@ class Curtain:
         # (it may have been made for another view, whose limits are counted from elsewhere)
         sun = picture.sun and np.subtract(picture.sun, (*np.subtract(picture.shift, self._from(picture.place)), 0))
         disk = frequency = grid = None
-        if pane.show_solar_disk_checkbox.isChecked():
+        if pane.disk_is_drawn():
             # (where the user has put it, or the pane for want of better)
             put = not pane.solar_disk_auto_compute or (sun is None and pane._solar_disk_guess)
             disk = (*pane.solar_disk_center, pane.disk_radius()) if put else sun

@@ -159,7 +159,7 @@ class CompositeMixin:
     ``_cached_summary``, ``close_overview``, ``compact_plot``, ``compared``, ``_copy_in``,
     ``current_image_data``, ``_end_fetching``,
     ``_end_look``, ``end_range_preview``, ``figure``, ``_full_title``,
-    ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``limb_is_drawn``,
+    ``edge_is_wanted``, ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``say_edge``,
     ``_marks_carried``, ``_nav_axes``, ``offer_composites``,
     ``page``, ``passing``, ``plane``, ``planes``, ``plot_colorbar``,
     ``plot_from_controls``, ``plot_is_dark``, ``_plot_pending``, ``plot_settings``,
@@ -819,10 +819,13 @@ class CompositeMixin:
         has it, over the image."""
         drawing = self.shown_composite()
         if drawing is None:
+            self.say_edge(False)
             return
         from ..processing.composite_look import draw_over
 
-        self._composite_over = draw_over(axes, drawing, limb=not self.limb_is_drawn())
+        edge = self.edge_is_wanted()
+        self._composite_over = draw_over(axes, drawing, limb=edge)
+        self.say_edge(edge and self.composite_needs_edge())
 
     def make_room_for_key(self, margins):
         """The key of the composite, beside the image where the colorbar of one
@@ -872,7 +875,7 @@ class CompositeMixin:
 
         key = self._composite_key
         return Dress(
-            key.dark, key.kelvin, not self.limb_is_drawn(), self.show_beam_checkbox.isChecked(),
+            key.dark, key.kelvin, self.edge_is_wanted(), self.show_beam_checkbox.isChecked(),
             key.size, key.columns, key.room, key.corner, moves,
         )
 

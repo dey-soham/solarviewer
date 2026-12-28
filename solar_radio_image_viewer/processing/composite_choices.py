@@ -151,13 +151,24 @@ def choices(shown, around=None, picked: Optional[dict] = None, why=""):
     rows = [_as_it_stands(row, shown, (picked or {}).get(row.kind)) for row in rows if row]
     rows.sort(key=lambda row: not _is_open(row))  # (else they keep their order)
     if shown.beside:
-        names = [shown.name, *(image.name for image in shown.beside)]
-        unit = " " + names[-1].rpartition(" ")[2]
-        if all(name.endswith(unit) for name in names):  # ("110.74, 36.80 and 240.10 MHz")
-            names = [*(name.removesuffix(unit) for name in names[:-1]), names[-1]]
-        said = listed(names)
-        rows.insert(0, _as_it_stands(Choice("page", said, f"The {len(names)} images of this page"), shown, None))
+        title = f"The {1 + len(shown.beside)} images of this page"
+        rows.insert(0, _as_it_stands(Choice("page", _on_the_page(shown), title), shown, None))
     return [row._replace(title=row.title or TITLES[row.kind]) for row in rows]
+
+
+def _on_the_page(shown):
+    """What the images of the page are: "110.74, 36.80 and 240.10 MHz", "110.74 MHz at 2
+    times and AIA 171 Å"; if they are of one kind, when they were taken."""
+    times = {}
+    for name, time in ((shown.name, shown.time), *((image.name, image.time) for image in shown.beside)):
+        times.setdefault(name, set()).add(time)
+    names, several = list(times), {name for name, its in times.items() if len(its) > 1 and None not in its}
+    if len(names) == 1 and several:
+        return listed(listed_clocks(*sorted(times[shown.name])))
+    unit = " " + names[-1].rpartition(" ")[2]
+    if not several and all(name.endswith(unit) for name in names):
+        names = [*(name.removesuffix(unit) for name in names[:-1]), names[-1]]
+    return listed([f"{name} at {len(times[name])} times" if name in several else name for name in names])
 
 
 def _is_open(row):
@@ -336,12 +347,17 @@ def of_open_images(shown, kind, own=False):
             continue
         path, time, layers = (nearest.get(image.path) or (image.path, image.time, image.layers))[:3]
         if path == image.path or path == shown.path and own:
-            follow.setdefault(image.path, option(image, image.path, image.time, image.layers, "open in another tab"))
+            follow.setdefault(image.path, option(image, image.path, image.time, image.layers, whereabouts(shown, image)))
         elif path != shown.path:
             follow.setdefault(path, option(image, path, time, layers, "nearest in time"))
             if image.time:
                 held[image.path] = option(image, image.path, image.time, image.layers, "the same at every step", stays=True)
     return [found for of in (follow, held) for _away, found in sorted(of.values(), key=lambda one: one[0])]
+
+
+def whereabouts(shown, image):
+    """Where an ``image`` that is open is, seen from the one ``shown``."""
+    return "beside it" if image.path in {one.path for one in shown.beside} else "in another tab"
 
 
 def seconds_from(shown, time):

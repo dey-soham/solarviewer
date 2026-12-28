@@ -37,7 +37,7 @@ from ..tools.annotation_model import LISTS
 from ..tools.converted_view import CONVERTING, Kept
 from ..tools.roi_stats import Region
 from ..ui.looks import DIFFERENCE_COLORMAPS
-from .compare import overlay_box, overlay_style
+from .compare import draw_overlay, overlay_box, overlay_is_drawn, overlay_style
 from .difference import DIFFERENCE, RATIO, Look
 from .file_navigation import ServerImage
 from .display_page import LARGEST
@@ -348,9 +348,11 @@ LIMITS = {"alpha": (0, 1), "density_times": (0.001, 1000)}  # (other numbers are
 
 def _save_overlays(pane, _files):
     saved = {
-        name: {"on": overlay_box(pane, name).isChecked(), **overlay_style(pane, name)}
+        name: {"on": overlay_is_drawn(pane, name), **overlay_style(pane, name)}
         for name in USUAL_STYLES
     }
+    if not pane.edge_on_composites:
+        saved["solar_disk"]["edge_on_composites"] = False
     if not pane.solar_disk_auto_compute and pane.solar_disk_center is not None:
         saved["solar_disk"].update(centre=pane.solar_disk_center, diameter=pane.solar_disk_diameter_arcmin)
     return saved
@@ -375,7 +377,7 @@ def _can_be_drawn(key, value, usual):
 def _restore_overlays(pane, saved, files):
     for name, usual in USUAL_STYLES.items():
         kept = saved.get(name, {})
-        _set_quietly(overlay_box(pane, name), kept.get("on"))
+        draw_overlay(pane, name, kept.get("on"))
         style = {key: kept.get(key, value) for key, value in usual.items()}
         odd = {key: value for key, value in style.items() if not _can_be_drawn(key, value, usual[key])}
         if odd:
@@ -388,17 +390,12 @@ def _restore_overlays(pane, saved, files):
             style = default_style(usual)
         overlay_style(pane, name).update(style)
     disk = saved.get("solar_disk", {})
+    pane.set_edge_on_composites(bool(disk.get("edge_on_composites", True)))
     if disk.get("centre"):
         pane.solar_disk_auto_compute = False
         pane.solar_disk_center = tuple(disk["centre"])
         pane.solar_disk_diameter_arcmin = float(disk["diameter"])
-    _refresh_rows(pane)
-
-
-def _refresh_rows(pane):
-    """The rows of the overlays show what their switches say."""
-    for row in pane._overlay_rows:
-        row.refresh()
+    pane.refresh_overlay_rows()
 
 
 pane_entry("overlays", _save_overlays, _restore_overlays)
@@ -433,7 +430,7 @@ def _restore_contours(pane, saved, files):
     pane.contour_layers = layers
     pane.contour_options.update(saved["options"])
     _set_quietly(pane.show_contours_checkbox, saved["on"])
-    _refresh_rows(pane)
+    pane.refresh_overlay_rows()
 
 
 pane_entry("contours", _save_contours, _restore_contours)
