@@ -71,6 +71,7 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QShortcut,
     QSizePolicy,
+    QSpacerItem,
     QStackedWidget,
     QToolButton,
     QVBoxLayout,
@@ -115,10 +116,17 @@ class Rows(QGridLayout):
         self.setColumnMinimumWidth(0, NAMES)
         self.setColumnStretch(1, 1)
 
-    def add(self, name, field, wide=False):
+    def add(self, name, field, wide=False, note=None):
         """``field`` (a widget or a layout) after its ``name``, or, if it is as
-        ``wide`` as all the rows, under it. Returns the name's label."""
+        ``wide`` as all the rows, under it. ``note`` is a line of small text under
+        the field, about it. Returns the name's label."""
         label, row = NameLabel(name), self.rowCount()
+        if note is not None:
+            label.setMinimumHeight(CONTROL_HEIGHT)  # (it stands beside the field, not between that and the note)
+            label.setBuddy(field)
+            self.addWidget(label, row, 0, Qt.AlignTop)
+            self.addWidget(_with_note(field, note), row, 1)
+            return label
         put = self.addLayout if isinstance(field, QLayout) else self.addWidget
         if wide:
             self.addWidget(label, row, 0, 1, 2)
@@ -140,6 +148,16 @@ class Rows(QGridLayout):
         self.setRowMinimumHeight(row, CONTROL_HEIGHT if shown else 0)
 
 
+def _with_note(field, note):
+    both = QWidget()
+    column = QVBoxLayout(both)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(SPACE_XS)
+    column.addWidget(field)
+    column.addWidget(note)
+    return both
+
+
 class Block(Section):
     """Settings under a heading, closed until somebody opens it, which ``says``
     beside its title what is set in it."""
@@ -156,12 +174,16 @@ class Block(Section):
     def set_aside(self, text):
         self.aside.setFullText(text)
 
-    def add_row(self, name, field, wide=False):
+    def add_row(self, name, field, wide=False, note=None):
         """As WorkWindow.add_row, in this block."""
         if self._rows is None:
             self._rows = Rows()
             self.body.addLayout(self._rows)
-        return self._rows.add(name, field, wide)
+        return self._rows.add(name, field, wide, note)
+
+    def show_row(self, label, shown):
+        """As WorkWindow.show_row, in this block."""
+        self._rows.show_row(label, shown)
 
 
 class WindowHead(QFrame):
@@ -298,18 +320,22 @@ class _Foot(QFrame):
         self.main_button = QPushButton(verb)
         self.main_button.setObjectName("PrimaryButton")
         self.actions = []
-        for button in (self.cancel_button, self.next_button, self.main_button):
+        for button in (self.job.stop_button, self.cancel_button, self.next_button, self.main_button):
             button.setProperty("foot", "true")
             button.setAutoDefault(False)
 
         self._enters = self.main_button  # what Enter presses
-        self._leads = []
+        self._leads = QWidget()  # what stands before what is said
+        leads = QHBoxLayout(self._leads)
+        leads.setContentsMargins(0, 0, SPACE_L, 0)
         self._row = QHBoxLayout(self)
         self._row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
         self._row.setSpacing(SPACE_S)
+        self._row.addWidget(self._leads)
         for widget in (self.will, self.job, self.done):
             self._row.addWidget(widget, 1)
-        self._row.addSpacing(SPACE_S)
+        self._before_buttons = QSpacerItem(SPACE_S, 0)
+        self._row.addItem(self._before_buttons)
         for button in (self.cancel_button, self.main_button, self.next_button):
             self._row.addWidget(button)
 
@@ -329,22 +355,24 @@ class _Foot(QFrame):
     def add_lead(self, widget):
         """``widget`` at the left end, before what is said there, until the job
         is done: a switch ("Open when done")."""
-        self._row.insertWidget(len(self._leads), widget)
-        self._leads.append(widget)
+        self._leads.layout().addWidget(widget)
+        self._leads.show()
 
     def take_enter(self):
         """Enter presses the main button, or what comes after it. (In a window
         with two sides that of the one that is seen.)"""
         if self.isVisibleTo(self.window()):
+            self._enters.setDefault(False)  # (a dialog hears only of a change)
             self._enters.setDefault(True)
 
     def _show(self, line, *buttons):
         for each in (self.will, self.job, self.done):
             each.setVisible(each is line)
-        for widget in self._leads:
-            widget.setVisible(line is not self.done)
+        self._leads.setVisible(line is not self.done and self._leads.layout().count() > 0)
         for button in (*self.actions, self.cancel_button, self.main_button, self.next_button):
             button.setVisible(button in buttons)
+        self._before_buttons.changeSize(SPACE_S if buttons else 0, 0)  # (the last button ends where the settings do)
+        self._row.invalidate()
 
     def ready(self):
         self.cancel_button.setText(self._leave)
@@ -443,13 +471,15 @@ def _as_read(widget):
 
 def _order_tabs(parts):
     """Tab goes through the ``parts`` of a window as one reads them, whatever
-    was made first."""
-    ordered = [
-        widget for part in parts for widget in _as_read(part)
-        if widget.focusPolicy() & Qt.TabFocus and widget.focusProxy() is None
-    ]
-    for before, after in zip(ordered, ordered[1:]):
+    was made first. Qt orders only what takes the focus now, and some do so only at
+    times (a line of text, while there is a link in it): so for a moment all do."""
+    read = [(widget, widget.focusPolicy()) for part in parts for widget in _as_read(part) if widget.focusProxy() is None]
+    for widget, _policy in read:
+        widget.setFocusPolicy(Qt.StrongFocus)
+    for (before, _policy), (after, _policy) in zip(read, read[1:]):
         QWidget.setTabOrder(before, after)
+    for widget, policy in read:
+        widget.setFocusPolicy(policy)
 
 
 class _WorkParts:
@@ -501,11 +531,12 @@ class _WorkParts:
         """``widget`` is the result, in the large part at the left."""
         self.result_area.layout().addWidget(widget)
 
-    def add_row(self, name, field, wide=False):
+    def add_row(self, name, field, wide=False, note=None):
         """One of the few things that most people set: ``field`` (a widget or
         a layout) after its ``name``, or, if it is as ``wide`` as the column,
-        under it. Returns the name's label."""
-        label = self._rows.add(name, field, wide)
+        under it. ``note``, a label, says something about it under it. Returns the
+        name's label."""
+        label = self._rows.add(name, field, wide, note)
         self.rows[name] = label, field
         return label
 
@@ -709,6 +740,11 @@ class WorkSides(_KeepsItsSize, QDialog):
         whole.addWidget(self.head)
         whole.addWidget(self._pages, 1)
         self._open_as_left(remembers, size)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not event.spontaneous() and self.side() is not None:
+            self.side().main_button.setFocus()
 
     def make_side(self, number):
         raise NotImplementedError

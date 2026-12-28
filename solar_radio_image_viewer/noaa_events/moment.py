@@ -151,7 +151,7 @@ class Moment(QFrame):
         self.leave_button.setFixedSize(HEAD, HEAD)
         self.leave_button.setAccessibleName("Leave this event")
         self.leave_button.setToolTip("Leave this event (Esc): what was on at the time marked shows again")
-        set_icon(self.leave_button, "x", 14)
+        set_icon(self.leave_button, "x")
         self.leave_button.clicked.connect(leave)
         self.leave_button.hide()
         self.ways = _Links("Go from here", right=True)
