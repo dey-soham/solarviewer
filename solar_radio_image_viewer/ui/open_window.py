@@ -217,7 +217,6 @@ class Disk:
     paths = os.path
     read_at_once = READ_AT_ONCE
     counted = FOLDER, CASA  # what it is asked how much there is in
-    steps_to_hidden = True  # whether an image whose name begins with a dot is one of those stepped through
 
     # (at once)
     def whole(self, path):
@@ -1718,7 +1717,7 @@ class OpenWindow(QDialog):
         like_it = re.compile(fnmatch.translate(_own_pattern(image.path))).match
         return sum(
             file.kind in (CASA, IMAGE) and like_it(file.name) is not None
-            and (self.disk.steps_to_hidden or not file.name.startswith("."))
+            and not file.name.startswith(".")
             for file in self.model.files if file.path != image.path
         )
 

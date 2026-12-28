@@ -104,7 +104,8 @@ def _find_images(folder, pattern, known=()):
     with os.scandir(folder) as entries:
         passes = lets_through(pattern)
         for entry in entries:
-            if not passes(entry.name):
+            # (macOS leaves a ._sun.fits beside each sun.fits on a disc: no image, and hidden)
+            if not passes(entry.name) or entry.name.startswith(".") and entry.path not in known:
                 continue
             # (which are folders comes with the listing: nothing more is
             # asked of the disk for a file, nor for an image known)
