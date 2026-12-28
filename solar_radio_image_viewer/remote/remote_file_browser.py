@@ -405,10 +405,12 @@ class RemoteFileBrowser(OpenWindow):
     def _not_fetched(self, reason):
         self._download = None
         self._rest()
-        name = posixpath.basename(self._image)
         if self.connection.is_connected():
+            name, why = posixpath.basename(self._image), reason.rstrip(".")
+            if why.startswith(self._image + " "):  # (its name stands before it)
+                why = "it" + why[len(self._image):]
             again = "Try again", partial(self._fetch, self._image)
-            self.banner.say(f"{name} could not be fetched: {reason}", "error", again)
+            self.banner.say(f"{name} could not be fetched: {why}.", "error", again)
         else:
             self._look_at_connection()
 

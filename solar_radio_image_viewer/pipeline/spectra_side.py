@@ -106,10 +106,10 @@ class SpectraSideMixin:
     ``_measured_section``, ``_nav_mode``, ``_range_section``, ``_redisplay``,
     ``_rfi_enabled``, ``_rfi_settings_changed``, ``_set_frequency_axis``,
     ``_undivided_text``, ``_update_status_summary``, ``extendAllAct``,
-    ``extendSelectedAct``, ``onBandpassMethodChanged``, ``onBandpassNorm``,
-    ``onBandpassScopeChanged``, ``onClearMasks``, ``onExtendDefault``,
-    ``onImageAtTime``, ``onRfiToggled``, ``openRfiSettings``,
-    ``showActivityAtTime``, ``showHelioviewerAtTime``
+    ``extendSelectedAct``, ``leave_edges_in``, ``onBandpassMethodChanged``,
+    ``onBandpassNorm``, ``onBandpassScopeChanged``, ``onClearMasks``,
+    ``onExtendDefault``, ``onImageAtTime``, ``onRfiToggled``,
+    ``openRfiSettings``, ``showActivityAtTime``, ``showHelioviewerAtTime``
     """
 
     def _side_panel(self):
@@ -167,6 +167,12 @@ class SpectraSideMixin:
         self.rfiNote.setObjectName("Hint")
         self.rfiNote.setWordWrap(True)
         section.body.addWidget(self.rfiNote)
+        # (when part of a burst seems to be among it)
+        self.leaveEdgesBtn = link_button("Leave sharp edges in", self.leave_edges_in, flush=True)
+        self.leaveEdgesBtn.setAutoDefault(False)
+        self.leaveEdgesBtn.setToolTip("Look for spikes and narrow lines alone, in this and in other files")
+        self.leaveEdgesBtn.hide()
+        section.body.addWidget(self.leaveEdgesBtn, 0, Qt.AlignLeft)
 
         self.stepsBlock = Block("Steps", "", "spectrum/steps")
         self.stepsBlock.heading.setProperty("small", "true")  # (a part of this section)
@@ -372,9 +378,9 @@ class SpectraSideMixin:
 
 
 class _Readout(QWidget):
-    """The time, the frequency and the intensity under the pointer."""
+    """The time, the frequency and the value under the pointer."""
 
-    ROWS = ("Time", "Frequency", "Intensity")
+    ROWS = ("Time", "Frequency", "Value")
 
     def __init__(self):
         super().__init__()
@@ -387,7 +393,7 @@ class _Readout(QWidget):
             value = QLabel()
             value.setTextInteractionFlags(Qt.TextSelectableByMouse)
             value.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)  # (no value moves the panel's edge)
-            rows.add(name, value)
+            self.what = rows.add(name, value)  # (at last: what the value is of)
             rows.setRowMinimumHeight(rows.rowCount() - 1, 0)
             self.values[name] = value
         self.show_cursor("", "", "")

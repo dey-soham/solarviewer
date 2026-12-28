@@ -18,6 +18,7 @@ GUTTER_LINE = 15
 KP_HEIGHT, KP_LOW = 50, 40  # and at least, in a low window
 LABEL_HEIGHT = 14  # of a bar's
 STRIP_HEIGHT, STRIP_LOW = 38, 31
+GROWN = 2.5  # times that at most, in a high window
 KP_MOST = 9
 
 
@@ -289,9 +290,10 @@ class IndicesPanel(QWidget):
         """The strips together as high as ``height`` lets them be."""
         least, full = (sum(heights) for heights in zip(*(strip.heights for strip in self.strips)))
         share = min(max((height - least) / (full - least), 0), 1)
+        grown = min(max(height / full, 1), GROWN)
         for strip in self.strips:
             low, high = strip.heights
-            strip.setFixedHeight(low + int(share * (high - low)))
+            strip.setFixedHeight(int((low + share * (high - low)) * grown))
         self.layout().activate()
 
     def clear(self, text="", trouble=False):

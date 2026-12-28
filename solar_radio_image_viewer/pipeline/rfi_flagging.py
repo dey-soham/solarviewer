@@ -18,7 +18,7 @@ convolution is two 1-D passes.
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.ndimage import correlate1d, maximum_filter1d
+from scipy.ndimage import correlate1d, maximum_filter1d, minimum_filter1d
 
 # ConvRFI's defaults: the line kernels' weights (transient, narrow band) and
 # the edge kernels' (time, frequency); larger flags more
@@ -321,6 +321,25 @@ def flag_whole(flags, channel_limit=0.5, time_limit=0.5):
     if time_limit < 1:
         out[flags.mean(axis=1) > time_limit, :] = True
     return out
+
+
+PATCH = (4, 8)  # samples long and channels wide: no spike and no narrow line is both
+FRONT_SHARE = 0.03  # of the channels, with such a patch in them
+
+
+def may_take_a_front(flags):
+    """Whether part of a burst's front may be among ``flags`` ((time, freq), found
+    with the edge kernels), as it rises as steeply as interference comes on: there are
+    long and wide patches of them, in more than a few channels. (Channels flagged
+    throughout don't count.)
+
+    Of 80 made-up spectra those with a burst whose front is taken have such patches in
+    6% of the channels or more, those with interference alone in 0.5% at most."""
+    patches = flags.astype(np.uint8)
+    patches[:, flags.mean(axis=0) > 0.5] = 0
+    for axis, size in enumerate(PATCH):
+        patches = minimum_filter1d(patches, size, axis=axis, mode="constant")
+    return bool(patches.any(axis=0).mean() > FRONT_SHARE)
 
 
 # ---------------------------------------------------------------------------

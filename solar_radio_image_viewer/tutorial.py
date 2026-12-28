@@ -476,8 +476,8 @@ SECTIONS = (
             Item("{File > Open session…} opens it as it was. So do {File > Open recent}, the file dropped "
                  "on the window, and %%solarviewer burst.svsession%%.",
                  "File > Open session…"),
-            "With images open, SolarViewer asks first: **Open here** closes the tabs that are open, "
-            "**Add to the open tabs** keeps them. The tab that was in front comes first; **Cancel** "
+            "With images open, SolarViewer asks first: **Open in new tabs** keeps them, **Replace what "
+            "is open** closes their tabs. The tab that was in front comes first; **Cancel** "
             "keeps the tabs that have opened so far, or, before the first has, what was open.",
         )),
         Bullets((
@@ -1368,7 +1368,8 @@ SECTIONS = (
             "transmitters on the ground add and the steady background of each channel, from "
             "**Gentle** to **Strong**. Its **Steps** switch each of the two alone, choose whether the "
             "background is divided out or subtracted, and say what is masked; **Settings…** has what "
-            "counts as interference and what comes in its place.",
+            "counts as interference and what comes in its place. A strong burst can begin as steeply as "
+            "interference does: if the panel says so, **Leave sharp edges in** puts its front back.",
             "**Colours** and **Range** set the colormap, the stretch and the values it runs between. "
             "A file opens on **Auto**: channels with interference do not count, so that bursts show.",
             "The viewer's {ds:Clean > Compare with the original|Ctrl+Shift+C} shows both side by "
@@ -1475,7 +1476,7 @@ SECTIONS = (
             "more, and **What is this?** says what the words on a page mean.",
             "The line under them says what was on at the time marked, or what is known of an event, and "
             "leads on from there: to your own image nearest to it, to [[helioviewer|Images of the Sun]], "
-            "to the data.",
+            "to the data, and from a radio burst to **Its spectrum**, as a station of e-CALLISTO saw it.",
             "The band lays the whole day on one time axis: the GOES X-ray curve and lanes of events. "
             "Click it to mark a time, drag across it to zoom, double-click it for the whole day; `[` and "
             "`]` go to the previous or next event.",
@@ -1549,7 +1550,8 @@ SECTIONS = (
             Item("{File > Get data > Download dynamic spectra…} opens it on this side.", "File > Get data > Download dynamic spectra…"),
             "Choose the source, on the ground (RSTN, e-CALLISTO, OVRO-LWA) or in space (Wind/WAVES, "
             "STEREO/WAVES, Parker Solar Probe/FIELDS, Solar Orbiter/RPW), and under it a station, a "
-            "receiver or a spacecraft.",
+            "receiver or a spacecraft. Most archives get their spectra weeks later; e-CALLISTO has "
+            "those of the last days.",
             "Choose **Around my image**, **Whole day** or **Range**. Under what you will get are the bursts "
             "that were reported on the day, with their types: press one to have its time.",
             "Press **Download**: the spectra are written as FITS files, and the first one opens in the "

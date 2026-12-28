@@ -16,6 +16,7 @@ from PyQt5.QtCore import pyqtSignal, QThread
 from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
+from ..ui.widgets import DecimalSpinBox
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +61,13 @@ def digits_apart(values, least=2, most=6):
         if len(np.unique(written)) == len(sample):
             return digits
     return most
+
+
+class ShortSpinBox(DecimalSpinBox):
+    """A number without the zeros at its end: 15, not 15.0."""
+
+    def textFromValue(self, value):
+        return f"{value:g}"
 
 
 def set_usable(control, reason=""):
