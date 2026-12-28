@@ -39,12 +39,14 @@ from ..ui.styles import (
 )
 from ..ui.widgets import empty_note
 
+from .day_events import on_at
 from .workers import MOVIE_NO_STILL, NO_ANSWER
 
 TONE_ROLE = Qt.UserRole + 1  # the palette key of a table cell's text
 SORT_ROLE = Qt.UserRole + 2  # what a cell sorts by, when not its text
 EVENT_ROLE = Qt.UserRole + 3  # of the first cell of a row: the number of its event
 GIVE_WAY_WIDTH = 120  # the narrowest a column giving way goes
+ON_BAR = 3  # pixels: the bar at the left of what was on at the time marked
 FACTS_APART = " · "
 LEAST_HEADLINE = 120  # pixels
 NUMBER = re.compile(r"([-−]?\d[\d,]*(?:\.\d+)?(?:[Ee][+-]?\d+)?)(?:–[\d.,]+)?(?:\s*([^\d\s:/.–-].*))?")  # and its unit
@@ -471,6 +473,8 @@ class EventTable(QTableWidget):
         self.clicked.connect(lambda index: index.column() == self.open_column and self._open(index.row()))
         self.doubleClicked.connect(lambda index: self._open(index.row()))
         self._events = []  # what the rows are about, in the order they were added
+        self._moment = None, None  # the day and the hours of the time marked
+        self._on = []  # the rows with a bar for it, as they were painted
         self.itemSelectionChanged.connect(self._say_chosen)
         self.clicked.connect(self._say_chosen)  # a row selected already, after Esc
         self.setColumnCount(len(columns))
@@ -529,6 +533,34 @@ class EventTable(QTableWidget):
     def event_of(self, row):
         """What ``row`` is about, wherever it was sorted to; None if it has none."""
         return self._events[self.item(row, 0).data(EVENT_ROLE)]
+
+    def mark_time(self, day, hours):
+        """What was on at ``hours`` of ``day`` has a bar at the left of its row;
+        ``None``: no time is marked."""
+        self._moment = day, hours
+        if self.rows_on() != self._on:
+            self.viewport().update(0, 0, ON_BAR, self.viewport().height())
+
+    def rows_on(self):
+        """The rows of what was on at the time marked."""
+        day, hours = self._moment
+        if hours is None:
+            return []
+        events = ((row, self.event_of(row)) for row in range(self.rowCount()))
+        return [row for row, event in events if event is not None and event["day"] == day and on_at([event], hours)]
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        self._on = self.rows_on()
+        if self._on:
+            painter = QPainter(self.viewport())
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(theme_manager.palette["accent_text"]))
+            for row in self._on:
+                if not self.isRowHidden(row):
+                    height = self.rowHeight(row) - 2 * SPACE_XS
+                    painter.drawRoundedRect(QRectF(0, self.rowViewportPosition(row) + SPACE_XS, ON_BAR, height), 1.5, 1.5)
 
     def mark_event(self, event):
         """The row of ``event`` is the selected one, with nothing more said about

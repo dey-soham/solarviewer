@@ -940,9 +940,10 @@ class ImagePage(QWidget):
             self.inspector_tabs.addTab(stack, name)
         self._page_stacks[IMAGES] = self.images_page.composites
         self.inspector_tabs.addTab(ScrollPage(self.images_page, fades=True), IMAGES)
+        self._page_wanted = saved(INSPECTOR_PAGE, "Display")
         for name in ("Time", IMAGES):
             self.offer_page(name, False)  # (until there are several to go through, or in sight)
-        self.show_page(saved(INSPECTOR_PAGE, "Display"))
+        self.show_page(self._page_wanted)
         self.inspector_tabs.tabBarClicked.connect(self._keep_page)
         self.inspector_tabs.currentChanged.connect(self._page_shown)
         layout.addWidget(self.inspector_tabs, 1)
@@ -952,10 +953,12 @@ class ImagePage(QWidget):
     def _keep_page(self, index):
         """The page the user went to is the one a new tab begins with."""
         if index >= 0:
-            QSettings("SolarViewer", "SolarViewer").setValue(INSPECTOR_PAGE, self.inspector_tabs.tabText(index))
+            self._page_wanted = self.inspector_tabs.tabText(index)
+            QSettings("SolarViewer", "SolarViewer").setValue(INSPECTOR_PAGE, self._page_wanted)
 
-    def _page_shown(self, _index):
+    def _page_shown(self, index):
         """What the pages share is on the one that is open now."""
+        self._page_wanted = self.inspector_tabs.tabText(index)
         if self._active is not None:
             self._active.place_settings()
 
@@ -966,16 +969,24 @@ class ImagePage(QWidget):
 
     def offer_page(self, name, offered):
         """The inspector has its page ``name`` among the tabs, or not. The one
-        shown gives way to the first when it goes."""
-        index = self._page_index(name)
-        if not offered and self.inspector_tabs.currentIndex() == index:
-            self.inspector_tabs.setCurrentIndex(0)
-        self.inspector_tabs.setTabVisible(index, offered)
+        shown gives way to the first when it goes, and is in front again with
+        its tab if none was gone to since."""
+        tabs, index = self.inspector_tabs, self._page_index(name)
+        if not offered and tabs.currentIndex() == index:
+            tabs.setCurrentIndex(0)
+            self._page_wanted = name
+        tabs.setTabVisible(index, offered)
+        if offered and self._page_wanted == name:
+            tabs.setCurrentIndex(index)
 
     def show_page(self, name):
-        """The inspector shows its page ``name`` ("Measure"), if it has it."""
+        """The inspector shows its page ``name`` ("Measure"), if it has it, or
+        as soon as it has."""
         index = self._page_index(name)
-        if index is not None and self.inspector_tabs.isTabVisible(index):
+        if index is None:
+            return
+        self._page_wanted = name
+        if self.inspector_tabs.isTabVisible(index):
             self.inspector_tabs.setCurrentIndex(index)
             if self.frame_shown() and not self.inspector_unfolded():
                 self.unfold_inspector(True)
@@ -985,7 +996,8 @@ class ImagePage(QWidget):
         to go through, Images with a composite, or with several panes."""
         pane = self._active
         if pane is not None:
-            self.offer_page("Time", pane.timeline.wanted)
+            if pane.current_image_data is not None:  # (while its image is opened they stay as they are)
+                self.offer_page("Time", pane.timeline.wanted)
             self.offer_page(IMAGES, self.layout_size > 1 or pane.composite is not None)
             self.images_page.refresh()
             pane.place_settings()
@@ -1189,17 +1201,23 @@ class ImagePage(QWidget):
         """Show the image at ``path`` in a new pane, in ``slot`` or the
         first free one, as ``_open_at`` does. Returns whether it loaded (None
         if cancelled), as ``open_image_path``; a pane whose image did not
-        load goes again."""
+        load goes again. The window is about the pane there was until then, or
+        it would have no image for a moment."""
         pane = self.new_pane(slot)
         if pane is None:
             return False
-        self.set_active_pane(pane)
         pane.goes_again = True
         pane.await_image(path, at_once=True)
         loaded = self._open_at(pane, path, position)
-        if not loaded or pane.current_image_data is None:
-            self.remove_pane(pane)
+        self._turn_to(pane, loaded)
         return loaded
+
+    def _turn_to(self, pane, loaded):
+        """The new ``pane`` is the active one if its image is there, or goes again."""
+        if loaded and pane.current_image_data is not None:
+            self.set_active_pane(pane)
+        else:
+            self.remove_pane(pane)
 
     def _open_at(self, pane, path, position):
         """``pane`` opens ``path``; while it loads, it says which of several
@@ -1236,12 +1254,9 @@ class ImagePage(QWidget):
             pane = self.new_pane(slot)
             if pane is None:
                 return
-            self.set_active_pane(pane)
             pane.goes_again = True
             pane.await_image(local_path, at_once=True)
-            loaded = pane.show_remote_image(window, local_path, is_remote, folder)
-            if not loaded or pane.current_image_data is None:
-                self.remove_pane(pane)
+            self._turn_to(pane, pane.show_remote_image(window, local_path, is_remote, folder))
 
         FileNavigationMixin.browse_remote(window, on_image, begin=begin, start=start)
 
