@@ -163,7 +163,7 @@ class SpectraMenusMixin:
         )
         self.exportAct = action(
             "Save figure…", self.exportFigure,
-            "The part in view with its axes and colorbar, as PNG, PDF or SVG", "Ctrl+E",
+            "The part in view, for a paper, a slide or the web", "Ctrl+E",
         )
         self.exitAct = action("Exit", self.close, "Close this window and those opened from it", "Ctrl+Q")
 

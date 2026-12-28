@@ -27,7 +27,8 @@ from .workers import GOESPlotWorker
 
 logger = logging.getLogger(__name__)
 
-NOT_IN_LIST = "not in the day's region list"
+NOT_IN_LIST = "Not listed"
+NOT_IN_LIST_TIP = "Not in the day's list of regions, only in its list of events"
 LEAST_ROWS = 6  # of the regions table, header included
 CARD_WIDTH = 240  # the least for a card of the page Indices, in pixels
 RISK_TONES = {"Very high": "error", "High": "warning"}
@@ -66,7 +67,7 @@ WIND = {
 SOLAR = {
     "10.7 cm flux": "The Sun's radio flux at 2.8 GHz, F10.7: 70 sfu on a quiet Sun, over 200 on an active one",
     "Sunspot number": "Ten for each group of spots and one for each spot",
-    "Sunspot area": "Of all spots together, in millionths of the Sun's visible half",
+    "Sunspot area": "Of all spots together, in millionths of the Sun's visible half (MSH)",
     "Activity level": "By the 10.7 cm flux: Very low below 70 sfu, Low, Moderate from 90, Elevated from 120, "
                       "High from 150, Very high from 200",
 }
@@ -341,12 +342,12 @@ class ConditionsTabMixin:
         for key, flare in sorted(flares.items()):
             count, tip = self._flares_cell(flare)
             name, place = f"AR{region_number(key, self.shown_date)}", flare[2][0] or "—"
-            self.regions.append(region_row(name, place, f"It is {NOT_IN_LIST}", self.shown_date, self.events_rows))
+            self.regions.append(region_row(name, place, NOT_IN_LIST_TIP, self.shown_date, self.events_rows))
             rows.append((
                 (-int(count), 0),
                 [name, place, "—", "—", "—", count, "—", "—", "—", NOT_IN_LIST],
                 {9: "text_3"},
-                {5: tip},
+                {5: tip, 9: NOT_IN_LIST_TIP},
                 {9: -1},
                 self.regions[-1],
             ))
@@ -406,7 +407,7 @@ class ConditionsTabMixin:
         rows = self.solar  # (of the day, as archived)
         rows.say("10.7 cm flux", f"{f107.flux_value:.1f}" if f107 else "", "sfu")
         rows.say("Sunspot number", f"{f107.sunspot_number}" if f107 else "")
-        rows.say("Sunspot area", f"{f107.sunspot_area}" if f107 else "", "× 10⁻⁶ hemisphere")
+        rows.say("Sunspot area", f"{f107.sunspot_area}" if f107 else "", "MSH")
         rows.say("Activity level", f107.activity_level if f107 else missing("f107_flux"))
 
     def clear_regions_and_indices(self):

@@ -214,6 +214,7 @@ class Disk:
     paths = os.path
     read_at_once = READ_AT_ONCE
     counted = (FOLDER,)  # what it is asked how much there is in
+    steps_to_hidden = True  # whether an image whose name begins with a dot is one of those stepped through
 
     # (at once)
     def whole(self, path):
@@ -1638,7 +1639,11 @@ class OpenWindow(QDialog):
         from ..core.file_navigation import _own_pattern
 
         like_it = re.compile(fnmatch.translate(_own_pattern(image.path))).match
-        return sum(file.kind in (CASA, IMAGE) and like_it(file.name) is not None for file in self.model.files) - 1
+        return sum(
+            file.kind in (CASA, IMAGE) and like_it(file.name) is not None
+            and (self.disk.steps_to_hidden or not file.name.startswith("."))
+            for file in self.model.files if file.path != image.path
+        )
 
     def _settle(self):
         """The main button and the line beside it say what opening does now, and the

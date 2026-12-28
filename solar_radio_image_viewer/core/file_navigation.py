@@ -37,6 +37,7 @@ from ..ui.open_image import choose_to_open
 from ..ui.previews import drawer
 from ..ui.recent_files import forget_image, keep_picture, remember_image
 from ..ui.widgets import as_typed
+from .finding import OR, how_chosen, lets_through
 from .places import menu_path
 from .region_commands import REGIONS, is_region_file
 from .session import SESSION, SUFFIX, Files
@@ -96,8 +97,9 @@ def more_beside(path):
 
 def _find_images(folder, pattern, known=()):
     with os.scandir(folder) as entries:
+        passes = lets_through(pattern)
         for entry in entries:
-            if not fnmatch.fnmatch(entry.name, pattern):
+            if not passes(entry.name):
                 continue
             # (which are folders comes with the listing: nothing more is
             # asked of the disk for a file, nor for an image known)
@@ -771,7 +773,8 @@ class FileNavigationMixin:
         if not hasattr(self, "_prev_file_btn"):
             return
         total, place, opened = len(self._file_list), self.place_on_screen(), bool(self._shown_path())
-        which = f"step through a part of the folder only, by their names (now {self._file_filter_pattern})"
+        now = f"those {how_chosen(self._file_filter_pattern)}".removeprefix("those named ")
+        which = f"step through a part of the folder only, by their names (now {now})"
         for button, name, use in (
             (self._filter_btn, "Which files…", which),
             (self._playlist_btn, "Find an image… (Ctrl+F)", "by its time, its number, its frequency or a part of its name"),
@@ -925,9 +928,8 @@ class FileNavigationMixin:
         """The file list: the images of the server's folder that match the
         filter, and which of them is shown."""
         shown = self._server_image.path if self._server_image is not None else None
-        self._file_list = [
-            e.path for e in self._remote_file_list if fnmatch.fnmatch(e.name, self._file_filter_pattern)
-        ]
+        passes = lets_through(self._file_filter_pattern)
+        self._file_list = [e.path for e in self._remote_file_list if passes(e.name)]
         self._file_list_index = self._file_list.index(shown) if shown in self._file_list else -1
 
     def _load_remote_file(self, remote_path, connection=None):
@@ -1127,10 +1129,8 @@ class FileNavigationMixin:
         """The file filter in the folder of the image ``path``: the one there
         is, or where it does not let that image through (by a frequency in the
         names, say), that of the files named like it."""
-        import fnmatch
-
         kept = self._file_filter_pattern
-        return kept if fnmatch.fnmatch(os.path.basename(path), kept) else _own_pattern(path)
+        return kept if lets_through(kept)(os.path.basename(path)) else _own_pattern(path)
 
     def _open_from(self, path, server_image=None, keep_plane=False):
         """Show the image at ``path``, the copy of ``server_image`` if it is
@@ -1447,6 +1447,9 @@ class FileNavigationMixin:
             self._scan_directory_files(rescan_only=True)
 
         found = len(self._file_list)
+        if OR in self._file_filter_pattern:
+            self.show_status_message(f"The strip, its keys and Play go through these {found:,} images alone")
+            return
         self.show_status_message(
             f"{f'{found:,}' if found else 'No'} file{'' if found == 1 else 's'} in {self._folder_name()} "
             f"match{'es' if found == 1 else ''} {self._file_filter_pattern}"
