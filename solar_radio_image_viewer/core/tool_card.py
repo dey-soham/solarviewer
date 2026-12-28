@@ -9,14 +9,14 @@ is made when the tool is first taken.
 
 from PyQt5.QtCore import QPoint, QRect, QSettings, Qt
 from PyQt5.QtGui import QPolygonF
-from PyQt5.QtWidgets import QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QPushButton, QWidget
+from PyQt5.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..tools import RegionMode
 from ..tools.annotation_model import moved
 from ..tools.measuring import PROFILE, RULER
 from ..tools.ruler import LEGS
 from ..ui.controls import Glide, Switch
-from ..ui.styles import SPACE_L, SPACE_S, set_hand_cursor
+from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor
 from ..ui.widgets import segmented
 from ..utils.saved_settings import saved
 from .floating import Floating
@@ -59,6 +59,7 @@ WAYS = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, 1), Qt.Key_Do
 EDGE = 12  # pixels from the edge of the picture to the card
 NEAR = 24  # the pointer at work this close to the card has it go to the other edge
 PAD = 6  # round the controls: 28 high they make a card of 40
+NO_LIMIT = 16777215  # (Qt's QWIDGETSIZE_MAX)
 RISE = 4  # pixels it comes up by as the tool is taken
 RISE_MS = 160
 KEEP_DRAWING = "regions/keep_drawing"
@@ -66,20 +67,20 @@ KEEP_DRAWING = "regions/keep_drawing"
 
 class ToolPart:
     """What the card has for one tool: ``options`` at its left, which are what
-    the tool can be set to, and ``deeds`` before Done, which is what can be done
-    with what is drawn. ``refresh(pane)`` has them show what is so in ``pane``."""
+    the tool can be set to, ``look`` after them for more of those, and ``deeds``
+    before Done, which is what can be done with what is drawn. ``refresh(pane)``
+    has them show what is so in ``pane``."""
 
     alone = False  # whether the line stands without them just now
 
     def __init__(self):
-        self.options, self.deeds = row_of(), row_of()
+        self.options, self.look, self.deeds = row_of(), row_of(), row_of()
 
     def refresh(self, pane):
         pass
 
-    def wrap(self, rows):
-        """The card has so many rows (ToolCard._arrange): in more than two of them
-        the options may take two, in four only what has to be there is."""
+    def make_narrow(self, narrow):
+        """The card is on a small pane: only what has to be on it stays there."""
 
 
 def row_of(*widgets):
@@ -204,18 +205,19 @@ class ToolCard(Floating):
         self._parts = {}
         self._low = False  # whether it stands at the lower edge
         self._gave_way = False
-        grid = self._grid = QGridLayout(self)
-        grid.setContentsMargins(PAD, PAD, PAD, PAD)
-        grid.setHorizontalSpacing(SPACE_L)
-        grid.setVerticalSpacing(PAD)
-        grid.setColumnStretch(1, 1)
+        self._fitted = None  # what its rows were arranged for
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(PAD, PAD, PAD, PAD)
+        layout.setSpacing(PAD)
+        self._rows = [QHBoxLayout() for _ in range(3)]
+        for row in self._rows:
+            row.setSpacing(SPACE_M)
+            layout.addLayout(row)
         self.line = QLabel(self)
         self.line.setObjectName("Label")
-        self.line.setAlignment(Qt.AlignCenter)
-        self.done_button = QPushButton("Done")
+        self.done_button = QPushButton("Done", self)
         self.done_button.setToolTip("Done (Esc): back to the tool Move")
         self.done_button.clicked.connect(lambda: self.pane.end_tool())
-        grid.addWidget(self.done_button, 0, 3)
         self._rise = Glide(self, self._lift, RISE_MS)
 
     # ------------------------------------------------------ what it shows
@@ -223,6 +225,8 @@ class ToolCard(Floating):
         """What the tool in the hand of ``pane`` is and does now; away with the
         card for Move, or where there is no picture."""
         tool = pane.tool_in_hand()
+        if pane is not self.pane and pane.profile_panel is not None:
+            pane.profile_panel.raise_()
         self.follow(pane)
         if tool == MOVE or not self.picture_seen():
             if tool == MOVE:
@@ -234,19 +238,19 @@ class ToolCard(Floating):
         part = self._parts.get(tool)
         if part is None:
             part = self._parts[tool] = PARTS[tool](self)
-            self._grid.addWidget(part.options, 0, 0)
-            self._grid.addWidget(part.deeds, 0, 2)
+            for row in (part.options, part.look, part.deeds):
+                row.setParent(self)
             set_hand_cursor(self)
             for button in self.findChildren(QAbstractButton):
                 button.setFocusPolicy(Qt.TabFocus)  # (a click leaves the keys to the picture)
         part.refresh(pane)
         for name, other in self._parts.items():
-            for row in (other.options, other.deeds):
+            for row in (other.options, other.look, other.deeds):
                 row.setVisible(name == tool and row.layout().count() > 0 and not other.alone)
         self.line.setText(pane.tool_line())
         if taken:
             self._low = self._gave_way = False
-        self._fit(tool)
+        self._fit()
         self.place()
         if not self.isVisible():
             self.show()
@@ -257,37 +261,78 @@ class ToolCard(Floating):
         if self._tool is not None:
             self.show_tool(self.pane)
 
-    def _fit(self, tool):
-        """All in one row, or where the pane has no room for that in as many as
-        it takes. The line has the width of the longest there is for the tool:
-        the card stays as it is while one goes from step to step."""
-        letters = self.line.fontMetrics()
-        widest = max(letters.horizontalAdvance(line) for line in {*LINES[tool].values(), self.line.text()})
-        self.line.setMinimumWidth(widest + 2)
-        room = self.pane.canvas.width() - 2 * SPACE_S
-        for rows in (1, 2, 3, 4):
-            self._arrange(self._parts[tool], rows)
+    def _rooms(self):
+        """How wide the picture is, and the pane."""
+        return self.picture_area().width(), self.pane.canvas.width() - 2 * SPACE_S
+
+    def _fit(self):
+        """In the first of its arrangements that the picture has room for, or the
+        pane. The line has room for the longest there is for the tool: the card
+        stays as it is while one goes from step to step."""
+        part, letters = self._parts[self._tool], self.line.fontMetrics()
+        lines = {*LINES[self._tool].values(), self.line.text()}
+        widest = max(map(letters.horizontalAdvance, lines)) + 2
+        rooms = self._rooms()
+        fitted = self._tool, part.alone, widest, rooms
+        if fitted == self._fitted:
+            return
+        self._fitted = fitted
+        picture, pane = rooms
+        in_one, in_two, in_three, folded, silent = self._arrangements(part)
+        for rows, room in ((in_one, picture), (in_two, picture), (in_two, pane), (in_three, pane), (folded, pane), (silent, pane)):
+            part.make_narrow(rows in (folded, silent))
+            self.line.setVisible(rows is not silent)
+            self.line.setAlignment(Qt.AlignVCenter | (Qt.AlignLeft if rows is folded else Qt.AlignHCenter))
+            self.line.setWordWrap(rows is folded)
+            self.line.setIndent(SPACE_S if rows is folded else 0)  # (under the words of the segments)
+            self.line.setMinimumSize(0 if rows is folded else widest, 0)
+            self.line.setMaximumSize(NO_LIMIT, NO_LIMIT)
+            self._fill(rows)
+            if rows is folded:
+                self._fold(lines, max(row.sizeHint().width() for row in self._rows[:len(rows) - 1]), room - 2 * PAD)
             if self.sizeHint().width() <= room:
                 break
         self.resize(self.sizeHint())
 
-    def _arrange(self, part, rows):
-        """In one row; in two, with the line under the rest; in three, with two
-        rows of options; or, over a pane so small, without the line, which the
-        window's foot has then, and with what is done with it in the last row."""
-        part.wrap(rows)
-        last = rows == 4
-        self.line.setVisible(not last)
-        for widget, place in (
-            (part.options, (0, 0, 1, 4) if last else (0, 0)),
-            (self.line, (0, 1) if rows == 1 else (1, 0, 1, 4)),
-            (part.deeds, (2, 0) if last else (0, 2)),
-            (self.done_button, (2, 3) if last else (0, 3)),
-        ):
-            self._grid.removeWidget(widget)
-            self._grid.addWidget(widget, *place)
-            self._grid.setAlignment(widget, Qt.AlignTop if rows == 3 and widget is not self.line else Qt.Alignment())
-        self._grid.activate()
+    def _arrangements(self, part):
+        """The rows of all that is on it: from one row to where the line is folded,
+        and to where there is none, which the window's foot has then. None takes the
+        room that is left over in a row."""
+        options, look, deeds, line, done = part.options, part.look, part.deeds, self.line, self.done_button
+        two = look.layout().count() > 0
+        return (
+            [[options, look, line, deeds, done]],
+            [[options, look, None, deeds, done], [line]],
+            [[options, None, deeds, done], [look, None], [line]],
+            [*([[options, None], [look, None, deeds]] if two else [[options, None, deeds]]), [line, done]],
+            [[options, None], [look, None], [deeds, None, done]],
+        )
+
+    def _fill(self, rows):
+        for number, layout in enumerate(self._rows):
+            while layout.count():
+                layout.takeAt(0)
+            for widget in rows[number] if number < len(rows) else ():
+                if widget is None:
+                    layout.addStretch(1)
+                elif widget is self.line or not widget.isHidden():
+                    layout.addWidget(widget, int(widget is self.line))
+        self.layout().activate()
+
+    def _fold(self, lines, rest, room):
+        """The line takes two rows of text beside Done, in the width of the ``rest``
+        if that will do for all the ``lines`` of the tool, or a little more of the
+        ``room``; and more rows of text where it must."""
+        letters, done = self.line.fontMetrics(), SPACE_S + SPACE_M + self.done_button.sizeHint().width()
+
+        def height(width, lines=lines):
+            box = QRect(0, 0, width, NO_LIMIT)
+            return max(letters.boundingRect(box, Qt.TextWordWrap, line).height() for line in lines)
+
+        widths, two = range(rest - done, max(rest, room) - done + 1), height(NO_LIMIT, ["A\nA"])
+        width = next((width for width in widths if height(width) <= two), widths[-1])
+        self.line.setFixedSize(SPACE_S + width, height(width))
+        self.layout().activate()
 
     def says_the_line(self):
         """Whether what is to be done now can be read on it."""
@@ -317,6 +362,11 @@ class ToolCard(Floating):
         # (the numbers beside the picture may have another width by a pixel or two)
         if (corner - self.pos()).manhattanLength() > 2 or not self.isVisible():
             self.put(corner)
+
+    def picture_drawn(self):
+        """The picture is as large as it is now: the card fits it, and stays over it."""
+        self._fit()
+        self.place()
 
     def put_back(self):
         self._low = False
@@ -416,12 +466,17 @@ class ToolCardMixin:
                 return
             page.tool_card = ToolCard(page)
         page.tool_card.show_tool(self)
+        if self.profile_panel is not None:
+            self.profile_panel.make_way()
+        status_line = getattr(self.window(), "status_line", None)
+        if status_line is not None:
+            status_line.refresh()  # (which has the line where the card has no room for it)
 
     def place_tool_card(self):
-        """The picture is drawn: the card stays over it."""
-        card = self._shown_card()
-        if card is not None:
-            card.place()
+        """The picture is drawn: the card stays over it, and the plot of a profile."""
+        for one in (self._shown_card(), self.profile_panel):
+            if one is not None:
+                one.picture_drawn()
 
     def keep_card_clear(self, event):
         """The mouse ``event`` is of work on the picture."""
