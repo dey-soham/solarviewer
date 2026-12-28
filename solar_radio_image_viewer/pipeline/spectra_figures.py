@@ -12,7 +12,9 @@ import matplotlib.dates as mdates
 import numpy as np
 import numpy.ma as ma
 from matplotlib.colors import FuncNorm, LinearSegmentedColormap, Normalize, PowerNorm
+from matplotlib.image import AxesImage
 from matplotlib.ticker import AutoLocator, FixedLocator, Formatter, FuncFormatter, Locator, NullFormatter
+from matplotlib.transforms import Bbox, TransformedBbox
 
 from ..processing.figure_colours import figure_palette
 from .spectra_common import AUTO, PERCENTILES, log_steepness, rebin, utc, value_texts
@@ -22,7 +24,7 @@ from .spectrum_canvas import log_ticks
 DAY0 = mdates.date2num(utc(0))  # (MJD seconds -> Matplotlib's days)
 INK = "black"  # of a saved figure's text and lines
 TEXT = 10  # and its text's size
-PIXELS = 1800, 1000  # that are drawn of a spectrum, more or less: of more samples, their means
+SAMPLES = 3600, 1000  # of time and frequency that a figure is made of, more or less: of more, their means
 
 
 def limits_of(values, scale):
@@ -51,30 +53,70 @@ def _taken(values, selector, axis):
     return out
 
 
-def _cut(block, axis, low, high, view, pixels):
+def _cut(block, axis, low, high, view):
     """(the part of ``block``, whose cells span ``low`` to ``high`` along
-    ``axis``, that is in ``view``, averaged to at most ``pixels`` cells or
-    so, its own low and high); None when it is out of view."""
+    ``axis``, that is in ``view``, its own low and high); None when it is out of
+    view."""
     n = block.shape[axis]
     cell = (high - low) / n
     first = max(0, int(np.floor((view[0] - low) / cell)))
     last = min(n, int(np.ceil((view[1] - low) / cell)))
     if last <= first:
         return None
-    part = block[first:last] if axis == 0 else block[:, first:last]
-    return rebin(part, (last - first) // pixels, axis), low + first * cell, low + last * cell
+    return block[first:last] if axis == 0 else block[:, first:last], low + first * cell, low + last * cell
 
 
 def in_view(parts, view):
     """What of the ``parts`` of a spectrum (see SpectrumPicture.parts) is in
-    ``view``, averaged to about as many values as PIXELS says."""
+    ``view``, averaged to about as many values as SAMPLES says."""
     found = []
     for block, (x0, x1, y0, y1) in parts:
-        along = _cut(block, 0, x0, x1, view[0], PIXELS[0])
-        across = along and _cut(along[0], 1, y0, y1, view[1], PIXELS[1])
+        along = _cut(block, 0, x0, x1, view[0])
+        across = along and _cut(along[0], 1, y0, y1, view[1])
         if across:
-            found.append((across[0], (*along[1:], *across[1:])))
+            values = across[0]
+            for axis, most in enumerate(SAMPLES):
+                values = rebin(values, values.shape[axis] // most, axis)
+            found.append((values, (*along[1:], *across[1:])))
     return found
+
+
+def _means(values, cells, axis):
+    """``values`` in as many ``cells`` along ``axis``, fewer than there are of
+    them: each the mean of what falls on it (NaN ignored), of a value that falls
+    on two by its shares. Without half a value in it, it is blank."""
+    edges = np.linspace(0, values.shape[axis], cells + 1)
+    at = np.minimum(edges.astype(int), values.shape[axis] - 1)
+    share = (edges - at).reshape((-1, 1) if axis == 0 else (1, -1))
+
+    def within(amount):
+        before = np.cumsum(amount, axis) - amount
+        return np.diff(np.take(before, at, axis) + share * np.take(amount, at, axis), axis=axis)
+
+    good = np.isfinite(values)
+    there = within(good.astype(np.float64))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(there > 0.499, within(np.where(good, values, 0.0)) / there, np.nan)
+
+
+class _Samples(AxesImage):
+    """A part of a spectrum on its axes, however large and fine the picture is
+    made: of more samples than it has pixels, each pixel is their mean, as on the
+    viewer's screen (Matplotlib would take one of them and leave out the rest)."""
+
+    def make_image(self, renderer, magnification=1.0, unsampled=False):
+        (x0, x1, y0, y1), view = self.get_extent(), self.axes.viewLim
+        along = _cut(self.get_array(), 1, x0, x1, sorted(view.intervalx))
+        across = along and _cut(along[0], 0, y0, y1, sorted(view.intervaly))
+        if not across:
+            return None, 0, 0, None
+        values, box = across[0], Bbox.from_extents(along[1], across[1], along[2], across[2])
+        drawn = TransformedBbox(box, self.get_transform())
+        for axis, size in enumerate((drawn.height, drawn.width)):
+            pixels = max(1, round(size * magnification))
+            if values.shape[axis] > pixels:
+                values = ma.masked_invalid(_means(ma.filled(values, np.nan), pixels, axis))
+        return self._make_image(values, box, drawn, self.axes.bbox, magnification, unsampled=unsampled)
 
 
 class _LogFrequencies(Locator):
@@ -244,10 +286,13 @@ class SpectrumPicture:
         ``whole``. Returns an image of them (for the colorbar)."""
         image = None
         for values, (x0, x1, y0, y1) in parts:
-            image = ax.imshow(
-                ma.masked_invalid(values.T), origin="lower", aspect="auto", norm=norm, cmap=cmap or self.cmap,
-                extent=(self._x(x0), self._x(x1), y0, y1), interpolation="nearest",
+            image = _Samples(
+                ax, cmap=cmap or self.cmap, norm=norm, interpolation="nearest", origin="lower",
+                extent=(self._x(x0), self._x(x1), y0, y1),
             )
+            image.set_data(ma.masked_invalid(values.T))
+            image.set_clip_path(ax.patch)
+            ax.add_image(image)
         x, y = [layout.extent() for layout in self.layouts] if whole else self.view
         ax.set_xlim(self._x(x[0]), self._x(x[1]))
         ax.set_ylim(*y)
