@@ -540,7 +540,7 @@ class _WorkParts:
         self.blocks = {}  # name -> its Section
         self._blocks.addLayout(self._rows)
         self._blocks.addStretch(1)
-        self.settings = ScrollPage(self.column)
+        self.settings = ScrollPage(self.column, fades=True)
         self.settings.setFixedWidth(REACH + COLUMN + SPACE_L)
 
         self.foot = _Foot(verb, leave)
