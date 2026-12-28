@@ -117,6 +117,7 @@ class SourcePositionPage(CurvesPage):
         }
         self.axis = self._axes[True]
         self._axes[False].plot.takes_part = False
+        self._axes[False].plot.setAccessibleName("Plot")
         self._stack.addWidget(self._axes[False].plot)
         for axis in self._axes.values():
             axis.plot.pointed.connect(self._point_on_image)

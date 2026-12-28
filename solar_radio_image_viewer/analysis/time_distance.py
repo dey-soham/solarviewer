@@ -133,21 +133,24 @@ class TimeDistancePage(MapPage):
             "The values over their median along time, for each place along the line: what stays the same\n"
             "fades. Blank where the median is not above 3 times the noise of an image"
         )
-        does, self.drag_buttons = choice(
+        self._drags, _buttons = choice(
             (
                 (True, "Measure a speed", "Drag along a streak on the map: its slope is the speed"),
                 (False, "Choose a time range", "Drag over the map to see that part of the time"),
             ),
             self._choose_drag,
         )
-        self.drag_row = self.rows.add("Drag over the map to", does, wide=True)
-        self._drags = does
+        self.drag_row = self.rows.add("Drag over the map to", self._drags, wide=True)
 
     def build_blocks(self, column):
         self.speeds = Heading("Speeds")
         self.speed_list = SpeedList(self._remove_speed)
-        self.speeds_note = hint()
-        for widget in (self.speed_list, self.speeds_note):
+        note = hint(f"{IN_THE_SKY}.")
+        note.setToolTip(
+            "Along the line, away from its start (0); below zero towards it. The error is that of\n"
+            "placing the two ends to a pixel of the map"
+        )
+        for widget in (self.speed_list, note):
             self.speeds.body.addWidget(widget)
         column.addWidget(self.speeds)
         self.build_colours(column)
@@ -213,7 +216,6 @@ class TimeDistancePage(MapPage):
 
     def _choose_drag(self, speed):
         self._drags_speed = self.plot.drags_speed = speed
-        self._say_of_speeds()
         self.changed.emit()
 
     # ------------------------------------------------- the line on the image
@@ -332,7 +334,7 @@ class TimeDistancePage(MapPage):
         # (off the images, or without the Sun's radius, there is one unit)
         self.rows.show_row(self.unit_row, self.map is not None and self.length_unit != "px" and self._radius is not None)
         self.rows.show_row(self.divide_row, self.quantity != DIFFERENCE)
-        for widget in (self.drag_row, self._drags, self.speeds):
+        for widget in (self.drag_row, self._drags):
             widget.setVisible(model.timed)
         self._show_follow()
         self._show_speeds()
@@ -444,16 +446,7 @@ class TimeDistancePage(MapPage):
             rows.append((name, said, told_otherwise(speed.value, speed.error, radius) if radius else ""))
         self.plot.show_streaks(streaks, speeds.index(self._selected) if self._selected in speeds else None)
         self.speed_list.show_speeds(rows)
-        self._say_of_speeds()
-
-    def _say_of_speeds(self):
-        """What there is to know of the speeds, or how one is measured."""
-        self.drag_buttons[self.plot.drags_speed].setChecked(True)
-        self.speeds_note.setText(f"{IN_THE_SKY}." if self._speeds else "Drag along a streak on the map: its slope is the speed.")
-        self.speeds_note.setToolTip(
-            "Along the line, away from its start (0); below zero towards it. The error is that of\n"
-            "placing the two ends to a pixel of the map"
-        )
+        self.speeds.setVisible(bool(speeds))
 
     # ------------------------------------------------- what of it is written down
     @property

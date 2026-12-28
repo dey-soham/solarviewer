@@ -488,6 +488,7 @@ class Page(QWidget):
         self._stack = QStackedWidget()
         self._nothing = Nothing()
         self._note, self._remedy = self._nothing.note, self._nothing.remedy
+        plot.setAccessibleName("Plot")
         self._stack.addWidget(plot)
         self._stack.addWidget(self._nothing)
         layout.addWidget(self._stack, 1)
