@@ -1415,6 +1415,7 @@ class PipelineLoggerGUI(FileViewer):
     # ------------------------------------------------------------ filtering
     def _refilter(self, change, *args, **kwargs):
         """Change the filters with ``change``, a method of the model."""
+        self.say("")  # (what was said last, "Error 1 of 2", was of other lines)
         with self._filtering():
             self._change(change, *args, **kwargs)
 
