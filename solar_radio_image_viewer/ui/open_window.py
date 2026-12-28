@@ -1163,9 +1163,9 @@ class OpenWindow(QDialog):
 
     _pictures = {}  # (path, when it was changed) -> QImage or None, for as long as the program runs
 
-    def __init__(self, parent, title="Open", start="", opens=IMAGES, several=True, disk=None):
+    def __init__(self, parent, title="Open", start="", opens=IMAGES, several=True, disk=None, verb="Open"):
         super().__init__(parent)
-        self.disk = disk or Disk()
+        self.disk, self.verb = disk or Disk(), verb
         self.setWindowTitle(title)
         self.setWindowFlag(Qt.WindowMaximizeButtonHint)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
@@ -1346,7 +1346,7 @@ class OpenWindow(QDialog):
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.setObjectName("GhostButton")
         self.cancel_button.clicked.connect(self.reject)
-        self.open_button = QPushButton("Open")
+        self.open_button = QPushButton(self.verb)
         self.open_button.setObjectName("PrimaryButton")
         self.open_button.clicked.connect(self.go)
         for button in (self.cancel_button, self.open_button):
@@ -1678,7 +1678,8 @@ class OpenWindow(QDialog):
         path = index.data(FILE).path if index.isValid() else self.folder
         menu = QMenu(self)
         if index.isValid() and index.data(FILE).kind != OTHER:
-            menu.addAction("Go into it" if index.data(FILE).kind == FOLDER else "Open", partial(self.open_file, index.data(FILE)))
+            verb = "Go into it" if index.data(FILE).kind == FOLDER else self.verb
+            menu.addAction(verb, partial(self.open_file, index.data(FILE)))
         if not index.isValid() or index.data(FILE).kind == FOLDER:
             menu.addAction("Unpin from Places" if path in self._pinned() else "Pin to Places", partial(self._pin, path))
         menu.addAction("Copy path", partial(self._copy, path))
@@ -1742,7 +1743,7 @@ class OpenWindow(QDialog):
         """(the words on the main button, whether it can be pressed, the line beside it)
         with ``files`` chosen, or with ``folder``, which opens as ``holds`` (None as long as
         that is not known)."""
-        verb, says, able = "Open", "", True
+        verb, says, able = self.verb, "", True
         if self._listing:
             able = False
         elif not files and self.model.letters:
@@ -1751,9 +1752,9 @@ class OpenWindow(QDialog):
             if holds is None:  # (until that is known, which is soon)
                 able = False
             elif not holds.images:
-                able = bool(files)
-                one = "session" if self.opens == SESSIONS else "file"
-                hint = f"Choose a {one}, or double-click a folder to go into it" if self.model.rows else ""
+                verb, able = "Open" if files else verb, bool(files)
+                one = "a session" if self.opens == SESSIONS else "a file" if self.verb == "Open" else "an image"
+                hint = f"Choose {one}, or double-click a folder to go into it" if self.model.rows else ""
                 says = "Goes into this folder" if files else hint
             elif len(holds.frequencies) > 1:
                 verb = f"Open {len(holds.frequencies)} frequencies"
@@ -1763,7 +1764,7 @@ class OpenWindow(QDialog):
                 says = "The first is shown, the others are in the strip under it" if holds.images > 1 else ""
         elif len(files) > 1:
             able = all(file.kind in OPENS for file in files)
-            verb = f"Open {count_text(len(files), one_of(files))}" if able else "Open"
+            verb = f"{verb} {count_text(len(files), one_of(files))}" if able else verb
             says = "Each in a tab of its own" if self.whole and able else ""
             if not able:
                 says = "A folder is opened by itself" if any(file.kind == FOLDER for file in files) else WHAT_OPENS
