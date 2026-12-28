@@ -202,6 +202,19 @@ class CanvasMenuMixin:
         for name in ("solar activity", "helioviewer"):
             elsewhere.addAction(COMMANDS[name].name).triggered.connect(window.commands[name].trigger)
 
+    # --------------------------------------------------------- on its name
+    def name_menu(self, parent):
+        """The menu of a right click on what the image is called: in the header
+        of its page, or on the head of its pane."""
+        menu = SpotMenu(parent, self.window())
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu.commands("copy path")
+        menu.addSeparator()
+        menu.commands("image information", "find an image", "which files")
+        menu.addSeparator()
+        menu.commands("read again")
+        return menu
+
     # --------------------------------------------------------- beside the image
     def colours_menu(self):
         """The menu of the colorbar."""

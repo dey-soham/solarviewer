@@ -699,6 +699,8 @@ class PaneFrame(QFrame):
         self.header = QFrame()
         self.header.setObjectName("PaneHeader")
         self.header.setToolTip("Double-click: this image alone, and all of them again")
+        self.header.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.header.customContextMenuRequested.connect(self._open_name_menu)
         row = QHBoxLayout(self.header)
         row.setContentsMargins(8, 0, 4, 0)
         row.setSpacing(8)
@@ -748,6 +750,18 @@ class PaneFrame(QFrame):
         elif event.type() == QEvent.MouseButtonDblClick and watched is self.header:
             self._page.enlarge(self.pane)
         return False
+
+    def _open_name_menu(self, at):
+        """What one wants with the image of this pane, or with its place."""
+        self._page.player.stop()  # (it is of the image on screen)
+        menu = self.pane.name_menu(self.header)
+        menu.addSeparator()
+        follows = menu.entry("Follow the other panes", self.link_button.click)
+        follows.setCheckable(True)
+        follows.setChecked(self.link_button.isChecked())
+        menu.entry("All images again" if self._page.enlarged() else "This image alone", lambda: self._page.enlarge(self.pane))
+        menu.entry("Close this pane", self.close_button.click).setEnabled(self.close_button.isEnabled())
+        menu.popup(self.header.mapToGlobal(at))
 
     def set_letter(self, letter):
         self.badge.setText(letter)
@@ -1674,6 +1688,10 @@ class ImagePage(QWidget):
         self._enlarged = None if self._enlarged is pane else pane
         self.set_active_pane(pane)
         self._place_panes()
+
+    def enlarged(self):
+        """Whether one pane has the room of all."""
+        return self._enlarged is not None
 
     @staticmethod
     def _fitting_layout(count):
