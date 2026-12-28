@@ -192,8 +192,7 @@ class DisplayPageMixin:
         self.cmap_combo = ColormapSelector(preferred_items=RADIO_COLORMAPS)
         self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
-        self.cmap_combo.colormapSelected.connect(self.update_display)
-        self.cmap_combo.colormapSeen.connect(self.update_display)  # (while one goes through the list)
+        self.cmap_combo.colormapSeen.connect(self.update_display)  # (also while one goes through the list)
         self.cmap_combo.looks = self.instrument_looks
         section.body.addWidget(_row("Colormap", self.cmap_combo))
         self.stretch_combo = StretchCombo(zscale=False)  # (it is among the rules of the range)

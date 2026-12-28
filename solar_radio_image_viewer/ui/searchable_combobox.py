@@ -440,9 +440,10 @@ class _Box(QComboBox):
 
 class ColormapSelector(QWidget):
     """The box and its card. ``combo`` is the box; ``colormapSelected`` is sent
-    with a colormap that is chosen, ``colormapSeen`` with one that is only to be
-    seen for now (and with the one before, if none is chosen in the end): show
-    the image in it, and keep nothing. ``currentText`` is the one it is in."""
+    with a colormap that is chosen, ``colormapSeen`` with every one that the image
+    is to be shown in from now on: the one chosen, unless it is seen on it
+    already, one that is only gone past, and the one before, if none is chosen in
+    the end. ``currentText`` is the one it is in."""
 
     colormapSelected = pyqtSignal(str)
     colormapSeen = pyqtSignal(str)
@@ -493,6 +494,7 @@ class ColormapSelector(QWidget):
             self.current_colormap = text
             self.combo.update()
             self.colormapSelected.emit(text)
+            self.colormapSeen.emit(text)
 
     def currentText(self):
         return self.current_colormap
@@ -537,7 +539,7 @@ class ColormapSelector(QWidget):
             if card.on_image != card.before:
                 self._see(card.before)
         elif card.chosen.kind == "map":
-            self._keep(card.chosen.key)
+            self._keep(card.chosen.key, seen=card.chosen.key == card.on_image)
         else:
             self.current_colormap = card.before  # (a look says itself what the colours are)
             self.combo.update()
@@ -548,13 +550,15 @@ class ColormapSelector(QWidget):
         self.combo.update()
         self.colormapSeen.emit(key)
 
-    def _keep(self, key):
+    def _keep(self, key, seen=False):
         self.current_colormap = key
         self._fill()
         if key not in self.preferred_items:
             used = [key, *(other for other in self.used() if other != key)][:LAST_USED]
             QSettings("SolarViewer", "SolarViewer").setValue(USED, "\n".join(used))
         self.colormapSelected.emit(key)
+        if not seen:
+            self.colormapSeen.emit(key)
 
     def used(self):
         """Those chosen last, of the ones that there are."""
