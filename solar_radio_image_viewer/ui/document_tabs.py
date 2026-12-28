@@ -220,6 +220,7 @@ class DocumentTabBar(QTabBar):
             if tab.isValid() and cut > 2:  # (more than the space beside a tab)
                 fade = QLinearGradient(edge, 0, edge + inwards * FADE, 0)
                 fade.setColorAt(0, self._paper)
+                fade.setColorAt(0.4, self._paper)  # (a sliver of a letter looks like dirt)
                 fade.setColorAt(1, clear)
                 left = 0 if edge == 0 else self.width() - FADE
                 QPainter(self).fillRect(QRect(left, 0, FADE, self.height()), fade)
