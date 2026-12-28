@@ -18,7 +18,6 @@ page is what the window's tabs hold; ``tab_widget.currentWidget()`` is the
 current page's active pane.
 """
 
-import logging
 import os
 from contextlib import contextmanager
 
@@ -55,7 +54,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..processing.composite_choices import clocks, far_apart, listed
+from ..processing.composite_choices import clocks, far_apart
 from ..processing.differences import in_words
 from ..processing.image_meta import utc_time
 from ..ui.activity import FRAME_MS, begin_activity
@@ -76,6 +75,7 @@ from ..ui.widgets import (
     with_widest_digits,
 )
 from ..utils.saved_settings import saved
+from ..utils.words import listed
 from .compare_sync import (
     FRAME_NAMES,
     PaneSync,
@@ -91,8 +91,6 @@ from .region_commands import is_region_file
 from .start_page import images_elsewhere
 from .status_line import PaneValues
 from .timeline import timeline_shown
-
-logger = logging.getLogger(__name__)
 
 MAX_PANES = 6
 LETTERS = "ABCDEF"

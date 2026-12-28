@@ -15,9 +15,9 @@ from PyQt5.QtWidgets import QFileDialog
 from ..ui.activity import track_thread
 from ..ui.messages import fault, not_saved, toast
 from ..ui.saving import save_folder
-from ..utils.words import counted
+from ..utils.words import counted, listed
 from .rfi_flagging import FILL_METHODS, channels_alone, of_a_front, why_no_edges
-from .spectra_common import _RemoteRead, file_stem, listed, set_tip, set_usable, write_replacing
+from .spectra_common import _RemoteRead, file_stem, set_tip, set_usable, write_replacing
 from .spectra_interference import RFI_DEFAULTS, InterferenceCard
 from .spectra_side import WHAT_IT_REMOVES
 

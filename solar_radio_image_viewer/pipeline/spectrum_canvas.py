@@ -442,7 +442,6 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._data = None  # Float array with NaNs
         self._time_axis = None
         self._freq_axis = None
-        self._filename = ""
 
         # Visualization parameters
         self._scale_mode = "Linear"
@@ -725,14 +724,12 @@ class PyQtGraphSpectrumCanvas(QWidget):
         except Exception as e:
             logger.warning(f"Failed to update colorbar labels: {e}")
 
-    def set_data(self, data, time_axis=None, freq_axis=None, filename=""):
+    def set_data(self, data, time_axis=None, freq_axis=None):
         """Set data and optional time and frequency axes."""
         self._data, self._looked = data, None
         self._time_axis = time_axis
         self._freq_axis = freq_axis
         self._make_layouts()
-        if filename:
-            self._filename = filename
 
     # An uneven axis is drawn with up to this many cells, so that its narrowest
     # samples have some each, while the image drawn stays under GRID_PIXELS
@@ -1719,7 +1716,6 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._mark_profile()
         self.mark_time(None)
         self.plot_item.vb.setBackgroundColor(None)
-        self._filename = None
         self.set_boxes([])
         self.set_selected_box(None)
         self._cursor_at = None

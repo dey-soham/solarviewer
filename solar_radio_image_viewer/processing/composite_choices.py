@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from math import inf, isclose
 from typing import NamedTuple, Optional
 
+from ..utils.words import listed
 from .companions import NEAR, spread
 from .instruments import MAGNETOGRAPHS
 
@@ -735,6 +736,3 @@ def within(seconds):
     return f"within {seconds:.1f} s" if seconds < 60 else f"within {seconds / 60:.0f} min"
 
 
-def listed(names):
-    """"a, b and c"."""
-    return " and ".join(filter(None, (", ".join(names[:-1]), *names[-1:])))

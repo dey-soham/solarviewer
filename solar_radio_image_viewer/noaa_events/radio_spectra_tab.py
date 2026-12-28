@@ -69,7 +69,7 @@ from ..ui.styles import (
     theme_manager,
     themed,
 )
-from ..ui.widgets import empty_note, link_button, segmented
+from ..ui.widgets import empty_note, icon_button, link_button, segmented
 from ..utils.saved_settings import saved
 from ..utils.sizes import progress_text, size_text
 from ..utils.whole_files import whole_file
@@ -96,7 +96,7 @@ from .spectra_reading import (
     read_context,
 )
 from .spectrum_files import SpectrumFile, learmonth_file
-from .widgets import ElidedLabel, Tiles, icon_button, set_source_note, source_note
+from .widgets import ElidedLabel, Tiles, set_source_note, source_note
 from .workers import DHSpectraWorker, FileSaver, StoppableThread, expected_sources, saved_early
 
 logger = logging.getLogger(__name__)
@@ -1166,7 +1166,7 @@ class SpectrumViewer(LargeView):
         for icon, name, keys, by in (
             ("chevron-left", "The spectrum before", "Left", -1), ("chevron-right", "The next spectrum", "Right", 1),
         ):
-            self.head.add_lead(icon_button(icon, name, keys, partial(self.step, by)))
+            self.head.add_lead(icon_button(icon, f"{name} ({keys})", partial(self.step, by)))
             QShortcut(QKeySequence(keys), self, partial(self.step, by))
         self.data_btn = self.add_step(OPEN_AS_DATA, lambda: self.tab.open_as_data(self.key), main=True)
         self.data_btn.setToolTip(DATA_TIP)

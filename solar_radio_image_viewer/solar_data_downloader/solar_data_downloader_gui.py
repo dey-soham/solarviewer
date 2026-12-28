@@ -29,7 +29,7 @@ except ImportError:
     sys.exit(1)
 
 from ..utils.sizes import size_text
-from ..utils.words import counted, roughly
+from ..utils.words import counted, roughly, shortened
 from . import solar_data_downloader as sdd  # the backend; the worker names its functions
 from ..ui.controls import Switch
 from ..ui.download_parts import LinkText, SteadyCombo, abandon, escaped, in_colour, role_label
@@ -44,7 +44,6 @@ from ..ui.download_window import (
     facts,
     first_up,
     link,
-    shortened,
     show_get_data,
     times_text,
     window_text,

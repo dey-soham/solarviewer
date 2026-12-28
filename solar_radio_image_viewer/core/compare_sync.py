@@ -45,11 +45,11 @@ from ..processing.sky_view import moved_boxes
 from ..processing.sky_view import snap as _snap
 from ..processing.sky_view import unit_scales as _unit_scales
 from ..processing.sky_view import wcs_kind
+from ..utils.words import listed
 from .header import without_spacecraft
 
 logger = logging.getLogger(__name__)
 
-LETTERS = "ABCDEF"
 FRAME_NAMES = {"radec": "RA/Dec", "solar": "Solar XY"}
 # The ways panes follow each other: key, the word for it on the page Images, on at first
 SYNC_WAYS = (
@@ -330,7 +330,7 @@ class PaneSync:
                     found.append(([f"the {words.lower()}"], who[key]))
                 else:
                     alike.append(f"the {words.lower()}")
-        return [(" and ".join(filter(None, (", ".join(ways[:-1]), ways[-1]))), panes) for ways, panes in found]
+        return [(listed(ways), panes) for ways, panes in found]
 
     # ----------------------------------------------------------- view
     def view_settled(self, leader):

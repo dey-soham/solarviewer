@@ -4,7 +4,6 @@ spectrum through the sample clicked with the Profile tool, to read, to
 compare and to save.
 """
 
-import logging
 import os
 from dataclasses import dataclass
 
@@ -35,8 +34,6 @@ from .spectra_common import (
     write_replacing,
 )
 from .spectrum_canvas import FrequencyAxisItem, TimeAxisItem, crosses_days
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -305,10 +302,6 @@ class ProfilePlot(MovedPlot):
     def look_at(self, low, high):
         """Show ``low`` to ``high`` of the axis (all of it if that is nothing)."""
         self.setXRange(*((low, high) if high > low else self.whole), padding=0)
-
-    @property
-    def fitted(self):
-        return bool(self.getViewBox().autoRangeEnabled()[1])
 
     def fit(self):
         """The values as many as are in view."""
