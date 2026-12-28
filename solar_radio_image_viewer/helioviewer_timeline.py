@@ -1,5 +1,5 @@
 """
-The Helioviewer browser's time band, its seekbar: the frames of a load as
+The time band of Images of the Sun (Helioviewer), its seekbar: the frames of a load as
 marks on a UTC ruler, each at the time the archive observed it; the radio
 image's time beside them; the flares of the range under them; and a cursor
 on the frame shown. Clicks and keys choose frames, playback glides the

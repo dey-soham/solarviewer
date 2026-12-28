@@ -1,5 +1,5 @@
 """
-Saving from the Helioviewer browser: the current frame, the animation as
+Saving from Images of the Sun (Helioviewer): the current frame, the animation as
 MP4 or GIF, the frames as PNG files, the science-data script and the
 Helioviewer link. Every file written gets a JSON sidecar that says exactly
 which archive images it holds and how they were asked for.
