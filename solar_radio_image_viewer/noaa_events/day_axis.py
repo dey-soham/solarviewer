@@ -136,7 +136,8 @@ class DayAxis(QObject):
     def take_key(self, event):
         """Left or Right: the cursor a minute along; and the keys that zoom every plot.
         False for any other key."""
-        does = ZOOM_KEYS.get(event.key())
+        shift = int(event.modifiers() & Qt.ShiftModifier)  # (some keyboards need it for +)
+        does = ZOOM_KEYS.get(event.key() | shift) or ZOOM_KEYS.get(event.key())
         if does is not None and not event.modifiers() & ~(Qt.ShiftModifier | Qt.KeypadModifier):
             getattr(self.moves, does)()
             return True

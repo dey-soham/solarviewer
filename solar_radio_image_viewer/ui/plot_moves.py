@@ -43,6 +43,48 @@ _CHANGED = {
 }
 
 
+class Views:
+    """The views that somebody has left, to go back to, and those that were gone back from,
+    to go forward to until another one is chosen. ``now`` is the one that the plot shows."""
+
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self._before, self._after = [], []
+        self._gone_to = None  # the last that was gone back to, or forward
+
+    def leave(self, view):
+        """``view`` can be gone back to."""
+        if not self._before or self._before[-1] != view:
+            self._before = self._before[1 - VIEWS_KEPT :] + [view]
+
+    def has_before(self, now):
+        return any(view != now for view in self._before)
+
+    def has_after(self, now):
+        return now == self._gone_to and any(view != now for view in self._after)
+
+    def back(self, now):
+        """The one before, or None."""
+        if now != self._gone_to:
+            self._after = []
+        return self._step(self._before, self._after, now)
+
+    def forward(self, now):
+        """The one that was gone back from, or None."""
+        return self._step(self._after, self._before, now) if self.has_after(now) else None
+
+    def _step(self, there, behind, now):
+        while there:
+            view = there.pop()
+            if view != now:
+                behind.append(now)
+                self._gone_to = view
+                return view
+        return None
+
+
 class PlotMoves(QObject):
     """Moves the axes of a Matplotlib ``canvas``. Call :meth:`begin` once the
     figure has been drawn anew: what it shows then is the whole of it.
@@ -61,7 +103,7 @@ class PlotMoves(QObject):
         self.canvas, self._together = canvas, together
         self._whole = {}  # axes -> their limits as they were drawn
         self._first = ([], [])  # of axes that share their x, or their y, the one that moves it for all
-        self._before = []  # the views gone from, each as _whole
+        self._views = Views()  # each as _whole
         self._drawn = {}  # what of _CHANGED the figure had as it was drawn
         self._drag = None  # (button, axes, where it is, in pixels, whether it has moved)
         self._moved = None  # the axes that somebody moves, to be drawn ...
@@ -86,7 +128,7 @@ class PlotMoves(QObject):
         self._soon.stop()
         self._settle.stop()
         self._drag = None
-        self._before = []
+        self._views.clear()
         self._drawn = _as_it_is(self.canvas.figure)
         self._whole = self._now(ax for ax in self.canvas.figure.axes if ax.get_visible() and ax.get_navigate())
         for first, shared in zip(self._first, ("get_shared_x_axes", "get_shared_y_axes")):
@@ -100,8 +142,10 @@ class PlotMoves(QObject):
         return all(self._limits(ax) == limits for ax, limits in self._whole.items())
 
     def has_before(self):
-        now = self._now(self._whole)
-        return any(view != now for view in self._before)
+        return self._views.has_before(self._now(self._whole))
+
+    def has_after(self):
+        return self._views.has_after(self._now(self._whole))
 
     @staticmethod
     def _limits(ax):
@@ -113,8 +157,8 @@ class PlotMoves(QObject):
     def _remember(self):
         """The view as it is can be gone back to."""
         now = self._now(self._whole)
-        if now and (not self._before or self._before[-1] != now):
-            self._before = self._before[1 - VIEWS_KEPT :] + [now]
+        if now:
+            self._views.leave(now)
 
     # ---------------------------------------------------- the ways to move
     def show_whole(self):
@@ -124,12 +168,15 @@ class PlotMoves(QObject):
 
     def go_back(self):
         """To the view before."""
-        while self._before:
-            view = self._before.pop()
-            if any(self._limits(ax) != limits for ax, limits in view.items()):
-                self._show(view)
-                break
-        self.changed.emit()
+        self._go_to(self._views.back(self._now(self._whole)))
+
+    def go_forward(self):
+        """To the one that was gone back from."""
+        self._go_to(self._views.forward(self._now(self._whole)))
+
+    def _go_to(self, view):
+        if view is not None:
+            self._show(view)
 
     def edit(self, ax):
         """Ask for exact limits of ``ax``, for its names, scales and curves."""
@@ -405,7 +452,7 @@ class AxisMoves(QObject):
         self.plot = plot
         self.part = None
         self._hold = None  # what a drag has: (whether it takes a part, where on the axis it began)
-        self._before = []  # the views gone from
+        self._views = Views()
         self._seen = self._whole = None  # what the plot has shown last, and of what
         self._going = False  # it is told what to show
         self._over = {}  # widget -> how it is listened to (see there)
@@ -418,7 +465,8 @@ class AxisMoves(QObject):
     # -------------------------------------------------------- what it shows
     def begin(self):
         """The plot is of something else, and shows it: there is nothing to go back to."""
-        self._before, self._whole, self._seen = [], self.plot.whole, self.plot.view
+        self._views.clear()
+        self._whole, self._seen = self.plot.whole, self.plot.view
         self.changed.emit()
 
     def follow(self):
@@ -426,9 +474,10 @@ class AxisMoves(QObject):
         has chosen what is there now; but not that of another axis."""
         view, whole = self.plot.view, self.plot.whole
         if whole != self._whole:
-            self._before, self._whole = [], whole
+            self._views.clear()
+            self._whole = whole
         elif view != self._seen and not self._going:
-            self._remember(self._seen)
+            self._views.leave(self._seen)
         self._seen = view
         self.changed.emit()
 
@@ -441,7 +490,10 @@ class AxisMoves(QObject):
         return abs(low - first) <= near and abs(high - last) <= near
 
     def has_before(self):
-        return any(view != self.plot.view for view in self._before)
+        return self._views.has_before(self.plot.view)
+
+    def has_after(self):
+        return self._views.has_after(self.plot.view)
 
     @property
     def moving(self):
@@ -456,10 +508,6 @@ class AxisMoves(QObject):
     @property
     def _least(self):
         return getattr(self.plot, "least", None)
-
-    def _remember(self, view):
-        if not self._before or self._before[-1] != view:
-            self._before = self._before[1 - VIEWS_KEPT :] + [view]
 
     def _go(self, low, high):
         """Show that part, as far as there is one."""
@@ -477,7 +525,7 @@ class AxisMoves(QObject):
     # ---------------------------------------------------- the ways to move
     def to(self, low, high):
         """Show that part, which can be gone back from."""
-        self._remember(self.plot.view)
+        self._views.leave(self.plot.view)
         self._go(low, high)
         self._come_to_rest()
 
@@ -494,11 +542,15 @@ class AxisMoves(QObject):
 
     def go_back(self):
         """To the view before."""
-        while self._before:
-            view = self._before.pop()
-            if view != self.plot.view:
-                self._go(*view)
-                break
+        self._go_to(self._views.back(self.plot.view))
+
+    def go_forward(self):
+        """To the one that was gone back from."""
+        self._go_to(self._views.forward(self.plot.view))
+
+    def _go_to(self, view):
+        if view is not None:
+            self._go(*view)
         self._come_to_rest()
 
     def zoom_in(self):
@@ -510,7 +562,7 @@ class AxisMoves(QObject):
     def _step(self, factor):
         """Closer or farther about the pointer, where that is on the plot, else about the
         middle."""
-        self._remember(self.plot.view)
+        self._views.leave(self.plot.view)
         self._zoom(factor, next((at for at in map(self._pointed_at, self._over) if at is not None), None))
         self._come_to_rest()
 
@@ -539,12 +591,12 @@ class AxisMoves(QObject):
 
     def _pinch(self, factor, at):
         if not self._settle.isActive():  # (a turn of the wheel is one step back)
-            self._remember(self.plot.view)
+            self._views.leave(self.plot.view)
         self._zoom(factor, at)
         self._settle.start()
 
     def double_click(self, at, farther=False):
-        self._remember(self.plot.view)
+        self._views.leave(self.plot.view)
         self._zoom(DOUBLE_CLICK_ZOOM if farther else 1 / DOUBLE_CLICK_ZOOM, at)
         self._come_to_rest()
 
@@ -556,7 +608,7 @@ class AxisMoves(QObject):
         """A drag begins at the place ``at``."""
         self._hold = self.takes_part(button), at
         if not self._hold[0]:
-            self._remember(self.plot.view)
+            self._views.leave(self.plot.view)
 
     def pull(self, at):
         """It has come to ``at``, which may be beyond the ends."""

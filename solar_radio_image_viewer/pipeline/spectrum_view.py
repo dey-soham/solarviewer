@@ -19,8 +19,8 @@ from ..ui.plot_moves import (
     MIN_ZOOM_BOX,
     SETTLE_MS,
     STEP_ZOOM,
-    VIEWS_KEPT,
     WHEEL_ZOOM,
+    Views,
     within,
 )
 
@@ -38,7 +38,7 @@ class SpectrumView(pg.ViewBox):
         super().__init__(enableMenu=False)
         self._whole = None  # the view of all that there is
         self._least = 0, 0  # so much is in view at least, along both
-        self._before = []  # the views gone from
+        self._views = Views()
         self._seen = None  # what was in view last
         self._drag = None  # while one goes on: whether it has moved the spectrum
         self._box = QGraphicsRectItem()  # that a drag with the right button draws
@@ -58,7 +58,8 @@ class SpectrumView(pg.ViewBox):
         if whole != self._whole:
             self._whole = whole
             self._show(whole)
-            self._before, self._seen = [], self._now()
+            self._views.clear()
+            self._seen = self._now()
             self._come_to_rest()
 
     def set_ink(self, colour):
@@ -93,7 +94,7 @@ class SpectrumView(pg.ViewBox):
         if self._whole is None or now == self._seen:
             return
         if self._seen is not None and not self._settle.isActive() and not self._drag:
-            self._before = self._before[1 - VIEWS_KEPT :] + [self._seen]
+            self._views.leave(self._seen)
         if self._drag is not None:
             self._drag = True
         self._seen = now
@@ -110,7 +111,10 @@ class SpectrumView(pg.ViewBox):
         )
 
     def has_before(self):
-        return any(view != self._seen for view in self._before)
+        return self._views.has_before(self._seen)
+
+    def has_after(self):
+        return self._views.has_after(self._seen)
 
     # -------------------------------------------------------- the ways to move
     def show_whole(self):
@@ -119,12 +123,16 @@ class SpectrumView(pg.ViewBox):
 
     def go_back(self):
         """To the view before."""
-        while self._before:
-            view = self._before.pop()
-            if view != self._seen:
-                self._seen = None  # (there is no way back from it to this one)
-                self._go(view)
-                return
+        self._go_to(self._views.back(self._seen))
+
+    def go_forward(self):
+        """To the one that was gone back from."""
+        self._go_to(self._views.forward(self._seen))
+
+    def _go_to(self, view):
+        if view is not None:
+            self._seen = None  # (that one is not left for another: it is kept already)
+            self._go(view)
 
     def zoom_in(self):
         self._go(self._zoomed(1 / STEP_ZOOM, self._pointed_at()))

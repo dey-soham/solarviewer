@@ -38,9 +38,11 @@ from .work_window import ViewWindow
 
 HOW_TO_MOVE = "Drag to move, scroll to zoom, double-click to go closer"
 HOW_TO_TAKE = "Drag over a part to see only that, scroll to zoom, double-click to go closer"
-# The buttons: a name, the keys (the tooltip has the first), an icon, and what of the moves it is
+# The ways to another view: a name, the keys (a tooltip has the first), the icon of its
+# button if it has one, and what of the moves it is
 ZOOMS = (
     ("The view before", ("Backspace",), "undo-2", "go_back"),
+    ("The view after", ("Shift+Backspace",), "", "go_forward"),
     ("Zoom out", ("-",), "zoom-out", "zoom_out"),
     ("Zoom in", ("+", "="), "zoom-in", "zoom_in"),
     ("Whole plot", ("R", "Home"), "maximize", "show_whole"),
@@ -78,6 +80,8 @@ def zoom_buttons(moves):
     is a view to go back to, and while the whole is not in view."""
     buttons = {}
     for name, keys, icon, does in ZOOMS:
+        if not icon:
+            continue
         button = buttons[does] = QToolButton()
         set_icon(button, icon)
         button.setAccessibleName(name)
@@ -107,6 +111,8 @@ def add_moves(menu, moves, ax=None, keys=True, whole="Whole plot"):
     the plot has a window of its own, whose keys they are; ``whole``: what all of it is called."""
     before = menu.addAction("The view before" + "\tBackspace" * keys, moves.go_back)
     before.setEnabled(moves.has_before())
+    if moves.has_after():
+        menu.addAction("The view after" + "\tShift+Backspace" * keys, moves.go_forward)
     all_of_it = menu.addAction(whole + "\tR" * keys, moves.show_whole)
     all_of_it.setEnabled(not moves.is_whole())
     if ax is not None:
