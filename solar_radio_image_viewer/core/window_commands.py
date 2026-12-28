@@ -428,7 +428,7 @@ def _of_looks(pane):
         Entry(preset.label, "Looks of instruments", lambda name=name, variant=variant: pane.apply_instrument_preset(name, variant),
               "The colormap, the stretch and the range usual for such an image", why_not=needed,
               also="preset display presets euv")
-        for name, instrument in INSTRUMENTS.items() if instrument.in_menu
+        for name, instrument in INSTRUMENTS.items() if instrument.offered
         for variant, preset in instrument.presets.items() if preset.label not in commands
     ]
 
