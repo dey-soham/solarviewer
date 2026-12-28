@@ -19,7 +19,7 @@ from contextlib import contextmanager
 
 from PyQt5.QtCore import QLocale, QSettings, Qt, qInstallMessageHandler
 from PyQt5.QtGui import QColor, QPalette
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QWidget
 
 from .. import NO_CASA_LOOK, configure_casa
 from ..processing.casa_data import LOOK_FOR_NEWER
@@ -336,6 +336,22 @@ def start_again_at_exit():
     QApplication.instance().aboutToQuit.connect(lambda: os.execv(command[0], command))
 
 
+def _change_sheet(app, sheet):
+    """Have ``app`` follow ``sheet``. Put in the place of another, Qt gives every
+    widget its look once for itself and once more for each widget it lies in,
+    9,000 times for a window with one image. With the old one taken off first, it
+    goes over them once for that and once for the new one."""
+    own = [widget for widget in app.allWidgets() if widget.testAttribute(Qt.WA_SetStyle)]
+    # (With no sheet anywhere Qt forgets to be told when a widget goes that was just made, and
+    # looks for it with the next one, which ends the process: so one widget keeps a sheet)
+    keeper = QWidget()
+    keeper.setStyleSheet("* {}")
+    app.setStyleSheet("")
+    app.setStyleSheet(sheet)
+    for widget in own:  # (what has a style of its own, as a menu, comes under the sheet only with it)
+        widget.setStyle(widget.style())
+
+
 def apply_theme(app=None):
     """Style ``app`` (the running application) in the current theme: the Qt
     palette, the stylesheet and, if Matplotlib is loaded, its colours."""
@@ -365,9 +381,9 @@ def apply_theme(app=None):
     for role in (QPalette.Text, QPalette.ButtonText, QPalette.WindowText, QPalette.PlaceholderText):
         qt_palette.setColor(QPalette.Disabled, role, QColor(palette["text_off"]))
     sheet = theme_manager.stylesheet
-    if app.styleSheet() != sheet or app.palette() != qt_palette:  # (each time costs Qt half a second an image)
+    if app.styleSheet() != sheet or app.palette() != qt_palette:
         app.setPalette(qt_palette)
-        app.setStyleSheet(sheet)
+        _change_sheet(app, sheet)
 
     matplotlib = sys.modules.get("matplotlib")
     if matplotlib is not None:
