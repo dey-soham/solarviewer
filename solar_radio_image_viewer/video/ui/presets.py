@@ -364,6 +364,10 @@ class PresetsMixin:
         self._went_on_with = _as_text(self._settings_state())
 
     def _take_kept_settings(self, opened, settings):
+        here, was, left = (one["widgets"] for one in (self._opened_with, opened, settings))
+        if left.get("cores_spinbox") == was.get("cores_spinbox"):  # (as the preferences said then)
+            left["cores_spinbox"] = here["cores_spinbox"]
+        was["cores_spinbox"] = here["cores_spinbox"]
         server, of_1_4 = settings["images_on"], "range_rule" not in settings
         same = _opened(opened, of_1_4) == _opened(self._opened_with, of_1_4)
         if not same or (server and not self._connected_to(server)):
@@ -431,7 +435,8 @@ class PresetsMixin:
             return
         without = ()
         if problem:
-            without = (f"Without the images, so not for the command line: {problem[1].rstrip('.')}",)
+            why = ". ".join(problem[1].splitlines()).rstrip(".")
+            without = (f"Without the images, so not for the command line: {why}",)
         toast(self, "Settings saved", *without, path=path)
 
     def load_settings(self, *_):
