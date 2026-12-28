@@ -162,7 +162,6 @@ ROLES = {
     "HeadingField": "a QLineEdit that is a heading in the same way: the name of what is under it",
     # What is on or off, and one of a few
     "Switch": "on or off, at once: ui.controls.Switch (it paints itself)",
-    "SmallCheck": "a QCheckBox in small type",
     "Chip": "a QCheckBox on a ground of its own: one of a row where any number can be on (ui.widgets.chips)",
     "Segmented": "a QWidget holding a row of checkable buttons, one of them on (ui.widgets.segmented)",
     "LevelChip": "a QPushButton, a level of contours that is drawn or not, and the \"+\" after them (ui/level_chips.py)",
@@ -1389,10 +1388,6 @@ def _ticks(p):
     QRadioButton::indicator:checked:disabled {{
         image: {tick('dot', 'text_off')};
     }}
-    QCheckBox#SmallCheck {{
-        font-size: {FONT_CAPTION}pt;
-        color: {p['text_2']};
-    }}
 
     /* One of a row where any number can be on: a tick of its own on a ground of its own */
     QCheckBox#Chip {{
@@ -1415,9 +1410,6 @@ def _ticks(p):
     }}
     QCheckBox#Chip:checked:hover {{
         background-color: {p['accent_soft_press']};
-    }}
-    QCheckBox#SmallCheck:disabled {{
-        color: {p['text_off']};
     }}
     QCheckBox#Chip:disabled, QCheckBox#Chip:checked:disabled {{
         color: {p['text_off']};
