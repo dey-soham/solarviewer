@@ -13,7 +13,7 @@ from ..processing.colormaps import DIVERGING, ensure_solar_colormaps
 from ..ui.looks import DIFFERENCE_COLORMAPS, RADIO_COLORMAPS
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.styles import SPACE_S, SPACE_XS
-from ..ui.widgets import NumberEdit, link_button
+from ..ui.widgets import NumberEdit, quiet_button
 from ..utils.saved_settings import saved
 from .measuring import images
 from .page import Page
@@ -113,8 +113,7 @@ class MapPage(Page):
         self.colormap_box.colormapSeen.connect(self._see_colormap)
         self.strip = ColourStrip()
         self.range_edits = low, high = NumberEdit(np.nan, figures=4), NumberEdit(np.nan, figures=4)
-        self.auto_button = link_button("Auto", self._range_by_itself)
-        self.auto_button.setAutoDefault(False)
+        self.auto_button = quiet_button("Auto", self._range_by_itself)
         self.auto_button.setToolTip(self.range_tip)
         ends = QHBoxLayout()
         ends.setSpacing(SPACE_XS)
