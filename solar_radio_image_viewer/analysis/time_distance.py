@@ -171,6 +171,9 @@ class TimeDistancePage(MapPage):
     def possible(self):
         return any(len(track.x) > 1 for track in self.model.tracks)
 
+    def something_follows(self):
+        return self.model.subject.line is not None
+
     def of_what(self):
         return "Along the line" if self.model.subject.line is not None else ""
 

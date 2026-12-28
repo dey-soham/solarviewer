@@ -106,7 +106,8 @@ class SourcePositionPage(CurvesPage):
     layer_class = PlacesLayer
 
     def __init__(self, model):
-        self.method, self.against_time = CENTROID, True
+        self.method = CENTROID
+        self.wants_time = self.against_time = True  # as chosen; and as it is, of what the images have (_take_axis)
         self.unit = self.length_unit = "arcsec"  # of the values shown, and of those that are lengths
         self._lines = {}  # key of a curve -> the StraightLine through it
         self._not_there = ""  # why the places are not on the image (_why_not)
@@ -192,9 +193,20 @@ class SourcePositionPage(CurvesPage):
 
     # ------------------------------------------------------- what is chosen
     def _choose_axis(self, against_time):
-        self.against_time, self.axis = against_time, self._axes[against_time]
-        self.plot = self.axis.plot
+        self.wants_time = against_time
         self.show_anew()
+
+    def renew(self):
+        self._take_axis()
+        super().renew()
+
+    def _take_axis(self):
+        """The plot is against time or frequency as chosen, or against the other
+        where the images have only that."""
+        can = self._can_be_against(self.wants_time) or not self._can_be_against(not self.wants_time)
+        self.against_time = self.wants_time if can else not self.wants_time
+        self.axis = self._axes[self.against_time]
+        self.plot = self.axis.plot
 
     def _switched(self, setting, on):
         QSettings("SolarViewer", "SolarViewer").setValue(setting, on)
@@ -240,6 +252,10 @@ class SourcePositionPage(CurvesPage):
 
     def channels(self):
         return None if self.against_time or not self._axes[False].channels else "on screen"
+
+    @property
+    def channel_names(self):
+        return self.axis.names if self.channels() else ()
 
     @property
     def of_one_time(self):
