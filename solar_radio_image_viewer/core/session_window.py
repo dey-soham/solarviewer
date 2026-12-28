@@ -15,16 +15,17 @@ from datetime import datetime
 from pathlib import Path
 
 from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QFileDialog, QMessageBox
+from PyQt5.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from ..processing.planes import plane_to_show
 from ..tools.roi_stats import Region
 from ..ui.background import Cancelled, one_wait, run_in_thread
 from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import LastSession, when
-from ..ui.errors import IMAGE_NEEDED, show_error
+from ..ui.errors import IMAGE_NEEDED, ask, show_error
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
 from ..ui.saving import ask_save_path
+from ..utils.saved_settings import saved
 from ..version import __version__
 from .compare import MAX_PANES, PANES
 from .session import (
@@ -57,6 +58,7 @@ NAMED = 8  # how many of a session's files are named in a tooltip
 PAGES_OF_14 = {"Statistics": "Measure", "Compare": PANES}
 
 LAST_SESSION = "the last session"
+SAID_IT_IS_KEPT = "startup/said_it_is_kept"
 NO_LAST_SESSION = "There is no last session yet: it is kept when SolarViewer is closed with an image open"
 
 
@@ -193,6 +195,23 @@ class SessionsMixin:
             self.kept_sessions.taken(path)
             self.refresh_welcome()
         return opened
+
+    def say_it_is_kept(self):
+        """Before the user closes the window with images open, the first time:
+        that they are kept, and what brings them back. Whether to go on."""
+        settings = QSettings("SolarViewer", "SolarViewer")
+        if (
+            not self._anything_open() or saved(SAID_IT_IS_KEPT, False) or saved(REOPEN_AT_START, False)
+            or QApplication.instance().isSavingSession()  # (one logs out: nobody would answer)
+        ):
+            return True
+        settings.setValue(SAID_IT_IS_KEPT, True)
+        return ask(
+            self, "Close SolarViewer?",
+            "Your tabs and images are kept. The start page offers them as “Last session” the next time, and so "
+            "does File > Reopen last session.",
+            "Close", "Keep it open", harmless=True,
+        )
 
     def refresh_welcome(self):
         """What the welcome pages list has changed."""

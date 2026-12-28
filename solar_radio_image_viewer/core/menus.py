@@ -337,7 +337,7 @@ class MenusMixin:
                      "The theme and the UI scale, how images open, and what is looked for at the start",
                      "Ctrl+,")
         menu.addSeparator()
-        self._action(menu, "Exit", self.close, "Quit SolarViewer, and close its windows", "Ctrl+Q")
+        self._action(menu, "Exit", self.leave, "Quit SolarViewer, and close its windows", "Ctrl+Q")
 
     def _create_view_menu(self, menubar):
         """View: theme, fullscreen, timeline, overview, scroll zoom, command

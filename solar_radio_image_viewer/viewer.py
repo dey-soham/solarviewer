@@ -1556,8 +1556,14 @@ class SolarRadioImageViewerApp(
         if not self.close() and not self._closing_after:
             self._restarting = False
 
+    def leave(self):
+        """File > Exit."""
+        if self.say_it_is_kept():
+            self.close()
+
     def closeEvent(self, event):
-        if not self.close_other_windows():
+        # (by the button in its title, too; not when SolarViewer closes it itself)
+        if (event.spontaneous() and not self.say_it_is_kept()) or not self.close_other_windows():
             event.ignore()
             return
         self.settings.setValue(WINDOW, self.saveGeometry())
