@@ -14,7 +14,7 @@ from ..processing.conversions import SOLAR_GROWS, Wanted, convert_image, seconds
 from ..processing.maps import in_unit
 from ..processing.stokes import unit_name
 from ..ui.batch import processes_at_once
-from ..ui.batch_window import EACH, TOGETHER, BatchWindow, hint
+from ..ui.batch_window import APART, TOGETHER, BatchWindow, hint
 from ..ui.styles import CONTROL_HEIGHT
 from ..ui.widgets import discard, segmented
 
@@ -240,7 +240,7 @@ class ConvertFiles(BatchWindow):
         changes, stokes = self._changes(), self.stokes()
         done = [change for change in changes if change[0] != FITS] or changes
         names = "".join(change[3] for change in changes) + "*"
-        if stokes not in (TOGETHER, EACH):
+        if stokes not in (TOGETHER, APART):
             names += f"_{stokes}"
         if stokes != TOGETHER and not [change for change in changes if change[0] != FITS]:
             folder = "stokes"
@@ -254,7 +254,7 @@ class ConvertFiles(BatchWindow):
         ways = [UNITS[wanted.unit][0]] if wanted.unit else []
         ways += [FRAMES[self.frame.value][0]] if self.frame.value else []
         said = [f"In {_listed(ways)}"] if ways else []
-        if stokes == EACH:
+        if stokes == APART:
             said.append("one for each Stokes plane")
         elif stokes != TOGETHER:
             said.append(f"Stokes {stokes} alone")
@@ -262,8 +262,8 @@ class ConvertFiles(BatchWindow):
         return text[:1].upper() + text[1:]
 
     def bytes_made(self, kinds, files):
-        planes = 1 if self.stokes() not in (TOGETHER, EACH) else None
-        each = [kind.bytes / (len(kind.stokes) if planes else 1) for kind in kinds if not kind.trouble]
+        alone = self.stokes() not in (TOGETHER, APART)
+        each = [kind.bytes / (len(kind.stokes) if alone else 1) for kind in kinds if not kind.trouble]
         if not each:
             return None
         return sum(each) / len(each) * len(files) * (SOLAR_GROWS if self.frame.value == "solar" else 1)
