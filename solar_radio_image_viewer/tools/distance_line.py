@@ -81,6 +81,10 @@ class LineLayer(SeriesLayer):
         """Whether a line is being drawn."""
         return self._begun is not None
 
+    @property
+    def hint(self):
+        return HINT if self.drawing else ""
+
     def show_dot(self, part):
         if part != self.dot:
             self.dot = part
@@ -113,6 +117,7 @@ class LineLayer(SeriesLayer):
         self._mouse = self._pressed = self._held = self._dragged = None
         self._tab.canvas.setCursor(Qt.CrossCursor)
         self._tab.show_status_message(HINT)
+        self._tab.refresh_tool_card()  # (the foot of the window says it too)
         self.refresh()
 
     def give_up(self):
@@ -120,6 +125,7 @@ class LineLayer(SeriesLayer):
         if self.drawing:
             self._begun = self._mouse = self._pressed = None
             self.update()
+            self._tab.refresh_tool_card()
             self.ended.emit()
 
     def _add(self, point):
@@ -134,6 +140,7 @@ class LineLayer(SeriesLayer):
         points, self._begun = self._begun, None
         self._mouse = self._pressed = None
         self._take(points)
+        self._tab.refresh_tool_card()
         self.ended.emit()
 
     def _take(self, points):
@@ -320,7 +327,7 @@ class LineLayer(SeriesLayer):
         if points:
             self._paint_line(painter, points)
         if self.drawing:
-            self._paint_hint(painter, HINT)
+            self._paint_hint(painter, self.hint)
         painter.end()
 
     def _paint_line(self, painter, points):
