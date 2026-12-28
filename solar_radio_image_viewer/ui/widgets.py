@@ -919,7 +919,7 @@ def key_caps(keys):
             for i, part in enumerate(key_parts(key))
             for pair in ([("+", "Caption")] if i else []) + [(part, "Key")]
         ]:
-            label = QLabel(word)
+            label = QLabel("−" if word == "-" else word)  # (as wide as the "+" of the key beside it)
             label.setObjectName(role)
             line.addWidget(label)
     for i in range(lines.count()):
