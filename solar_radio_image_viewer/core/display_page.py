@@ -374,7 +374,7 @@ class DisplayPageMixin:
             widget.setToolTip(
                 NO_IMAGE if not loaded
                 else "Gamma: the power that the values are raised to. Below 1 brings out what is faint, "
-                "above 1 subdues it. A double click sets it back to 1, which is Linear"
+                "above 1 subdues it. A double-click sets it back to 1, which is Linear"
                 if has_gamma else "Only Linear and Power have a gamma"
             )
         uses_range = loaded and stretch != ZSCALE
