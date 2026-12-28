@@ -63,6 +63,7 @@ from .compare import INSPECTOR_SHOWN
 from .copying import AS_PYTHON
 from .difference import OVER, Difference
 from .file_navigation import what_to_open
+from .image_range import SAME_RANGE_TIP
 from .last_change import deed
 from .places import COMMANDS, DIFFERENCES, LAYOUTS, MENUS, ON_THE_PICTURE, window_keys
 from .pointing import bring_up
@@ -662,9 +663,7 @@ class MenusMixin:
             self._add(ranges, name, self._with_pane(lambda pane, mode=mode: pane.choose_range(mode)), tip,
                       (IMAGE_NEEDED, ONE_IMAGE_NEEDED), tick=lambda pane, mode=mode: pane._rule_in_use() == mode)
         ranges.addSeparator()
-        self._add(ranges, "same range", **self._pressing("keep_range_switch"),
-                  tip="The next images in the range, the stretch and the colours of this one: they can be compared",
-                  needs=IMAGE_NEEDED)
+        self._add(ranges, "same range", **self._pressing("keep_range_switch"), tip=SAME_RANGE_TIP, needs=IMAGE_NEEDED)
         add("usual look", self._with_pane(lambda pane: pane.reset_display()),
             "The colormap, the stretch, the gamma and the range that are usual for this kind of image", (IMAGE_NEEDED, ONE_IMAGE_NEEDED))
 

@@ -3,8 +3,9 @@ The keys of the main window belong to its picture.
 
 Space plays, and R, B, H, ] and the others act on the image, whatever was used
 last: a button, a switch, a slider, a tab of the inspector or an entry of a list
-does what it does, and the picture has the keys again once the mouse has let go.
-It has them after Enter in a field, too. What is typed into keeps them while one
+does what it does, and the picture has the keys again once the mouse has let go;
+but a field that the click has opened, to be typed into, has them. The picture
+has them after Enter in a field, too. What is typed into keeps them while one
 types, so do lists and tables, which have a use for them, and words of which some
 are selected, to be copied. Who came to a field with Tab stays there: the next Tab
 goes on from it.
@@ -44,6 +45,8 @@ class KeysHome(QObject):
         self._window = window
         self._looks = False
         self._popup = None  # what a click has opened: the keys are its own until it goes
+        self._had = None  # what had the keys as the mouse let go
+        self._click = QTimer(self, singleShot=True, interval=0, timeout=self._clicked)  # until all that it does is done
         QApplication.instance().focusChanged.connect(self._follow)
 
     def _picture(self):
@@ -57,6 +60,11 @@ class KeysHome(QObject):
         if sip.isdeleted(self._window):
             return  # (what is in it goes before this does)
         picture, has = self._picture(), self._window.focusWidget()
+        if has is not self._window.came_by_tab:
+            self._window.came_by_tab = None  # (left since: who comes back with the mouse came with that)
+        elif has is not None and self._click.isActive():  # (Qt went on to it, as the button clicked is gone or greyed)
+            self.give_back()
+            has = self._window.focusWidget()
         away = picture is not None and has is not None and has is not picture
         if away != self._looks:
             self._looks = away
@@ -67,13 +75,28 @@ class KeysHome(QObject):
         kind = event.type()
         if kind == QEvent.MouseButtonRelease:
             if isinstance(watched, QWidget) and self._is_ours(watched):
-                QTimer.singleShot(0, self.give_back)  # (once the click has done what it does)
+                self._let_go()
         elif kind == QEvent.Hide and watched is self._popup:
-            QTimer.singleShot(0, self.give_back)
+            self._let_go()
         elif kind == QEvent.ShortcutOverride and event.matches(QKeySequence.Copy) and _is_selected(watched):
             event.accept()  # (Ctrl+C copies these words: elsewhere it copies the picture)
             return True
         return False
+
+    def _let_go(self):
+        """The mouse has let go: now the click does what it does. (A menu that goes
+        as one of its entries is clicked is part of the same click.)"""
+        if not self._click.isActive():
+            self._had = self._window.focusWidget()
+            self._click.start()
+
+    def _clicked(self):
+        had, now = self._had, self._window.focusWidget()
+        self._had = None
+        if isinstance(now, KEEPS) and now is not had:
+            self._popup = None  # (it was opened to be typed into)
+        else:
+            self.give_back()
 
     def _is_ours(self, widget):
         """Whether the keys go home after a click on ``widget``: a control of the
