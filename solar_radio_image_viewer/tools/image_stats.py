@@ -83,6 +83,7 @@ class ImageStatsMixin:
     ``_view_target``
     """
 
+    image_statistics = {}  # the values of IMAGE_STATISTICS by their names, of the image shown
     _peak_shown = None  # whose peak is marked on the picture: "image", "region" or None
     _image_peak = None  # the pixel (x, y) of the image's highest value
 
@@ -105,12 +106,8 @@ class ImageStatsMixin:
             "Pos. DR": found["Max"] / rms if has_noise else np.nan,
             "Neg. DR": found["Min"] / rms if has_noise else np.nan,
         })
-        self.image_statistics = found
-        unit, radio = self.value_unit(), self.image_kind() == "radio"
-        for table in (self.image_stats_table, self.noise_box.table):
-            for key, value in found.items():
-                if key in table:
-                    table.say(key, readable_number(value, 6), "" if key.endswith("DR") else unit, f"{value:.9g}")
+        self.image_statistics, radio = found, self.image_kind() == "radio"
+        self.say_numbers(self.image_stats_table)
         self._image_peak = highest_at(data, found["Max"]) if measured else None
         self.say_peak_place(self.image_stats_table, self._image_peak)
         # (an image of light has its quiet Sun in the box, and no noise to speak of)
@@ -133,6 +130,13 @@ class ImageStatsMixin:
         self.show_image_summary(size)
         step = getattr(self, "_downsample", 1) or 1
         self.downsample_status.setText(f"1/{step} resolution" if step > 1 else "")
+
+    def say_numbers(self, table):
+        """The numbers of the image that ``table`` has rows for."""
+        unit = self.value_unit()
+        for key, value in self.image_statistics.items():
+            if key in table:
+                table.say(key, readable_number(value, 6), "" if key.endswith("DR") else unit, f"{value:.9g}")
 
     # ----------------------------------------------------------- taken along
     def image_numbers(self):
