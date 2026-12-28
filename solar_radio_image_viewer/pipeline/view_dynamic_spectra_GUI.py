@@ -397,11 +397,13 @@ class MainWindow(
                   tone="warning")
 
     def _open_first(self, paths, how):
-        """Open the first of the files that were dropped or copied."""
-        self.openFile(paths[0])
-        if len(paths) > 1 and self.current_filename == paths[0]:
-            said = self.statusBar().currentMessage() or f"{os.path.basename(paths[0])} is open"
-            self.statusBar().showMessage(f"{said} · the first of the {len(paths)} files {how}", 8000)
+        """Open the first of the files that were dropped or copied, of those that are there."""
+        first = next(filter(os.path.exists, paths), paths[0])
+        self.openFile(first)
+        if len(paths) > 1 and self.current_filename == first:
+            said = self.statusBar().currentMessage() or f"{os.path.basename(first)} is open"
+            which = "the first" if first == paths[0] else "the first that is there"
+            self.statusBar().showMessage(f"{said} · {which} of the {len(paths)} files {how}", 8000)
 
     # ----------------------------------------------------------- the window
     # Under the menu bar the header; under that the tools, the column with the
