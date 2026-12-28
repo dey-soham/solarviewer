@@ -346,7 +346,6 @@ class FileNavigationMixin:
         # Cleared, so that the view of the image before is not put back (a
         # step does that itself where the new image fits it: _step_view)
         clear_figure(self.figure)
-        self.timeline.make_room()
         self.update_tab_name_from_path(path)
 
     def _leave_server(self):

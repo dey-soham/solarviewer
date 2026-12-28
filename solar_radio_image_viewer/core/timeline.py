@@ -221,7 +221,8 @@ class PaneTimeline(QObject):
         self._with_composite = False  # whether the pane had a composite on screen then
         self._cube = None  # the cube whose planes are on the track: (its file, how many it has)
         self._on_track = []  # the steps the strip was given
-        self._beside = self._looking = None  # what is being found out for make_room, and the thread at it
+        self._beside = None  # [whether there are images beside the one just read], till its folder is listed
+        self._looking = None  # the thread that finds that out while it is read, and its list
         self._folders, self._folders_asked = [], None  # [(MHz, folder)] of other frequencies, beside the images' own
         self._elsewhere = {}  # image of one of those -> when it was taken, in seconds
         self._player = None
@@ -469,10 +470,10 @@ class PaneTimeline(QObject):
     def look_beside(self, path):
         """The pane is to open ``path``: whether there are more images beside
         it is found out meanwhile, on a thread. None: it did not open."""
-        self._beside, self._looking = [], None
+        self._beside = self._looking = None
         if path is None:
             return
-        beside = self._beside
+        beside = []
 
         def look():
             try:
@@ -480,15 +481,22 @@ class PaneTimeline(QObject):
             except OSError:
                 pass  # (listing the folder will tell)
 
-        self._looking = threading.Thread(target=look, name="look-beside", daemon=True)
-        self._looking.start()
+        thread = threading.Thread(target=look, name="look-beside", daemon=True)
+        self._looking = thread, beside
+        thread.start()
 
     def make_room(self):
-        """The image to open is read, and drawn next: in the room the strip
-        will leave it once its folder is listed, so that it is drawn once."""
+        """The image to open is read, its planes with it, and drawn next: in the
+        room the strip will leave it once its folder is listed, so that it is
+        drawn once."""
         if self._looking is not None:
-            self._looking.join(BESIDE_S)
-            self._looking = None
+            # (from here on it counts: till now there was the image before)
+            (thread, self._beside), self._looking = self._looking, None
+            thread.join(BESIDE_S)
+        if self._find_cube():
+            self._arrange()
+        elif self.along_planes:
+            self.show_place()  # (each channel has a line of its own)
         if self._beside and self._player is not None:
             self._pane.page.refresh_timelines()
 
@@ -530,10 +538,7 @@ class PaneTimeline(QObject):
                 self._signed[signature[0]] = signature
                 self._found.update(path for path in self._files if os.path.abspath(path) == signature[0])
                 self._look_in(0)  # (others were too, perhaps)
-        if self._find_cube():
-            self._arrange()
-        elif self.along_planes:
-            self.show_place()  # (each channel has a line of its own)
+        self.make_room()
 
     def _find_cube(self):
         """Whether the planes of the cube shown are gone through, or the
