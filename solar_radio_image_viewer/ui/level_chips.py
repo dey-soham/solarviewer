@@ -135,6 +135,14 @@ class LevelChips(QWidget):
         self._place()
         self.updateGeometry()
 
+    def hideEvent(self, event):
+        """The card that this is on was put away, with a click beside it: what was typed
+        counts, as for whoever goes on in the card. (The keys go from the field then as
+        they do for its menu: that tells nothing.)"""
+        super().hideEvent(event)
+        if self.window().windowType() == Qt.Popup and not self.window().isVisible():
+            self._left()
+
     def eventFilter(self, watched, event):
         """Esc in the field leaves the field, not the card it is in; so does going
         elsewhere, with what was typed in it."""
