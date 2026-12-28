@@ -299,6 +299,7 @@ class ToolCard(QFrame):
         screen with a fractional scale."""
         if self.pane is not None:
             self.pane.canvas.update()
+            self.pane.place_notes()  # (they go out of its way)
 
     # ---------------------------------------------------------- the events
     def eventFilter(self, _canvas, event):
