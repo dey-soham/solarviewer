@@ -5,7 +5,7 @@ Window sizes that fit the screen they open on.
 import os
 
 from PyQt5.QtCore import QPoint, QSize, Qt
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt5.QtWidgets import QApplication, QLayout, QWidget
 
 # Desktops whose window manager (GNOME's, and those built on it) fastens a
 # modal dialog to the window it was opened from
@@ -102,6 +102,8 @@ def needed_height(widget, width):
     for child in widget.findChildren(QWidget):
         child.ensurePolished()  # (one not shown yet has the font it was made with)
         child.updateGeometry()  # (what changed inside a block is news to the layout around it)
+    for layout in widget.findChildren(QLayout):
+        layout.invalidate()  # (and a layout in a layout hears of it last)
     return widget.layout().totalHeightForWidth(width)
 
 

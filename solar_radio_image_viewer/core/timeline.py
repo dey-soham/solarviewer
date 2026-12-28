@@ -833,7 +833,8 @@ class PaneTimeline(QObject):
         track, before, self._on_track = self.strip.track, self._on_track, self.steps
         marked_from = -1 if track.marking is None else self.place(before[track.marking])
         self.strip.set_series(
-            len(self.steps), line and line.times, line.gaps if line else (), timeless, not line or line.exact, name
+            len(self.steps), line and line.times, line.gaps if line else (), timeless, not line or line.exact, name,
+            self._alone(),
         )
         if marked_from >= 0:
             track.marking = marked_from
@@ -847,6 +848,15 @@ class PaneTimeline(QObject):
         self.renew_curve()
         track.look_again()
         self.changed.emit()
+
+    def _alone(self):
+        """What the strip says of an image that has none beside it in time. (It is
+        there for that of another pane, or for the other frequencies.)"""
+        if len(self.steps) != 1 or self.along_planes or self.on_server:
+            return ""
+        if not self._others:
+            return "The only image in its folder"
+        return f"The only image at {self.frequency_name()}" if self.frequency_name() else ""
 
     @property
     def _others(self):

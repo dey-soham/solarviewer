@@ -110,10 +110,11 @@ class _Press(QAbstractButton):
             at = QRectF(0, 0, CROSS, CROSS)
             at.moveCenter(QRectF(self.rect()).center())
             draw_icon(painter, "x", at, WHITE)
-            return
-        painter.setPen(QColor(WHITE))
-        painter.setFont(self._letters)
-        painter.drawText(self.rect(), Qt.AlignCenter, self.text())
+        else:
+            painter.setPen(QColor(WHITE))
+            painter.setFont(self._letters)
+            painter.drawText(self.rect(), Qt.AlignCenter, self.text())
+        painter.end()
 
 
 class _OnPicture(QWidget):
@@ -166,6 +167,7 @@ class _OnPicture(QWidget):
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(0, 0, 0, round(255 * LEGEND_GROUND)))
         painter.drawRoundedRect(QRectF(self.rect()), RADIUS, RADIUS)
+        painter.end()
 
 
 class _BesidePicture(QWidget):
@@ -211,6 +213,7 @@ class _BesidePicture(QWidget):
             painter.setFont(font)
             painter.setPen(ink)
             painter.drawText(0, y, line)
+        painter.end()
 
 
 class PictureNotesMixin:

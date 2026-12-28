@@ -29,7 +29,6 @@ from PyQt5.QtWidgets import (
 
 from ...processing.image_meta import file_signature
 from ...processing.planes import cube_of
-from ...remote.browser_parts import WrappedLabel
 from ...ui.activity import begin_activity
 from ...ui.icons import set_icon
 from ...ui.messages import Banner
@@ -43,7 +42,7 @@ from ...ui.styles import (
     set_tone,
     theme_manager,
 )
-from ...ui.widgets import link_button, with_widest_digits
+from ...ui.widgets import WrappedLabel, link_button, with_widest_digits
 from .helpers import counted
 
 logger = logging.getLogger(__name__)
@@ -513,11 +512,16 @@ def zoom_region(bounds, whole, factor=None, size=None):
 
 
 class DragHint(Banner):
-    """Over the picture: what a drag on it is for now, when it is not to zoom."""
+    """Over the picture: what a drag on it is for now, when it is not to zoom. Its
+    link leaves that: it needs no cross beside it."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.close_button.hide()
 
     def wanted_width(self):
         words = self.text.fontMetrics().horizontalAdvance(self.text.text())
-        return words + self.link.sizeHint().width() + 2 * CONTROL_HEIGHT + 5 * SPACE_M
+        return self.sizeHint().width() + words + 2
 
 
 class PreviewPanel(QWidget):
@@ -543,7 +547,6 @@ class PreviewPanel(QWidget):
         self.image_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         layout.addWidget(self.image_label, 1)
         self.drag_hint = self.image_label.over = DragHint(self.image_label)
-        self.drag_hint.close_button.clicked.connect(self.drag_left)
 
         # What could not be drawn on the frame shown
         self.problems_label = WrappedLabel()
