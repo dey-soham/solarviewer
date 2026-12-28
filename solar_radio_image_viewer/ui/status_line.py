@@ -219,4 +219,6 @@ class StatusLine(QStatusBar):
         """The ground alone: Qt writes what is said over all the rest."""
         option = QStyleOption()
         option.initFrom(self)
-        self.style().drawPrimitive(QStyle.PE_PanelStatusBar, option, QPainter(self), self)
+        painter = QPainter(self)
+        self.style().drawPrimitive(QStyle.PE_PanelStatusBar, option, painter, self)
+        painter.end()

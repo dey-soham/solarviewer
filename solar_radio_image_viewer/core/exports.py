@@ -24,7 +24,7 @@ from PyQt5.QtWidgets import QFileDialog
 
 from ..processing import figure_files
 from ..processing.casa_tasks import HPC_MODULE, CasaTask, write_sub_image
-from ..processing.fits_io import image_stem, is_casa_image, is_fits, readable_image_path, repacking
+from ..processing.fits_io import image_stem, is_casa_image, is_fits, named_as_fits, readable_image_path, repacking
 from ..processing.image_parts import cut_region, write_plane, write_shown
 from ..processing.maps import convert_unit
 from ..processing.region_files import casa_line
@@ -797,7 +797,7 @@ class ExportsMixin:
             return
         with self._saving(tab, "the part in the region"):
             with tab.image_file() as shown, _written(self, path) as partial:
-                if as_fits and is_fits(path):
+                if as_fits and named_as_fits(path):
                     factor = getattr(tab, "_downsample", 1) or 1
                     job = (
                         cut_region,

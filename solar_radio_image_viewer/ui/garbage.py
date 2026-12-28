@@ -13,7 +13,8 @@ measures. (The worker processes have no windows, and collect as ever.)
 
 Now and then all there is is gone through. What the libraries consist of, a
 quarter of a million objects that stay, is left out of that: with it the
-windows stood still for 0.15 s each time, a movie on them too.
+windows stood still for 0.15 s each time, a movie on them too. What went is
+then given back to the system.
 """
 
 import gc
@@ -21,6 +22,7 @@ import gc
 from PyQt5.QtCore import QObject, Qt, QTimer
 from PyQt5.QtWidgets import QApplication
 
+from ..utils.memory import give_memory_back
 from .qt_exit import before_qt_exit
 
 EVERY_MS = 500
@@ -60,6 +62,7 @@ class GarbageCollector(QObject):
             self._come = len(gc.get_objects(2)) - self._old
         if self._come + reached > enough:
             gc.collect()
+            give_memory_back()
             self._old, self._come = len(gc.get_objects(2)), 0
         else:
             self._come += reached - gc.collect(1)

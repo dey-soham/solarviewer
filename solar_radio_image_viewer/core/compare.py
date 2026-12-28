@@ -1045,7 +1045,7 @@ class ImagePage(QWidget):
             action = actions[size] = QAction(icon(name), tip, self)
             action.setCheckable(True)
             action.setToolTip(tip)
-            action.triggered.connect(lambda _checked, size=size: self.set_layout(size))
+            action.triggered.connect(lambda _checked, size=size: self.choose_layout(size))
             group.addAction(action)
         actions[1].setChecked(True)
         return actions
@@ -1650,6 +1650,12 @@ class ImagePage(QWidget):
             if size >= count:
                 return size
         return MAX_PANES
+
+    def choose_layout(self, size):
+        """The user wants ``size`` slots. The status line says so: what it says of the
+        layout before may still stand there."""
+        self.set_layout(size)
+        self.window().statusBar().showMessage(self._layout_actions[self.layout_size].text())
 
     def set_layout(self, size, coming=None):
         """Show ``size`` slots (one of LAYOUTS); not fewer than there are panes.

@@ -11,7 +11,7 @@ import argparse
 import multiprocessing
 import shutil
 from ..processing.workers import process_pool, reason
-from ..processing.fits_io import as_fits, image_stem, is_fits, readable_image_path, write_with_beams
+from ..processing.fits_io import as_fits, image_stem, named_as_fits, readable_image_path, write_with_beams
 from ..processing.image_meta import casa_info, header_frame, header_time, record_time, utc_time
 from ..processing.casa_tasks import run_casa_task
 from ..processing.image_parts import STORAGE_KEYS, stokes_place, take_stokes
@@ -835,7 +835,7 @@ class SolarPhaseCenter:
                 folder, name = os.path.split(output_pattern)
                 output = os.path.join(folder, output_name(name, file))
             else:
-                output = file if is_fits(file) else f"{file.rstrip('/')}.fits"
+                output = file if named_as_fits(file) and os.path.isfile(file) else f"{file.rstrip('/')}.fits"
             tasks.append((file, output, shift, stokes, visual_center))
         processes = min(len(files), max_processes or multiprocessing.cpu_count())
         if use_multiprocessing and processes > 1:

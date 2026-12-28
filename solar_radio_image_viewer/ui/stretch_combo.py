@@ -6,6 +6,7 @@ colours) as the user reads them, and the box to choose one in.
 from PyQt5.QtCore import pyqtSignal
 from PyQt5.QtWidgets import QComboBox
 
+from .controls import OnceLetGo
 from .item_delegates import NOTE_ROLE
 
 ZSCALE = "zscale"
@@ -46,6 +47,7 @@ class StretchCombo(QComboBox):
             self.setItemData(index, said, NOTE_ROLE)
         self.setAccessibleName("Stretch")
         self.setToolTip("Stretch: how the values within the range are spread over the colours")
+        self._leave = OnceLetGo(self.left.emit, self)
 
     def currentText(self):
         return self.currentData()
@@ -55,7 +57,7 @@ class StretchCombo(QComboBox):
 
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
-        self.left.emit()
+        self._leave()
 
     def showPopup(self):
         self.view().setRowHidden(self.findData(ZSCALE), not self._zscale and self.currentText() != ZSCALE)

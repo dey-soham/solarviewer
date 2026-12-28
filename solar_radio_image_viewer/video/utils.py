@@ -242,11 +242,10 @@ def layer_file(layer, frame_idx, image_path):
 def _rms_box(layer, shape):
     """The RMS box of ``layer`` in an image of ``shape`` (rows, columns): the
     one chosen, else that of an image newly opened in the main window."""
-    if not layer.get("use_default_rms_region", True):
-        return tuple(layer.get("rms_box", (0, 200, 0, 130)))
+    from ..processing.contour_layers import rms_box_of
     from ..processing.image_data import default_rms_box
 
-    return tuple(default_rms_box(shape[::-1]))
+    return rms_box_of(layer, default_rms_box(shape[::-1]))
 
 
 def level_scale(layer, data):

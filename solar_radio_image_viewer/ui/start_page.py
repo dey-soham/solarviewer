@@ -20,8 +20,8 @@ class StartPage(QWidget):
     """``what_for`` is what the window makes of images. ``choose_folder()`` and
     ``choose_files()`` ask for some, ``take_folder(folder)`` takes those of one."""
 
-    def __init__(self, what_for, choose_folder, choose_files, take_folder):
-        super().__init__()
+    def __init__(self, what_for, choose_folder, choose_files, take_folder, parent=None):
+        super().__init__(parent)
         self._take_folder = take_folder
         self.text = empty_note(what_for)
         self.note = empty_note("")  # why it is not about the image on screen

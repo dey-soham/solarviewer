@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import QWIDGETSIZE_MAX, QApplication
 
 from ..ui.messages import toast
 
+HIDES = "The full screen hides it: F11 or Esc brings it back"  # of a part of the window
 NEAR = 80  # pixels from the foot of the screen, where the pointer brings the strip
 LOOKS_MS = 100  # how often it is looked where the pointer is
 

@@ -6,6 +6,7 @@ that glide, and buttons with their name under their icon.
 - ``Segments``: one of a few words, on a track with a thumb that glides
   (``widgets.segmented`` makes one)
 - ``SliderClicks``: what the mouse does on a slider, on any one
+- ``OnceLetGo``: what follows as a field is left, not in the middle of a click
 - ``ToolButton``: a tool with its name under its icon
 - ``Choice``: words with an arrow that open a menu of what they can be;
   ``RestOfChoice`` is one at the end of a track, for what has no word there
@@ -34,6 +35,7 @@ from PyQt5.QtCore import (
 )
 from PyQt5.QtGui import QColor, QFontMetrics, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import (
+    QApplication,
     QCheckBox,
     QFrame,
     QHBoxLayout,
@@ -72,7 +74,8 @@ HOLD_MS = 400  # a tool held down for so long is asked what else it can be
 _NO_LIMIT = 16777215  # (Qt's QWIDGETSIZE_MAX)
 
 
-def _colour(token):
+def theme_colour(token):
+    """The colour that the theme has now for a token of ``ui.styles``."""
     return QColor(theme_manager.palette[token])
 
 
@@ -153,20 +156,20 @@ class Switch(QCheckBox):
         width, height = self.TRACK.width(), self.TRACK.height()
         track = QRectF(0, (self.height() - height) / 2, width, height)
         over = self.isEnabled() and self.underMouse()
-        off, on = _colour("text_3" if over else "edge"), _colour("accent_over" if over else "accent")
+        off, on = theme_colour("text_3" if over else "edge"), theme_colour("accent_over" if over else "accent")
         colour = QColor.fromRgbF(*(a + (b - a) * self._knob for a, b in zip(off.getRgbF()[:3], on.getRgbF()[:3])))
         if not self.isEnabled():
-            colour = _colour("fill_hover")
+            colour = theme_colour("fill_hover")
         painter.setPen(Qt.NoPen)
         painter.setBrush(colour)
         painter.drawRoundedRect(track, height / 2, height / 2)
         knob = 7.5 if self.isDown() else 6.5  # (its answer to being pressed)
-        painter.setBrush(_colour("knob" if self.isEnabled() else "text_off"))
+        painter.setBrush(theme_colour("knob" if self.isEnabled() else "text_off"))
         middle = track.x() + height / 2 + (width - height) * self._knob
         painter.drawRoundedRect(QRectF(middle - knob, track.center().y() - 6.5, 2 * knob, 13), 6.5, 6.5)
         if self.text():
             painter.setFont(self.font())
-            painter.setPen(_colour("text" if self.isEnabled() else "text_off"))
+            painter.setPen(theme_colour("text" if self.isEnabled() else "text_off"))
             room = QRectF(width + SPACE_S, 0, self.width() - width - SPACE_S, self.height())
             words = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, int(room.width()))
             painter.drawText(room, Qt.AlignVCenter | Qt.AlignLeft | Qt.TextHideMnemonic, words)
@@ -318,11 +321,11 @@ class Segments(QFrame):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(_colour("fill"))
+        painter.setBrush(theme_colour("fill"))
         painter.drawRoundedRect(QRectF(self.rect()), RADIUS, RADIUS)
         if self._thumb is not None:
-            painter.setPen(QPen(_colour("edge" if self.isEnabled() else "line"), 1))
-            painter.setBrush(_colour("thumb"))
+            painter.setPen(QPen(theme_colour("edge" if self.isEnabled() else "line"), 1))
+            painter.setBrush(theme_colour("thumb"))
             painter.drawRoundedRect(self._thumb.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_S, RADIUS_S)
         painter.end()
 
@@ -382,6 +385,28 @@ class SliderClicks(QObject):
         return QStyle.sliderValueFromPosition(
             slider.minimum(), slider.maximum(), at - min(low, high), abs(high - low), high < low
         )
+
+
+class OnceLetGo(QObject):
+    """Called, it does ``act``: at once, or if the mouse is pressed as it comes up, just
+    before the click does what it does. For what follows as a field is left: it may move
+    what is below, and what was pressed would be gone from under the mouse."""
+
+    def __init__(self, act, parent):
+        super().__init__(parent)
+        self._act = act
+
+    def __call__(self):
+        if QApplication.mouseButtons() == Qt.NoButton:
+            self._act()
+        else:
+            QApplication.instance().installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.MouseButtonRelease and isinstance(watched, QWidget):
+            QApplication.instance().removeEventFilter(self)
+            self._act()
+        return False
 
 
 class ToolButton(QToolButton):
@@ -464,16 +489,16 @@ class ToolButton(QToolButton):
         elif over and offered:
             ground = "fill"
         if ground:
-            painter.setBrush(_colour(ground))
+            painter.setBrush(theme_colour(ground))
             painter.drawRoundedRect(QRectF(self.rect()), RADIUS, RADIUS)
         ink = "text_off" if not offered else "accent_text" if on else "text_2"
         draw_icon(painter, self._icon, QRectF((self.width() - 20) / 2, 6, 20, 20), theme_manager.palette[ink])
         painter.setFont(text_font(FONT_CAPTION, "medium"))
-        painter.setPen(_colour("text_off" if not offered else "text" if on or over else "text_2"))
+        painter.setPen(theme_colour("text_off" if not offered else "text" if on or over else "text_2"))
         painter.drawText(QRectF(0, 28, self.width(), 16), Qt.AlignCenter, self._word)
         if self._more and offered:
             painter.setPen(Qt.NoPen)
-            painter.setBrush(_colour("text_3"))
+            painter.setBrush(theme_colour("text_3"))
             right, foot = self.width() - 5, self.height() - 5
             painter.drawPolygon(QPolygonF([QPointF(right, foot), QPointF(right - 5, foot), QPointF(right, foot - 5)]))
         painter.end()
@@ -537,10 +562,10 @@ class Choice(QToolButton):
         open_ = offers and self.menu().isVisible()
         if offers and offered and (self.underMouse() or open_):
             painter.setPen(Qt.NoPen)
-            painter.setBrush(_colour("fill_hover" if self.isDown() or open_ else "fill"))
+            painter.setBrush(theme_colour("fill_hover" if self.isDown() or open_ else "fill"))
             painter.drawRoundedRect(QRectF(self.rect()), RADIUS, RADIUS)
         painter.setFont(text_font(FONT_BODY, "medium"))
-        painter.setPen(_colour("text_off" if not offered else "text" if offers else "text_2"))
+        painter.setPen(theme_colour("text_off" if not offered else "text" if offers else "text_2"))
         painter.drawText(QRectF(SPACE_S, 0, self.width(), self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text())
         if offers:
             arrow = QRectF(self.width() - SPACE_S - self.ARROW, (self.height() - self.ARROW) / 2, self.ARROW, self.ARROW)
@@ -623,13 +648,14 @@ class RestOfChoice(Choice):
         lit = self.is_on() or self.underMouse() or self.menu().isVisible()
         if self.menu().isVisible() and not self.is_on():
             painter.setPen(Qt.NoPen)
-            painter.setBrush(_colour("fill_hover"))
+            painter.setBrush(theme_colour("fill_hover"))
             painter.drawRoundedRect(QRectF(self.rect()), RADIUS_S, RADIUS_S)
         painter.setFont(text_font(FONT_BODY, "medium"))
-        painter.setPen(_colour("text_off" if not offered else "text" if lit else "text_2"))
+        painter.setPen(theme_colour("text_off" if not offered else "text" if lit else "text_2"))
         painter.drawText(QRectF(SPACE_M, 0, self.width(), self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text())
         arrow = QRectF(self.width() - SPACE_S - self.ARROW, (self.height() - self.ARROW) / 2, self.ARROW, self.ARROW)
         draw_icon(painter, "chevron-down", arrow, theme_manager.palette["text_3" if offered else "text_off"])
+        painter.end()
 
 
 class SplitButton(QWidget):
@@ -734,12 +760,12 @@ class FoldHeading(QToolButton):
         middle, half = QPointF(self._words() + SPACE_XS + self.ROOM / 2, self.height() / 2), self.ARROW / 2
         if lit:
             painter.setPen(Qt.NoPen)
-            painter.setBrush(_colour("fill_hover" if self.isDown() else "fill"))
+            painter.setBrush(theme_colour("fill_hover" if self.isDown() else "fill"))
             square = QRectF(0, 0, self.ROOM, self.ROOM)
             square.moveCenter(middle)
             painter.drawRoundedRect(square, RADIUS_S, RADIUS_S)
         painter.setFont(self._font())
-        painter.setPen(_colour("text_off" if not self.isEnabled() else "text_2" if self._is_part() else "text"))
+        painter.setPen(theme_colour("text_off" if not self.isEnabled() else "text_2" if self._is_part() else "text"))
         painter.drawText(self.rect(), Qt.AlignVCenter | Qt.AlignLeft, self.text())
         ink = theme_manager.palette["text_off" if not self.isEnabled() else "text" if lit else "text_2"]
         if 0 < self._turned < 1:
