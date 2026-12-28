@@ -910,4 +910,6 @@ class Section(QWidget):
         self.body.setEnabled(True)
         self.body.invalidate()
         self.content.setVisible(self.is_open())
+        if self.content.isVisible():
+            self.body.activate()  # (while it was off it heard nothing of what came onto it, and Qt says that once)
         self.heading.turn(float(self.is_open()))
