@@ -1453,10 +1453,8 @@ class OpenWindow(QDialog):
 
     def _know(self, _folder, answers):
         if not isinstance(answers, Exception):
-            days = self.model.days
             self.model.know(answers)
-            if self.model.days != days:
-                self.view.fit_columns()
+            self.view.fit_columns()
             self._read_headers()
 
     # ------------------------------------------------------------------- threads
