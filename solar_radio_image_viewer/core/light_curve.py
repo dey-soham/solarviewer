@@ -30,6 +30,21 @@ CURVES = {
 }
 TELL_S = 0.2  # how often a curve that grows is said to have grown
 KEPT = 12  # curves kept, of regions and frequencies looked at before
+STANDS_OUT = 10  # so many times the values of both images beside it: of a broken image, not of the Sun
+
+
+def standing_out(values, done):
+    """The places of ``values`` (NaN: none) that stand out of all the others, as
+    the peak of a broken image does: no burst has come and gone from one image to
+    the next. They set no scale. Of a series that is not all ``done`` (a bool for
+    each) those between two that are."""
+    size, known = np.abs(values), np.flatnonzero(np.isfinite(values))
+    if len(known) < 5:
+        return ()
+    these, to_come = size[known], np.concatenate([[0], np.cumsum(~done)])
+    others = np.maximum(np.maximum(these[:-2], these[2:]), np.median(these))
+    whole = to_come[known[2:]] == to_come[known[:-2]]
+    return tuple(known[1:-1][whole & (these[1:-1] > STANDS_OUT * others)].tolist())
 
 
 class Of(NamedTuple):

@@ -140,7 +140,9 @@ ROLES = {
     "NavButton": "a quiet button in a bar (opens=\"true\": a menu, with an arrow after its text; "
     "opens=\"bare\": without one, \"…\")",
     "LauncherButton": "a quiet icon button that opens a window",
-    "PlayButton": "the round button that plays a series",
+    "PlayButton": "the round button that plays a series (playing=\"true\": while it does)",
+    "StripButton": "a quiet button of the strip under the picture: words, or two lines of them",
+    "StripArrow": "a QToolButton, a small icon there",
     "StatusButton": "a quiet button in the status line (with a dot before its text: ui.widgets.StatusDotButton)",
     "ToolButton": "ui.controls.ToolButton, a tool with its name under its icon (it paints itself)",
     "Choice": "ui.controls.Choice, words with an arrow that open what they can be (it paints itself)",
@@ -723,6 +725,7 @@ def _words(p):
 _QUIET = (
     "QToolButton, QPushButton#GhostButton, QPushButton#NavButton, QPushButton#IconOnlyNBGButton, "
     "QPushButton#LauncherButton, QPushButton#PickerTitle, QPushButton#PickerArrow, QPushButton#StatusButton, "
+    "QPushButton#StripButton, "
     "QPushButton#SplitQuiet, QToolButton#SplitQuietArrow, QPushButton#PathSegment"
 )
 # The main action: by its role, and in Qt's own boxes the button that Enter presses
@@ -965,12 +968,33 @@ def _buttons(p):
         margin: {SPACE_XS}px;
     }}
 
+    /* The strip under the picture (ui/timeline.py) */
     QPushButton#PlayButton {{
-        border-radius: 14px;
+        border-radius: {CONTROL_LARGE // 2}px;
         padding: 0px;
-        min-width: 28px;
-        max-width: 28px;
-        max-height: 28px;
+        min-width: {CONTROL_LARGE}px;
+        max-width: {CONTROL_LARGE}px;
+        min-height: {CONTROL_LARGE}px;
+        max-height: {CONTROL_LARGE}px;
+    }}
+    QPushButton#PlayButton[playing="true"] {{
+        background-color: {p['accent_soft']};
+    }}
+    QPushButton#PlayButton[playing="true"]:hover {{
+        background-color: {p['accent_soft_over']};
+    }}
+    QPushButton#StripButton {{
+        padding: 0px {SPACE_S}px;
+        min-width: 0px;
+        min-height: 0px;
+    }}
+    QPushButton#StripButton::menu-indicator {{
+        image: none;
+        width: 0px;
+    }}
+    QToolButton#StripArrow {{
+        padding: 0px;
+        border-radius: {RADIUS_S}px;
     }}
 
     {_LINKS} {{
