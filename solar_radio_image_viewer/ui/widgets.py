@@ -449,7 +449,9 @@ def breakable(text, at="/_.-", longest=0):
 def start_clean_copies(app):
     """What is copied in ``app`` has no places to break at (``breakable``) in it: a
     path or a command with one, which nobody sees, does not work where it is pasted."""
-    board = app.clipboard()
+    # (held by its own handlers alone, all of them would go in Python's next garbage
+    # collection, and the program end with whatever is copied next, here or elsewhere)
+    board = app.clean_board = app.clipboard()
 
     def clean(mode, is_ours):
         text = board.text(mode) if is_ours() else ""
