@@ -21,6 +21,7 @@ from astropy.io import fits
 from PyQt5.QtWidgets import QActionGroup, QDialog
 from PyQt5.QtCore import QSettings
 
+from ..processing.fits_io import mend_header
 from ..remote.browser_parts import progress_text, size_text
 from ..ui.activity import begin_activity, track_thread
 from ..ui.background import Cancelled, on_thread, wait_for
@@ -860,6 +861,8 @@ class SpectraFilesMixin:
         thread, so it sets nothing on the window and touches no widget;
         ``progress(stage=...)`` says what it is reading. (Memory-mapped or
         not, an image's data is read or mapped once, here.)"""
+        for hdu in hdul:
+            mend_header(hdu.header)
         progress(stage="Finding the spectrum…")
         # The spectrum: the first 2-D image, primary or extension, or the
         # first plane of a cube; those of its shape can be shown in its place
