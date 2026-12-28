@@ -1376,27 +1376,37 @@ class RenderingMixin(ScreenPlotMixin):
                 self.show_status_message(f"Beam not drawn: {e}")
 
     def _update_beam_position(self, ax):
-        # Don't draw beam if no PSF or beam properties
-        if (
-            not self.psf
-            or not hasattr(self, "beam_properties")
-            or not self.beam_properties
-            or self.shown_composite() is not None
-        ):
-            return
-
-        for patch in list(ax.patches):
-            if (
-                isinstance(patch, Ellipse)
-                and not getattr(patch, "_shape_annotation", False)
-                and not getattr(patch, "_solar_disk", False)
-            ):
+        """The beam again, as it looks now, in the corner of the view."""
+        beam = self._beam_in_view(ax)
+        if beam is not None:
+            for patch in self._beams_on(ax):
                 patch.remove()
+            ax.add_patch(beam)
 
-        major_pix = self.beam_properties["major_pix"]
-        minor_pix = self.beam_properties["minor_pix"]
-        pa_deg = self.beam_properties["pa_deg"]
-        ax.add_patch(self.beam_ellipse(ax, major_pix, minor_pix, pa_deg))
+    def move_beam(self, ax):
+        """The beam stays in the corner of the view, which goes somewhere else:
+        it is moved, as making it anew for each step of a drag takes longer."""
+        if not self.show_beam_checkbox.isChecked():
+            return
+        there = self._beams_on(ax)
+        beam = self._beam_in_view(ax) if there else None
+        for patch in there if beam is not None else ():
+            patch.set_center(beam.center)
+
+    def _beam_in_view(self, ax):
+        """The beam in the corner of the view, to be put there, or None."""
+        of = getattr(self, "beam_properties", None)
+        if not self.psf or not of or self.shown_composite() is not None:
+            return None
+        return self.beam_ellipse(ax, of["major_pix"], of["minor_pix"], of["pa_deg"])
+
+    @staticmethod
+    def _beams_on(ax):
+        return [
+            patch for patch in ax.patches
+            if isinstance(patch, Ellipse)
+            and not getattr(patch, "_shape_annotation", False) and not getattr(patch, "_solar_disk", False)
+        ]
 
     def beam_ellipse(self, ax, major_pix, minor_pix, pa_deg):
         """A beam of this size (pixels) and angle, in the lower left corner
