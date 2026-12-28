@@ -806,7 +806,8 @@ class PaneTimeline(QObject):
             self._line = self._between if self._by_names is None else self._line_by_names(step)
         else:
             index = None if step is None else series.index_of(step)
-            if index is None:  # (the filter leaves that out: those at its frequency, if there are any)
+            if index is None or series.frames[index].error:
+                # (the filter leaves that out, or its file is gone: those at its frequency, if there are any)
                 index = next(iter(series.times(before) or series.times()), None)
             self._frequency = None if index is None else series.frequency_of(index)
             if index is not None and self._frequency is None and self._with_composite:
