@@ -30,11 +30,11 @@ from PyQt5.QtWidgets import (
 )
 
 from .icons import IconLabel
+from .popups import paint_shadow
 from .styles import (
     FONT_BODY,
     FONT_CAPTION,
     RADIUS,
-    RADIUS_LG,
     SPACE_M,
     SPACE_S,
     SPACE_XS,
@@ -709,16 +709,8 @@ class CommandPalette(QWidget):
         return super().eventFilter(watched, event)
 
     def paintEvent(self, event):
-        """A shadow under the frame, which lifts it off the window."""
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 5))
-        around = QRectF(self.frame.geometry()).translated(0, 6)
-        for spread in range(24, 0, -2):
-            painter.drawRoundedRect(
-                around.adjusted(-spread, -spread, spread, spread), RADIUS_LG + spread, RADIUS_LG + spread
-            )
+        """The shadow of the frame, that of a menu."""
+        paint_shadow(QPainter(self), self.frame.geometry())
 
     def mousePressEvent(self, event):
         self.close()  # (beside the frame)
