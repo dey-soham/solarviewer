@@ -128,8 +128,9 @@ class ImageStatsMixin:
             + pixels_left_out(self)
             + (f", {blank:,} blank" if blank else "")
         )
-        self.show_image_summary(size, found)
-        self.downsample_status.setText("preview" if (getattr(self, "_downsample", 1) or 1) > 1 else "")
+        self.show_image_summary(size)
+        step = getattr(self, "_downsample", 1) or 1
+        self.downsample_status.setText(f"1/{step} resolution" if step > 1 else "")
 
     # ----------------------------------------------------------- taken along
     def image_numbers(self):
