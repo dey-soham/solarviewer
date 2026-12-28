@@ -38,7 +38,7 @@ Pieces every window is built from, so they all read the same way.
 import math
 import re
 
-from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRegExp, QSize, Qt, QTimer, QUrl, pyqtSignal
+from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QRegExp, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import (
     QClipboard,
     QColor,
@@ -48,6 +48,7 @@ from PyQt5.QtGui import (
     QPainter,
     QPalette,
     QRegExpValidator,
+    QTextDocument,
     QValidator,
 )
 from PyQt5.QtWidgets import (
@@ -483,10 +484,46 @@ class WrappedLabel(QLabel):
         return QSize(0, super().minimumSizeHint().height())  # (not as wide as its longest word)
 
 
+class LinkedLabel(QLabel):
+    """Words with links among them. The keys go from link to link, and the ring that
+    shows where they are (ui/focus_ring.py) lies round the link."""
+
+    keys_moved = pyqtSignal()
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if event.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason):
+            self.focusNextPrevChild(event.reason() == Qt.TabFocusReason)  # (Qt stops at the words first)
+
+    def focusNextPrevChild(self, forward):
+        stays = super().focusNextPrevChild(forward)
+        self.keys_moved.emit()
+        return stays
+
+    def part_with_keys(self):
+        start, end = self.selectionStart(), self.selectionStart() + len(self.selectedText())
+        if start < 0:
+            return self.rect()
+        words = QTextDocument()  # (as the label lays them out, which does not say where its link is)
+        words.setDocumentMargin(0)
+        words.setDefaultFont(self.font())
+        words.setHtml(self.text())
+        words.setTextWidth(self.width())
+        top = (self.height() - words.size().height()) / 2  # (asked for that, it is laid out)
+        block, part = words.findBlock(start), QRectF()
+        layout, start, end = block.layout(), start - block.position(), end - block.position()
+        for line in map(layout.lineAt, range(layout.lineCount())):
+            first, last = max(start, line.textStart()), min(end, line.textStart() + line.textLength())
+            if first < last:
+                left, right = line.cursorToX(first)[0], line.cursorToX(last)[0]
+                part |= QRectF(left, line.y(), right - left, line.height())
+        return part.translated(layout.position()).translated(0, top).toAlignedRect()
+
+
 def linked(text, links):
     """A label of ``text`` with a link in the place of each {}: (name, address), or
     (name, what it does)."""
-    label = QLabel()
+    label = LinkedLabel()
     label.setWordWrap(True)
     label.setTextInteractionFlags(Qt.TextBrowserInteraction)  # (to be copied, too)
     does = {f"#{place}": to for place, (_name, to) in enumerate(links) if callable(to)}

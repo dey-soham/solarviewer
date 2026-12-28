@@ -71,7 +71,7 @@ class _Picture(QWidget):
 
 class _Card(QFrame):
     """What it is called, where, its keys; ``said``: why it cannot act now, or
-    what brings it; and the way ``back`` to the list."""
+    what brings it; and the way ``back``: (what it is called, what it does), or None."""
 
     def __init__(self, window, name, place, keys, said, back):
         super().__init__(window)
@@ -96,7 +96,7 @@ class _Card(QFrame):
             layout.addWidget(line)
         if back is not None:
             layout.addSpacing(SPACE_XS)
-            layout.addWidget(link_button("Back to the list", back, flush=True), 0, Qt.AlignLeft)
+            layout.addWidget(link_button(*back, flush=True), 0, Qt.AlignLeft)
         set_hand_cursor(self)
 
 
@@ -184,11 +184,15 @@ class Pointer(QObject):
 
     # ------------------------------------------------------------------ inside
     def _say(self, name, place, keys, said, back):
-        def return_to_list():
-            self.leave()
-            back()
+        if back is not None:
+            words, to = back
 
-        self.card = _Card(self._window, name, place, keys, said, None if back is None else return_to_list)
+            def go_back():
+                self.leave()
+                to()
+
+            back = words, go_back
+        self.card = _Card(self._window, name, place, keys, said, back)
         self.card.adjustSize()
         self._shown.append(self.card)
 

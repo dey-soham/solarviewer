@@ -1,6 +1,6 @@
 """
 "Try it": links in a window beside the main window that do what the main
-window has (the tutorial's, and What's new's).
+window has (the tutorial's).
 """
 
 import re

@@ -120,7 +120,8 @@ class HelpMixin:
 
     def show_place(self, one, back=None):
         """Point at where ``one``, a record of core.moved, is now; ``back`` is the
-        way back to a list. False if it is not to be seen now."""
+        way back to where that was asked: (its words, what it does). False if it is
+        not to be seen now."""
         pane = self.tab_widget.currentWidget()
         self.look_up_commands()
         for what in one.shown_by:
