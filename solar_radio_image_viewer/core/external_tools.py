@@ -13,7 +13,7 @@ from PyQt5.QtWidgets import QMessageBox
 
 from ..ui.activity import begin_activity
 from ..ui.busy import busy
-from ..ui.errors import OPEN_FAILED, message_box, show_error
+from ..ui.errors import OPEN_FAILED, add_log_button, message_box, show_error
 from ..ui.styles import theme_manager
 from ..ui.recent_files import remember_image
 
@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 MISSING_HINT = "Make sure all required dependencies are installed and try again."
 
 SPECTRUM_VIEWER = "dynamic_spectrum_viewer"
+LOG_VIEWER = "log_viewer"
 SPECTRUM_MAKER = "create_dynamic_spectra"
 # Of these there is one window: asked for again, it comes to the front. (The
 # others open another, say for two logs side by side.)
@@ -36,7 +37,7 @@ TOOL_CHECK_MS = 2000
 
 
 def _capital(name):
-    """``name`` ("the log viewer") as it starts a sentence."""
+    """``name`` ("the Log files window") as it starts a sentence."""
     return name[0].upper() + name[1:]
 
 
@@ -118,6 +119,10 @@ class ExternalToolsMixin:
             8000,
         )
         return True
+
+    def show_log(self, path):
+        """Open the log file ``path`` in the window Log files."""
+        self._launch_pipeline_tool(LOG_VIEWER, str(path))
 
     def _launch_pipeline_tool(self, tool, path=None):
         """Start a SIMPL pipeline GUI tool (see ``pipeline/launch.py``),
@@ -202,8 +207,8 @@ class ExternalToolsMixin:
     def _show_tool_starting(self, tool, name, process, path=None, already=0):
         """Say ``tool`` is starting until it says it is up, or until its
         process ends: its window comes seconds after the process does. From
-        then on, watch for it to crash. ``path`` is remembered once it is up;
-        ``already`` is how long the tool's log was before."""
+        then on, watch for it to crash. A spectrum at ``path`` is remembered
+        once it is up; ``already`` is how long the tool's log was before."""
         task = begin_activity(f"Starting {name}…", self, blocking=False)
         link = getattr(self, "_tool_link", None)
         until = time.monotonic() + (TOOL_HELLO_S if link is not None else TOOL_START_S)
@@ -225,7 +230,7 @@ class ExternalToolsMixin:
                     link.launch_failed(tool)
                 self._say_tool_stopped(tool, name, process.returncode, already, "as it started")
                 return
-            if path:
+            if path and tool == SPECTRUM_VIEWER:
                 remember_image(path)
             self.statusBar().showMessage(f"{_capital(name)} {'is open' if up else 'was started'}", 3000)
             timer.timeout.disconnect(check)
@@ -300,5 +305,7 @@ class ExternalToolsMixin:
             output.strip()[-6000:] or f"Exit code {code}. It printed nothing.",
             modality=Qt.WindowModal,
         )
+        if tool != LOG_VIEWER and log.exists():
+            add_log_button(box, self, log)
         box.setAttribute(Qt.WA_DeleteOnClose)
         box.show()
