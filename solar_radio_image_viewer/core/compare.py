@@ -124,7 +124,7 @@ PAGES = (
 INSPECTOR_WIDTH = "main/inspector_width"
 INSPECTOR_PAGE = "main/inspector_page"
 INSPECTOR_SHOWN = "main/inspector_shown"
-WIDTH, NARROWEST, WIDEST = 336, 300, 440
+WIDTH, NARROWEST, WIDEST = 336, 316, 440  # (all of its tabs stand beside each other in the narrowest)
 PICTURE_LEAST = 400  # pixels that the image always has
 
 
@@ -995,6 +995,7 @@ class ImagePage(QWidget):
         self._editing_badge.setObjectName("PaneBadge")
         layout.addWidget(self._editing_badge)
         self._editing_name = _Words()
+        self._editing_name.setMinimumWidth(self._editing_name.fontMetrics().horizontalAdvance("00:00:00") + 8)
         layout.addWidget(self._editing_name)
         layout.addStretch()
         self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all)
