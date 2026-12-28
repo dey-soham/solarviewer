@@ -97,10 +97,10 @@ class PlotCustomizationDialog(LiveWindow):
     def _first_rows(self):
         self.text_size = self._size_spin("Of the names of the axes. All other text becomes larger or smaller with it")
         self.text_size.valueChanged.connect(self._scale_fonts)
-        self.add_row("Text size", self.text_size)
-        self._size_hint = self.add_row("", hint(
+        self._size_hint = hint(
             f"Until you change it: {FONT_CAPTION} pt on the screen, {DEFAULT_PLOT_SETTINGS['axis_label_fontsize']} pt in a figure."
-        ))
+        )
+        self.add_row("Text size", self.text_size, note=self._size_hint)
         self._follow_sizes = OnceLetGo(self._show_size_hint, self)  # (what is under it moves up as it goes)
         self.ground_buttons = {}
         group = QButtonGroup(self)
@@ -114,13 +114,13 @@ class PlotCustomizationDialog(LiveWindow):
         self._grounds = group
         self.add_row("Ground", segmented(self.ground_buttons.values(), stretch=True))
         for name, key, tip in LABELS:
+            last = name == LABELS[-1][0]
             edit = self.fields[key] = QLineEdit()
             edit.setToolTip(tip)
             edit.textEdited.connect(self.typing)
             edit.editingFinished.connect(self.take_typed)
-            self.add_row(name, edit)
-        if self.live:  # (they would misname another)
-            self.add_row("", hint("The title is for this image only, a name for all in the same coordinates or unit."))
+            about = "The title is for this image only, a name for all in the same coordinates or unit."
+            self.add_row(name, edit, note=hint(about) if last and self.live else None)  # (they would misname another)
 
     def _add(self, block, name, key, field, tip):
         """The row ``name`` for the setting ``key``."""
@@ -238,7 +238,7 @@ class PlotCustomizationDialog(LiveWindow):
         return self._sizes() == [DEFAULT_PLOT_SETTINGS[key] for _name, key in FONTS]
 
     def _show_size_hint(self):
-        self.show_row(self._size_hint, self.live and self._has_usual_sizes())
+        self._size_hint.setVisible(self.live and self._has_usual_sizes())
 
     def _say_what_is_set(self):
         """What the closed blocks hold, and the first rows, which are about the same."""

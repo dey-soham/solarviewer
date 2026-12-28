@@ -124,7 +124,9 @@ class Rows(QGridLayout):
         label, row = NameLabel(name), self.rowCount()
         label.rows = self  # (whose it is: to look for it among all that is in a window takes milliseconds)
         only_words = isinstance(field, QLabel) and not wide
-        if only_words:  # (which may be several lines: the name stands beside the first)
+        about = only_words and not name  # (words about the rows over them, as near to those as they are to each other)
+        label.least = 0 if about else CONTROL_HEIGHT
+        if only_words and not about:  # (which may be several lines: the name stands beside the first)
             _as_in_a_field(label)
             _as_in_a_field(field)
         if note is not None:
@@ -141,7 +143,7 @@ class Rows(QGridLayout):
             (both.addLayout if isinstance(field, QLayout) else both.addWidget)(field)
         else:
             self.addWidget(label, row, 0, Qt.AlignTop if only_words else Qt.Alignment())
-            self.setRowMinimumHeight(row, CONTROL_HEIGHT)
+            self.setRowMinimumHeight(row, label.least)
             (self.addLayout if isinstance(field, QLayout) else self.addWidget)(field, row, 1)
         if not isinstance(field, QLayout):
             label.setBuddy(field)
@@ -153,7 +155,7 @@ class Rows(QGridLayout):
         row = self.getItemPosition(self.indexOf(label))[0]
         for widget in (label, self.itemAtPosition(row, 1).widget()):
             widget.setVisible(shown)
-        self.setRowMinimumHeight(row, CONTROL_HEIGHT if shown else 0)
+        self.setRowMinimumHeight(row, label.least if shown else 0)
 
 
 def _as_in_a_field(words):
