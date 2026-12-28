@@ -10,15 +10,12 @@ import os
 import re
 import time
 
-from PyQt5.QtCore import QEvent, Qt, pyqtSignal
-from PyQt5.QtGui import QGuiApplication
+from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QCheckBox,
-    QDialog,
     QDialogButtonBox,
     QFrame,
     QGridLayout,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -32,9 +29,9 @@ from PyQt5.QtWidgets import (
 
 from ..ui.controls import Section
 from ..ui.icons import set_icon
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_mono, set_tone
-from ..ui.widgets import ElidedLabel, button_bar
-from .browser_parts import WrappedLabel
+from ..ui.snug import SnugDialog, ToCopy
+from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_tone
+from ..ui.widgets import ElidedLabel, WrappedLabel, button_bar
 from .ssh_manager import CODE_ASKED, HostKeyChanged, LoginRefused
 
 try:
@@ -371,38 +368,6 @@ def what_to_do(error, params, timeout):
 # --------------------------------------------------------- small windows ----
 
 
-class SnugDialog(QDialog):
-    """A window that asks something, as those of ui.errors look: its subject as a
-    heading, what there is to say of it, what the answer takes (add it to
-    ``body``), and the buttons. It is as tall as its wrapped lines need at the
-    width it has: Qt itself sees only to the width, and squeezes them."""
-
-    def __init__(self, title, heading, text="", parent=None, wide=400):
-        super().__init__(parent)
-        self.setWindowTitle(title)
-        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACE_XL, SPACE_XL, SPACE_XL, SPACE_L)
-        layout.setSpacing(0)
-        self.heading = WrappedLabel(heading, "Heading")
-        layout.addWidget(self.heading)
-        layout.addSpacing(SPACE_S)
-        self.body = QVBoxLayout()
-        self.body.setSpacing(SPACE_M)
-        layout.addLayout(self.body, 1)
-        layout.addSpacing(SPACE_XL)
-        if text:
-            self.body.addWidget(WrappedLabel(text))
-        self.setMinimumWidth(min(wide, 400))
-        self.resize(wide, 0)  # (no taller than it needs)
-
-    def event(self, event):
-        done = super().event(event)
-        if event.type() in (QEvent.LayoutRequest, QEvent.Resize) and self.layout() is not None:
-            self.setMinimumHeight(max(0, self.layout().totalHeightForWidth(self.width())))
-        return done
-
-
 class AskDialog(SnugDialog):
     """Asks for a line of text, or several: ``fields`` are (label, value,
     secret). ``check(texts)`` says what is wrong with them, or "": the window
@@ -482,35 +447,6 @@ def _plainly(hostname):
     return hostname.replace("[", "").replace("]", "")
 
 
-class _ToCopy(QFrame):
-    """A line of text to compare or to paste, with a button that copies it. One that
-    ``wraps`` takes as many lines as it needs."""
-
-    def __init__(self, text, tip, wraps=False):
-        super().__init__()
-        self.setObjectName("Field")
-        row = QHBoxLayout(self)
-        row.setContentsMargins(SPACE_S + 2, SPACE_XS if wraps else 0, 1, SPACE_XS if wraps else 0)
-        row.setSpacing(SPACE_XS)
-        label = set_mono(QLabel(text), small=True)
-        label.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
-        label.setSizePolicy(label.sizePolicy().Ignored, label.sizePolicy().verticalPolicy())
-        label.setWordWrap(wraps)
-        row.addWidget(label, 1)
-        self.button = QToolButton()
-        self.button.setObjectName("RowButton")
-        self.button.setFixedSize(24, 24)
-        self.button.setToolTip(tip)
-        self.button.setAccessibleName(tip)
-        set_icon(self.button, "copy")
-        self.button.clicked.connect(lambda: self._copy(text))
-        row.addWidget(self.button)
-
-    def _copy(self, text):
-        QGuiApplication.clipboard().setText(text)
-        set_icon(self.button, "check", ink="success")
-
-
 class TrustDialog(SnugDialog):
     """Whether the computer that answers is the right one: the key it shows is
     not known yet, and there to be compared before anything is sent to it."""
@@ -523,7 +459,7 @@ class TrustDialog(SnugDialog):
             "other computer can show. This is the fingerprint of the key:"
         ))
         kind = error.key.get_name()  # ssh-ed25519, ecdsa-sha2-nistp256, ssh-rsa
-        self.body.addWidget(_ToCopy(error.fingerprint, "Copy the fingerprint"))
+        self.body.addWidget(ToCopy(error.fingerprint, "Copy the fingerprint"))
         self.body.addWidget(WrappedLabel(
             "Compare it with the one that your institute gives for the server: on its web pages, or when you ask those "
             "who run it. If the two differ, another computer is posing as the server. Nothing was sent to it yet."
@@ -531,7 +467,7 @@ class TrustDialog(SnugDialog):
         file = next((k for k in ("ed25519", "ecdsa") if k in kind), "rsa")
         there = Section("On the server itself", fold="connect/fingerprint")
         there.body.addWidget(WrappedLabel(f"Its key is of the kind {kind}. This command shows the fingerprint there:", "Hint"))
-        there.body.addWidget(_ToCopy(f"ssh-keygen -lf /etc/ssh/ssh_host_{file}_key.pub", "Copy the command"))
+        there.body.addWidget(ToCopy(f"ssh-keygen -lf /etc/ssh/ssh_host_{file}_key.pub", "Copy the command"))
         self.body.addWidget(there)
         self.body.addStretch()
         box = QDialogButtonBox()
@@ -563,7 +499,7 @@ class ChangedKeyDialog(SnugDialog):
                 f"If they confirm that it was set up again, remove its old key with {these} in a terminal, then connect again."
             ))
         for command in error.commands:
-            self.body.addWidget(_ToCopy(command, "Copy the command", wraps=True))
+            self.body.addWidget(ToCopy(command, "Copy the command", wraps=True))
         self.body.addStretch()
         box, buttons = button_bar(primary=("Close", self.accept))
         self.layout().addWidget(box)

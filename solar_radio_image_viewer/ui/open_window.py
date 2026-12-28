@@ -76,7 +76,6 @@ from ..remote.browser_parts import (
     PathBar,
     PlaceRow,
     ScrollColumn,
-    breakable,
     elide_name,
     folder_name,
     folder_places,
@@ -105,7 +104,7 @@ from .styles import (
     text_font,
     theme_manager,
 )
-from .widgets import ElidedLabel, as_typed, discard, foot_buttons, kicker, link_button, rule
+from .widgets import ElidedLabel, as_typed, breakable, discard, foot_buttons, kicker, link_button, rule
 from .work_window import closes_with_its_key
 
 logger = logging.getLogger(__name__)
