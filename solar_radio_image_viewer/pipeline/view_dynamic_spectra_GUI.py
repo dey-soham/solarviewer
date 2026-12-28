@@ -410,6 +410,7 @@ class MainWindow(
 
         self.emptyCanvas = EmptyCanvas(
             self._starts, "Or drop a file anywhere", title=self.TITLE, sentence=WHAT_IT_IS, recent=recent_spectra,
+            helps=self._helps,
         )
         self.emptyCanvas.pathRequested.connect(self.openFile)
         self.emptyCanvas.allRecentRequested.connect(lambda: self.emptyCanvas.open_menu(self.recentMenu))
@@ -480,14 +481,21 @@ class MainWindow(
         self._show_steps()
 
     def _starts(self):
-        """The ways to a spectrum, on the page that is there without one."""
+        """The ways to a spectrum, on the page that is there without one: where
+        they are on that of the main window."""
         return [
             Start("folder-open", "Open…", "A dynamic spectrum on this computer", lambda: self.openFile(), "Ctrl+O"),
             Start("server", "From a server…", "Only the part shown is fetched", self.openRemote, "Ctrl+Shift+O"),
             Start("cloud-download", "Download radio spectra…", "From RSTN, e-CALLISTO, Wind and others",
                   self.downloadSpectra),
-            Start("spectrum", "Create from Measurement Sets…", "Out of the raw data of a telescope", self.createSpectra),
             Start("images", "Try an example", "A type III burst, made up", self.openExample),
+        ]
+
+    def _helps(self):
+        """The words under the recent files."""
+        return [
+            Start("", act.text(), act.toolTip(), slot)
+            for act, slot in ((self.createAct, self.createSpectra), (self.keysAct, self.showKeys))
         ]
 
     def openExample(self):

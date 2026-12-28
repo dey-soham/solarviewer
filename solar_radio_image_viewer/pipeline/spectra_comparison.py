@@ -8,6 +8,8 @@ import os
 import numpy.ma as ma
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
+from PyQt5.QtGui import QKeySequence
+from PyQt5.QtWidgets import QShortcut
 
 from ..ui.busy import busy
 from ..ui.errors import show_error
@@ -47,6 +49,7 @@ class ComparisonWindow(ViewWindow):
         save = self.add_step("Save figure…", self.save_figure, main=True)
         save.setToolTip("Both, over the times and frequencies in view, as PNG, PDF or SVG")
         self.set_view(canvas)
+        QShortcut(QKeySequence("Esc"), self, self.close)
         self._axes = axes
         follow_theme(self, figure, canvas)
 

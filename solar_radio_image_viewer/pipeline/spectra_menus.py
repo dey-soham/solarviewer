@@ -36,7 +36,7 @@ ALSO = {
     "Mask": "blank hide flag box", "Keep": "protect burst box", "Drift": "type iii burst speed velocity rate newkirk",
     "Profile": "light curve spectrum cross section cut plot", "Move": "pan drag hand tool",
     "Show all": "reset view whole home fit", "Compare with the original": "before after cleaned raw",
-    "Revert to the original": "reset undo all clean", "Frequency axis": "logarithmic linear y",
+    "Revert to the original": "reset undo all clean",
     "Create from Measurement Sets…": "make ms dynspec casa", "Download radio spectra…": "fetch callisto rstn wind stereo",
 }
 
