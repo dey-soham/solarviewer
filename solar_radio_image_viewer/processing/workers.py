@@ -19,7 +19,7 @@ import threading
 import time
 from concurrent.futures import ProcessPoolExecutor
 
-from .. import NO_CASA_LOOK, configure_casa
+from .. import NO_CASA_LOOK, configure_casa, leave_removed_folder
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +67,7 @@ def process_context(preload=()):
     ``preload`` names modules the forkserver should import once up front, so
     each worker starts with them already loaded.
     """
+    leave_removed_folder()  # (they go where this process is)
     if sys.platform.startswith("linux"):
         context = multiprocessing.get_context("forkserver")
         if preload:
@@ -180,6 +181,7 @@ def call_function(module, name, *args, **kwargs):
     the window has not imported (it imports it), sparing the window the wait."""
     import importlib
 
+    leave_removed_folder()  # (sunpy asks for it as it is imported)
     return getattr(importlib.import_module(module), name)(*args, **kwargs)
 
 
