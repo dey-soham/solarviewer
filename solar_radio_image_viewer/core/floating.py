@@ -9,11 +9,11 @@ from PyQt5.QtCore import QEvent, QPoint, QRect, QRectF, Qt
 from PyQt5.QtGui import QColor, QPainter, QPen
 from PyQt5.QtWidgets import QFrame
 
-from ..ui.styles import RADIUS_LG, theme_manager
+from ..ui.styles import RADIUS_LG, SPACE_S, theme_manager
 
 
 MIDDLE = 8  # the part of a picture either way of its middle that is left in sight
-EDGE = 2  # as near as a floating thing comes to the edges of the page
+LEAST_FOOT = 2  # as near as a floating thing comes to the lower edge of the page, where the axis has its name
 
 
 def covered(box, other):
@@ -74,8 +74,8 @@ class Floating(QFrame):
     def kept_in(self, corner):
         """The upper left ``corner``, or the nearest with all of it in the page."""
         host = self.parentWidget()
-        right, foot = host.width() - EDGE - self.width(), host.height() - EDGE - self.height()
-        return QPoint(max(EDGE, min(corner.x(), right)), max(EDGE, min(corner.y(), foot)))
+        right, foot = host.width() - SPACE_S - self.width(), host.height() - LEAST_FOOT - self.height()
+        return QPoint(max(SPACE_S, min(corner.x(), right)), max(SPACE_S, min(corner.y(), foot)))
 
     def free_place(self):
         """Where it was dragged to, in the page as large as it is now."""

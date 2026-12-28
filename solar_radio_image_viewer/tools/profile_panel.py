@@ -27,7 +27,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core.floating import EDGE, Floating, covered, middle_of
+from ..core.floating import LEAST_FOOT, Floating, covered, middle_of
 from ..processing.figure_files import KINDS, write_figure
 from ..processing.sky_view import position_text
 from ..processing.workers import reason
@@ -57,7 +57,7 @@ LINES = 2  # pixels between the lines of its numbers
 GRIP = 14  # pixels at the lower right corner that change its size
 AWAY = 12  # from the edges of the pane, and what the pointer at work keeps from it
 FOOT = 20  # from its lower edge, where the name of the axis is: whole under it ...
-LOW_FOOT = EDGE  # ... or hidden, all of it, by a low one, which has no room to give away
+LOW_FOOT = LEAST_FOOT  # ... or hidden, all of it, by a low one, which has no room to give away
 
 NUMBERS = (  # what the values come to
     ("Peak", "The highest value along the cut"),
