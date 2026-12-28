@@ -16,10 +16,10 @@ boxes, input prompts) and file pickers stay attached, as is usual for them.
 
 from functools import lru_cache
 
+from PyQt5 import sip
 from PyQt5.QtCore import QDateTime, QDir, QEvent, QFileInfo, QObject, QSize, Qt
 from PyQt5.QtWidgets import (
     QAbstractItemView,
-    QApplication,
     QDialog,
     QFileDialog,
     QFileIconProvider,
@@ -119,24 +119,24 @@ def dress_files(dialog):
 _watch = None
 
 
-def watch_dialogs(app):
-    """See to the dialogs of ``app`` from now on."""
+def watch_dialog(dialog):
+    """See to ``dialog`` as it opens. The style of the application asks this for
+    every one that gets its look (:mod:`popups`): a filter on the whole
+    application would be asked 17,000 times for one new tab."""
     global _watch
     if _watch is None:
-        _watch = _Watch(app)
-        app.installEventFilter(_watch)
-        # Destroying windows at exit must not run this filter (see qt_exit)
+        _watch = _Watch()
         before_qt_exit(_stop_watching)
+    dialog.installEventFilter(_watch)
 
 
 def free_modal_dialogs(window):
     """Let the modal dialogs opened from ``window`` (or its children) be
     moved apart from it."""
     window.setProperty(_ROOT, True)
-    watch_dialogs(QApplication.instance())
 
 
 def _stop_watching():
-    app = QApplication.instance()
-    if _watch is not None and app is not None:
-        app.removeEventFilter(_watch)
+    """Destroying windows at exit must not run this filter (see qt_exit)."""
+    if _watch is not None and not sip.isdeleted(_watch):
+        sip.delete(_watch)
