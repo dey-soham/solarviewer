@@ -634,9 +634,8 @@ class AnnotationsMixin:
         editor.start(
             at,
             existing["text"] if existing is not None else "",
+            look,
             float(look.get("fontsize", 12)) * self.figure.dpi / 72 / dpr,
-            bold=look.get("fontweight") == "bold",
-            italic=look.get("fontstyle") == "italic",
         )
         self.refresh_tool_card()  # (what the keys do now)
 

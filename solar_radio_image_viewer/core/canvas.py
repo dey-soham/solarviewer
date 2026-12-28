@@ -19,6 +19,7 @@ from ..tools import RegionMode
 from ..tools.geometry import pixel_at
 from ..tools.roi_stats import CanvasOverlay, RegionLayer
 from .curtain import Curtain
+from .picture_names import PictureNamesMixin
 from .picture_notes import PictureNotesMixin
 from .places import menu_path
 
@@ -171,8 +172,9 @@ class _ImageCanvas(FigureCanvas):
         event.ignore()
 
 
-class _PinchFilter(QObject):
-    """Sends trackpad pinch gestures on the canvas to the tab's zoom."""
+class _CanvasFilter(QObject):
+    """Sends trackpad pinch gestures on the canvas to the tab's zoom, and has it
+    say what is there when the pointer rests."""
 
     def __init__(self, tab):
         super().__init__(tab.canvas)
@@ -184,6 +186,9 @@ class _PinchFilter(QObject):
             and event.gestureType() == Qt.ZoomNativeGesture
         ):
             self._tab._on_pinch(event)
+            return True
+        if event.type() == QEvent.ToolTip:
+            self._tab.say_name_at(event)
             return True
         return False
 
@@ -219,7 +224,7 @@ def _keep_overlap(lim, lo, hi):
     return (v0 + shift, v1 + shift)
 
 
-class CanvasMixin(PictureNotesMixin):
+class CanvasMixin(PictureNotesMixin, PictureNamesMixin):
     """Canvas creation, zoom buttons, scroll/pinch zoom, drag panning and mouse handlers.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
@@ -275,8 +280,8 @@ class CanvasMixin(PictureNotesMixin):
         self.canvas.mpl_connect("key_press_event", self._on_region_key)
         self.init_measuring()  # (the Ruler's and the Profile's lines: tools/measuring.py)
 
-        self._pinch_filter = _PinchFilter(self)
-        self.canvas.installEventFilter(self._pinch_filter)
+        self._canvas_filter = _CanvasFilter(self)
+        self.canvas.installEventFilter(self._canvas_filter)
 
         # Moving views show a picture until they settle; see _ViewPreview
         self._view_preview = _ViewPreview(self.canvas)

@@ -56,7 +56,7 @@ DIFFERENCES = (  # (mode, name, what a closed block says)
 OVERLAY_OPACITY = 60  # % of a second instrument when it is laid over
 SHOWN = (  # (overlay, its name, icon, tip)
     ("contours", "Contours of my image", "contours", "The image open in SolarViewer as contours, at the levels it has there"),
-    ("radio", "Field of my image", "region", "How far the image open in SolarViewer reaches"),
+    ("radio", "Field of my image", "square", "How far the image open in SolarViewer reaches"),
     ("events", "Active regions and flares", "activity", "NOAA numbers, turned on to the time of the picture, and flares while they last (from HEK)"),
     ("limb", "Solar disk", "solar-disk", "The Sun's outline and, in a wide field, circles of 2 and 3 solar radii"),
     ("grid", "Solar grid", "solar-grid", "Lines of heliographic longitude and latitude, 15° apart"),

@@ -4,6 +4,7 @@ everything else, and shows each where it belongs: the protons on the day band,
 the indices on the Indices page and the flare lists on theirs.
 """
 
+import re
 from datetime import datetime, timezone
 
 from PyQt5.QtCore import Qt
@@ -15,8 +16,9 @@ from ..ui.styles import SPACE_S
 from ..ui.widgets import segmented
 from .day_events import flare_size, list_row
 from .indices_view import kp_text, storm_tone, true_minus
+from .large_view import FullImageViewer
 from .radio_spectra_tab import NOT_FETCHED, hhmm
-from .widgets import EventTable, FullImageViewer, set_cell_tone, source_note
+from .widgets import EventTable, set_cell_tone, source_note
 from .workers import DayRecords
 
 LIST_COLUMNS = ["Peak (UTC)", "Time (UTC)", "List", "Class", "Peak flux", "Peak frequency", "Spectrum", "Detail"]
@@ -40,6 +42,7 @@ STIX_NOTE = (
     "at that minute, whatever made it."
 )
 SPECTRUM_TIP = "Open this flare's dynamic spectrum, from the EOVSA archive (Enter)"
+FLARE_NOTE = "The dynamic spectrum of the flare: Expanded Owens Valley Solar Array (EOVSA), NJIT"
 FETCHING = "Fetching…"
 FLARE_TONES = {"M": "warning", "X": "error"}
 
@@ -133,11 +136,10 @@ class DayRecordsMixin:
             self._go_to_event(self.lists_table.event_of(row))
             return
         peak = self.lists_table.item(row, 0).text()
-        viewer = FullImageViewer(None, f"EOVSA flare {self.shown_date} {peak}", url)
-        viewer.setAttribute(Qt.WA_DeleteOnClose)
-        self.image_viewers.append(viewer)
-        viewer.finished.connect(lambda result, v=viewer: self._cleanup_viewer(v))
-        viewer.show()
+        self._show_window(FullImageViewer(
+            None, "Flare in microwaves", url, when=f"{self.shown_date} {peak} UTC", note=FLARE_NOTE,
+            file_name=f"EOVSA_flare_{self.shown_date:%Y%m%d}_{re.sub('[^0-9]', '', peak)}.png",
+        ))
 
     def _show_lists(self):
         table = self.lists_table

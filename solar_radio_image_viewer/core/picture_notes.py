@@ -221,7 +221,8 @@ class PictureNotesMixin:
     Host attributes/methods used:
 
     ``canvas``, ``difference_on_picture``, ``_downsample``, ``downsample_toggle``,
-    ``drawn_style``, ``_nav_axes``, ``page``, ``plot_is_dark``, ``_region_layer``, ``_rooms``
+    ``drawn_style``, ``forget_name``, ``_nav_axes``, ``page``, ``plot_is_dark``, ``_region_layer``,
+    ``_rooms``
     """
 
     def init_notes(self):
@@ -246,6 +247,7 @@ class PictureNotesMixin:
 
     def say_what_is_shown(self):
         """Say what is easily forgotten of the image on screen."""
+        self.forget_name()
         self._say_what_it_is()
         self.say_on_picture("difference", self.difference_on_picture())
         self.say_on_picture("resolution", self._resolution_note())

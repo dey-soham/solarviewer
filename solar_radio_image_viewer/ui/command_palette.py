@@ -28,7 +28,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .icons import icon_pixmap
+from .icons import IconLabel
 from .styles import (
     FONT_BODY,
     FONT_CAPTION,
@@ -39,7 +39,6 @@ from .styles import (
     SPACE_XS,
     _qt_deleted,
     theme_manager,
-    themed,
 )
 from .widgets import ElidedLabel, link_button, rule
 
@@ -482,19 +481,17 @@ class FindField(QPushButton):
         row = QHBoxLayout(self)
         row.setContentsMargins(SPACE_S, 0, SPACE_XS, 0)
         row.setSpacing(SPACE_S)
-        self._lens = QLabel()
         self._words = QLabel(text)
         self._words.setObjectName("FindWords")
         self._cap = QLabel(key)
         self._cap.setObjectName("Key")
-        for label in (self._lens, self._words, self._cap):
+        for label in (self._words, self._cap):
             label.setAttribute(Qt.WA_TransparentForMouseEvents)
-        row.addWidget(self._lens)
+        row.addWidget(IconLabel("search", ink="text_3"))
         row.addWidget(self._words, 1)
         self._cap.setFixedHeight(self.HEIGHT - 6)
         row.addWidget(self._cap, 0, Qt.AlignVCenter)
         self.setFixedSize(self.WIDE, self.HEIGHT)
-        themed(self, lambda palette: self._lens.setPixmap(icon_pixmap("search", 14, palette["text_3"])))
 
     def width_for(self, brief):
         return 14 + 2 * SPACE_S if brief else self.WIDE
