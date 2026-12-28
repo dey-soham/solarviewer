@@ -237,7 +237,6 @@ class ImageStatsMixin:
             self.show_status_message(RADIO_NEEDED)
             return
         self.page.show_page("Measure")
-        self.measure_page.ensureWidgetVisible(self.noise_box)
         self.noise_box.start_moving()
 
     def set_rms_box(self, box):

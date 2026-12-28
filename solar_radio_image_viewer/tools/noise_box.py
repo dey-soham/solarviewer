@@ -157,6 +157,7 @@ class NoiseBox(Section):
         self.moving = True
         self.move_button.setText("Done")
         self.advice.show()
+        self._pane._go_to_block(self)  # (the button goes down with the advice)
         self._draw(self._pane.current_rms_box)
         panel = self._pane.profile_panel
         if panel is not None:
