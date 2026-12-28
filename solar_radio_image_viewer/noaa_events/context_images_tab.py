@@ -494,6 +494,7 @@ class GroupHeading(QWidget):
         self.hint.setObjectName("Hint")
         self.hint.setToolTip("\n".join(said))
         layout.addWidget(self.hint, 1)
+        self.links = list(links)
         for button in links:
             layout.addSpacing(SPACE_S)
             layout.addWidget(button)
@@ -996,6 +997,11 @@ class ContextImagesTabMixin:
         if "" in members:
             groups.append((None, members[""]))
         self.images_grid.set_groups(groups)
+        # Tab comes to what stands over the tiles before it comes to them
+        links = [link for heading, _tiles in groups if heading for link in heading.links]
+        stops = [self.images_cursor_btn, *links, self.images_grid]
+        for before, after in zip(stops, stops[1:]):
+            QWidget.setTabOrder(before, after)
 
     def _group_says(self, key):
         """What a group's heading says, and its links."""
