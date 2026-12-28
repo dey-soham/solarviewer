@@ -9,31 +9,27 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Circle
 
 from ..coordinates.sun_globe import sun_radius
-from ..dialogs.form import settings_applied
 from ..processing.dependencies import NO_COORDINATES
 from ..processing.image_meta import casa_obs_time, plane_frequency
 from ..processing.plot_style import USUAL_DIAMETER
 from ..processing.sun_artists import PlasmaLevels, remove_from
 from ..shape_annotations import pixel_scales_deg
-from ..ui.errors import say_image_needed
 
 logger = logging.getLogger(__name__)
 
 
 class SolarDiskMixin:
-    """Solar disk overlay: centre/diameter detection, settings dialog and drawing.
+    """Solar disk overlay: centre/diameter detection and drawing.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
 
     Host attributes/methods used:
 
     ``_cached_csys``, ``_cached_csys_record``, ``_cached_fits_flag``,
-    ``_cached_fits_header``, ``_cached_summary``, ``canvas``,
-    ``current_image_data``, ``current_wcs``, ``give_shade``,
-    ``_draw_sun_overlays``, ``_get_wcs_object``, ``imagename``,
-    ``_is_already_hpc``, ``_nav_axes``, ``radial_filter``,
-    ``_refresh_metadata_cache``, ``schedule_plot``, ``settings_window``,
-    ``settings_windows``, ``show_solar_disk_checkbox``,
+    ``_cached_fits_header``, ``_cached_summary``, ``current_image_data``,
+    ``current_wcs``, ``_get_wcs_object``, ``give_shade``, ``imagename``,
+    ``_is_already_hpc``, ``overlay_cards``, ``_refresh_metadata_cache``,
+    ``restyle_overlay``, ``show_solar_disk_checkbox``,
     ``show_status_message``,
     ``solar_disk_auto_compute``, ``solar_disk_center``,
     ``solar_disk_diameter_arcmin``, ``solar_disk_style``, ``with_shade``
@@ -122,17 +118,8 @@ class SolarDiskMixin:
         if self._solar_disk_guess and self.solar_disk_auto_compute:
             self.show_status_message(
                 f"{what} drawn at the image centre ({self._solar_disk_guess}): "
-                "set the Sun's centre in the solar disk settings"
+                "its settings can put it on the Sun"
             )
-
-    def set_solar_disk_center(self):
-        """The solar disk's settings, beside the image."""
-        if self.current_image_data is None:
-            say_image_needed(self)
-            return
-        from ..dialogs.solar_disk_style import SolarDiskDialog
-
-        self.settings_window("solar disk", lambda: SolarDiskDialog(self, apply=self._apply_solar_disk))
 
     def _apply_solar_disk(self, style, own):
         """Draw the disk in ``style``, at the user's ``own`` ((x, y), diameter
@@ -141,17 +128,7 @@ class SolarDiskMixin:
         self.solar_disk_auto_compute = own is None
         if own is not None:
             self.solar_disk_center, self.solar_disk_diameter_arcmin = own
-        ax = self._nav_axes()
-        if ax is not None:
-            self._draw_solar_disk(ax)
-            self._draw_sun_overlays(ax)  # (the Sun grid lies on the disk)
-            self.canvas.draw_idle()
-            if self.radial_filter != "off":
-                self.schedule_plot()  # (its rings are around the disk's centre)
-        if not (self.show_solar_disk_checkbox.isChecked() and self.solar_disk_auto_compute and self._solar_disk_guess):
-            self.show_status_message(
-                settings_applied("Solar disk", "Solar disk settings", self.show_solar_disk_checkbox)
-            )
+        self.restyle_overlay("solar_disk")
 
     def _draw_solar_disk(self, ax):
         """Place the disk on the image, and draw it on ``ax`` if it is shown,
@@ -160,9 +137,9 @@ class SolarDiskMixin:
         # settings and the radial filter go by it)
         if self.solar_disk_auto_compute or self.solar_disk_center is None:
             self._compute_solar_disk_center(self.current_image_data.shape)
-        window = self.settings_windows.get("solar disk")
-        if window is not None:
-            window.show_image()
+        for card in self.overlay_cards.values():
+            if card.isVisible() and hasattr(card, "show_image"):  # (a movie goes on under it)
+                card.show_image()
         for artist in [a for a in (*ax.patches, *ax.lines) if getattr(a, "_solar_disk", False)]:
             artist.remove()
         remove_from(ax, PlasmaLevels)
