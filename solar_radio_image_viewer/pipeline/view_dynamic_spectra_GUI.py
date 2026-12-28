@@ -57,6 +57,7 @@ from ..ui.empty_canvas import EmptyCanvas, Start
 from ..ui.errors import show_error
 from ..ui.file_viewer import OpenField
 from ..ui.free_dialogs import free_modal_dialogs
+from ..ui.geometry import bring_forward
 from ..ui.icons import add_icon, set_icon
 from ..ui.messages import toast
 from ..ui.open_image import copied_paths
@@ -1380,10 +1381,7 @@ class MainWindow(
         if "no_image" in message:
             self._on_no_image(str(message["no_image"]))
         if message.get("raise"):
-            if self.isMinimized():
-                self.showNormal()
-            self.raise_()
-            self.activateWindow()
+            bring_forward(self)
         theme = message.get("theme")
         if theme in ("dark", "light") and theme != self.current_theme:
             self.current_theme = theme

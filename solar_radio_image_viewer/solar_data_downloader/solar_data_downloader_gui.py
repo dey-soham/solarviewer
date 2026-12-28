@@ -52,6 +52,7 @@ from ..ui.download_window import (
     times_text,
     window_text,
 )
+from ..ui.geometry import bring_forward
 from ..ui.styles import set_tone, theme_manager
 from ..ui.timeline import EPOCH
 from ..ui.widgets import segmented
@@ -1727,8 +1728,7 @@ class SolarSide(DownloadSide):
     def _bring_up(self, pane):
         pane.page.set_active_pane(pane)
         self.viewer.tab_widget.setCurrentWidget(pane.page)
-        self.viewer.raise_()
-        self.viewer.activateWindow()
+        bring_forward(self.viewer, stays=True)
 
     def _together(self):
         """An image of the Sun belongs with a radio image, and one of the corona

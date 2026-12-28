@@ -377,8 +377,11 @@ class PaneSync:
                 hw, hh = half_w / pane_scales[0], half_h / pane_scales[1]
                 if not (hw > 0 and hh > 0):
                     continue
-                pane._stop_view_anim()
-                pane._set_view(pane_ax, (cx - hw, cx + hw), (cy - hh, cy + hh))
+                view = (cx - hw, cx + hw), (cy - hh, cy + hh)
+                shown = pane_ax.get_xlim(), pane_ax.get_ylim()
+                if pane.view_moves() or not np.allclose(view, shown, rtol=0, atol=1e-6):  # (or it would be drawn again as it is)
+                    pane._stop_view_anim()
+                    pane._set_view(pane_ax, *view)
                 pane._synced_view = (pane_ax.get_xlim(), pane_ax.get_ylim())
         finally:
             self._busy = False

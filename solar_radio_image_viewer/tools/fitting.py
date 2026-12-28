@@ -18,6 +18,7 @@ import threading
 import numpy as np
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
+from ..core.places import menu_path
 from ..dialogs.form import readable_number
 from ..processing.casa_tasks import CasaMissing, CasaTask
 from ..processing.regions import region_pixels
@@ -44,7 +45,7 @@ FAILED = "The source could not be fitted. Draw the region around a single source
 TOO_LONG = "The fit took too long. Draw a smaller region, around a single source."
 WRITTEN_AGAIN = (
     "The file was written again after it was opened, and no longer holds what is on the screen. "
-    "File > Read again shows what it holds now."
+    f"{menu_path('read again')} shows what it holds now."
 )
 STOPPED = "CASA's imfit stopped with an error."
 

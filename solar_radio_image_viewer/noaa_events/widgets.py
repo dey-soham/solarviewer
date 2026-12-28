@@ -133,14 +133,6 @@ def icon_button(icon, name, keys, slot):
     return button
 
 
-def bring_up(window):
-    """``window`` on screen and in front of the others, out of the taskbar too."""
-    window.setWindowState(window.windowState() & ~Qt.WindowMinimized)
-    window.show()
-    window.raise_()
-    window.activateWindow()
-
-
 class ElidedLabel(QLabel):
     """One line that gives way to what is beside it: cut short with an
     ellipsis in the ``mode``'s place, the whole of it in its tooltip.

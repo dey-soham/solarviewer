@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import QApplication, QDialogButtonBox, QPlainTextEdit
 
 from ..core.places import menu_path
 from ..crash_handler import scrub
+from ..ui.geometry import bring_forward
 from ..ui.saving import show_in_folder
 from ..ui.snug import SnugDialog, Statement
 from ..ui.styles import SPACE_S
@@ -107,8 +108,7 @@ def report(parent, adds, path=None):
     """Show the report over ``parent``, which goes on: one at a time."""
     there = parent.findChild(ReportDialog, options=Qt.FindDirectChildrenOnly) if parent is not None else None
     if there is not None:
-        there.raise_()
-        there.activateWindow()
+        bring_forward(there)
         return there
     dialog = ReportDialog(adds, parent, path)
     dialog.setAttribute(Qt.WA_DeleteOnClose)

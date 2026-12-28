@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
     QTableWidgetItem,
 )
 
+from ..processing.fits_io import mend_header
 from .messages import toast
 from .styles import FONT_BODY, FONT_CAPTION, SPACE_M, SPACE_S, mono_font, text_font, themed
 
@@ -95,6 +96,7 @@ class HeaderTable(_WrappingTable):
     def __init__(self, header, parent=None):
         lines, names = [], {}  # (a line that is no card has the name of a part)
         for name, part in header if isinstance(header, list) else [("", header)]:
+            mend_header(part)  # (or astropy raises of a value that is none)
             if name:
                 names[len(lines)] = range(len(lines) + 1, len(lines) + 1 + len(part.cards))
                 lines.append(name)

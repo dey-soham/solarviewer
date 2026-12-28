@@ -364,6 +364,7 @@ class CanvasMixin(PictureNotesMixin, PictureNamesMixin):
         stack = getattr(self, "_canvas_stack", None)
         if stack is not None and not (shown and self.overview_open()):
             stack.setCurrentIndex(1 if shown else 0)
+            stack.layout().activate()  # (the canvas has its size now: an image is drawn next)
             if self.page is not None:
                 self.page.show_frame()  # (an image has more round it than the start page)
 

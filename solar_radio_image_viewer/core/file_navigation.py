@@ -3,6 +3,7 @@ Opening files and stepping through a folder (of this computer or a server).
 """
 
 import fnmatch
+import glob
 import logging
 from contextlib import nullcontext
 from functools import partial
@@ -59,7 +60,7 @@ def _own_pattern(path):
     stem, extension = os.path.splitext(os.path.basename(path))
     if extension.lower() in (".gz", ".fz"):
         extension = os.path.splitext(stem)[1] + extension
-    return f"*{extension}"
+    return f"*{glob.escape(extension)}"
 
 
 def images_listed(entries):
@@ -586,6 +587,7 @@ class FileNavigationMixin:
                 _images_in_folder,
                 self._file_base_dir,
                 self._file_filter_pattern,
+                {os.path.join(self._file_base_dir, os.path.basename(path))},  # (whatever it is called)
             )
         except Exception as e:
             if isinstance(e, Cancelled):
