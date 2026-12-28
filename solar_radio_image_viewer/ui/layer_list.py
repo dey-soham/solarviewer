@@ -24,10 +24,10 @@ from PyQt5.QtWidgets import (
 
 from .controls import Switch
 from .icons import set_icon
-from .styles import SPACE_S, SPACE_XS, set_tone, theme_manager, themed
+from .styles import CONTROL_SMALL, SPACE_S, SPACE_XS, set_tone, theme_manager, themed
 from .widgets import PercentEdit, as_typed, kicker, link_button, segmented
 
-ROW_HEIGHT = 22
+ROW_HEIGHT = 28
 SWATCH = 14
 
 
@@ -296,12 +296,12 @@ class LayerRow(QFrame):
         layout.setContentsMargins(4, 0, 6, 0)
         layout.setSpacing(SPACE_S)
         self.eye, self.swatch = QToolButton(), QToolButton()
-        for button, size, slot in (
-            (self.eye, 20, lambda: self._turn_eye(alone=bool(QApplication.keyboardModifiers() & Qt.AltModifier))),
-            (self.swatch, 18, self._ask_colour),
+        for button, slot in (
+            (self.eye, lambda: self._turn_eye(alone=bool(QApplication.keyboardModifiers() & Qt.AltModifier))),
+            (self.swatch, self._ask_colour),
         ):
             button.setObjectName("RowButton")
-            button.setFixedSize(size, 20)
+            button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
             button.setFocusPolicy(Qt.NoFocus)  # (Space and the menu key do the same)
             button.clicked.connect(slot)
             layout.addWidget(button)
@@ -313,7 +313,7 @@ class LayerRow(QFrame):
         layout.addWidget(self.value, 1)  # (with room for a longer one: it changes with the pointer)
         self.stop_button = QToolButton()
         self.stop_button.setObjectName("RowButton")
-        self.stop_button.setFixedSize(18, 18)
+        self.stop_button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
         set_icon(self.stop_button, "x", 14)
         self.stop_button.setFocusPolicy(Qt.NoFocus)  # (so does its menu)
         self.stop_button.setAccessibleName("Stop fetching")
