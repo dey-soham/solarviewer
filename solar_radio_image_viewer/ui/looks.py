@@ -6,6 +6,7 @@ image that no preset (core/presets.py) is for, which is chosen in Preferences.
 import matplotlib
 
 from ..processing.colormaps import DIVERGING, ensure_solar_colormaps
+from ..processing.ranges import RULES
 from ..utils.saved_settings import saved
 from .stretch_combo import STRETCHES
 
@@ -32,6 +33,9 @@ GAMMA_MIN, GAMMA_MAX = 0.05, 3.0  # (a power of 0 or less draws nothing)
 USUAL_STRETCH = ("display/stretch", "power")
 USUAL_CMAP = ("display/colormap", "viridis")
 USUAL_GAMMA = ("display/gamma", 1.0)
+USUAL_RANGE = ("display/range", "minmax")  # (a rule of processing.ranges.compute_range)
+# Whether large images open at a lower resolution
+LOWER_RESOLUTION = ("display/lower_resolution", False)
 # The colormap of differences: the one last chosen for one
 DIFFERENCE_CMAP = ("display/difference_colormap", DIVERGING)
 # ... and the rule (of processing.ranges.compute_range) for the range they open
@@ -47,6 +51,12 @@ def usual_look():
         stretch if stretch in STRETCHES else USUAL_STRETCH[1], min(max(saved(*USUAL_GAMMA), GAMMA_MIN), GAMMA_MAX)
     )
     return stretch, _colormap(USUAL_CMAP), gamma
+
+
+def usual_rule():
+    """The rule for the range of an image that no preset is for."""
+    rule = saved(*USUAL_RANGE)
+    return rule if rule in RULES else USUAL_RANGE[1]
 
 
 def as_shown(stretch, gamma):

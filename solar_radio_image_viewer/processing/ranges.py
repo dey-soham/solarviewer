@@ -9,6 +9,7 @@ from .regions import statistics
 from .rms import noise_box
 
 PERCENTILES = {"p01_999": (0.1, 99.9), "p1_99": (1, 99), "p5_95": (5, 95)}
+RULES = "minmax", *PERCENTILES, "above_0", "median_rms"  # what compute_range knows by its name
 PICTURE = 1, 99.7  # of what a picture that fills its frame, as those of the EUV do, has above 0
 LARGE = 1_000_000  # pixels: from as many on the percentiles are found the quicker way
 

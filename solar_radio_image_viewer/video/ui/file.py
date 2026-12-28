@@ -248,7 +248,7 @@ class FileMixin:
         if self.remote is not None or in_own_cache(folder) or not os.access(folder, os.W_OK):
             folder = os.path.expanduser("~")
         last = saved(VIDEO_FOLDER, "")
-        folder = last if last and os.access(last, os.W_OK) else save_folder(folder)
+        folder = save_folder(folder, last if last and os.access(last, os.W_OK) else None)
         self._suggested_output = os.path.join(folder, self._telling_name())
         self.output_file_edit.setText(self._suggested_output + self.format_combo.currentData())
 
