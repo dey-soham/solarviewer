@@ -74,7 +74,7 @@ class _Row(QStyledItemDelegate):
             painter.setBrush(QColor(palette["accent_soft"]))
             painter.drawRoundedRect(row, RADIUS_S, RADIUS_S)
         then, now = columns(row.adjusted(SPACE_M, 0, -SPACE_M, 0))
-        key = native(one.keys[0]) if one.keys else ""
+        key = native(one.keys[0]).replace("-", "−") if one.keys else ""  # (as wide as the plus over it)
         if key:
             painter.setFont(text_font(FONT_CAPTION))
             painter.setPen(QColor(palette["text_2"]))

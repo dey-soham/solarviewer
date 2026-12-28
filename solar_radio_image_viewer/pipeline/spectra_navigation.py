@@ -7,13 +7,11 @@ import logging
 import re
 
 import numpy as np
-from PyQt5.QtWidgets import (
-    QMessageBox,
-)
 from PyQt5.QtCore import QTimer
 
-from ..ui.errors import show_error
+from ..ui.errors import ask
 from .spectra_common import _size_text, clock, read_rows, set_usable, utc
+
 logger = logging.getLogger(__name__)
 
 # A time as typed: "07:45", "07:45:30.5", "2024-02-28 07:45", "02-28 07:45",
@@ -23,7 +21,7 @@ _TYPED_TIME = re.compile(
     r"(?:(?P<hour>\d{1,2}):(?P<minute>\d{2})(?::(?P<second>\d{2}(?:\.\d*)?))?)?\s*(?:UTC?|Z)?$",
     re.IGNORECASE,
 )
-TIME_FORMATS = "HH:MM[:SS] or YYYY-MM-DD HH:MM[:SS], in UTC"
+TIME_FORMATS = "07:45, 07:45:30 or 2024-02-28 07:45:30, in UTC"
 
 
 class SpectraNavigationMixin:
@@ -33,17 +31,20 @@ class SpectraNavigationMixin:
 
     Host attributes/methods used:
 
-    ``_bin``, ``_cache_limit``, ``_data_cache``, ``_display_data``,
-    ``_end_page_wait``, ``_full_freq_axis``, ``_full_lowres_data``,
-    ``_full_time_axis``, ``_image``, ``_is_large_file``, ``_lowres_skip``,
-    ``_modeButtons``, ``_part``, ``_previewing``, ``_read_page``, ``_remote``,
-    ``_remote_reads``, ``_server_work``, ``_set_page_label``,
-    ``_show_image_positions``, ``_shown_raw``, ``_stop_remote_reads``,
-    ``_time_dim``, ``_update_status_summary``,
-    ``_wait_for_page``, ``canvas``, ``firstBtn``, ``gotoEdit``, ``hdul``,
-    ``lastBtn``, ``logger``, ``minimap``, ``navDurationSpin``,
-    ``navModeCombo``, ``nextBtn``, ``pagesWidget``, ``prevBtn``,
-    ``rangeFromEdit``, ``rangeToEdit``, ``rangeWidget``
+    ``_bin``, ``_cache_limit``, ``_could_not``, ``_current_page``,
+    ``_data_cache``, ``_display_data``, ``_end_page_wait``, ``_full_freq_axis``,
+    ``_full_lowres_data``, ``_full_time_axis``, ``_goto_time``, ``_image``,
+    ``_is_large_file``, ``_load``, ``_lowres_skip``, ``_modeButtons``,
+    ``_nav_mode``, ``_page_origin``, ``_part``, ``_pending_page``,
+    ``_previewing``, ``_range``, ``_range_agreed``, ``_read_page``,
+    ``_redisplay``, ``_remote``, ``_remote_reads``, ``_server_work``,
+    ``_set_page_label``, ``_show_image_positions``, ``_shown_raw``,
+    ``_stop_remote_reads``, ``_time_dim``, ``_total_pages``, ``_unread``,
+    ``_update_status_summary``, ``_wait_for_page``, ``_window_duration_min``,
+    ``canvas``, ``firstBtn``, ``gotoEdit``, ``hdul``, ``lastBtn``, ``logger``,
+    ``minimap``, ``navDurationSpin``, ``navModeCombo``, ``nextBtn``,
+    ``pagesWidget``, ``prevBtn``, ``rangeFromEdit``, ``rangeToEdit``,
+    ``rangeWidget``
     """
 
     def _page_bounds(self, page_idx):
@@ -114,7 +115,7 @@ class SpectraNavigationMixin:
 
         self._show_nav_mode()
 
-        # The overview: the file's length, and the part shown outlined
+        # The strip: the file's length, and the part shown outlined
         times = self._full_time_axis
         self.minimap.set_span(float(times[-1] - times[0]) if len(times) > 1 else None)
         self._outline_shown()
@@ -324,10 +325,7 @@ class SpectraNavigationMixin:
                     f"Reading the whole spectrum{where}…", lambda *_: read_rows(raw_data, time_dim)
                 )
             except Exception as e:
-                if type(e).__name__ == "Cancelled":
-                    self.statusBar().showMessage("Cancelled", 5000)
-                else:
-                    show_error(self, "Could not show the whole file", "It could not be read.", e)
+                self._could_not("read the whole file", e, lambda: self.navModeCombo.setCurrentText("Full Spectrum"))
                 self._keep_mode(mode_before, waiting)
                 return
             self._display_data(data, self._full_time_axis, self._full_freq_axis)
@@ -359,18 +357,14 @@ class SpectraNavigationMixin:
         values = rows * self._channel_count()
         if values <= self.MANY_VALUES:
             return True
-        reply = QMessageBox.warning(
-            self,
-            "Show all of it?",
-            f"{what} holds {values / 1e6:.0f} million values, "
-            f"{_size_text(values * 4)} in memory while it is shown. Show it?",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
+        return ask(
+            self, f"Show {what[:1].lower()}{what[1:]}?",
+            f"{values / 1e6:.0f} million values take {_size_text(values * 4)} of memory while they are shown.",
+            "Show it", loses=False,
         )
-        return reply == QMessageBox.Yes
 
     def showRangeControls(self):
-        """Time Range mode, with its two times in view and focused."""
+        """What is between two times, which are there to be typed."""
         if self._full_time_axis is None:
             return
         if self._nav_mode != "Range":
