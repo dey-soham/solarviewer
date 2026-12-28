@@ -47,6 +47,7 @@ logger = logging.getLogger(__name__)
 
 # A key's step this soon after the last one ended (s) came in behind it
 STEP_BEHIND_S = 0.015
+SUN_AHEAD_MS = 1000  # an image is opened and drawn: time to find the Sun for whatever asks where it is
 # What a step gets from _load_file_index for a file that holds no image to show
 PASSED_OVER = "passed over"
 KIND_ALONE = re.compile(r"\*(\.[^.*?[]+(\.[gf]z)?)?")  # *.fits, *.fits.fz or *: a filter by the kind of file
@@ -348,6 +349,7 @@ class FileNavigationMixin:
                 ))
                 # The other images of its folder, to step through
                 self._scan_directory_files()
+                QTimer.singleShot(SUN_AHEAD_MS, self.find_the_sun_ahead)
         if loaded is False:  # unreadable (None: the user cancelled)
             forget_image(path)
         if not loaded:

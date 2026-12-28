@@ -7,9 +7,6 @@ stands over the pane that is worked on. What it has for each tool (a ToolPart)
 is made when the tool is first taken.
 """
 
-import threading
-from contextlib import suppress
-
 from PyQt5.QtCore import QPoint, QRect, QSettings, Qt
 from PyQt5.QtGui import QPolygonF
 from PyQt5.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -131,26 +128,13 @@ class RegionPart(ToolPart):
         self.deeds.layout().addWidget(self.keep)
 
     def taken(self, pane):
-        header = pane._cached_fits_header
-        if header:
-            threading.Thread(target=_find_the_sun, args=(header, pane.imagename), name="find-the-sun", daemon=True).start()
+        pane.find_the_sun_ahead()  # (the page Measure gives the place of a region as soon as it is drawn)
 
     def refresh(self, pane):
         for name, button in self.buttons.items():
             button.setChecked(getattr(pane, name).isChecked())
         self.keep.setChecked(keeps_drawing())
         self.alone = any(layer.hint for layer in pane.series_layers)  # (its window has asked for one)
-
-
-def _find_the_sun(header, path):
-    """The page Measure gives the place of a region as soon as it is drawn, and
-    asks where the Sun is for it. In the first image of an hour that takes a
-    third of a second to work out: it is done here while one draws."""
-    from ..processing.layer_geometry import needs_casa, place_of
-
-    with suppress(ValueError):  # (the image has no coordinates, or none that can be used)
-        if not needs_casa(header):  # (which may not be asked on a thread)
-            place_of(header, path=path)
 
 
 def keeps_drawing():
