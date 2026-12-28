@@ -19,7 +19,6 @@ from ..ui.app import SETTINGS
 from ..ui.geometry import bring_forward, go_aside
 from ..ui.icons import logo_pixmap
 from ..ui.messages import toast
-from ..ui.recent_files import recent_images
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS
 from ..ui.tab_order import ReadingOrder
 from ..ui.widgets import ScrollPage, button_bar, key_caps, link_button, linked
@@ -29,6 +28,8 @@ from .news_pictures import WIDTH, Picture
 
 VERSION = "2.0"  # the one this is about
 READ = "whats_new/read"  # the setting: the version whose page was opened last
+BEFORE = "whats_new/used_before"  # ... whether an earlier version was used here when this one was first started
+TOLD = "whats_new/told"  # ... the version of which the window has said that its menus are others
 LOGO = 48  # pixels
 COMES_MS = 100  # from one look whether what was asked for is there to the next
 COMES_WITHIN = 80  # looks
@@ -118,10 +119,25 @@ CHANGED = (
 )
 
 
+def used_before():
+    """Whether an earlier version was used here. The first window finds that out, before it
+    writes anything itself: there are settings, then."""
+    settings = QSettings(*SETTINGS)
+    settings.setFallbacksEnabled(False)  # (those that a Mac has for every program are none)
+    if not settings.contains(BEFORE):
+        settings.setValue(BEFORE, bool(settings.allKeys()))
+    return settings.value(BEFORE, False, type=bool)
+
+
 def unread():
-    """Whether to point to it: SolarViewer was used before, and this
-    version's page has not been opened."""
-    return QSettings(*SETTINGS).value(READ, "") != VERSION and bool(recent_images())
+    """Whether to point to it: an earlier version was used, and this one's page has not
+    been opened."""
+    return QSettings(*SETTINGS).value(READ, "") != VERSION and used_before()
+
+
+def untold():
+    """Whether the window is to say that its menus are others: once, if nothing else has."""
+    return unread() and QSettings(*SETTINGS).value(TOLD, "") != VERSION
 
 
 def _words(text, role="Label"):

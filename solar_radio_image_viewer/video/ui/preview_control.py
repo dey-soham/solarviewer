@@ -43,6 +43,7 @@ class PreviewMixin:
             if self._found_in != (spec.remote, spec.folder, spec.pattern):
                 where = f" on {spec.remote.label}" if spec.remote is not None else ""
                 self.files_found_label.start(f"Reading the folder{where}…")
+                self._say_folder(spec, where)
             self._planner.request(self._plan_request, spec)
             if self._preview_geometry is None and not self._why_no_video:
                 self._draw_at_once(self._video_options())

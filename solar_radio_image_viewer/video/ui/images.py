@@ -145,6 +145,14 @@ class ImagesMixin:
 
     # ---------- What the head of the window says ----------
 
+    def _say_folder(self, spec, where):
+        """Until the headers of another folder are read, the head says which it is."""
+        if self._found_in and self._found_in[:2] == (spec.remote, spec.folder) or spec.single or not spec.folder:
+            return
+        name = os.path.basename(spec.folder.rstrip("/"))
+        self.set_subject(f"{name}{where}", self._open_images_card)
+        self.setWindowTitle(f"{name} — {self.TITLE}")
+
     def _say_subject(self, plan):
         """The head says which images the video is of: how many, from when to when,
         where they are from, and what of them is shown."""

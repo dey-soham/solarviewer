@@ -103,6 +103,11 @@ def time_step(first, last, size, room, room_of_minutes, wide):
         if len(names) < 2 or needed <= size * step / (last - first):
             break
         step = _step_apart(first, last, size / needed, size / room_of_minutes)
+    if len(round_times(first, last, step)) < 2:  # (one time alone does not say how long the axis is)
+        closer = next((one for one in reversed(TIME_STEPS) if one < step), step)
+        names = time_texts(round_times(first, last, closer), closer)
+        if max(map(wide, names), default=0) <= size * closer / (last - first):
+            return closer
     return step
 
 
@@ -310,17 +315,23 @@ def dark_in_linear(values, low, high):
 
 
 class _RemoteRead(QThread):
-    """Reads ``work()`` from the server in the background."""
+    """Does ``work()``, which reads from the server or the disk or reckons for
+    a while, in the background. Kept until it has ended, and by no window (a
+    QThread dropped while it runs, as by a window that is closed, aborts the
+    application)."""
 
     done = pyqtSignal(object)
     failed = pyqtSignal(str)
     progress = pyqtSignal(object, object)  # (done bytes, total bytes)
+    _running: set = set()
 
-    def __init__(self, work, parent=None):
-        super().__init__(parent)
+    def __init__(self, work):
+        super().__init__()
         self._work = work
         self.stopped = False
         self.task = None  # the Activity saying so, if any
+        self._running.add(self)
+        self.finished.connect(lambda: self._running.discard(self))
 
     def stop(self):
         """Stop (at the next read) and stop saying so: what is left of it

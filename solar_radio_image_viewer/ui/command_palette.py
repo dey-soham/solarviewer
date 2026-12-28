@@ -249,8 +249,8 @@ def _points(words, entry):
     told = " ".join(telling) or typed
     if typed in entry.first or told in entry.first:
         return 130 + AFTER * entry.shows, AS_TYPED
-    if entry.name_alone in (typed, told):
-        return 125, AS_TYPED
+    if entry.name_alone in (typed, told):  # (word for word: "Stokes I and V" is not Stokes V)
+        return 125 + (entry.name_alone == typed), AS_TYPED
     if typed in entry.once:
         return 115 + AFTER * entry.shows, AS_TYPED
     place, menu = entry.places

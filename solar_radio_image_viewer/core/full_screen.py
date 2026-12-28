@@ -47,6 +47,7 @@ class FullScreen(QObject):
         if not on and self._way_back is not None and "Esc" in self._way_back.said():
             self._way_back.hide()
         (self._pointer.start if on else self._pointer.stop)()
+        window.refresh_commands()  # (a part of the window put away meanwhile would only be missed afterwards)
 
     def _look(self):
         page = self._window.tab_widget.currentPage()

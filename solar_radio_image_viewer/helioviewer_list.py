@@ -178,7 +178,7 @@ class InstrumentList(QFrame):
         self.filter_edit.textChanged.connect(lambda _text: self._sift())
         self.filter_edit.returnPressed.connect(self._entered)
         field = QHBoxLayout()
-        field.setContentsMargins(SPACE_M, 0, SPACE_M, SPACE_XS)
+        field.setContentsMargins(SPACE_M, 0, SPACE_M, SPACE_S)
         field.addWidget(self.filter_edit)
         layout.addLayout(field)
 
