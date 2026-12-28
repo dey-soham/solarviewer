@@ -22,7 +22,7 @@ from datetime import timedelta
 from functools import lru_cache
 from typing import NamedTuple, Optional
 
-from .fits_io import named_as_fits
+from .fits_io import is_folder, named_as_fits
 from .image_meta import file_signature, image_header, observation_time, plane_frequency, says_the_fraction
 from .instruments import detect_instrument
 from .series_frames import NOT_READ, Frame, Series, header_frame, read_frames
@@ -53,7 +53,7 @@ def list_folder(folder):
     nothing if it cannot be read."""
     try:
         with os.scandir(folder) as entries:
-            return [(entry.name, entry.path, entry.is_dir()) for entry in entries]
+            return [(entry.name, entry.path, is_folder(entry)) for entry in entries]
     except OSError:
         return []
 

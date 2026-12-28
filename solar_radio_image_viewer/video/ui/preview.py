@@ -85,6 +85,7 @@ class PreviewRenderer(QObject):
         self._condition = threading.Condition()
         self._request = None
         self._stopped = False
+        self._forget_all = False
         self._scans = OrderedDict()  # (scan, key) -> what it gave (see creator.scan_keys)
         # (setup key, frame index) -> (frame, problems, geometry)
         self._frames = OrderedDict()
@@ -105,6 +106,11 @@ class PreviewRenderer(QObject):
         with self._condition:
             self._request = (request_id, list(files), index, dict(options))
             self._condition.notify()
+
+    def forget(self):
+        """Read everything again next time ("Read again": images were changed in place)."""
+        with self._condition:
+            self._forget_all = True
 
     def stop(self):
         with self._condition:
@@ -151,6 +157,11 @@ class PreviewRenderer(QObject):
                         self._executor.shutdown(wait=False, cancel_futures=True)
                     return
                 request, self._request = self._request, None
+                if self._forget_all:
+                    self._forget_all = False
+                    self._frames.clear()
+                    self._scans.clear()
+                    self._converted.clear()
             request_id, self.failure = request[0], ""
             try:
                 frame, problems, geometry = self._render(*request)

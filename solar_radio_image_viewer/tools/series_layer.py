@@ -1,5 +1,5 @@
 """
-What the Time series window (``analysis/``) shows on the image of a pane.
+What the window Light curves (``analysis/``) shows on the image of a pane.
 """
 
 from PyQt5.QtCore import QEvent, QRect, QRectF, Qt, pyqtSignal

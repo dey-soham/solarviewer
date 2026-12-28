@@ -189,8 +189,7 @@ def plane_index(labels, stokes):
         return labels.index(stokes)
     except ValueError:
         raise StokesUnavailable(
-            f"The image has no Stokes {stokes} plane "
-            f"(its planes are {', '.join(labels)})."
+            f"The image has no Stokes {stokes} plane (only {', '.join(labels)})."
         ) from None
 
 

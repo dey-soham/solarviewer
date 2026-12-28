@@ -30,7 +30,10 @@ class PreviewMixin:
 
     def _request_preview(self):
         """Have the frames planned (on the planner's thread), unless only the
-        frame shown changed; the plan then gets the frame rendered."""
+        frame shown changed; the plan then gets the frame rendered. (While a video is
+        made the preview shows that: this is asked for again after it.)"""
+        if self._making_video():
+            return
         if self._plan_outdated:
             self._plan_outdated = False
             self._plan = None
@@ -203,8 +206,7 @@ class PreviewMixin:
             panel.show_message(reason or f"This frame could not be drawn\n{why}", again=not reason)
             return
         panel.show_problems([said for said in problems if not said.startswith(NOT_SHOWN)])  # (that the frame says itself)
-        if not self._making_video():  # (it shows the frames of that as they are made)
-            panel.show_frame(frame)
+        panel.show_frame(frame)
         self._last_preview_frame = frame
         self._offer_video()
         self._update_estimate()
@@ -347,9 +349,14 @@ class PreviewMixin:
             self._show_place(place)
         self._preview_timer.start(0)  # the same frames: no need to plan them
 
+    def _follow_speed(self, *_):
+        """The preview plays as fast as the video goes (up to 25 images a second)."""
+        self._play_timer.setInterval(max(40, int(1000 / self.fps_spinbox.value())))
+
     def _toggle_play(self, playing):
         if playing:
-            self._play_timer.start(max(40, int(1000 / self.fps_spinbox.value())))
+            self._follow_speed()
+            self._play_timer.start()
         else:
             self._play_timer.stop()
             self._update_estimate()
@@ -380,5 +387,6 @@ class PreviewMixin:
                 widget.textChanged.connect(self.schedule_preview)
             else:
                 widget.toggled.connect(self.schedule_preview)
+        self.fps_spinbox.valueChanged.connect(self._follow_speed)
         self.show_solar_disk_check.toggled.connect(self.on_disk_switched)
         self.text_size_combo.currentIndexChanged.connect(self.schedule_preview)
