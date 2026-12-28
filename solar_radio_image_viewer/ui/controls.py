@@ -602,6 +602,7 @@ class Section(QWidget):
         self.action = action
         if action is not None:
             head.addWidget(action)
+        head.addStrut(CONTROL_HEIGHT)  # (with an action or without: as far from the block as every heading)
         outer.addLayout(head)
         self.content = QWidget()
         self.body = QVBoxLayout(self.content)
