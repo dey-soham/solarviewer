@@ -211,6 +211,18 @@ def _same_place(files, other):
     return getattr(files, "files", None) is getattr(other, "files", None)
 
 
+def _beside(paths, few, left_out):
+    """{path: (the image before it, the one after it)} for ``few`` of the ``paths``, but the
+    first and the last of these. One that was ``left_out`` by hand can be a broken image: the
+    next to it is taken, if that was not."""
+    found = {}
+    for place in range(1, len(paths) - 1):
+        if paths[place] in few:
+            sides = paths[max(0, place - 2) : place][::-1], paths[place + 1 : place + 3]
+            found[paths[place]] = tuple(next((p for p in side if p not in left_out), side[0]) for side in sides)
+    return found
+
+
 class _Superseded(Exception):
     """Nobody is waiting for this plan any more."""
 
@@ -502,8 +514,11 @@ class FramePlanner(QObject):
         for given in ("composite_files", "composite_gaps"):
             if given in plan:
                 updates[given] = [plan[given][i] for i in keep]
+        files = [plan["image_files"][i] for i in keep]
+        if is_series and len(files) < len(image_files) and spec.remote is None:
+            updates["beside_files"] = _beside(image_files, set(files), spec.excluded)
         try:
-            files, options = self._compared(job, [plan["image_files"][i] for i in keep], updates, keep, result)
+            files, options = self._compared(job, files, updates, keep, result)
         except NoDifference as e:
             result.problem = ("No frames", str(e))
             result.apart = dict.fromkeys(keep, "none before it" if spec.difference == "running" else "without a base")

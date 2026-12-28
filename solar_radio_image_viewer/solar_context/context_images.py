@@ -277,6 +277,13 @@ def image_day(image) -> Optional[date]:
         return None
 
 
+def has_its_own(images) -> bool:
+    """Whether a list of a day's ``images``, or None, has some of its own with
+    their dates: not only those that the groups add to them."""
+    added = {entry[0] for entry in EXTRA_INSTRUMENTS}
+    return any(image.title not in added and image_day(image) is not None for image in images or ())
+
+
 def images_of_date(images, day: date) -> Tuple[list, list]:
     """``images`` split into those observed on ``day`` and the others."""
     kept, left_out = [], []

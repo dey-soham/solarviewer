@@ -113,22 +113,26 @@ def is_known(job):
     return job[2:5] in _ends
 
 
-def one_for_all(ends, rule):
+def one_for_all(ends, rule, times=None):
     """The range by ``rule`` that holds images in the order of time, of which
     ``ends`` has the Ends (None: one that does not count): (low, high, the
-    places of those that are broken and are left out), or None without any."""
+    places of those that are broken and are left out), or None without any.
+    ``times``: when each was taken, in seconds (None: not known)."""
     there = [place for place, one in enumerate(ends) if one is not None]
     if not there:
         return None
     most = np.array([ends[place].most for place in there])
-    low, high, broken = holding_all(most, np.array([ends[place].by_rule[RULES.index(rule)] for place in there]))
+    held = np.array([ends[place].by_rule[RULES.index(rule)] for place in there])
+    when = None if times is None else np.array([times[place] for place in there], float)
+    low, high, broken = holding_all(most, held, when)
     return low, high, tuple(there[place] for place in broken)
 
 
-def holding_all(most, held):
-    """The same of images that all count: ``most`` has the Ends.most of each, and
-    ``held`` the range that it has by itself [image, its lower and its upper end]."""
-    broken, whole = standing_out(most, np.ones(len(most), bool)), np.ones(len(most), bool)
+def holding_all(most, held, times=None):
+    """The same of images that all count: ``most`` has the Ends.most of each,
+    ``held`` the range that it has by itself [image, its lower and its upper end], and
+    ``times`` when it was taken (NaN: not known)."""
+    broken, whole = standing_out(most, np.ones(len(most), bool), times), np.ones(len(most), bool)
     whole[list(broken)] = False
     return (*around(held[whole]), broken)
 
@@ -143,6 +147,7 @@ class _Series:
 
     def __init__(self, pane, steps, how):
         self.pane, self.steps, self.how = pane, steps, how
+        self.times = [pane.timeline.time_of(step) for step in steps]
         self.jobs = [None] * len(steps)  # what reads each; None: it is not known yet what a difference is of
         self.missing = OrderedDict()  # those still to be read, spread over all of them first
         self.look_again()
@@ -295,7 +300,7 @@ class OneRange(QObject):
             lows, highs, count, left_out = [], [], 0, []
             for series in self._series:
                 ends = series.ends()
-                found = one_for_all(ends, rule)
+                found = one_for_all(ends, rule, series.times)
                 if found is not None:
                     lows.append(found[0])
                     highs.append(found[1])

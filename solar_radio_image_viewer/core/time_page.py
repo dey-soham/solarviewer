@@ -175,8 +175,9 @@ class TimePageMixin:
         self.setup_navigation()
         page, layout = self._blank_page("Time")
         page.setProperty(APART, True)  # (a movie goes on, whatever is said of how)
+        body = layout.parentWidget()  # (each section in its place from the first: see _blank_page)
         images, play, curve, make = (
-            self._series_section(), self._play_section(), self._curve_section(), self._make_section()
+            self._series_section(body), self._play_section(body), self._curve_section(body), self._make_section(body)
         )
         for section in (images, play, curve, make):
             layout.addWidget(section)
@@ -187,8 +188,8 @@ class TimePageMixin:
         self.setup_one_range()
         return page
 
-    def _series_section(self):
-        section, lines = Section("Images"), QVBoxLayout()
+    def _series_section(self, page):
+        section, lines = Section("Images", parent=page), QVBoxLayout()
         lines.setSpacing(0)
         self.series_label = ElidedLabel()
         self.series_label.setMinimumHeight(LINE)
@@ -231,8 +232,8 @@ class TimePageMixin:
         line.addStretch()
         return line
 
-    def _play_section(self):
-        section = Section("Play")
+    def _play_section(self, page):
+        section = Section("Play", parent=page)
         speeds = _of_actions(self.timeline.strip.speeds.actions())
         section.body.addWidget(field_row("Images/s", speeds))
         self._goes_group, buttons = QButtonGroup(self), []
@@ -252,9 +253,9 @@ class TimePageMixin:
         section.body.addWidget(self._part_fields)
         return section
 
-    def _curve_section(self):
+    def _curve_section(self, page):
         line = self.timeline
-        section = Section("Curve in the strip", fold="time_curve")
+        section = Section("Curve in the strip", fold="time_curve", parent=page)
         self._curve_choice = QComboBox()
         # (its longest entry asked for more than the inspector has)
         self._curve_choice.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -267,8 +268,8 @@ class TimePageMixin:
         section.body.addWidget(field_row("Scale", _of_actions(line.scalings.values())))
         return section
 
-    def _make_section(self):
-        section, buttons = Section("Make"), []
+    def _make_section(self, page):
+        section, buttons = Section("Make", parent=page), []
         for text, icon, tip, does in (
             ("Light curves and spectra…", "chart-line",
              "Light curves of several regions, spectra, time–distance maps and source positions from these images "

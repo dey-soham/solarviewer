@@ -113,16 +113,19 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
         super().__init__(TITLE, "light_curves", viewer)
         self._viewer = viewer
         self.model = model = Model(viewer, self)
+        # (Each part is made in its place: what comes into another widget Qt goes
+        # through again, with all that is in it.)
+        body = QWidget()
+        self.set_view(body)
+        self.stack = QStackedWidget(body)
         self.pages = [page(model) for page in PAGES]
         self._asked = False  # whether the page on screen is one that the user has chosen
         self._closed = False
         self._warned = ""  # what the banner says went wrong: "measuring" or "saving"
         self._build_head()
-        body = QWidget()
         column = QVBoxLayout(body)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
-        self.stack = QStackedWidget()
         for page in self.pages:
             self.stack.addWidget(page)
             page.turned_to.connect(self.show_page_called)
@@ -131,7 +134,6 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
         column.addWidget(self.stack, 1)
         self.foot = _Foot()
         column.addWidget(self.foot)
-        self.set_view(body)
         model.renewed.connect(self._renew)
         model.grown.connect(self._grow)
         model.moved.connect(self._move)

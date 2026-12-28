@@ -408,7 +408,7 @@ class SolarRadioImageTab(
         self.top_bar = self.create_top_bar()
 
         on_stage("Building the image canvas…", 87)
-        self._canvas_stack = QStackedWidget()
+        self._canvas_stack = QStackedWidget(self)
         self._canvas_stack.addWidget(self.create_empty_canvas())
         canvas_host = QWidget()
         host_layout = QVBoxLayout(canvas_host)
@@ -1066,7 +1066,13 @@ class SolarRadioImageTab(
         """Call ``function`` in ``msec`` ms, unless the tab is closed first."""
         timer = QTimer(self)
         timer.setSingleShot(True)
-        timer.timeout.connect(function)
+
+        def due():
+            self._later_timers.remove(timer)
+            timer.deleteLater()
+            function()
+
+        timer.timeout.connect(due)
         timer.start(msec)
         self._later_timers.append(timer)
 

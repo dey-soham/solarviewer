@@ -158,6 +158,9 @@ class NoiseBox(Section):
         self.move_button.setText("Done")
         self.advice.show()
         self._draw(self._pane.current_rms_box)
+        panel = self._pane.profile_panel
+        if panel is not None:
+            panel.make_way(panel.noise_on_picture())
         self._pane.show_status_message("Drag the box, or its corners. Esc when it is where you want it")
 
     def stop_moving(self):

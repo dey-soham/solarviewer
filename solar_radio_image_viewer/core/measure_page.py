@@ -38,6 +38,7 @@ class MeasurePageMixin:
 
     def _measure_page(self):
         page, layout = self._blank_page("Measure")
+        body = layout.parentWidget()  # (each block in its place from the first: see there)
         self.numbers_of_label = QLabel()  # (beside a composite: core/composite_layers.py)
         self.numbers_of_label.setObjectName("Hint")
         self.numbers_of_label.setWordWrap(True)
@@ -46,9 +47,9 @@ class MeasurePageMixin:
         layout.addWidget(self.numbers_of_label)
         # The values and the fields of the whole page begin at one place, and where those of the page Info do
         values_at = names_width([*names_of(IN_A_REGION).values(), *names_of(IN_AN_IMAGE).values(), *INFO_NAMES])
-        for block in self.create_region_blocks(values_at):
+        for block in self.create_region_blocks(values_at, body):
             layout.addWidget(block)
-        layout.addWidget(self._whole_image_section(values_at))
+        layout.addWidget(self._whole_image_section(values_at, body))
         self.noise_box = NoiseBox(self, values_at)
         layout.addWidget(self.noise_box)
         if saved(WORDS_SHOWN, True):
@@ -56,13 +57,13 @@ class MeasurePageMixin:
         layout.addStretch()
         return page
 
-    def _whole_image_section(self, values_at):
-        section = Section("Whole image")
+    def _whole_image_section(self, values_at, page):
+        section = Section("Whole image", parent=page)
         self.image_info_label = QLabel(STATS_TO_COME)
         self.image_info_label.setObjectName("Hint")
         self.image_info_label.setWordWrap(True)
         section.body.addWidget(self.image_info_label)
-        self.image_stats_table = ValueRows(names_of(IN_AN_IMAGE), tips_of(IN_AN_IMAGE), values_at=values_at)
+        self.image_stats_table = ValueRows(names_of(IN_AN_IMAGE), tips_of(IN_AN_IMAGE), values_at=values_at, parent=section.content)
         self.image_stats_table.setAccessibleName("Numbers of the image")
         self.image_peak_link = self.peak_link("image")
         self.image_stats_table.add_link("Max", self.image_peak_link)

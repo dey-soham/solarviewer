@@ -17,6 +17,7 @@ for what is beside the popup, keeps the menu bar from opening the next menu as
 the mouse moves along it, and shifts every place that Qt works out.
 """
 
+import ctypes
 import math
 from functools import lru_cache
 
@@ -62,13 +63,30 @@ def see_through():
     """Whether a window can be clear at its corners: everywhere but on an X
     screen where no program puts the windows together (a remote desktop that
     has none)."""
-    if QApplication.platformName() != "xcb":
-        return True
+    return QApplication.platformName() != "xcb" or _windows_are_blended()
+
+
+@lru_cache(maxsize=1)
+def _windows_are_blended():
+    """Whether a program puts the windows of the X screen together: it owns the
+    selection called so. (Qt can tell, but PyQt5 does not hand that on.) Asked once, over a
+    connection of its own; where that cannot be had, no, which looks right everywhere."""
     try:
-        from PyQt5.QtX11Extras import QX11Info
-    except ImportError:  # (some distributions pack it apart)
-        return True
-    return QX11Info.isCompositingManagerRunning()
+        x = ctypes.CDLL("libX11.so.6")
+    except OSError:
+        return False
+    x.XOpenDisplay.restype, x.XOpenDisplay.argtypes = ctypes.c_void_p, [ctypes.c_char_p]
+    x.XDefaultScreen.argtypes = x.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    x.XInternAtom.restype, x.XInternAtom.argtypes = ctypes.c_ulong, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+    x.XGetSelectionOwner.restype, x.XGetSelectionOwner.argtypes = ctypes.c_ulong, [ctypes.c_void_p, ctypes.c_ulong]
+    display = x.XOpenDisplay(None)
+    if not display:
+        return False
+    try:
+        called = x.XInternAtom(display, b"_NET_WM_CM_S%d" % x.XDefaultScreen(display), False)
+        return bool(x.XGetSelectionOwner(display, called))
+    finally:
+        x.XCloseDisplay(display)
 
 
 def paint_card(painter, card, round_corners=True):

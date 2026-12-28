@@ -235,9 +235,9 @@ class SpectraToolsMixin:
         self.toolActs[MOVE].setChecked(True)
         self._active_tool = MOVE
 
-    def _tool_rail(self):
-        """The column of the tools, and of the ways to look."""
-        rail = Rail()
+    def _tool_rail(self, page):
+        """The column of the tools, and of the ways to look, on ``page``."""
+        rail = Rail(page)
         self._rail_buttons = {}
         for name, tool in TOOLS.items():
             if name in ("roi", "cross"):  # (after Move, which changes nothing; and before what measures)
