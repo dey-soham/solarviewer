@@ -27,7 +27,6 @@ from ..utils.saved_settings import saved
 from .activity import start_indicator
 from .app_keys import start_app_keys
 from .focus_ring import start_focus_ring
-from .free_dialogs import watch_dialogs
 from .garbage import start_collecting
 from .icons import app_icon
 from .popups import start_popups
@@ -294,7 +293,6 @@ def create_app(theme=None, argv=None):
     start_indicator()
     start_focus_ring(app)
     start_app_keys(app)
-    watch_dialogs(app)
     return app
 
 
