@@ -31,6 +31,9 @@ from .temp_files import session_id
 logger = logging.getLogger(__name__)
 
 FITS_SUFFIXES = (".fits", ".fts", ".fit", ".fits.fz", ".fz", ".fits.gz", ".fts.gz", ".fit.gz")
+# How astropy writes the header of another file: what it could read it can write, also a
+# card that the standard does not allow (LASCO's history has tabs)
+AS_IT_IS = "ignore"
 
 
 def _own_cache():
@@ -272,7 +275,7 @@ def write_with_beams(hdul, path, data, header, polarization=None):
             beams.data["POL"] = 0
             beams.header["NPOL"] = 1
         hdus.append(beams)
-    fits.HDUList(hdus).writeto(path, overwrite=True)
+    fits.HDUList(hdus).writeto(path, overwrite=True, output_verify=AS_IT_IS)
 
 
 def write_scaled(hdul, path, header, factor):
@@ -307,7 +310,7 @@ def _write_renamed(path, copy):
 
     with fits.open(path, do_not_scale_image_data=True) as hdul:
         use_standard_axes(hdul[0].header)
-        hdul.writeto(copy, overwrite=True, output_verify="ignore")
+        hdul.writeto(copy, overwrite=True, output_verify=AS_IT_IS)
 
 
 def _keep_to_size(cached):
