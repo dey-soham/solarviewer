@@ -1704,6 +1704,11 @@ def _lists(p):
     QHeaderView::down-arrow {{
         image: {_arrow('chevron-down', p['text_2'])};
     }}
+    /* (Qt's file window asks for its titles at the top) */
+    QFileDialog QHeaderView::section:horizontal {{
+        padding-top: {2 * SPACE_XS}px;
+        padding-bottom: 0px;
+    }}
     QTableCornerButton::section {{
         background-color: transparent;
         border: none;
@@ -2082,8 +2087,6 @@ def _qt_dialogs(p):
         filedialog-new-directory-icon: {icon('folder-plus')};
         filedialog-listview-icon: {icon('list')};
         filedialog-detailedview-icon: {icon('rows-3')};
-        directory-icon: {icon('folder')};
-        file-icon: {icon('file')};
     }}
 """
 
