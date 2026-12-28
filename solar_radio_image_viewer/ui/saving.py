@@ -2,7 +2,8 @@
 Saving a file where the user says, and showing where it is.
 
 Whatever is saved, the dialog that asks for the place starts in the folder of
-what was saved last; before anything was, in that of the data.
+what was saved last; before anything was, in that of the data. Preferences can
+name one folder for it all.
 """
 
 import errno
@@ -21,6 +22,7 @@ from .errors import ask
 from .recent_files import ask_disk
 
 FOLDER = "save/folder"  # (setting) of what was saved last
+ALWAYS = "save/always"  # (setting) the one that everything is saved in; "": that of what was saved last
 NO_ROOM = errno.ENOSPC, errno.EDQUOT, errno.EFBIG
 NOT_ALLOWED = errno.EACCES, errno.EPERM, errno.EROFS
 LEAST_FREE = 1 << 20  # bytes: with less a disk is full
@@ -33,11 +35,13 @@ SHORTER = ((r"(:\d\d)\.\d+", r"\1"), (r"^(\w+ \d+) / \d+$", r"\1"), ("–", "-")
 NOT_IN_NAMES = re.compile(r'[\\/:*?"<>|\s]+')  # (of files, on any system)
 
 
-def save_folder(first=""):
-    """Where a dialog that saves starts: the folder of what was saved last, if
-    it is still there, else ``first``."""
-    last = saved(FOLDER, "")
-    return last if last and ask_disk(os.path.isdir, [last]).get(last) else first
+def save_folder(first="", last=None):
+    """Where a dialog that saves starts: the folder that Preferences have for it,
+    or that of what was saved last (``last``, of something that goes by itself), if it
+    is still there, else ``first``."""
+    folders = saved(ALWAYS, ""), last or saved(FOLDER, "")
+    there = ask_disk(os.path.isdir, [folder for folder in folders if folder])
+    return next((folder for folder in folders if there.get(folder)), first)
 
 
 def remember_folder(path):

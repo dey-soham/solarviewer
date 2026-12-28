@@ -32,6 +32,7 @@ from ..ui.looks import (
     DIFFERENCE_RANGE,
     RADIO_COLORMAPS,
     difference_look,
+    usual_rule,
 )
 from ..ui.open_image import choose_image
 from .file_navigation import images_beside
@@ -457,13 +458,13 @@ class DifferenceMixin:
     def usual_range(self):
         """The rule for the range of what is drawn, where nothing is kept:
         numbers where the filter on has its own, or the preset of the
-        image's instrument."""
+        image's instrument, or else the one chosen in Preferences."""
         if self.radial_filter != "off" or self.background_subtracted:
             return range_through(self.radial_filter)
         if self.difference_of() is not None:
             return DIFFERENCE_RANGE
         own = self.own_preset()
-        return "minmax" if own is None else own.range
+        return usual_rule() if own is None else own.range
 
     def range_unit(self, unit):
         """``unit`` as a range is kept by it: that of an image is of no
