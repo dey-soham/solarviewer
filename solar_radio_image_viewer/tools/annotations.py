@@ -28,10 +28,9 @@ from typing import NamedTuple
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from PyQt5.QtCore import QSettings, Qt
-from PyQt5.QtGui import QCursor
-from PyQt5.QtWidgets import QMenu, QMessageBox
+from PyQt5.QtWidgets import QMessageBox
 
-from ..ui.errors import ANNOTATION_NEEDED, ANNOTATIONS_NEEDED, IMAGE_NEEDED, say_image_needed
+from ..ui.errors import say_image_needed
 from ..ui.messages import toast
 from .annotation_model import (
     ARROW,
@@ -39,9 +38,7 @@ from .annotation_model import (
     EVEN,
     LISTS,
     SHAPE,
-    SOLAR_RADII,
     TEXT,
-    TOOL_NAMES,
     TOOLS,
     TURNS,
     describe,
@@ -791,11 +788,7 @@ class AnnotationsMixin:
         if self._annot_editor is not None and self._annot_editor.active():
             self._end_typing()
             typing_ended = True
-        if event.button == 3:
-            # (a right drag zooms to a box: the menu is for a click)
-            self._annot_menu_press = (event.x, event.y)
-            return
-        if event.button != 1:
+        if event.button != 1:  # (a right click opens a menu: core/canvas_menu.py)
             return
         grab = self._annot_grab(event)
         if grab is None:
@@ -885,9 +878,6 @@ class AnnotationsMixin:
         self._annotation_layer.refresh()
 
     def _annot_release(self, event):
-        if event.button == 3:
-            self._annot_menu_release(event)
-            return
         if event.button != 1:
             return
         press, self._annot_press_at = self._annot_press_at, None
@@ -942,28 +932,6 @@ class AnnotationsMixin:
         x1, y1, x2, y2 = shape_box(annotation, self.pixels_per_arcsec())
         (px1, py1), (px2, py2) = self._annot_display([(x1, y1), (x2, y2)])
         return min(abs(px2 - px1), abs(py2 - py1)) > CLICK_PX
-
-    def _annot_menu_release(self, event):
-        """A right click (not a drag, which zooms) on an annotation: its menu."""
-        from .roi_stats import CLICK_PX
-
-        pressed, self._annot_menu_press = getattr(self, "_annot_menu_press", None), None
-        if not self.annotating or pressed is None or event.x is None:
-            return
-        if max(abs(event.x - pressed[0]), abs(event.y - pressed[1])) > CLICK_PX * self.canvas.device_pixel_ratio:
-            return
-        hit = self._annot_at(event)
-        if hit is None:
-            return
-        self.select_annotation(*hit)
-        menu = QMenu(self.canvas)
-        if hit[0] == TEXT:
-            menu.addAction("Edit text").triggered.connect(self.edit_annotation)
-        menu.addAction("Properties…").triggered.connect(self.show_annotation_properties)
-        menu.addAction("Duplicate").triggered.connect(self.duplicate_annotation)
-        menu.addSeparator()
-        menu.addAction("Delete").triggered.connect(lambda: self.delete_annotation())
-        menu.exec_(QCursor.pos())
 
     def _annot_key(self, event):
         """With the Annotate tool: Delete or Backspace deletes the selected
@@ -1078,47 +1046,3 @@ class AnnotationCommandsMixin:
         pane = self._annotation_pane()
         if pane is not None:
             getattr(pane, name)(*args)
-
-    def setup_annotate_menu(self, menu):
-        """Fill Image > Annotate."""
-        shortcuts = {"text": "Ctrl+T", "arrow": "Ctrl+Shift+A"}
-        tips = {
-            "text": "Place text: click on the image where it goes, and type",
-            "arrow": "Draw an arrow: drag from its tail to its head",
-            "rectangle": "Draw a rectangle on the image",
-            "ellipse": "Draw an ellipse on the image",
-        }
-        for tool, name in TOOL_NAMES.items():
-            self._action(menu, name, lambda _on=False, tool=tool: self.annotate_with(tool), tips[tool],
-                         shortcuts.get(tool), IMAGE_NEEDED)
-        radii = menu.addMenu("Solar radius circle")
-        for multiplier in SOLAR_RADII:
-            self._action(
-                radii, f"{multiplier:g} R☉",
-                lambda _on=False, m=multiplier: self.annotation_command("add_radius_circle", m),
-                f"Draw a circle of {multiplier:g} R☉ round the Sun's centre",
-
-                needs=IMAGE_NEEDED,
-            )
-        menu.addSeparator()
-        self._action(
-            menu, "Edit selected…", lambda: self.annotation_command("edit_annotation"),
-            "Change the selected annotation: its text, place and look", needs=ANNOTATION_NEEDED)
-        self._action(
-            menu, "Delete selected", lambda: self.annotation_command("delete_annotation"),
-            "Delete the selected annotation (the Delete key, with the Annotate tool)",
-            needs=ANNOTATION_NEEDED)
-        self._action(
-            menu, "Delete all…", lambda: self.annotation_command("clear_annotations"),
-            "Delete every annotation on this image", needs=ANNOTATIONS_NEEDED)
-        menu.addSeparator()
-        # (not greyed when there is nothing to undo: their keys work without
-        # the menu being opened, which is when it would be found out)
-        self._action(
-            menu, "Undo", lambda: self.annotation_command("undo_annotation"),
-            "Undo the last change to the annotations or the regions", "Ctrl+Z", IMAGE_NEEDED)
-        self._action(
-            menu, "Redo", lambda: self.annotation_command("redo_annotation"),
-            "Make the change that was undone last again", ["Ctrl+Shift+Z", "Ctrl+Y"], IMAGE_NEEDED)
-        menu.aboutToShow.connect(self.refresh_commands)  # (the selected annotation, looked up now)
-
