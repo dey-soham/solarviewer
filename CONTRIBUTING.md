@@ -179,8 +179,9 @@ or `track_thread()`, with `stop=` where it can be ended early and
 how long it still takes. Inside a window there are `Spinner` and
 `ActivityLabel`. Keep
 the QThread itself (in a set of its class, say) until its `finished` signal,
-not until its own signal that the work is done: Qt aborts the application when
-the object is deleted while the thread still runs. Garbage is collected on the
+not until its own signal that the work is done, and give it no window for a
+parent, which would take it along when it is closed: Qt aborts the application
+when the object is deleted while the thread still runs. Garbage is collected on the
 GUI thread alone (`ui/garbage.py`): do not call `gc.collect()` on another one,
 where PyQt5 can crash over it.
 A pool of worker processes is ended with `processing/workers.stop_at_once()`:
