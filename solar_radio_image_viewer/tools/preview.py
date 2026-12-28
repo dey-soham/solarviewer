@@ -1,5 +1,6 @@
 """
-Live preview of the Ruler and Profile tools: the figure that follows the mouse.
+The colours that stand out on an image, and lines that follow the mouse over it:
+the crosshair that the panes of a page show together.
 
 Matplotlib's blitting repaints a rectangle of the canvas on every mouse move.
 On a display with a fractional scale factor Qt lands each such rectangle up
@@ -60,16 +61,6 @@ def halo_pen(color, linewidth):
     pen = QPen(QColor(color), linewidth + 1.4, Qt.SolidLine, Qt.FlatCap)
     c = pen.color()
     c.setAlphaF(0.8)
-    pen.setColor(c)
-    return pen
-
-
-def dashed_pen(color, width=1.5, alpha=0.7):
-    """A pen like Matplotlib's ``"--"`` line style, with ``color`` a Qt name."""
-    pen = QPen(QColor(color), width, Qt.CustomDashLine, Qt.FlatCap)
-    pen.setDashPattern([3.7, 1.6])  # Matplotlib's dashed pattern, in widths
-    c = pen.color()
-    c.setAlphaF(alpha)
     pen.setColor(c)
     return pen
 

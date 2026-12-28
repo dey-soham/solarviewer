@@ -1141,6 +1141,10 @@ def _choices(p):
         color: {p['text_off']};
         background-color: transparent;
     }}
+    /* (words of one letter: S M L) */
+    QWidget#Segmented[letters="true"] QPushButton {{
+        padding: 0px {SPACE_S}px;
+    }}
     /* (a bar too narrow for all that is in it: pipeline/view_dynamic_spectra_GUI.py) */
     QFrame#CanvasBar[tight="true"] QWidget#Segmented QPushButton {{
         padding: 0px 5px;
