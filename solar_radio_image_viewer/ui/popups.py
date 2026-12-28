@@ -406,7 +406,8 @@ def _stand_apart(menu):
         if not source.isVisible():
             continue
         if isinstance(source, QMenu):
-            if x < source.x() <= x + menu.width() and source.x() - 1 - menu.width() >= room.left():
+            # (Qt has it far off at the left where the other one touches the right edge of the screen)
+            if x < source.x() and source.x() - 1 - menu.width() >= room.left():
                 x = source.x() - 1 - menu.width()
             break
         if isinstance(source, QMenuBar):
