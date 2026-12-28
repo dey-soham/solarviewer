@@ -888,7 +888,7 @@ class MenusMixin:
         self._heading(menu, "Composite")
         add("composite", self._with_pane(lambda pane: pane.offer_composites()),
             "Several images in one picture, each at its place on the Sun: frequencies in colours, radio on an EUV image",
-            (IMAGE_NEEDED, ITSELF_NEEDED),
+            IMAGE_NEEDED,
             # (with a composite the key goes between that and the image)
             words=lambda pane: COMMANDS["composite"].name + (f"\t{key}" if pane.composite is None else ""))
         add("this image alone", self._with_pane(lambda pane: pane.composite_or_image()),

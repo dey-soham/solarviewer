@@ -194,6 +194,7 @@ COMMANDS = {
     "close composite": Command("Combine > Close the composite", (), "remove end layers"),
     "one image": Command("Combine > One image", (), "single layout pane close panes"),
     "two images": Command("Combine > Two", (), "side by side compare split panel pane layout link sync follow together"),
+    "three images": Command("Combine > Three", (), "side by side compare split panel pane layout row"),
     "four images": Command("Combine > Four", (), "side by side compare split panel pane layout grid"),
     "six images": Command("Combine > Six", (), "side by side compare split panel pane layout grid"),
     "image itself": Command("Combine > The image itself", (), "difference off end"),
@@ -231,7 +232,7 @@ COMMANDS = {
 
 # Those that are choices of one thing, by what is chosen: a page's layouts, by how
 # many images there is room for, and the differences, by their kind (core/difference.py)
-LAYOUTS = {1: "one image", 2: "two images", 4: "four images", 6: "six images"}
+LAYOUTS = {1: "one image", 2: "two images", 3: "three images", 4: "four images", 6: "six images"}
 DIFFERENCES = {
     "": "image itself", "running": "running difference", "running over": "running over", "base": "base difference",
     "ratio": "base ratio",

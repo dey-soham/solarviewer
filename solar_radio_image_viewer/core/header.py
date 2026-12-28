@@ -44,7 +44,6 @@ from ..ui.styles import (
     theme_manager,
 )
 from ..ui.widgets import as_typed, with_widest_digits
-from . import places
 from .figure_toolbar import _CanvasBar
 
 HEADER_HEIGHT = 48
@@ -317,10 +316,9 @@ class PageHeader(_CanvasBar):
         self.panes.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         row.addWidget(self.panes)
         row.addStretch(1)
-        self.combine_button = SplitButton("Combine", "combine", self.open_combine_card, QMenu(self), quiet=True)
+        self.combine_button = SplitButton("Combine", "combine", self.open_combine_card, quiet=True)
         self.combine_button.button.setCheckable(True)
-        self.combine_button.arrow.setToolTip("Side by side, differences")
-        self.combine_button.arrow.menu().aboutToShow.connect(self._fill_combine_menu)
+        self.combine_button.opened.connect(self.open_combine_card)  # (its arrow says that something opens)
         self.alone_button = QToolButton()  # (while several images are combined)
         self.alone_button.setObjectName("AloneButton")
         self.alone_button.setAccessibleName("Show this image alone")
@@ -403,6 +401,7 @@ class PageHeader(_CanvasBar):
             else "Combine (C): this image with others, in one picture, side by side or as a difference"
         )
         for part in (button, self.combine_button.arrow):  # (the three are one while it is on)
+            part.setToolTip(button.toolTip())
             part.setProperty("on", bool(state))
             self.style().unpolish(part)
             self.style().polish(part)
@@ -448,18 +447,7 @@ class PageHeader(_CanvasBar):
         ``button``."""
         self.refresh()  # (the press has turned it on)
         self._page.player.stop()
-        self._page.active_pane.offer_composites()
-
-    def _fill_combine_menu(self):
-        page, menu, window = self._page, self.combine_button.arrow.menu(), self._window()
-        page.player.stop()
-        menu.clear()
-        window.look_up_commands()
-        window.offer_in(menu, "composite")
-        menu.addSection("Side by side")
-        window.offer_in(menu, *places.LAYOUTS.values())
-        menu.addSection("Difference")
-        window.offer_in(menu, *places.DIFFERENCES.values(), "less this image", "less another image")
+        self._page.active_pane.open_combine_card()
 
     def _show_alone(self):
         self._page.player.stop()
