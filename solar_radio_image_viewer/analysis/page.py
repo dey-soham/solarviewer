@@ -389,7 +389,7 @@ class CurveList(Section):
         box.toggled.connect(lambda _on: self._toggled(box.key))
         value, note = QLabel(), QLabel()
         value.setToolTip("Its value in the image on the picture")
-        note.setObjectName("Meta")
+        note.setObjectName("Caption")
         note.setAlignment(Qt.AlignRight)
         note.setWordWrap(True)
         note.hide()

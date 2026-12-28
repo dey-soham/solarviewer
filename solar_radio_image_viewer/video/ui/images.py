@@ -181,7 +181,7 @@ class ImagesMixin:
         self.stokes_picker = StokesPicker()
         self.stokes_combo = self.stokes_picker.combo
         self.rms_box = None  # (x1, x2, y1, y2), or None: along the bottom
-        self._stokes_words = card.add_row("Stokes", self.stokes_picker)
+        card.add_row("Stokes", self.stokes_picker)
 
         self.threshold_edit = NumberEdit(THRESHOLD)
         fit_width_to_text(self.threshold_edit, "000σ")

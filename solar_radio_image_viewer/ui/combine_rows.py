@@ -69,14 +69,14 @@ class ChoiceRow(QFrame):
         name.addWidget(self.tick)
         name.addStretch()
         self.said = QLabel()
-        self.said.setObjectName("Meta")
+        self.said.setObjectName("Caption")
         self.said.setWordWrap(True)
         words.addLayout(name)
         words.addWidget(self.said)
         layout.addLayout(words, 1)
         self.box = None  # an OptionBox, a TickBox or an AgoBox, once there is something to choose
         self.only = QLabel()  # with one option alone there is not: it says which that is
-        self.only.setObjectName("Meta")
+        self.only.setObjectName("Caption")
         self.only.setFixedWidth(OPTIONS_WIDTH)
         self.only.setContentsMargins(SPACE_M - 1, 0, 0, 0)  # (in line with what the boxes say)
         layout.addWidget(self.only)

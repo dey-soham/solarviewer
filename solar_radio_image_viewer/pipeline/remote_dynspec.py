@@ -319,14 +319,6 @@ def _real_binds(conn, paths):
     return roots
 
 
-def _home(conn):
-    sftp = conn.open_sftp()
-    try:
-        return sftp.normalize(".")
-    finally:
-        sftp.close()
-
-
 # ---------------------------------------------------------------- runtime
 
 

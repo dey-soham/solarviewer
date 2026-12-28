@@ -1044,7 +1044,7 @@ class SpectrumTile(QWidget):
         name.setFixedHeight(CAPTION_HEIGHT)  # the sheet counts on this for the well's aspect
         caption.addWidget(name, 0)
         self.band = ElidedLabel()  # the name stays whole, the band gives way
-        self.band.setObjectName("Meta")
+        self.band.setObjectName("Caption")
         self.band.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         caption.addWidget(self.band, 1)
         layout.addLayout(caption)

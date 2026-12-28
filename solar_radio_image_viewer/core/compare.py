@@ -502,7 +502,7 @@ class PaneFrame(QFrame):
         row.addWidget(self.badge)
         self.caption = _Words()
         row.addWidget(self.caption)
-        self.name = _Name("Meta")
+        self.name = _Name("Caption")
         row.addWidget(self.name)
         row.addStretch()
         self.notice = Note()  # why it does not follow the image being edited

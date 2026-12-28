@@ -298,7 +298,7 @@ class LogConsole(ViewWindow):
         self.follow_action = switch(
             "Go to new messages", "The latest stays in view, until you go further up", True, lambda _on: self._follow()
         )
-        self.wrap_action = switch(
+        switch(
             "Wrap long lines", "They go on in the next line, not beyond the edge of the window", False, self._wrap
         )
         menu.addSeparator()

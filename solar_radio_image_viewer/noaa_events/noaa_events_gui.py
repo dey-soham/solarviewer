@@ -25,7 +25,6 @@ from typing import Optional
 
 from PyQt5.QtCore import QEvent, QSize, Qt, QTimer, QUrl
 from PyQt5.QtGui import QDesktopServices, QKeySequence
-from PyQt5.QtNetwork import QNetworkAccessManager
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -217,8 +216,6 @@ class NOAAEventsViewer(
     def __init__(self, parent=None, initial_date: Optional[date] = None):
         super().__init__(TITLE, remembers="solar_activity", parent=parent)
 
-        # Network Manager for image downloading
-        self.nam = QNetworkAccessManager(self)
         self.image_downloads = {}  # Keep references to replies
         self.image_viewers = []  # Keep references to open image windows
 

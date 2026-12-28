@@ -375,7 +375,7 @@ class ColoursMixin:
         )
         self.difference_combo.currentIndexChanged.connect(self._follow_difference)
         self.difference_combo.activated.connect(self._change_look)
-        self._difference_words = block.add_row("Show", self.difference_combo)
+        block.add_row("Show", self.difference_combo)
 
         self.difference_steps_spinbox, self.difference_seconds_spinbox = QSpinBox(), DecimalSpinBox()
         self.difference_steps_spinbox.setRange(1, 99999)

@@ -639,30 +639,30 @@ class DisplayPageMixin:
             its.cameOrWent.connect(self._say_what_is_on)
             rows.addWidget(its)
             self._overlay_rows.append(its)
-            return its.switch, its.button
+            return its.switch
 
-        self.show_beam_checkbox, self.beam_settings_button = row(
+        self.show_beam_checkbox = row(
             "Beam", "beam", BEAM_TIP, "Beam settings", self.show_beam_settings
         )
         self.show_beam_checkbox.blockSignals(True)  # (there from the start)
         self.show_beam_checkbox.setChecked(True)
         self.show_beam_checkbox.blockSignals(False)
-        self.show_solar_disk_checkbox, self.solar_disk_center_button = row(
+        self.show_solar_disk_checkbox = row(
             "Solar disk", "solar-disk", "The Sun's outline, where the image's coordinates have it",
             "Solar disk settings", self.set_solar_disk_center, self.on_disk_switched,
         )
-        self.show_sun_grid_checkbox, self.sun_grid_settings_button = row(
+        self.show_sun_grid_checkbox = row(
             "Solar grid", "solar-grid", SUN_GRID_TIP, "Solar grid settings", self.show_sun_grid_settings
         )
-        self.show_grid_checkbox, self.grid_settings_button = row(
+        self.show_grid_checkbox = row(
             "Coordinate grid", "coordinate-grid", GRID_TIP,
             "Coordinate grid settings", self.show_grid_settings,
         )
-        self.show_contours_checkbox, self.contour_settings_button = row(
+        self.show_contours_checkbox = row(
             "Contours", "contours", "Lines of equal brightness, of this image or of another",
             "Contour settings", self.show_contour_card, self.on_contours_switched,
         )
-        self.show_scale_bar_checkbox, self.scale_bar_settings_button = row(
+        self.show_scale_bar_checkbox = row(
             "Scale bar", "scale-bar", SCALE_BAR_TIP, "Scale bar settings", self.show_scale_bar_settings
         )
         return section

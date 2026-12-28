@@ -28,7 +28,7 @@ import re
 from collections import namedtuple
 from functools import cached_property, lru_cache
 
-from PyQt5.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt
 from PyQt5.QtGui import QColor, QKeySequence, QLinearGradient, QPainter, QPen, QPolygonF, QRadialGradient
 from PyQt5.QtWidgets import (
     QAbstractSlider,
@@ -1467,7 +1467,6 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
     one read last."""
 
     back_to = "the tutorial"
-    sectionShown = pyqtSignal(str)
 
     def __init__(self, parent=None, section=None):
         super().__init__(parent)
@@ -1711,7 +1710,6 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
         self.next_button.setEnabled(index < len(SECTIONS) - 1)
         self.refresh_try_links()
         self._remember(section_id)
-        self.sectionShown.emit(section_id)
         return True
 
     def step(self, by):

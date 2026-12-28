@@ -525,11 +525,8 @@ class HeaderMixin:
         stokes.addWidget(self.stokes_picker)
         row.addLayout(stokes)
 
-        # The loaders set the action these offer ("TB" / "FLUX", "HPC" /
-        # "RA/DEC"), which is the other state than the one on
         self.tb_btn = ConversionControl(
             ("Jy/beam", "K"),
-            {"TB": 0, "FLUX": 1},
             ("The values as flux density for each beam (Jy/beam)",
              "The values as brightness temperature (K), worked out with the size of the beam"),
             "This needs an image in Jy/beam or K, with beam information",
@@ -539,7 +536,6 @@ class HeaderMixin:
         row.addWidget(self.tb_btn)
         self.hpc_btn = ConversionControl(
             ("RA/Dec", "Solar XY"),
-            {"HPC": 0, "RA/DEC": 1},
             ("As on the sky, in right ascension and declination",
              "As on the Sun, in arcseconds from the middle of its disk, solar north up (helioprojective)"),
             "This needs an image with sky coordinates" if CASA_AVAILABLE else f"This needs CASA, which {NO_CASA}",

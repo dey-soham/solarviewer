@@ -7,7 +7,7 @@ Pieces every window is built from, so they all read the same way.
 - ``foot_buttons``: the same width for the buttons of a window that lays them
   out itself, with something else between them
 - ``section``: a heading over a layout to fill
-- ``kicker``: a heading alone; ``kicker_row`` one with a fact at its right
+- ``kicker``: a heading alone
 - ``segmented``: a row of choices on one track, one chosen
 - ``chips``: a row of choices each on a ground of its own, any number on
 - ``quiet_button``: one without a ground, for what is done with a block
@@ -157,22 +157,6 @@ def kicker(text, parent=None):
     label = QLabel(text, parent)
     label.setObjectName("Heading")
     return label
-
-
-def kicker_row(text, aside=None, parent=None):
-    """A heading with, at the right end of its line, ``aside``: a small label
-    for the block's present state ("1–99%", "no image"). Returns (row widget,
-    aside label)."""
-    row = QWidget(parent)
-    layout = QHBoxLayout(row)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(SPACE_S)
-    layout.addWidget(kicker(text))
-    layout.addStretch()
-    label = QLabel(aside or "")
-    label.setObjectName("Caption")
-    layout.addWidget(label)
-    return row, label
 
 
 def segmented(choices, parent=None, stretch=False):
@@ -1095,20 +1079,6 @@ class ScrollPage(QScrollArea):
             QApplication.sendEvent(self.verticalScrollBar(), event)
             return True
         return super().eventFilter(watched, event)
-
-
-class Ground(QWidget):
-    """The window behind its controls: a click on it gives the keys to
-    ``heir``. (As a focus proxy, that would take the Tab that comes round to
-    the window's first control too.)"""
-
-    def __init__(self):
-        super().__init__()
-        self.heir = None
-        self.setFocusPolicy(Qt.ClickFocus)
-
-    def focusInEvent(self, event):
-        self.heir.setFocus(event.reason())
 
 
 def key_parts(key):

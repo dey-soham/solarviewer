@@ -1942,7 +1942,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.chanavg_spin = QSpinBox()
         self.chanavg_spin.setRange(1, 65536)
         self.chanavg_spin.setSuffix(" channels")  # (what 1 says, and the tooltip: _average_changed)
-        self._average_name = block.add_row(
+        block.add_row(
             "Average", self.chanavg_spin, note=self._setting("chanavg", self.chanavg_spin, block=block))
 
     def _build_files(self):

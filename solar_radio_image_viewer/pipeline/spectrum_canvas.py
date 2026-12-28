@@ -592,9 +592,6 @@ class PyQtGraphSpectrumCanvas(QWidget):
             label.setMaximumHeight(18)
             self.graphics_widget.addItem(label, row=1, col=column)
 
-        # ROI for masking
-        self.roi_rect = None
-
         # The crosshair at the cursor and a chip beside it with the time,
         # frequency and value there
         self.cross_v = pg.InfiniteLine(angle=90, movable=False)

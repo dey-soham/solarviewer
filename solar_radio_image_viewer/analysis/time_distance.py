@@ -57,9 +57,9 @@ class SpeedList(QWidget):
     def _add_row(self):
         row, number = QWidget(), len(self._made)
         name, speed, radii, button = QLabel(), QLabel(), QLabel(), QToolButton()
-        name.setObjectName("Meta")
+        name.setObjectName("Caption")
         name.setFixedWidth(12)
-        radii.setObjectName("Meta")
+        radii.setObjectName("Caption")
         button.setObjectName("RowButton")
         button.setFixedSize(24, 24)
         set_icon(button, "x")

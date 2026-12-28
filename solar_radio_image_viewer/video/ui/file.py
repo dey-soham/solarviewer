@@ -197,7 +197,7 @@ class FileMixin:
         self.quality_combo = QComboBox()
         self.quality_combo.addItems(list(QUALITY_CRF))
         self.quality_combo.setCurrentText("High")
-        self._quality_words = block.add_row("Quality", self.quality_combo)
+        block.add_row("Quality", self.quality_combo)
         block.add_row("Width", self.width_spinbox)
         block.add_row("Height", self.height_spinbox)
 

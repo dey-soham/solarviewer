@@ -1324,7 +1324,6 @@ class SolarRadioImageViewerApp(
     def _on_update_available(self, latest_ver):
         """Show the update button when an update is found (one the user
         asked not to hear of again stays unannounced)."""
-        self.latest_version = latest_ver
         if latest_ver == self.settings.value(SKIPPED_UPDATE, ""):
             return
         self.update_btn.setText(f"Update available: {latest_ver}")
