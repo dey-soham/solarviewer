@@ -1566,6 +1566,7 @@ class RenderingMixin(ScreenPlotMixin):
             levels.set_data(data, vmin_val, vmax_val)
         else:
             levels.set_range(vmin_val, vmax_val)
+        levels.hold_bars(self.passing is not None)
 
     def _show_colours_of_levels(self):
         """The strip under the histogram has the colours of the picture."""
