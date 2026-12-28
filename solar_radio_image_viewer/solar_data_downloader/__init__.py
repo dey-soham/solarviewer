@@ -15,7 +15,7 @@ Downloads images from SDO (AIA, HMI), IRIS, SOHO (EIT, LASCO, MDI), GOES
   line, see SECCHI_CALIBRATION.md
 - solar_data_downloader_cli.py: an interactive terminal menu, which python -m
   solar_radio_image_viewer.solar_data_downloader shows without options
-- solar_data_downloader_gui.py: the window
+- solar_data_downloader_gui.py: the side of the window "Get data" for them
 """
 
 # Importing these takes seconds (sunpy, aiapy), so the package itself imports
@@ -53,12 +53,17 @@ def __getattr__(name):
     return getattr(import_module(f"{__name__}.{module}"), function)
 
 
-def launch_gui(parent=None, initial_datetime=None):
-    """Show the Solar Data Downloader window (see the function of that name
-    in solar_data_downloader_gui), or nothing if its loading is cancelled."""
+def launch_gui(parent=None, initial_datetime=None, until=None, source=None):
+    """Show "Get data" on its side with the images of the Sun (see
+    ui.download_window.show_get_data)."""
+    from ..ui.download_window import IMAGES, show_get_data
+
+    return show_get_data(IMAGES, parent, initial_datetime, until, source)
+
+
+def load_side(parent):
+    """The class of that side, None if its loading is cancelled."""
     from ..ui.download_parts import load_downloader
 
-    gui = load_downloader(
-        parent, "Loading the solar data downloader…", _LIBRARIES, __name__ + ".solar_data_downloader_gui"
-    )
-    return gui and gui.launch_gui(parent, initial_datetime=initial_datetime)
+    gui = load_downloader(parent, "Opening Get data…", _LIBRARIES, __name__ + ".solar_data_downloader_gui")
+    return gui and gui.SolarSide
