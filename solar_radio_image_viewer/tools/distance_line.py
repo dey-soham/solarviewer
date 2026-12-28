@@ -15,14 +15,11 @@ from PyQt5.QtCore import QEvent, QPointF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPainterPathStroker, QPen, QPolygonF
 
 from ..processing.line_cut import Line
-from ..ui.styles import theme_manager
 from .geometry import snapped_end
 from .preview import contrast_colors, halo
-from .roi_stats import GRAB_PX
+from .roi_stats import CASING, CHOSEN, GRAB_PX, HANDLE_GRAB_PX
 from .series_layer import SeriesLayer
 
-HANDLE = 4.0  # px, the radius of the handles
-DOT = 5.0  # px, of the place that is pointed at on the map
 DRAG_PX = 6  # a press and a release this far apart are a line, nearer ones a click
 HINT = "Click the points of the line, or drag it · double-click or Enter ends it · Backspace takes a point back · Esc gives up"
 
@@ -111,9 +108,9 @@ class LineLayer(SeriesLayer):
     # ---------------------------------------------------------- drawing one
     def draw_line(self):
         """The next clicks, or a drag, on the image draw the line."""
+        self._tab.end_tool()  # (whose card says something else to do; the keys go to the picture)
         self._begun, self._image = [], self._tab.imagename
         self._mouse = self._pressed = self._held = self._dragged = None
-        self._tab.canvas.setFocus()
         self._tab.canvas.setCursor(Qt.CrossCursor)
         self._tab.show_status_message(HINT)
         self.refresh()
@@ -287,9 +284,9 @@ class LineLayer(SeriesLayer):
             (math.hypot(point.x() - place.x(), point.y() - place.y()), number)
             for number, point in enumerate(self.to_widget(self._points()))
         ]
-        if min(near)[0] <= GRAB_PX + 2:
+        if min(near)[0] <= HANDLE_GRAB_PX:
             return min(near)[1]
-        return self._on_image(place) if self._nearest(place)[0] <= GRAB_PX - 1 else None
+        return self._on_image(place) if self._nearest(place)[0] <= GRAB_PX else None
 
     def _nearest(self, place):
         """(how far from the line ``place`` is on screen, what part of the way
@@ -320,14 +317,13 @@ class LineLayer(SeriesLayer):
         painter, clip = QPainter(self), self.axes_rect()
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setClipRect(clip)
-        line, shadow = (QColor(colour) for colour in contrast_colors(tab))
         if points:
-            self._paint_line(painter, points, line, shadow)
+            self._paint_line(painter, points)
         if self.drawing:
             self._paint_hint(painter, HINT)
         painter.end()
 
-    def _paint_line(self, painter, points, line, shadow):
+    def _paint_line(self, painter, points):
         places = self.to_widget(points)
         path = QPainterPath()
         path.addPolygon(QPolygonF(places))
@@ -338,26 +334,23 @@ class LineLayer(SeriesLayer):
             stroker.setWidth(across)
             stroker.setCapStyle(Qt.FlatCap)
             stroker.setJoinStyle(Qt.MiterJoin)
-            band = QColor(line)
-            band.setAlphaF(0.16)
+            band = QColor(CHOSEN)
+            band.setAlphaF(0.24)
             painter.fillPath(stroker.createStroke(path).simplified(), band)
-        shadow.setAlphaF(0.6)
-        painter.strokePath(path, QPen(shadow, 3.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        painter.strokePath(path, QPen(line, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        painter.setPen(QPen(shadow, 1.2))
-        painter.setBrush(line)
+        for colour, thick in ((CASING, 4.0), (CHOSEN, 2.0)):
+            painter.strokePath(path, QPen(colour, thick, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         for place in places:
-            painter.drawEllipse(place, HANDLE, HANDLE)
+            self.draw_handle(painter, place, CHOSEN, round_=True)
         if len(places) > 1:
             # Where the map begins
             x, y = _beside(places)
-            self._write(painter, "0", x - painter.fontMetrics().horizontalAdvance("0") / 2, y, line, shadow)
+            wide = painter.fontMetrics().horizontalAdvance("0")
+            self._write(painter, "0", x - wide / 2, y, QColor(Qt.white), QColor(Qt.black))
         if self.dot is not None and not self.drawing:
             whole = Line([(place.x(), place.y()) for place in places])
-            at = QPointF(*(float(np.interp(self.dot * whole.along[-1], whole.along, axis)) for axis in (whole.x, whole.y)))
-            painter.setPen(QPen(QColor("white"), 1.6))
-            painter.setBrush(QColor(theme_manager.palette["accent_text"]))
-            painter.drawEllipse(at, DOT, DOT)
+            self.draw_reading(painter, QPointF(
+                *(float(np.interp(self.dot * whole.along[-1], whole.along, axis)) for axis in (whole.x, whole.y))
+            ))
 
     def draw_in(self, drawing, ax):
         if not self.shows() or not self.is_figure(drawing):

@@ -72,11 +72,11 @@ class CompositePictures(FolderPictures):
         self._search, self._files, self._asked = None, {}, {}
 
     # --- what is kept from one image to the next
-    def kept(self, going, one_range=True):
+    def kept(self, going, step=None):
         if going:
             self.renew()  # (for what came to the folders since it was drawn)
-        display, drawing = super().kept(going, one_range), self._pane.shown_composite()
-        ranges = (drawing.ranges if one_range else ()) if going and drawing is not None else None
+        display, drawing = super().kept(going, step), self._pane.shown_composite()
+        ranges = (drawing.ranges if self._pane.range_locked else ()) if going and drawing is not None else None
         return Held(display, ranges) if display or ranges is not None else None
 
     def at_rest(self, held):

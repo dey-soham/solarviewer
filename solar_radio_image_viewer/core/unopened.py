@@ -206,7 +206,8 @@ class Unopened(Stead):
             self._globe_found = self.imagename, self.current_wcs, self.sun_grid_style["frame"], (globe, place, zero)
 
     def _take_lines(self, opened):
-        """The contours: those of the image itself are its own."""
+        """The contours: those of the image itself are its own, and those of another
+        image that follows are of the one that is nearest in time to this one."""
         self.contour_layers, read = [dict(layer) for layer in self.contour_layers], iter(opened.lines)
         self.contours_drawn = ()
         for layer in own_layers(self):
@@ -219,6 +220,12 @@ class Unopened(Stead):
             layer.update(contour_data=pixels, loaded_path=self.imagename)
             if record is not None:
                 layer["contour_wcs"] = coordsys_from_record(record)
+        for layer in self.contour_layers if self.show_contours_checkbox.isChecked() else ():
+            before = layer["external_image"]
+            if layer.get("enabled", True):
+                self._go_to_nearest(layer)
+            if layer["external_image"] != before:
+                self._load_contour_layer(layer)
 
     def _take_marks(self, opened):
         """The view, and what is marked on the pane's image: where a step to this

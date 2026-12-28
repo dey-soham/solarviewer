@@ -40,6 +40,7 @@ from .compare import overlay_box, overlay_style
 from .difference import DIFFERENCE, RATIO, Look
 from .file_navigation import ServerImage
 from .display_page import LARGEST
+from .presets import AUTO_RANGES
 from .session import pane_entry, restore_pane, unknown_entries
 
 logger = logging.getLogger(__name__)
@@ -282,6 +283,7 @@ def _save_display(pane, _files):
         "radial_filter": pane.radial_filter,
         "less_background": pane.background_subtracted,
         "keep_for_next": pane.range_locked,
+        "rule_for_next": pane.range_chosen,
         "by_preset": bool(getattr(pane, "_was_preset_image", False)),
     }
 
@@ -293,17 +295,25 @@ def _restore_display(pane, saved, _files):
         # (its Stokes product and unit)
         pane._converting = Kept((tuple(saved["of"]), float(low), float(high)), True)
         pane.show_range(low, high)
-    pane.show_range_preset(saved["range_rule"], by_hand=saved.get("by_hand") == saved["range"])
+    # (1.4 kept the range of one image for the next, however that was found: one range by a rule is of them all now)
+    given = bool(saved["keep_for_next"]) and "rule_for_next" not in saved
+    pane.show_range_preset(None if given else saved["range_rule"], by_hand=saved.get("by_hand") == saved["range"])
     pane._set_look(saved["stretch"], saved["colormap"], float(saved["gamma"]))
     pane.set_radial_filter(saved["radial_filter"], redraw=False)
     # (set_background_subtraction asks for the image's header, not read yet)
     pane._subtract_background = bool(saved["less_background"])
     _set_quietly(pane.background_checkbox, saved["less_background"])
-    pane.keep_range_switch.setChecked(bool(saved["keep_for_next"]))
+    _set_quietly(pane.keep_range_switch, bool(saved["keep_for_next"]))
     pane._was_preset_image = bool(saved["by_preset"])
 
 
-pane_entry("display", _save_display, _restore_display)
+def _hold_rule(pane, saved, _files):
+    """The rule chosen for the range is that of the images stepped to from here, too."""
+    rule = saved.get("rule_for_next")
+    pane.range_chosen = rule if rule in AUTO_RANGES else None
+
+
+pane_entry("display", _save_display, _restore_display, _hold_rule)
 
 
 # ------------------------------------------------------------------- the overlays
