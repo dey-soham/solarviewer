@@ -1256,6 +1256,7 @@ class ImagePage(QWidget):
         if self._enlarged is pane:
             self._enlarged = None
         frame = self.frames.pop(pane)
+        has_keys = frame.isAncestorOf(self.window().focusWidget() or self)
         self._pane_names.pop(pane, None)
         self.player.forget(pane)
         for stack, widget in self._chrome(pane):
@@ -1272,6 +1273,8 @@ class ImagePage(QWidget):
         self._grid.removeWidget(frame)
         theme_manager.forget_with(frame)
         discard(frame)
+        if has_keys and self._active.canvas_shown():  # (or what comes next in the window would have them)
+            self._active.canvas.setFocus()
         self._place_panes()
         self.refresh_timelines()
 

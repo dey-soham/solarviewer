@@ -1302,6 +1302,7 @@ class SolarRadioImageViewerApp(
                 self.add_new_tab(EMPTY_TAB)
                 self.statusBar().clearMessage()  # (it spoke of the tab that closes)
             page = self.tabs.pop(index)
+            has_keys = page.isAncestorOf(self.focusWidget() or self)
             self.tab_widget.removeTab(index)
             # A removed page is not deleted by Qt: free it and its images
             page.cleanup()
@@ -1309,6 +1310,8 @@ class SolarRadioImageViewerApp(
             page.deleteLater()
             # (closing the current tab moves on without always saying so)
             self.update_window_title()
+            if has_keys:  # (or what comes next in the window would have them)
+                self.keys_home.give_back()
 
     def close_current_tab(self):
         """Close the currently active tab"""
@@ -1331,7 +1334,6 @@ class SolarRadioImageViewerApp(
             self.tabs.append(page)
             self.tab_widget.addTab(page, name)
             self.tab_widget.setCurrentWidget(page)
-            pane.dir_entry.setFocus()  # (a path can be typed at once)
         else:
             self.tabs.insert(place, page)
             self.tab_widget.insertTab(place, page, name)
