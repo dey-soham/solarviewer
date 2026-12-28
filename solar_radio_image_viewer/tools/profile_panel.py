@@ -27,7 +27,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core.floating import Floating, covered, middle_of
+from ..core.floating import EDGE, Floating, covered, middle_of
 from ..processing.figure_files import KINDS, write_figure
 from ..processing.sky_view import position_text
 from ..processing.workers import reason
@@ -55,7 +55,9 @@ LOW = QSize(620, 200)  # the least with the numbers beside the curve
 BESIDE = 96  # pixels for a number there: the curve stands still while they change
 LINES = 2  # pixels between the lines of its numbers
 GRIP = 14  # pixels at the lower right corner that change its size
-AWAY = 12  # from the edges of the picture, and what the pointer at work keeps from it
+AWAY = 12  # from the edges of the pane, and what the pointer at work keeps from it
+FOOT = 20  # from its lower edge, where the name of the axis is: whole under it ...
+LOW_FOOT = EDGE  # ... or hidden, all of it, by a low one, which has no room to give away
 
 NUMBERS = (  # what the values come to
     ("Peak", "The highest value along the cut"),
@@ -451,9 +453,10 @@ class ProfilePanel(Floating):
         card = self.pane.page.tool_card
         return card if card is not None and card.isVisible() and card.pane is self.pane else None
 
-    def _room(self):
-        """What there is for it in the pane: all but the band the tool's card is in."""
-        room, card = self.over_canvas(self.pane.canvas.rect()).adjusted(AWAY, AWAY, -AWAY, -AWAY), self._tools_card()
+    def _room(self, foot=FOOT):
+        """What there is for it in the pane, ``foot`` pixels from the lower edge of
+        that on: all but the band the tool's card is in."""
+        room, card = self.over_canvas(self.pane.canvas.rect()).adjusted(AWAY, AWAY, -AWAY, -foot), self._tools_card()
         if card is not None:
             if card.geometry().center().y() < room.center().y():
                 room.setTop(max(room.top(), card.geometry().bottom() + SPACE_S))
@@ -472,21 +475,25 @@ class ProfilePanel(Floating):
             self._take_size(self._stands.boundedTo(page.size() - more))
             self.put(self.free_place())
             return
-        room, middle = self._room(), middle_of(self.picture_area())
+        room, lower, middle = self._room(), self._room(LOW_FOOT), middle_of(self.picture_area())
         self._stood_by = self.picture_area(), room
-        most = room.size() - more
+        most, most_low = room.size() - more, lower.size() - more
         wanted = self._wanted.boundedTo(most)
-        under = room.bottom() - max(middle.bottom(), self.cut_on_picture().bottom()) - AWAY
+        under = lower.bottom() - max(middle.bottom(), self.cut_on_picture().bottom()) - AWAY
         low = QSize(
-            min(wanted.width() + 2 * BESIDE, most.width()), min(max(under, LOW.height()), LEAST.height() - 1, most.height())
+            min(wanted.width() + 2 * BESIDE, most.width()),
+            min(max(under, LOW.height()), LEAST.height() - 1, most_low.height()),
         )
-        fits = any(most.width() >= least.width() and most.height() >= least.height() for least in (LEAST, LOW))
-        sizes = [wanted, QSize(wanted.width(), LEAST.height()), low] if fits else []
-        found = None
-        for size in sizes or [self._wanted.boundedTo(page.size() - more)]:
+        fits = any(
+            size.width() >= least.width() and size.height() >= least.height()
+            for size, least in ((most, LEAST), (most_low, LOW))
+        )
+        beside, found = not fits, None
+        ways = [(wanted, room), (QSize(wanted.width(), LEAST.height()), room), (low, lower)]
+        for size, room in ways if fits else [(self._wanted.boundedTo(page.size() - more), room)]:
             self._take_size(size)
             way, corner = min(
-                ((self._in_the_way(corner, beside=not sizes), corner) for corner in self._corners(room, beside=not sizes)),
+                ((self._in_the_way(corner, beside), corner) for corner in self._corners(room, beside)),
                 key=lambda one: one[0],
             )
             if found is None or 2 * way[0] < found[0]:
