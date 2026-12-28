@@ -37,7 +37,6 @@ from .ui.styles import (
 )
 from .ui.app import apply_theme, start_again_at_exit
 from .ui import geometry
-from .ui.icons import launcher_icon
 from .ui.document_tabs import DocumentTabs
 from .ui.widgets import StatusDotButton
 from .utils.saved_settings import saved
@@ -213,7 +212,6 @@ class SolarRadioImageTab(
         super().__init__(parent)
         self.setObjectName(tab_name)
 
-        # Register theme change callback for icon updates
         self.stokes_combo = None
         self.current_image_data = None
         self.current_wcs = None
