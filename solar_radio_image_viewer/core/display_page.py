@@ -40,6 +40,7 @@ from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import ZSCALE, StretchCombo, stretch_name
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S, SPACE_XL, set_tone
 from ..ui.widgets import inline_unit, link_button, segmented, take_comma
+from .image_range import SAME_RANGE_TIP, SAME_RANGE_WORDS
 from .loading import BEAM_TIP
 from .panels import NO_IMAGE, STATS_TO_COME
 from .presets import AUTO_RANGES, format_gamma
@@ -463,14 +464,12 @@ class DisplayPageMixin:
         }
         self._range_buttons = {button: button.toolTip() for button in (*buttons, self.more_ranges_button)}
 
-        self.keep_range_switch = Switch("Same range for all images")
-        self.keep_range_switch.setToolTip(
-            "On: the next images are drawn in this range, with these colours, so that their brightness can "
-            "be compared. Off: each is drawn in its own.\n"
-            "An image in another unit, or of another Stokes product, always has its own."
-        )
+        # (what it does: image_range.py)
+        self.keep_range_switch = Switch(SAME_RANGE_WORDS)
+        self.keep_range_switch.setToolTip(SAME_RANGE_TIP)
         self.keep_range_switch.toggled.connect(lambda _kept: self._light_the_rule())
         section.body.addWidget(self.keep_range_switch)
+        section.body.addWidget(self.log_offer())
         return section
 
     def _on_range_typed(self):
@@ -573,18 +572,16 @@ class DisplayPageMixin:
 
     def _light_the_rule(self):
         """The button of the rule in use is lit, and beside the heading stands
-        what no button says."""
+        what no button says: that the range is for all images, before others."""
         rule = self._rule_in_use()
         self._preset_group.setExclusive(False)
         for mode, button in zip(RANGE_PRESETS, self._preset_group.buttons()):
             button.setChecked(mode == rule)
         self._preset_group.setExclusive(True)
         self.more_ranges_button.setChecked(rule is not None and rule not in RANGE_PRESETS)
-        said = ""
-        if self.current_image_data is None:
+        said, tip = self.one_range.words() if self.current_image_data is not None else ("", "")
+        if said or self.current_image_data is None:
             pass
-        elif self.keep_range_switch.isChecked():
-            said = "One for all"
         elif rule == ZSCALE:
             said = stretch_name(ZSCALE)
         elif rule in AUTO_RANGES and rule not in RANGE_PRESETS:
@@ -594,6 +591,7 @@ class DisplayPageMixin:
         elif self.range_fixed:
             said = "Fixed"
         self.range_state_label.setText(said)
+        self.range_state_label.setToolTip(tip)
 
     def show_range_preset(self, mode, by_hand=False):
         """The range shown came from the rule ``mode`` (a compute_range mode;

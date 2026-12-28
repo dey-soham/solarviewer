@@ -98,7 +98,7 @@ class HelpMixin:
         ("D", "Difference from the image before (or the one shown last), or the image itself"),
         ("+  or  =", "Zoom in"),
         ("-", "Zoom out"),
-        ("Arrow keys", "Pan"),
+        ("Arrow keys", "Move the view; while the whole image is shown, Left and Right go to the one before and after"),
         ("Enter", "Redraw the image"),
     ]
 

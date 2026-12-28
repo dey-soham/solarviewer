@@ -84,6 +84,7 @@ from .core.full_screen import FullScreen
 from .core.info_page import InfoPageMixin
 from .core.keys_home import KeysHome
 from .core.measure_page import MeasurePageMixin
+from .core.image_range import ImageRangeMixin
 from .core.navigation import NavigationMixin
 from .core.panels import PanelsMixin
 from .core.rail import RailMixin
@@ -180,6 +181,7 @@ class SolarRadioImageTab(
     StartPageMixin,
     RailMixin,
     NavigationMixin,
+    ImageRangeMixin,
     LoadingMixin,
     PlanesMixin,
     DifferenceMixin,
@@ -487,17 +489,17 @@ class SolarRadioImageTab(
         key = getattr(self, "_shown_key", None) or self.range_key()
         return key, float(params[0]), float(params[1])
 
-    def _display_to_keep(self):
-        """The display the image about to be loaded keeps: the one a movie was
-        in or, with the lock on, a file step started from (the views a
-        converted image passes through on the way are not the user's); that
-        of the image shown, if it is only converted (show_view) or the lock
-        is on; else none."""
+    def _display_to_keep(self, path):
+        """The display the image about to be loaded, at ``path``, keeps: the one
+        a movie was in or, where one range is for all, a file step started from
+        (the views a converted image passes through on the way are not the
+        user's); that of the image shown, if it is only converted (show_view)
+        or has the same range; else none."""
         if getattr(self, "_step_display", None) is not None:
             return self._step_display
         if self._converting is not None:
             return self._converting.display
-        return self._shown_display() if self.range_locked else None
+        return self.display_to_hold(path)
 
     def _taken_range(self):
         """(vmin, vmax) a linked pane handed this one for its step
@@ -721,7 +723,7 @@ class SolarRadioImageTab(
             dropped = None  # (a filter, see keep_display_filters)
             another_look = False  # (that of a difference, or of an image again)
             # What the range lock keeps, read before the image changes
-            kept = self._display_to_keep() if dir_load else None
+            kept = self._display_to_keep(path or self.imagename) if dir_load else None
             # Only reload data if needed (new image, stokes change, etc.)
             # Skip for visualization-only changes (colormap, stretch, gamma, vmin/vmax)
             if reload_data:
@@ -770,8 +772,8 @@ class SolarRadioImageTab(
                     # filters (no preset)
                     vmin_val, vmax_val = self._taken_range() or held
                     self.show_range(vmin_val, vmax_val)
-                    if self._converting is None:
-                        self.show_range_preset(None)
+                    if self._converting is None and not self.range_locked:
+                        self.show_range_preset(None, by_hand=self.range_by_hand)
                     self.plot_image(
                         vmin_val,
                         vmax_val,
@@ -881,7 +883,7 @@ class SolarRadioImageTab(
                 stretch, cmap, gamma = self.take_usual_look()
 
             if given is None:
-                rule = self.usual_range()
+                rule = self.range_chosen or self.usual_range()
                 vmin_val, vmax_val, _note = self.range_by(rule)
                 self.set_range(vmin_val, vmax_val)
                 self.show_range_preset(rule)
@@ -925,7 +927,8 @@ class SolarRadioImageTab(
             self.show_range(low, high)
             return
 
-        if self.difference_of() is None:  # (a difference's reaches as far to both sides)
+        # (that of a difference reaches as far to both sides, and one for all images may lie beyond this one's)
+        if self.difference_of() is None and not self.range_locked:
             vmin_val, vmax_val = max(vmin_val, dmin), min(vmax_val, dmax)
         if vmax_val <= vmin_val:
             vmax_val = vmin_val + 1e-6
