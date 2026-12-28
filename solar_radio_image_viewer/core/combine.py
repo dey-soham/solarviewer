@@ -606,7 +606,8 @@ class CombineCommandsMixin:
         from ..ui.background import one_wait
         from ..ui.busy import busy
 
-        page, files, refused, opened, strange, note = pane.page, Files(), [], 0, [], ""
+        page, files, refused, opened, note = pane.page, Files(), [], 0, ""
+        came, strange = [], []
         state = self._pane_state(pane, files)
         self._restoring, self._before = True, self.session_state(Files())  # (a session kept now is of what was there)
         try:
@@ -616,6 +617,7 @@ class CombineCommandsMixin:
                     if new is None:
                         break
                     new.linked = False  # (until it is there it follows nobody)
+                    came.append(new)
                     if not self._open_pane(page, new, state_of(image, state, files), files, refused, work, (number, len(others))):
                         break
                     opened += new.current_image_data is not None
@@ -629,7 +631,7 @@ class CombineCommandsMixin:
             for new in list(page.panes):
                 if new is not pane and new.current_image_data is None and new.session_waiting is None:
                     page.remove_pane(new)
-                elif not new.linked:
+                elif new in came:  # (those that were there go on as the user has them)
                     new.linked = True
                     note = (page.sync.joined(new) if new in strange else page.sync.linked(new)) or note
             if len(page.panes) == 1:

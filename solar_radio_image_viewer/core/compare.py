@@ -1153,6 +1153,9 @@ class ImagePage(QWidget):
         discard(frame)
         if has_keys and self._active.canvas_shown():  # (or what comes next in the window would have them)
             self._active.canvas.setFocus()
+        if len(self.panes) == 1 and not self._active.linked:
+            self._active.linked = True  # (alone it has no way of its own: the next image beside it goes along)
+            self._active.take_range_switch()
         self._place_panes()
         self.refresh_timelines()
         share_anew(self)
