@@ -529,6 +529,16 @@ def clear_figure(figure):
     figure.clear()
 
 
+def recolour(image, norm, cmap=None):
+    """Give the ``image`` drawn another ``norm``, and another colormap. Its
+    colorbar is told of neither: it would lay itself out anew for each. Whoever
+    shows it calls its ``update_normal(image)`` once both are there."""
+    with image.callbacks.blocked(signal="changed"):
+        if cmap is not None:
+            image.set_cmap(cmap)
+        image.set_norm(norm)
+
+
 def drop_outside_ticks(cbar, vmin, vmax):
     """Keep only the colorbar ticks within [vmin, vmax]. A non-linear norm
     clips values outside its range to the ends, so Matplotlib would draw

@@ -61,8 +61,8 @@ LEVELS = (  # (the words are those of the window Log files)
     ("Errors", "errors, each with the lines that belong to it"),
 )
 ABOUT = (
-    "What SolarViewer, its libraries and the programs it runs say as they work. If something went wrong, {}: the "
-    "latest of it goes along."
+    "What SolarViewer, its libraries and the programs it runs say. If something went wrong, {}: the latest of it goes "
+    "along."
 )
 
 

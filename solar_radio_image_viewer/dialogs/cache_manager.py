@@ -34,8 +34,8 @@ class StoragePage(SettingsPage):
 
     clearRequested = pyqtSignal(list)
 
-    def __init__(self, size_text, measure):
-        super().__init__("Storage", "What SolarViewer keeps on this computer, to have it at once the next time.")
+    def __init__(self, size_text, measure, parent=None):
+        super().__init__("Storage", "What SolarViewer keeps on this computer, to have it at once the next time.", parent)
         self._size_text = size_text
         self.kept = []  # what is on the page
         self.buttons = {}  # key: the button that clears it
