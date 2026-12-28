@@ -312,6 +312,8 @@ class RemoteModeMixin:
             for dialog in self._open_dialogs:
                 if isinstance(dialog, ConnectionDialog):
                     dialog.then_open = then_open
+                    if address:
+                        dialog.show_address(address)
                     dialog.raise_()
                     dialog.activateWindow()
                     return dialog
