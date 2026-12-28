@@ -39,8 +39,8 @@ who knows one of them knows them all:
 - What is wrong with a setting is said in ``self.banner``, a ui.messages.Banner,
   and what the program works out for itself over the result (ui.activity finds
   it by itself, given a widget of the window).
-- Esc and the window's own X leave it. While a job goes on they ask first, and
-  where ``would_be_lost()`` says that something would be lost.
+- Esc, Ctrl+W and the window's own X leave it. While a job goes on they ask
+  first, and where ``would_be_lost()`` says that something would be lost.
 - It opens as large as ``size`` says, at most OPENS_AT and no larger than the
   screen has room for, and the next time as it was left (``remembers`` is the
   name for that, and for which blocks were open).
@@ -49,11 +49,13 @@ There is no title in it (the window's own says it), no tab and no third level:
 what does not fit in seven rows and a few blocks belongs in another window.
 
 ``ViewWindow`` is the form for a viewer, which makes nothing: ``set_subject()``
-says what is open in it, ``add_step()`` puts its next steps at the right of the
-same line, ``set_view()`` fills the rest, and there is no foot.
+says what is open in it, after what chooses that (``head.add_lead()``: a day and
+its arrows), ``add_step()`` puts its next steps at the right of the same line,
+``set_view()`` fills the rest, and there is no foot. Ctrl+W closes it.
 """
 
 from PyQt5.QtCore import QSettings, QSize, Qt
+from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QDialog,
     QFrame,
@@ -63,6 +65,7 @@ from PyQt5.QtWidgets import (
     QLayout,
     QMainWindow,
     QPushButton,
+    QShortcut,
     QSizePolicy,
     QToolButton,
     QVBoxLayout,
@@ -124,6 +127,14 @@ class Rows(QGridLayout):
             label.setBuddy(field)
         return label
 
+    def show_row(self, label, shown):
+        """The row that ``label`` names, a widget in one line, is there only while
+        ``shown``: what it sets has a meaning."""
+        row = self.getItemPosition(self.indexOf(label))[0]
+        for widget in (label, self.itemAtPosition(row, 1).widget()):
+            widget.setVisible(shown)
+        self.setRowMinimumHeight(row, CONTROL_HEIGHT if shown else 0)
+
 
 class Block(Section):
     """Settings under a heading, closed until somebody opens it, which ``says``
@@ -177,6 +188,11 @@ class WindowHead(QFrame):
         self._changes = change
         self.change_button.setText(verb)
         self.change_button.setVisible(change is not None)
+
+    def add_lead(self, widget):
+        """``widget`` before the subject, after any other: what chooses it."""
+        self._row.insertWidget(self._row.indexOf(self.subject), widget)
+        return widget
 
     def add_step(self, step, slot=None, icon=None, main=False):
         """A next step at the right end: a widget, or the words of a button
@@ -358,12 +374,20 @@ def _under(banner, rest):
     return column
 
 
+def closes_with_its_key(window):
+    """Ctrl+W closes ``window``, as it does a tab of the main one."""
+    QShortcut(QKeySequence("Ctrl+W"), window, window.close)
+
+
 class _KeepsItsSize:
-    """Of a window: it opens as large as it was left."""
+    """Of a window: it opens as large as it was left, and its key closes it."""
+
+    least = LEAST  # (that of one which stands beside the picture is smaller)
 
     def _open_as_left(self, name, size):
+        closes_with_its_key(self)
         self._size_key = f"windows/{name}"
-        self.setMinimumSize(LEAST)
+        self.setMinimumSize(self.least)
         left = saved(self._size_key, QSize())
         size = left if left.isValid() else QSize(*size).boundedTo(OPENS_AT)
         fit_to_screen(self, size.width(), size.height())
@@ -442,6 +466,12 @@ class WorkWindow(_KeepsItsSize, QDialog):
         label = self._rows.add(name, field, wide)
         self.rows[name] = label, field
         return label
+
+    def show_row(self, label, shown):
+        """The row that ``label`` names is there only while ``shown``: what it sets
+        has a meaning."""
+        rows = next(rows for rows in self.findChildren(Rows) if rows.indexOf(label) >= 0)
+        rows.show_row(label, shown)
 
     def add_block(self, title, name, says=""):
         """A block of what few people set, closed until somebody opens it, and

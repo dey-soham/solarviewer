@@ -68,7 +68,7 @@ NEEDS = {
     SELECTION_NEEDED: lambda pane: pane.selected_region is not None,
     SERIES_NEEDED: lambda pane: not pane.page.player.why_not(pane),
     FREQUENCIES_NEEDED: lambda pane: pane.timeline.several_frequencies,
-    ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
+    ANNOTATION_NEEDED: lambda pane: pane.selected_annotation is not None,
     ANNOTATIONS_NEEDED: lambda pane: pane.annotation_count() > 0,
     COMPOSITE_NEEDED: lambda pane: pane.composite is not None,
     ONE_IMAGE_NEEDED: lambda pane: pane.painted_composite() is None,

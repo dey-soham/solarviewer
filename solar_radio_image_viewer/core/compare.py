@@ -1385,8 +1385,6 @@ class ImagePage(QWidget):
         for stack, widget in self._chrome(pane):
             stack.setCurrentWidget(widget)
         pane.refresh_tool_card()  # (it stands over this one)
-        for other in self.panes:
-            other.refresh_annotation_bar()  # (so does the strip of the Annotate tool)
         self._show_editing()
         self.refresh_pages()
         for other, frame in self.frames.items():

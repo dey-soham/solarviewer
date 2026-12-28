@@ -39,7 +39,7 @@ def tool_line(pane):
     if pane is None or pane.current_image_data is None:
         return ""
     card = pane.page.tool_card
-    return "" if card is not None and card.isVisible() else pane.tool_line()
+    return "" if card is not None and card.says_the_line() else pane.tool_line()
 
 
 def _signed(number):
