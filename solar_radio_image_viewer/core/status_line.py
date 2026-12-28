@@ -176,6 +176,7 @@ class StatusLine(status_line.StatusLine):
     def __init__(self, pane, parent=None):
         super().__init__(parent)
         self._pane = pane
+        self._page = None  # that of the tab in front
         self._readout = None  # that of the pane the pointer is over
         self._left = QTimer(self, singleShot=True, interval=READ_ON_MS)  # it runs once the pointer has left that
         self._left.timeout.connect(self._time_is_up)
@@ -210,6 +211,15 @@ class StatusLine(status_line.StatusLine):
         if readout is self._readout:
             self._left.start()
             self.refresh()
+
+    def tab_changed(self, _index):
+        """Another tab may be in front: what was said is of the one before."""
+        pane = self._pane()
+        page = None if pane is None else pane.page
+        if page is not self._page:
+            self._page = page
+            self.clearMessage()
+        self.refresh()
 
     def _show_edge(self, shown):
         """The line over it is between it and what stands round an image."""

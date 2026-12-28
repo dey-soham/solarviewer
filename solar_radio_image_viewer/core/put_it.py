@@ -155,5 +155,7 @@ class PutIt(QFrame):
         if done:
             window.close_tab(window.tabs.index(page))
         else:
+            said = window.statusBar().currentMessage()  # (why it was not done)
             window.tab_widget.setCurrentWidget(page)
+            window.statusBar().showMessage(said)
             self.setEnabled(True)
