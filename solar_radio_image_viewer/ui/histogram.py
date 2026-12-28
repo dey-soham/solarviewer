@@ -71,6 +71,7 @@ class LevelsHistogram(QWidget):
         self._bars_stay = False  # whatever the range is
         self._held = None  # "min" or "max" while a handle is held, "either" where they lie on each other
         self._moved = False  # ... and it has moved
+        self._shift = 0.0  # ... which it does this far beside the pointer
         self._over = None  # the one under the pointer
 
         self.setFixedHeight(BARS_HEIGHT + GAP + STRIP + 4)
@@ -196,6 +197,12 @@ class LevelsHistogram(QWidget):
         low, high = self._span
         return first + (value - low) / (high - low) * pitch * bars
 
+    def _handle_x(self, name):
+        """Where a handle stands: for a value beyond the bars, which stay while other
+        images pass, at their end."""
+        value = self._vmin if name == "min" else self._vmax
+        return self._x_of(min(max(value, self._span[0]), self._span[1]))
+
     def _value_at(self, x):
         first, pitch, bars = self._places()
         low, high = self._span
@@ -277,8 +284,8 @@ class LevelsHistogram(QWidget):
 
     def _paint_handles(self, painter, colours):
         middle = BARS_HEIGHT + GAP + STRIP / 2
-        for name, value in (("min", self._vmin), ("max", self._vmax)):
-            x = self._x_of(min(max(value, self._span[0]), self._span[1]))  # (beyond the bars that stay: at their end)
+        for name in ("min", "max"):
+            x = self._handle_x(name)
             painter.setPen(QPen(QColor(colours["text"]), 1.5))
             painter.drawLine(QPointF(x, 0), QPointF(x, middle))
             if name in (self._held, self._over):
@@ -301,7 +308,7 @@ class LevelsHistogram(QWidget):
         """The value of the handle that is dragged, beside it: into the range,
         or outside where that has no room."""
         lower = self._held == "min"
-        x, text = self._x_of(self._vmin if lower else self._vmax), _short(self._vmin if lower else self._vmax)
+        x, text = self._handle_x(self._held), _short(self._vmin if lower else self._vmax)
         font = text_font(FONT_CAPTION, "medium")
         metrics = QFontMetricsF(font)
         size = metrics.horizontalAdvance(text) + 12, metrics.height() + 4
@@ -328,7 +335,7 @@ class LevelsHistogram(QWidget):
         "either" where they lie on each other; None beside both."""
         if not self.limits_shown():
             return None
-        low, high = self._x_of(self._vmin), self._x_of(self._vmax)
+        low, high = self._handle_x("min"), self._handle_x("max")
         if min(abs(x - low), abs(x - high)) > REACH:
             return None
         if abs(high - low) < 1:
@@ -372,9 +379,13 @@ class LevelsHistogram(QWidget):
                 return
             if self._held == "either":  # (the way it goes says which)
                 self._held = "min" if event.x() < self._from else "max"
-            self._moved = True
+            self._moved, held, stood = True, self._held, self._handle_x(self._held)
             self.dragStarted.emit()
-        value = self._value_at(event.x())
+            if self._held is None:  # (let go meanwhile)
+                return
+            # (the movie this has stopped for may have had other bars: it is dragged on from where it stands now)
+            self._shift = self._handle_x(held) - stood
+        value = self._value_at(event.x() + self._shift)
         low, high = self._span
         value = min(max(value, low), high)
         if self._held == "min":

@@ -13,13 +13,16 @@ of another image) stays; the pane's own contours, which are not of that image,
 are left out while it is there.
 """
 
+import time
+
 import numpy as np
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
-from matplotlib.patches import Ellipse
+from matplotlib.patches import Ellipse, Rectangle
 from matplotlib.ticker import FixedFormatter, FixedLocator
-from matplotlib.transforms import Bbox
+from matplotlib.transforms import Bbox, IdentityTransform
+from PyQt5.QtCore import QTimer
 
 from ..coordinates.sun_globe import pixels_of
 from ..processing.contour_layers import say_times
@@ -39,6 +42,7 @@ from ..processing.sky_view import goes_with_the_sun, suns_middle
 from .on_screen import time_on_screen
 
 FITTED_STRETCHES = ("zscale", "histeq")  # they find their scale in each image
+NUMBERS_MS = 90  # so long the numbers on the colorbar stay in a fast movie: they take as long to draw as all the rest
 
 
 class Curtain:
@@ -63,6 +67,9 @@ class Curtain:
         self._bar = None  # the picture whose scale the colorbar on the canvas shows
         self._key = None  # the rows and columns the key of a composite is in, beside the image
         self._numbers = None  # what draws such a scale: see _bar_without_numbers
+        self._numbers_drawn = 0.0  # when it last did as a picture came (time.monotonic)
+        self._numbers_due = QTimer(pane, singleShot=True, interval=NUMBERS_MS)
+        self._numbers_due.timeout.connect(self._draw_late_numbers)
 
     # ------------------------------------------------------------ pictures
     def show(self, picture, title):
@@ -78,7 +85,7 @@ class Curtain:
             beam.draw(canvas.get_renderer())
         if self._over is None:
             self._over, self._above = self._drawn_over()
-        (disk, names), (under, over) = self._sun_over(picture, beam) or (None, None), self._over
+        (disk, names), (under, over) = self._sun_over(picture, beam, made_for_it) or (None, None), self._over
         # (the contours, names and beams of a composite are where its own view has them)
         lines, marks = (picture.lines, picture.marks) if made_for_it else (None, None)
         for drawn in (disk, under, lines, names, over):
@@ -109,7 +116,7 @@ class Curtain:
             _copy_ticks(_axis_along(numbers), line)
             line.get_tightbbox(pane.canvas.get_renderer())
         elif self._sun is None and picture is not None:
-            self._sun_over(picture, self._beam_of(picture))
+            self._sun_over(picture, self._beam_of(picture), picture.place == self.place)
         else:
             return False
         return True
@@ -127,7 +134,7 @@ class Curtain:
     def redrawn(self):
         """The canvas was drawn afresh, with the pane's own image."""
         self._over = self._sun = self._above = self._bar = self._key = self._numbers = None
-        self._untitled = False
+        self._untitled, self._numbers_drawn = False, 0.0
         self.place = self._place_now()
         if self.picture is not None:
             if self.place is None:
@@ -275,18 +282,19 @@ class Curtain:
             return None
         return self._on_axes(pane.beam_ellipse(pane.image_plot.axes, *picture.beam))
 
-    def _sun_over(self, picture, beam):
+    def _sun_over(self, picture, beam, made_for_it):
         """The picture's Sun, where the pane shows its own: the disk with the
         plasma levels, and the Sun grid, their names beside the picture's
-        ``beam``. (What lies under the contours of a composite, and their names,
-        which lie over them, or None without one), each as over_image has it;
-        None if nothing of the Sun is shown.
+        ``beam`` and, if it was ``made_for_it`` (the view there is), what a
+        composite has written there. (What lies under the contours of a
+        composite, and their names, which lie over them, or None without one),
+        each as over_image has it; None if nothing of the Sun is shown.
 
         In a series the Sun is mostly where it was in the image before. It is
         drawn anew (the names take several times as long as the rest of a
         picture) when it is off by more than a quarter of a pixel of the
-        screen, or the beam's box by more than the two pixels that the names
-        keep clear of it."""
+        screen, or a box that the names keep clear of by more than the two
+        pixels they are away from it."""
         pane = self._pane
         # (it may have been made for another view, whose limits are counted from elsewhere)
         sun = picture.sun and np.subtract(picture.sun, (*np.subtract(picture.shift, self._from(picture.place)), 0))
@@ -304,21 +312,26 @@ class Curtain:
             grid = pane.sun_grid(globe, lambda points: pixels_of(wcs, points, axes) + off, zero)
         left, right, _top, _bottom = pixel_box(self.place)
         scale = (right - left) / abs(self.place.xlim[1] - self.place.xlim[0])
+        taken = picture.taken if made_for_it else ()
         places = np.concatenate([
             np.full(3, np.nan) if disk is None else scale * np.array(disk),
             np.full(6, np.nan) if grid is None else scale * grid.marks().ravel(),
             np.full(4, np.nan) if beam is None else beam.get_window_extent().extents / 8,
+            np.ravel(taken) / 8,
         ])
         kept = self._sun
-        if kept is None or kept[0] != frequency or not np.allclose(kept[1], places, rtol=0, atol=0.25, equal_nan=True):
+        if (
+            kept is None or kept[0] != frequency or kept[1].shape != places.shape
+            or not np.allclose(kept[1], places, rtol=0, atol=0.25, equal_nan=True)
+        ):
             nothing = disk is None and grid is None
-            self._sun = frequency, places, None if nothing else self._drawn_sun(disk, frequency, grid, beam)
+            self._sun = frequency, places, None if nothing else self._drawn_sun(disk, frequency, grid, beam, taken)
         return self._sun[2]
 
-    def _drawn_sun(self, disk, frequency, grid, beam):
+    def _drawn_sun(self, disk, frequency, grid, beam, taken):
         """The ``disk`` (its centre and radius) with the plasma levels of an
         image at ``frequency``, and its Sun ``grid``, or either; their names
-        beside the ``beam``."""
+        beside the ``beam`` and the boxes ``taken``."""
         pane, renderer = self._pane, renderer_apart(self._pane.figure)
         above = renderer_apart(pane.figure) if pane.shown_composite() is not None else renderer
         named = [grid]
@@ -326,7 +339,7 @@ class Curtain:
             for artist in pane.disk_artists(*disk):
                 self._on_axes(artist).draw(renderer)
             named.insert(0, pane.plasma_levels(*disk, frequency and frequency / 1e6))
-        self._draw_named([lines for lines in named if lines is not None], beam, renderer, above)
+        self._draw_named([lines for lines in named if lines is not None], beam, taken, renderer, above)
         each = [over_image(np.asarray(one.buffer_rgba()), self.place) for one in dict.fromkeys((renderer, above))]
         return each[0], each[1] if len(each) > 1 else None
 
@@ -340,18 +353,22 @@ class Curtain:
         artist.set_clip_path(ax.patch)
         return artist
 
-    def _draw_named(self, named, beam, renderer, above):
+    def _draw_named(self, named, beam, taken, renderer, above):
         """Draw NamedLines of a picture, their names with the renderer
         ``above``: these find room on the axes as those of the pane's own image
-        do, beside the picture's ``beam`` (None if it has none) and not that of
-        the pane's."""
+        do, beside the picture's ``beam`` (None if it has none) and the boxes
+        ``taken`` by what is written on it, and not those of the pane's."""
         ax = self._pane.image_plot.axes
-        own = [artist for artist in (*ax.artists, *ax.patches) if self._own(artist) and artist.get_visible()]
+        own = [artist for artist in ax.get_children() if self._own(artist) and artist.get_visible()]
         for artist in own:
             artist.set_visible(False)
         there = [lines.on(ax) for lines in named]
         if beam is not None:
             there.append(ax.add_artist(beam))
+        for x0, y0, x1, y1 in taken:
+            box = Rectangle((x0, y0), x1 - x0, y1 - y0, transform=IdentityTransform())
+            box._keep_clear = True  # (see sun_artists: it is not drawn)
+            there.append(ax.add_artist(box))
         try:
             for lines in named:
                 lines.draw_named(renderer, above)
@@ -413,12 +430,17 @@ class Curtain:
     def _draw_bar(self, picture):
         """The colorbar with the scale of the picture, where that is not the
         one it has. Its colours are the same from the lowest to the highest
-        for any scale: only the numbers along it are others."""
+        for any scale: only the numbers along it are others. Where pictures come
+        faster than one can read these, those of a few are left out, never of the last."""
         pane, bar = self._pane, self._pane.colorbar
         vmin, vmax, stretch, _gamma = pane._last_norm_params
         shown = self._bar.range if self._bar is not None else (vmin, vmax)
         if bar is None or (picture.range == shown and (stretch not in FITTED_STRETCHES or picture is self._bar)):
             return
+        if time.monotonic() - self._numbers_drawn < NUMBERS_MS / 1000:
+            self._numbers_due.start()
+            return
+        self._numbers_due.stop()
         scale = ScalarMappable(picture.norm, pane.image_plot.get_cmap())
         if self._numbers is None:
             self._numbers = self._bar_without_numbers(scale)
@@ -429,7 +451,16 @@ class Curtain:
         line.draw(pane.canvas.get_renderer())
         # (with the bar itself: the ticks between the two are in neither's box)
         self._numbers = numbers, line, bare, self._pixels_of(line, line.axes.bbox)
-        self._bar = picture
+        self._bar, self._numbers_drawn = picture, time.monotonic()
+
+    def _draw_late_numbers(self):
+        """No other picture came after the one whose numbers were left out. (While the
+        pane goes over to that image it has no plot: redrawn() sees to it then.)"""
+        if self.picture is not None and self._pane.image_plot is not None and self._as_drawn():
+            with_one = self._numbers_drawn
+            self._draw_bar(self.picture)
+            self._numbers_drawn = with_one  # (else those of the next would be late again, and so on)
+            self._pane.canvas.update()
 
     def _draw_key(self, picture):
         """The key beside a composite, in the place of the one there."""

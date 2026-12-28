@@ -1263,7 +1263,6 @@ class ImagePage(QWidget):
         pane = SolarRadioImageTab(self, "")
         self.add_pane(pane, slot)
         pane.downsample_toggle.setChecked(self.window().fast_preview)
-        pane.refresh_icons()
         return pane
 
     def remove_pane(self, pane):
@@ -1979,11 +1978,6 @@ class ImagePage(QWidget):
         return times or pane_words(self.panes[0])
 
     # --------------------------------------------------------- lifetime
-    def refresh_icons(self):
-        for pane in self.panes:
-            pane.refresh_icons()
-        self.refresh_sync()
-
     def hideEvent(self, event):
         super().hideEvent(event)
         if not event.spontaneous():  # (another tab; not a window minimized)
