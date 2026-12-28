@@ -371,10 +371,7 @@ class RadioSide(DownloadSide):
         yesterday = datetime.combine(datetime.utcnow().date() - timedelta(days=1), datetime.min.time())
         self._show_time(self.day_edit, yesterday, DAY_FORMAT)
         self._show_times(yesterday + timedelta(hours=12), yesterday + timedelta(hours=13))
-        when = self._setting("when", "image" if self.image is not None else "day")
-        if when == "image" and self.image is None:
-            when = "day"
-        self.when.choose(WHENS.index(when) if when in WHENS else RANGE)
+        self.when.choose(DAY if self.image is None else self._when_for_image())
         self.when.chosen.connect(self._when_picked)
         self._take_image_time()
         self.add_folder()
@@ -500,6 +497,7 @@ class RadioSide(DownloadSide):
                 self._show_time(self.day_edit, self.image.time, DAY_FORMAT)
         elif self.when.index() == AROUND_IMAGE:
             self.when.choose(RANGE)
+            self._by_hand.discard("when")
         self.mode_buttons[AROUND_IMAGE].setVisible(there)
         self._show_when()
 
@@ -564,7 +562,12 @@ class RadioSide(DownloadSide):
             self._wanted_station = choice
         self.update_summary()
 
+    def _when_for_image(self):
+        when = self._setting("when", "image")
+        return WHENS.index(when) if when in WHENS else RANGE
+
     def _when_picked(self, mode):
+        self._by_hand.add("when")
         if mode == DAY:  # the day follows the window, and back
             start, _ = self.range_times()
             if start is not None and "range" in self._by_hand:

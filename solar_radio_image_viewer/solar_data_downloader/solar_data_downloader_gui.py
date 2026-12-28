@@ -861,7 +861,7 @@ class SolarSide(DownloadSide):
         self.when_buttons = self.when.findChildren(QPushButton)
         self.when_buttons[0].setToolTip("One image: the one taken nearest to this time")
         self.when_buttons[1].setToolTip("All that was taken between two times, or one every so often")
-        self.when.choose(0 if self.image is not None and self._setting("when", "nearest") == "nearest" else 1)
+        self.when.choose(1 if self.image is None else self._when_for_image())
         self.when.chosen.connect(self._when_picked)
         self.add_row("When, UTC", self.when, wide=True)
 
@@ -1078,8 +1078,7 @@ class SolarSide(DownloadSide):
             self._by_hand.update(("at", "range"))
             self._show_time(self.at_edit, moment)
             self._show_times(moment - AROUND, moment + AROUND)
-            if self._setting("when", "nearest") == "nearest":
-                self.when.choose(0)
+            self.when.choose(self._when_for_image())
         self.update_summary()
 
     def _at_edited(self, _text):
@@ -1090,7 +1089,11 @@ class SolarSide(DownloadSide):
         self.when.choose(1)
         super().set_window(start, end)
 
+    def _when_for_image(self):
+        return 0 if self._setting("when", "nearest") == "nearest" else 1
+
     def _when_picked(self, _number):
+        self._by_hand.add("when")
         self._show_when()
         self.update_summary()
 

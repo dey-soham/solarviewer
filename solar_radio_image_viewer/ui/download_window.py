@@ -303,7 +303,7 @@ class DownloadSide(WorkSide):
         self._here_key = None
         self._here_worker = None
         self._updating = False
-        self._by_hand = set()  # the times that were set by hand: they do not go along with the image
+        self._by_hand = set()  # the times (and which of them) that were set by hand: they do not go along with the image
         self._window_seconds = 2 * AROUND.total_seconds()
         self.base_dir = self._setting("base_dir", os.path.join(os.path.expanduser("~"), "solar_data"))
 
@@ -363,14 +363,27 @@ class DownloadSide(WorkSide):
         runs all stays as it was asked."""
         if image == self.image or self.at_work():
             return
-        self.image = image
+        first, self.image = self.image is None, image
         if anew:
             self._by_hand.clear()
         self._take_image_time()
+        if first and not self._by_hand:
+            self._as_with_an_image()
         self.update_summary()
 
     def _take_image_time(self):
         """Put the image's time in the fields not set by hand."""
+
+    def _as_with_an_image(self):
+        """There is an image now, and nothing was set by hand: "When" is what it is
+        for one."""
+        self.when.choose(self._when_for_image())
+        self._by_hand.discard("when")
+
+    def _when_for_image(self):
+        """The choice of "When" that the next window begins with where there is an
+        image."""
+        raise NotImplementedError
 
     def go_to(self, moment, until=None):
         """Set the form to ``moment``, or to the range from there ``until``."""
