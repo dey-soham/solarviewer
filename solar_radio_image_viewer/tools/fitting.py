@@ -225,7 +225,7 @@ class SourceFits(QObject):
         try:
             if held is None:
                 raise ValueError("no pixel in it")
-            # CASA fits the file itself: Fast load shows fewer pixels
+            # CASA fits the file itself: at a lower resolution fewer pixels are shown
             box = imfit_box(pane.roi_at_full_resolution(held[0]), pane._full_image_shape)
         except ValueError as e:
             logger.info("No box to fit in: %s", e)

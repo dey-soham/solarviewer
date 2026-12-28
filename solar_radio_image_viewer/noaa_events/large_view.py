@@ -31,8 +31,8 @@ from ..ui.saving import ask_save_path, not_written
 from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS
 from ..ui.widgets import link_button
 from ..ui.work_window import ViewWindow
-from ..utils.whole_files import whole_file
 from ..utils.sizes import progress_text
+from ..utils.whole_files import whole_file
 from .widgets import ImageZoomView, ZoomRow, image_problem
 from .workers import ImageLoader, ImageUrlResolver
 

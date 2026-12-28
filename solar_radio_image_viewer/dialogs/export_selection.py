@@ -87,7 +87,7 @@ class OfChosen(OfImages):
     def _offer_ways(self):
         self.columns_spin.setEnabled(not self.by_frequency)
         self.columns_spin.setToolTip(
-            "There is one for each time" if self.by_frequency else "Auto: as many as suit the images and the size"
+            "There is one for each time" if self.by_frequency else "Automatic: as many as suit the images and the size"
         )
         self.times_box.setToolTip(
             "The times over the columns, the frequencies beside the rows"
@@ -135,14 +135,14 @@ class OfChosen(OfImages):
 
 
 class ColumnsSpinBox(QSpinBox):
-    """A number of columns; at 0 it is "Auto". A step from there starts at
+    """A number of columns; at 0 it is "Automatic". A step from there starts at
     ``present()``, as many as there are then."""
 
     def __init__(self, present, most):
         super().__init__()
         self._present = present
         self.setRange(0, most)
-        self.setSpecialValueText("Auto")
+        self.setSpecialValueText("Automatic")
 
     def stepBy(self, steps):
         self.setValue(self._present() + steps if self.value() == 0 else self.value() + steps)

@@ -472,7 +472,7 @@ class SpectraToolsMixin:
 
             open_helioviewer(self, at=when)
 
-        self._open_at_time("Helioviewer", show)
+        self._open_at_time("Images of the Sun", show)
 
     def _open_at_time(self, name, show):
         wanted = self._time_wanted()

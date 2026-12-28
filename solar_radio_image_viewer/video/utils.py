@@ -118,7 +118,7 @@ class FrameContours:
             return image_data, header
 
         # Read as the main window reads it, with the layer's own threshold
-        # and RMS box
+        # and noise box
         asked = {
             "stokes": stokes,
             "threshold": layer.get("threshold", 5.0),
@@ -240,7 +240,7 @@ def layer_file(layer, frame_idx, image_path):
 
 
 def _rms_box(layer, shape):
-    """The RMS box of ``layer`` in an image of ``shape`` (rows, columns): the
+    """The noise box of ``layer`` in an image of ``shape`` (rows, columns): the
     one chosen, else that of an image newly opened in the main window."""
     from ..processing.contour_layers import rms_box_of
     from ..processing.image_data import default_rms_box

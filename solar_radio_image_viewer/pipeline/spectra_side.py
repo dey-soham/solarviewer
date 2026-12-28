@@ -364,7 +364,7 @@ class SpectraSideMixin:
         links.setSpacing(SPACE_M)
         self.imageAtTimeBtn = link_button("Image", self.onImageAtTime, flush=True)
         self.activityBtn = link_button("Solar activity", self.showActivityAtTime, flush=True)
-        self.helioviewerBtn = link_button("Helioviewer", self.showHelioviewerAtTime, flush=True)
+        self.helioviewerBtn = link_button("Images of the Sun", self.showHelioviewerAtTime, flush=True)
         for button in (self.imageAtTimeBtn, self.activityBtn, self.helioviewerBtn):
             button.setAutoDefault(False)
             links.addWidget(button)

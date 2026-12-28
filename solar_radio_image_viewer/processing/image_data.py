@@ -2,7 +2,7 @@
 Reading pixel data (one Stokes plane, optional thresholding) from FITS/CASA images.
 
 Planes are indexed [x, y] (CASA's axis order; the viewer draws them
-transposed), and an RMS box is (x1, x2, y1, y2) in the same pixels. Of a cube
+transposed), and a noise box is (x1, x2, y1, y2) in the same pixels. Of a cube
 one plane is read (processing/planes.py), never the whole of it.
 """
 
@@ -255,7 +255,7 @@ def get_pixel_values_from_image(
     except (RuntimeError, ImageNotShown):
         raise
     except Exception as e:
-        raise RuntimeError(f"Error reading image metadata: {e}")
+        raise RuntimeError(f"This CASA image could not be read: {e}")
     finally:
         ia_tool.close()
 
@@ -315,7 +315,7 @@ def read_background(imagename, downsample=1):
 
 
 def default_rms_box(shape):
-    """The RMS box of a newly opened [x, y] image: a band along the
+    """The noise box of a newly opened [x, y] image: a band along the
     bottom, inset from the sides."""
     nx, ny = shape[:2]
     return [int(0.05 * nx), int(0.95 * nx), int(0.02 * ny), int(0.20 * ny)]
@@ -351,7 +351,7 @@ def read_new_image(
     against=None,
 ):
     """:func:`read_image` for a newly opened image, whose ratios are measured
-    against its own RMS box: its shape is known only once read, so such a
+    against its own noise box: its shape is known only once read, so such a
     product is read again, in this one job (one wait, one Cancel)."""
     read = read_image(
         imagename, stokes, threshold, rms_box, target_size, fallback_stokes, sun_radius, plane, of_planes, against

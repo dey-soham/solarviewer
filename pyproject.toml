@@ -50,7 +50,7 @@ dependencies = [
     "requests",
     "packaging",
     "pandas",
-    # the CDF files of the spacecraft radio receivers (Radio Data Downloader)
+    # the CDF files of the spacecraft radio receivers (Get data > Dynamic spectra)
     "cdflib>=1.0",
     "parfive",
     "aiohttp",

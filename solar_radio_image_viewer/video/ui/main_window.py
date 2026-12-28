@@ -277,7 +277,7 @@ class MainWindowMixin:
 
     def _copy_visible_area(self, tab):
         """The part of the image in view in ``tab`` is the region, in the pixels of
-        the file (Fast load shows every n-th); none, if that is all there is to
+        the file (at a lower resolution every n-th is shown); none, if that is all there is to
         see."""
         view, self._screen_part = self._view_of(tab), None
         if view is not None:
