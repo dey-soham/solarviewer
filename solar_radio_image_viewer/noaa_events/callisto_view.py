@@ -14,14 +14,14 @@ from functools import partial
 import numpy as np
 from PyQt5.QtCore import pyqtSignal
 from PyQt5.QtGui import QImage
-from PyQt5.QtWidgets import QComboBox, QLabel
+from PyQt5.QtWidgets import QComboBox, QHBoxLayout, QLabel, QWidget
 
 from ..processing.figure_colours import colour_figure
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.messages import toast
 from ..ui.saving import ask_save_path, save_image
-from ..ui.styles import theme_manager
+from ..ui.styles import SPACE_S, SPACE_XS, theme_manager
 
 from .cache import _noaa_cache
 from .day_events import burst_name
@@ -236,8 +236,13 @@ class CallistoView(LargeView):
         self.stations.setToolTip("The stations that reported this burst, those less sure of it last")
         self.stations.activated.connect(lambda _index: self.fetch())
         name.setBuddy(self.stations)
-        self.head.add_lead(name)
-        self.head.add_lead(self.stations)
+        choice = QWidget()
+        row = QHBoxLayout(choice)
+        row.setContentsMargins(0, 0, SPACE_XS, 0)
+        row.setSpacing(SPACE_S)
+        row.addWidget(name)
+        row.addWidget(self.stations)
+        self.head.add_lead(choice)
         self.again.setToolTip("Ask the archive for this station's files once more")
         self.data_btn = self.add_picture_step(OPEN_AS_DATA, self.open_as_data, main=True)
         self.data_btn.setToolTip(DATA_TIP)

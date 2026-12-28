@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from typing import NamedTuple
 import numpy as np
 from astropy.io import fits
-from PyQt5.QtWidgets import QDialog, QFileDialog, QMessageBox
+from PyQt5.QtWidgets import QDialog, QMessageBox
 from PyQt5 import QtWidgets
 from PyQt5.QtCore import QSettings, QTimer
 
@@ -24,7 +24,7 @@ from ..ui.activity import begin_activity, track_thread
 from ..ui.background import Cancelled, run_in_thread, wait_for
 from ..ui.busy import busy
 from ..ui.errors import show_error
-from ..ui.open_image import SPECTRUM_FILTER
+from ..ui.open_image import choose_image
 from ..ui.recent_files import (
     forget_spectrum,
     in_own_cache,
@@ -723,9 +723,7 @@ class SpectraFilesMixin:
         ``fileName`` names it.
         """
         if not fileName:
-            fileName, _ = QFileDialog.getOpenFileName(
-                self, "Open dynamic spectrum", self._open_folder(), SPECTRUM_FILTER
-            )
+            fileName = choose_image(self, "Open dynamic spectrum", self._open_folder())
         if not fileName:
             return
         if remote is None and self.link.connected:

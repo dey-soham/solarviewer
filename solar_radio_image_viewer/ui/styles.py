@@ -162,7 +162,6 @@ ROLES = {
     "HeadingField": "a QLineEdit that is a heading in the same way: the name of what is under it",
     # What is on or off, and one of a few
     "Switch": "on or off, at once: ui.controls.Switch (it paints itself)",
-    "SmallCheck": "a QCheckBox in small type",
     "Chip": "a QCheckBox on a ground of its own: one of a row where any number can be on (ui.widgets.chips)",
     "Segmented": "a QWidget holding a row of checkable buttons, one of them on (ui.widgets.segmented)",
     "LevelChip": "a QPushButton, a level of contours that is drawn or not, and the \"+\" after them (ui/level_chips.py)",
@@ -218,7 +217,7 @@ ROLES = {
     "OtherImage": "a QPushButton: an image that is open elsewhere, in the small form of the page",
     # Rows of cards
     "ChoiceRow": "a QFrame row of the card that starts a composite (live=\"true\": it can be made)",
-    "LayerRow": "a QFrame row of an image in a composite (own=\"true\": that of the pane)",
+    "LayerRow": "a QFrame row of the page Images (chosen=\"true\": what stands under the rows is about it)",
     # Panes side by side
     "PaneFrame": "a QFrame round one pane of a compare page (active=\"true\": its controls are at the right)",
     "PaneHeader": "the row over a pane: its badge, name, facts and buttons",
@@ -1389,10 +1388,6 @@ def _ticks(p):
     QRadioButton::indicator:checked:disabled {{
         image: {tick('dot', 'text_off')};
     }}
-    QCheckBox#SmallCheck {{
-        font-size: {FONT_CAPTION}pt;
-        color: {p['text_2']};
-    }}
 
     /* One of a row where any number can be on: a tick of its own on a ground of its own */
     QCheckBox#Chip {{
@@ -1415,9 +1410,6 @@ def _ticks(p):
     }}
     QCheckBox#Chip:checked:hover {{
         background-color: {p['accent_soft_press']};
-    }}
-    QCheckBox#SmallCheck:disabled {{
-        color: {p['text_off']};
     }}
     QCheckBox#Chip:disabled, QCheckBox#Chip:checked:disabled {{
         color: {p['text_off']};
@@ -1628,6 +1620,12 @@ def _lists(p):
         background-color: {p['accent_soft']};
         color: {p['text']};
     }}
+    QAbstractItemView::item:disabled {{
+        color: {p['text_off']};
+    }}
+    QAbstractItemView::item:selected:disabled {{
+        background-color: {p['fill']};
+    }}
     /* (as large as the step from a row to those under it, 16 px: SourceTree) */
     QTreeView::branch {{
         background-color: transparent;
@@ -1721,7 +1719,7 @@ def _rows(p):
     QFrame#ServerRow:hover, QPushButton#PlaceRow:hover {{
         background-color: {p['fill']};
     }}
-    QFrame#ChoiceRow[chosen="true"], QFrame#LayerRow[own="true"], QFrame#ServerRow[selected="true"],
+    QFrame#ChoiceRow[chosen="true"], QFrame#LayerRow[chosen="true"], QFrame#ServerRow[selected="true"],
     QPushButton#PlaceRow[current="true"] {{
         background-color: {p['accent_soft']};
     }}
@@ -1966,6 +1964,7 @@ def _bars_of_progress(p):
         border-radius: 2px;
         min-height: 4px;
         max-height: 4px;
+        color: transparent;  /* (Qt writes "40%" over it, of which 4 px are seen) */
     }}
     QProgressBar::chunk, QProgressBar#ThinProgress::chunk, QProgressBar#JobBar::chunk {{
         background-color: {p['accent_text']};
