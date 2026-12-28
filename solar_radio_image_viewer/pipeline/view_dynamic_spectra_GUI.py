@@ -734,17 +734,27 @@ class MainWindow(
         if freqs is None:
             said.append(counted(self._channel_count(), "channel"))
         else:
-            low, high = float(np.min(freqs)), float(np.max(freqs))
-            factor, unit = (1000.0, "kHz") if high < 1 else (1.0, "MHz")
-            wide = factor * (high - low) / max(1, len(freqs) - 1)
-            places = 0 if wide >= 0.5 else 1 if wide >= 0.05 else 2
-            low, high = round(low * factor, places), round(high * factor, places)
-            if low == int(low) and high == int(high):
-                places = 0
-            said.append(f"{low:,.{places}f} to {high:,.{places}f} {unit}" if len(freqs) > 1 else f"{low:,.{places}f} {unit}")
+            said.append(self._frequencies(float(np.min(freqs)), float(np.max(freqs)), len(freqs)))
         if self._image_name():
             said.append(self._image_name())
         return ", ".join(said)
+
+    @staticmethod
+    def _frequencies(low, high, channels):
+        """The frequencies (MHz) that so many channels reach over: "20 to 80 MHz", or of
+        a receiver in space "20 kHz to 13.8 MHz"; of one channel its own, "52.53 MHz"."""
+        if 0 < low < 1 <= high and channels > 1:
+            return f"{1000 * low:.4g} kHz to {high:.4g} MHz"
+        factor, unit = (1000.0, "kHz") if high < 1 else (1.0, "MHz")
+        low, high = low * factor, high * factor
+        wide = (high - low) / max(1, channels - 1)
+        places = 0 if wide >= 0.5 else 1 if wide >= 0.05 else 2
+        while channels > 1 and places < 4 and round(low, places) == round(high, places):
+            places += 1
+        low, high = round(low, places), round(high, places)
+        if low == int(low) and high == int(high):
+            places = 0
+        return f"{low:,.{places}f} to {high:,.{places}f} {unit}" if channels > 1 else f"{low:,.{places}f} {unit}"
 
     def _shown_part(self):
         """How much of the file is on the plot, and in what steps."""

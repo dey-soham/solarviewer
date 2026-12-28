@@ -36,7 +36,7 @@ class Notice(QFrame):
         self._at = QPoint()  # its place, and how far it is there, from 0 to 1
         self._there = 1.0
         self._leaving = False
-        self._tone = "success"
+        self._stays = None  # so long, in ms; None: until it is closed
         self._deed = None
         self.hide()
         self._time = QTimer(self, singleShot=True, timeout=self._leave)
@@ -94,7 +94,7 @@ class Notice(QFrame):
         notes = list(filter(None, notes))
         if path and link is None:
             link = "Show in folder", lambda: show_in_folder(path)
-        self._tone = tone
+        self._stays = None if tone == "error" else STAYS_MS + READ_MS * len(notes)
         self._icon.show_icon(TONE_ICONS[tone], ink=tone)
         self.text.setFullText(text)
         self.path.setFullText(told_path(path))
@@ -114,9 +114,9 @@ class Notice(QFrame):
         self.raise_()
         if not there:
             self._enter()
-        self._time.stop()
-        if tone != "error":
-            self._time.start(STAYS_MS + READ_MS * len(notes))
+        self._begin()
+        if self.window().isMinimized():
+            self._time.stop()  # (it begins as it can be seen: showEvent)
 
     def said(self):
         """All it says, "" while there is no notice."""
@@ -131,6 +131,12 @@ class Notice(QFrame):
             deed()
 
     # -------------------------------------------------------- it comes and goes
+    def _begin(self):
+        """Its time runs, from the start."""
+        self._time.stop()
+        if self._stays is not None:
+            self._time.start(self._stays)
+
     def _enter(self):
         self._leaving = False
         self._glide.setDuration(COMES_MS)
@@ -202,6 +208,7 @@ class Notice(QFrame):
     def showEvent(self, event):
         super().showEvent(event)
         settle_pills()
+        self._begin()  # (also when its window was minimized, and is there again)
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.Resize and not self.isHidden():
@@ -216,6 +223,6 @@ class Notice(QFrame):
         super().enterEvent(event)
 
     def leaveEvent(self, event):
-        if not self.isHidden() and self._tone != "error":
+        if not self.isHidden() and self._stays is not None:
             self._time.start(READ_MS)
         super().leaveEvent(event)

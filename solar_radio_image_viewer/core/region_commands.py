@@ -20,7 +20,7 @@ from ..processing.regions import STATISTICS
 from ..processing.series import RegionSpec
 from ..processing.workers import reason
 from ..tools.image_stats import FLUX, IN_A_REGION
-from ..tools.roi_stats import pixel_count
+from ..tools.roi_stats import go_by_name, pixel_count
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import (
     REGIONS_NEEDED,
@@ -161,6 +161,15 @@ class RegionCommandsMixin:
         for page in self.tabs:
             for pane in page.panes:
                 pane._region_layer.update()
+
+    def _say_region_names(self, on):
+        """The user has turned them on or off."""
+        pane = self.tab_widget.currentWidget()
+        pane.close_overview()  # (they are seen on the image)
+        said = f"Names of the regions {'shown' if on else 'hidden'}"
+        if on and not go_by_name(pane.regions):
+            said = "Names are written once there are several regions"
+        self.statusBar().showMessage(said, 8000)
 
     def _pane_with_regions(self):
         """The active pane, or None if there is no region on it, having said so."""

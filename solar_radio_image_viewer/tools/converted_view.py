@@ -232,7 +232,7 @@ class ConvertedViewMixin:
                 return
         self._cached_imagename = None  # (its header, as drawn)
         self.invalidate_contours()
-        shown = self.on_visualization_changed()
+        shown = self.on_visualization_changed(said=f"{self.shown_name()} was read again")
         if shown and self._server_image is not None and self._server_connection() is None:
             self.show_status_message(f"Only the copy here was read again. {self._why_away()}")
 
