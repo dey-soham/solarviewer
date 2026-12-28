@@ -13,6 +13,7 @@ of another image) stays; the pane's own contours, which are not of that image,
 are left out while it is there.
 """
 
+import math
 import time
 
 import numpy as np
@@ -21,7 +22,7 @@ from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from matplotlib.patches import Ellipse, Rectangle
 from matplotlib.ticker import FixedFormatter, FixedLocator
-from matplotlib.transforms import Bbox, IdentityTransform
+from matplotlib.transforms import IdentityTransform
 from PyQt5.QtCore import QTimer
 
 from ..coordinates.sun_globe import pixels_of
@@ -43,6 +44,7 @@ from .on_screen import time_on_screen
 
 FITTED_STRETCHES = ("zscale", "histeq")  # they find their scale in each image
 NUMBERS_MS = 90  # so long the numbers on the colorbar stay in a fast movie: they take as long to draw as all the rest
+SCALES_KEPT = 300  # of so many images what they look like is kept, some 40 kB each: a movie comes round to them again
 
 
 class Curtain:
@@ -67,6 +69,8 @@ class Curtain:
         self._bar = None  # the picture whose scale the colorbar on the canvas shows
         self._key = None  # the rows and columns the key of a composite is in, beside the image
         self._numbers = None  # what draws such a scale: see _bar_without_numbers
+        self._inked = None  # the pixels of the canvas with numbers beside the colorbar
+        self._scales = {}  # and with those of the images that passed, and their colours: see _draw_bar
         self._numbers_drawn = 0.0  # when it last did as a picture came (time.monotonic)
         self._numbers_due = QTimer(pane, singleShot=True, interval=NUMBERS_MS)
         self._numbers_due.timeout.connect(self._draw_late_numbers)
@@ -110,7 +114,7 @@ class Curtain:
             pane, image = self._pane, self._pane.image_plot
             vmin, vmax, stretch, _gamma = pane._last_norm_params
             scale = ScalarMappable(image.norm, image.get_cmap())
-            self._numbers = numbers, line, *_ = self._bar_without_numbers(scale)
+            numbers, line, *_ = self._numbers = self._bar_without_numbers(scale)
             # (all of it once, as _draw_bar does: Matplotlib makes the ticks the first time, which takes long)
             pane.scale_colorbar(numbers, scale, stretch, vmin, vmax)
             _copy_ticks(_axis_along(numbers), line)
@@ -134,7 +138,7 @@ class Curtain:
     def redrawn(self):
         """The canvas was drawn afresh, with the pane's own image."""
         self._over = self._sun = self._above = self._bar = self._key = self._numbers = None
-        self._untitled, self._numbers_drawn = False, 0.0
+        self._untitled, self._numbers_drawn, self._scales = False, 0.0, {}
         self.place = self._place_now()
         if self.picture is not None:
             if self.place is None:
@@ -431,27 +435,38 @@ class Curtain:
         """The colorbar with the scale of the picture, where that is not the
         one it has. Its colours are the same from the lowest to the highest
         for any scale: only the numbers along it are others. Where pictures come
-        faster than one can read these, those of a few are left out, never of the last."""
+        faster than one can read these, those of a few are left out, never of the
+        last; an image that comes again has them as they were."""
         pane, bar = self._pane, self._pane.colorbar
         vmin, vmax, stretch, _gamma = pane._last_norm_params
         shown = self._bar.range if self._bar is not None else (vmin, vmax)
         if bar is None or (picture.range == shown and (stretch not in FITTED_STRETCHES or picture is self._bar)):
             return
-        if time.monotonic() - self._numbers_drawn < NUMBERS_MS / 1000:
+        which = picture.path, picture.plane, picture.range
+        known = self._scales.get(which)
+        if known is None and time.monotonic() - self._numbers_drawn < NUMBERS_MS / 1000:
             self._numbers_due.start()
             return
         self._numbers_due.stop()
         scale = ScalarMappable(picture.norm, pane.image_plot.get_cmap())
         if self._numbers is None:
             self._numbers = self._bar_without_numbers(scale)
-        numbers, line, bare, pixels = self._numbers
-        np.asarray(pane.canvas.buffer_rgba())[pixels] = bare[pixels]
-        pane.scale_colorbar(numbers, scale, stretch, *picture.range)
-        _copy_ticks(_axis_along(numbers), line)
-        line.draw(pane.canvas.get_renderer())
-        # (with the bar itself: the ticks between the two are in neither's box)
-        self._numbers = numbers, line, bare, self._pixels_of(line, line.axes.bbox)
-        self._bar, self._numbers_drawn = picture, time.monotonic()
+        numbers, line, bare, (rows, columns) = self._numbers
+        pixels = np.asarray(pane.canvas.buffer_rgba())
+        pixels[self._inked] = bare[self._inked]
+        if known is None:
+            pane.scale_colorbar(numbers, scale, stretch, *picture.range)
+            _copy_ticks(_axis_along(numbers), line)
+            line.draw(pane.canvas.get_renderer())
+            there = np.nonzero((pixels[rows, columns] != bare[rows, columns]).any(axis=2))
+            inked = there[0] + rows.start, there[1] + columns.start
+            known = self._scales[which] = inked, pixels[inked]
+            if len(self._scales) > SCALES_KEPT:
+                del self._scales[next(iter(self._scales))]
+            self._numbers_drawn = time.monotonic()
+        self._inked, colours = known
+        pixels[self._inked] = colours
+        self._bar = picture
 
     def _draw_late_numbers(self):
         """No other picture came after the one whose numbers were left out. (While the
@@ -482,7 +497,8 @@ class Curtain:
         """To draw the numbers of a ``scale`` on the pane's colorbar: another
         colorbar to take them from; an axis in the place and the style of
         that of the pane's, from 0 to 1, to draw them with; the canvas as it
-        is without any; and the rows and columns of it with numbers now."""
+        is without any; and the rows and columns of it where those of any
+        scale are."""
         pane, bar = self._pane, self._pane.colorbar
         own = _axis_along(bar)
         figure = Figure(pane.figure.get_size_inches(), pane.figure.dpi)
@@ -499,23 +515,23 @@ class Curtain:
         if bar.orientation == "vertical":
             pane.place_unit(line)
         bare = np.array(pane.canvas.buffer_rgba())
-        pixels = self._pixels_of(bar.ax)
+        self._inked = rows, columns = self._pixels_of(bar.ax)
         own.set_visible(False)
         try:
-            bare[pixels] = self._on_paper(drawn_apart(self._pane.figure, [bar.ax])[pixels])
+            bare[self._inked] = self._on_paper(drawn_apart(self._pane.figure, [bar.ax])[self._inked])
         finally:
             own.set_visible(True)
-        return numbers, line, bare, pixels
+        if bar.orientation == "horizontal":
+            return numbers, line, bare, (rows, slice(0, None))
+        # (one at an end of the bar reaches over it, and a power of ten stands there)
+        high = math.ceil(own.get_major_ticks(1)[0].label1.get_fontsize() * figure.dpi / 36)
+        return numbers, line, bare, (slice(max(0, rows.start - high), rows.stop + high), slice(columns.start, None))
 
     # ---------------------------------------------------------- the canvas
-    def _pixels_of(self, artist, *more):
-        """The rows and columns of the canvas ``artist`` is drawn in, and
-        those of the boxes ``more``."""
+    def _pixels_of(self, artist):
+        """The rows and columns of the canvas ``artist`` is drawn in."""
         canvas = self._pane.canvas
-        box = artist.get_tightbbox(canvas.get_renderer())
-        if more and box is not None and np.isfinite(box.extents).all():
-            box = Bbox.union([box, *more])
-        return pixels_in(box, np.asarray(canvas.buffer_rgba()).shape)
+        return pixels_in(artist.get_tightbbox(canvas.get_renderer()), np.asarray(canvas.buffer_rgba()).shape)
 
     def _on_paper(self, drawn):
         """Pixels ``drawn`` apart on the figure's colour (that of the
