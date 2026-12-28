@@ -155,7 +155,8 @@ def _three(kind, around, page, title=""):
     options = []
     for name, found in three_times(around):
         clocks = ", ".join(f"{around.own.time + timedelta(seconds=one.seconds):%H:%M:%S}" for one in found)
-        options.append(Option(name, _in_new_tab(f"{clocks}, in one range", page), layers=tuple(found)))
+        where = "in one range" if page.images == 1 else "in a new tab"
+        options.append(Option(name, f"{clocks}, {where}", layers=tuple(found)))
     return Choice(kind, "", title, options=tuple(options), chosen=(0,))
 
 
