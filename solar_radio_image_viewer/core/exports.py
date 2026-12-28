@@ -33,7 +33,7 @@ from ..processing.temp_files import folder_beside, remove_abandoned, session_fol
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
-from ..ui.errors import say_image_needed, say_region_needed, show_error, show_warning
+from ..ui.errors import ask, say_image_needed, say_region_needed, show_error, show_warning
 from ..ui.messages import notice_of, toast
 from ..ui.product_names import product_words
 from ..ui.saving import may_replace, remember_folder, save_folder, telling_name
@@ -342,6 +342,24 @@ class ExportsMixin:
             return None
         return tab
 
+    def _still_in_file(self, tab, frame=None):
+        """Whether the file still holds what ``tab`` shows, which is saved from there (in
+        the sky ``frame``, where that is not the one shown). If it was written again since,
+        the user is told so, and can have it read again to see what would be saved."""
+        path = tab.written_again(frame)
+        if path is None:
+            return True
+        if ask(
+            self,
+            f"Read {tab.shown_name(path)} again?",
+            "It was written again after it was opened, and no longer holds what is on the screen. "
+            "What is saved comes from the file: look at it first, then save it.",
+            "Read it again",
+            loses=False,
+        ):
+            tab.reload_image()
+        return False
+
     def _drawn_panes(self, tab):
         """The panes of ``tab``'s page that have an image, drawn as their
         controls are: pane -> (row, column). None, having said so, while that
@@ -502,7 +520,7 @@ class ExportsMixin:
     def export_as_fits(self):
         """File > Save image data > FITS…: the image as it is shown."""
         tab = self._tab_to_export()
-        if tab is None:
+        if tab is None or not self._still_in_file(tab):
             return
         alone = _one_plane(tab)
         name = _export_name(tab, *tab.converted_to(), alone)
@@ -542,7 +560,7 @@ class ExportsMixin:
         an image in it to be near RA 0, Dec 0. A difference shown in Solar X/Y
         is turned to it, as an image that is in Solar X/Y is."""
         tab = self._tab_to_export()
-        if tab is None:
+        if tab is None or not self._still_in_file(tab, "radec"):
             return
         frame, unit = tab.converted_to()
         difference = tab.compared is not None
@@ -603,7 +621,7 @@ class ExportsMixin:
         """File > Save image data > This channel of the cube…: the one shown,
         alone, in the unit it is shown in."""
         tab = self._tab_to_export()
-        if tab is None:
+        if tab is None or not self._still_in_file(tab):
             return
         if _one_plane(tab):  # (there is no more: a CASA image cannot be in Solar X/Y)
             self.export_as_fits()
@@ -642,6 +660,8 @@ class ExportsMixin:
             unit = f"is in {unit_name(tab._current_bunit)}" if tab._current_bunit else "names no unit"
             toast(self, "Only an image in Jy/beam can be converted to K", f"This one {unit}.", tone="warning")
             return
+        if not self._still_in_file(tab):
+            return
         alone = _one_plane(tab)
         name = _export_name(tab, frame, "k" if tab.native_view[1] != "k" else None, alone)
         if is_fits(tab.source_path()) and tab.imagename == tab.source_path() and shown == "k":
@@ -670,7 +690,7 @@ class ExportsMixin:
         """File > Save image data > FITS in Solar XY…: the Stokes product shown,
         in Solar X/Y whether it is shown so or not."""
         tab = self._tab_to_export()
-        if tab is None:
+        if tab is None or not self._still_in_file(tab, "solar"):
             return
         product = tab.stokes_combo.currentText()
         name = _export_name(
@@ -756,7 +776,7 @@ class ExportsMixin:
         """File > Save image data > The part in the region…: the image's pixels
         there, in all its planes."""
         tab = self._tab_with_region()
-        if tab is None:
+        if tab is None or not self._still_in_file(tab):
             return
         region = tab.selected_region
         as_fits = is_fits(tab.imagename) or tab.compared is not None
