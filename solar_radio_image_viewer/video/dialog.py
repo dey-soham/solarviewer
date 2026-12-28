@@ -15,7 +15,7 @@ import threading
 import psutil
 from PyQt5.QtCore import QEvent, QSettings, QSize, Qt, QTimer, QUrl
 from PyQt5.QtGui import QDesktopServices
-from PyQt5.QtWidgets import QApplication, QDialog, QMenu, QPushButton
+from PyQt5.QtWidgets import QAbstractSpinBox, QApplication, QDialog, QMenu, QPushButton
 
 from ..processing.plot_style import (
     DEFAULT_BEAM_STYLE,
@@ -346,6 +346,13 @@ class VideoCreationDialog(
         options.update(self._composite_options())
         return options
 
+    def _take_typed(self):
+        """A number that is still being typed counts as it stands: neither Ctrl+Enter nor
+        closing the window leaves its field, which tells it only then."""
+        field = self.focusWidget()
+        if isinstance(field, QAbstractSpinBox):
+            field.interpretText()
+
     # ---------- The video ----------
 
     def go(self):
@@ -366,6 +373,7 @@ class VideoCreationDialog(
 
     def create_video(self):
         """Make the video of what is set."""
+        self._take_typed()
         options = self._video_options()
         try:
             video_files, problem = self._video_files(options)
