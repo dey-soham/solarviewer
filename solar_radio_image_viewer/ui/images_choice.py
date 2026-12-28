@@ -104,10 +104,11 @@ def _kinds(paths, cancelled):
 
 
 class ImagesChoice(QObject):
-    """See the module. ``changed`` tells that there are others now, or that more is
-    known of them: ask ``files()``, ``waits()``, ``trouble()`` and ``kinds()``."""
+    """See the module. ``changed`` tells that there are others now, and ``learnt`` that
+    more is known of them: ask ``files()``, ``waits()``, ``trouble()`` and ``kinds()``."""
 
     changed = pyqtSignal()
+    learnt = pyqtSignal()
 
     def __init__(self, window, image=""):
         super().__init__(window)
@@ -120,6 +121,7 @@ class ImagesChoice(QObject):
         self._listed = []  # None if there is no such folder
         self._listing = None  # the Future of it, while it is under way
         self._known = {}  # path -> its Kind
+        self._before = {}  # the same, until the files have been looked at once more
         self._asked = None  # the paths whose kinds are being read, and the question's handle
         self._card = None
 
@@ -208,7 +210,7 @@ class ImagesChoice(QObject):
         yet of CASA images that were not opened, till they have been read."""
         files = self.files()
         looked_at = _spread(files, LOOKED_AT)
-        if files:  # (one at once: the one on screen, of which all is known, or the first)
+        if files:  # (one at once: the one on screen, or the first)
             first = self.image if self.image in files else files[0]
             if first not in self._known and (first == self.image or not is_casa_image(first)):
                 self._known[first] = kind_of(first)
@@ -217,7 +219,8 @@ class ImagesChoice(QObject):
         if unknown and self._asked != unknown:
             self._asked = unknown
             ask_in_background(unknown, lambda: _kinds(unknown, lambda: self._asked is not unknown), self._take_kinds)
-        return {path: self._known[path] for path in looked_at if path in self._known}
+        known, there = {**self._before, **self._known}, set(files)
+        return {path: known[path] for path in (*looked_at, *known) if path in there and path in known}
 
     def _take_kinds(self, asked, kinds):
         if self._asked is not asked:
@@ -227,11 +230,13 @@ class ImagesChoice(QObject):
             kinds = {}
         for path in asked:
             self._known[path] = kinds.get(path) or Kind(trouble="It could not be read")  # (its process ended on it)
-        self.changed.emit()
+        self._before = {}
+        self.learnt.emit()
 
-    def forget(self):
-        """The files may be others by now, also under the same names."""
-        self._known = {}
+    def look_again(self):
+        """The files may be others by now, also under the same names. (What was known of
+        them holds until they have been read: what can be chosen hangs on it.)"""
+        self._before, self._known = {**self._before, **self._known}, {}
         self._asked = None
         self._listed_of = None
 
@@ -390,7 +395,7 @@ class ImagesChoice(QObject):
         self.changed.emit()
 
     def _read_again(self):
-        self.forget()
+        self.look_again()
         self.changed.emit()
 
     def _say_found(self):

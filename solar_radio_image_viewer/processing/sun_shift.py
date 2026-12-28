@@ -11,6 +11,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
+from .conversions import kind_of
 from .fits_io import as_fits
 from .image_meta import header_time, sky_frame, utc_time
 from .outputs import complete
@@ -55,8 +56,8 @@ def measure_reference(reference, use_gaussian, sigma, export, plane=None, look=N
 
     try:
         with as_fits(reference, export, plane) as image:
-            if sky_frame(image) is None:
-                raise ValueError(NO_SKY)
+            if sky_frame(image) is None:  # (nor has a file that is no image)
+                raise ValueError(kind_of(image).trouble or NO_SKY)
             finder = SolarPhaseCenter(msname=None)
             shift = finder.cal_solar_phaseshift(imagename=image, fit_gaussian=use_gaussian, sigma=sigma)
             return look(image, shift) if look else shift
@@ -169,6 +170,12 @@ def shift_image(task):
     return ""
 
 
+def why_not_found(shift):
+    """Why the Sun is nowhere in the image that ``shift`` was measured in, in the words of
+    the window: what is measured there is called the noise, not the RMS."""
+    return (shift["not_found"] or "nothing in the image is bright enough").replace("× RMS", "× the noise")
+
+
 def shift_by_itself(task):
     """Worker: :func:`shift_image` by what the image itself shows. Returns how far, in
     arcsec, and what has to be said of it."""
@@ -180,7 +187,7 @@ def shift_by_itself(task):
             image, use_gaussian, sigma, f"{part}.measured.fits",
             look=lambda fits, shift: (shift, _stands_out(_plane_with_the_sun(fits)[1])))
         if shift["apparent_pix_x"] is None or shift["apparent_pix_y"] is None:
-            raise ValueError(f"The Sun was not found: {shift['not_found']}")
+            raise ValueError(f"The Sun was not found: {why_not_found(shift)}")
         write_shifted(image, part, shift, stokes, centre)
     said = (
         "no date: to the middle of its coordinates" if shift["assumed"]
