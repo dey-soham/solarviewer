@@ -1218,6 +1218,7 @@ class SolarRadioImageViewerApp(
         self.tab_widget.put_beside(self.make_find_field())
 
         on_stage("Building the first tab…", 81)
+        self.tell_who_comes_back()  # (it asks before this window has written any setting)
         first = self.add_new_tab(EMPTY_TAB, on_stage)
         if self._start_paths:
             first.await_image(self._start_paths[0], at_once=True)  # (not the start page, for a moment)

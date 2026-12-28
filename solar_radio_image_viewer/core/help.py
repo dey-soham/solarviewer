@@ -5,7 +5,7 @@ now, What's new, About, checking for updates; and the tutorial, which no menu ha
 
 from PyQt5.QtCore import Qt
 
-from ..dialogs import AboutDialog, ShortcutsDialog, UpdateDialog
+from ..dialogs import AboutDialog, ShortcutsDialog, UpdateDialog, whats_new
 from ..dialogs.whats_new import WhatsNewDialog
 from ..dialogs.where_is_it import WhereIsItDialog
 from ..ui.geometry import bring_forward
@@ -26,8 +26,8 @@ class HelpMixin:
 
     Host attributes/methods used:
 
-    ``_open_dialogs``, ``activity_area``, ``commands``, ``full_screen``, ``look_up_commands``,
-    ``refresh_welcome``, ``settings``, ``tab_widget``, ``update_btn``, ``why_not``
+    ``_open_dialogs``, ``activity_area``, ``banner``, ``commands``, ``full_screen``, ``look_up_commands``,
+    ``pane_changed``, ``refresh_welcome``, ``settings``, ``tab_widget``, ``update_btn``, ``why_not``
     """
 
     keys_card = None  # the few keys on the picture, while they are there
@@ -89,6 +89,25 @@ class HelpMixin:
 
     def _first_steps_over(self):
         self.first_steps = None
+
+    def tell_who_comes_back(self):
+        """Somebody who used an earlier version hears once, as the first image is there, that
+        the menus are others, with the way to what they look for."""
+        if whats_new.untold():
+            self.pane_changed.connect(self._tell_of_the_menus)
+
+    def _tell_of_the_menus(self):
+        pane = self.tab_widget.currentWidget()
+        if pane is None or pane.current_image_data is None or self.first_steps is not None or self.full_screen.on:
+            return
+        if whats_new.untold():  # (not read since on the start page, nor said by another window)
+            if self.banner.isVisible():
+                return  # (what is wrong comes first)
+            self.settings.setValue(whats_new.TOLD, whats_new.VERSION)
+            self.banner.say(
+                f"New in {whats_new.VERSION}: the menus and many names are others, and Space plays the images.",
+                "info", ("Where is it now?", self.show_where_is_it))
+        self.pane_changed.disconnect(self._tell_of_the_menus)
 
     def show_whats_new(self):
         """What is new in this version, beside this window."""

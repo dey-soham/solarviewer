@@ -115,12 +115,15 @@ class StartPageMixin:
         if not hasattr(window, "choose_session"):
             return []
         news = f"What's new in {whats_new.VERSION}" if whats_new.unread() else "What's new"
+        old = Start("", "Where is it now?", "Where what you know from an earlier version is now, by its old name",
+                    window.show_where_is_it)
         return [
             Start("", "First steps", "Cards on the window itself show the main things, one after the other",
                   window.show_first_steps),
             Start("", "Keyboard shortcuts", "Every key and mouse gesture, with a field to find one (F1)",
                   window.show_keyboard_shortcuts),
             Start("", news, "The main new things, and where they are", window.show_whats_new),
+            *[old] * whats_new.used_before(),
         ]
 
     def _connected_to(self):
