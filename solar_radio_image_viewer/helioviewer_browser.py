@@ -1,15 +1,20 @@
 """
-The Helioviewer browser: solar images of a time range, from Helioviewer's
-archive (or OVRO-LWA's daily movie), shown one frame at a time with a
-coordinate frame over them and a time band under them.
+Images of the Sun: what SDO, SOHO, STEREO and others saw at a time, from
+Helioviewer's archive (or OVRO-LWA's daily movie), with the radio image that is
+open in the viewer drawn over it.
 
-The window is a companion to the radio image it was opened from: it opens on
-that image's UTC time, marks it on the band, boxes its field on the frames,
-and can hand a frame back to the viewer. It belongs to the SolarViewer main
-window, not to that image: closing the image's tab, or the Solar activity
-window it was opened from, leaves it open. Every time shown is the archive's
-own observed time, never the time asked for. Nothing here opens a message
-box: what is running is one line in the header, beside Cancel.
+The window is a companion to that image: it opens at its time with the nearest
+image of the instrument used last, says how far the two are apart, and puts the
+picture under the radio image, beside it, or into a file. Only that one image
+is fetched; the ones before and after it are when they are stepped to, and
+those of a whole range when a movie is asked for ("Make a movie"), which has a
+strip of its own under the picture. Without an image in the viewer it asks for
+a day and an instrument first.
+
+It belongs to the SolarViewer main window, not to the image it was opened
+from: closing that one's tab, or the Solar activity window it was opened from,
+leaves it open. Every time shown is the archive's own observed time, never the
+time asked for. What is chosen acts at once.
 
 ``open_helioviewer`` is the one way in; ``Target`` is what an opener knows.
 All times are naive UTC datetimes.
@@ -29,29 +34,19 @@ from time import monotonic
 from typing import List, Optional, Tuple
 
 from PyQt5 import sip
-from PyQt5.QtCore import QPointF, QRectF, QSettings, QThread, QTimer, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPen, QPixmap, QPolygonF
+from PyQt5.QtCore import QEvent, QRectF, QSettings, QThread, QTimer, Qt, pyqtSignal
+from PyQt5.QtGui import QKeySequence, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractButton,
-    QAbstractItemView,
     QApplication,
-    QButtonGroup,
     QFrame,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
-    QMainWindow,
     QPlainTextEdit,
     QPushButton,
     QShortcut,
-    QSizePolicy,
-    QSlider,
-    QSplitter,
     QStackedWidget,
-    QStyledItemDelegate,
-    QTreeWidget,
-    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -59,81 +54,69 @@ from PyQt5.QtWidgets import (
 from . import helioviewer_api as hv
 from . import helioviewer_catalog as catalog
 from . import helioviewer_lwa as lwa
+from . import helioviewer_radio as radio
 from . import helioviewer_use as use
 from . import helioviewer_view as hvw
+from .helioviewer_column import (
+    AS_IMAGE,
+    CUSTOM,
+    DIFFERENCES,
+    DRAW,
+    DRAWN,
+    ROUND_REGION,
+    SPANS,
+    STEPS,
+    PictureColumn,
+)
 from .helioviewer_data import FAILED, LOADING, MOST_WIDTH, PLANNED, READY, Frame, Plan, View, frame_before, plan_frames
 from .helioviewer_export import HelioviewerExportMixin, difference_image
+from .helioviewer_list import FOOT, InstrumentList, cadence_text
 from .helioviewer_loader import FrameLoader, memory_note
-from .helioviewer_timeline import EventsFetch, FrameBand, HelioAxis, Playback, offset_text
+from .helioviewer_start import StartPage
+from .helioviewer_strip import MovieStrip
+from .helioviewer_timeline import EventsFetch, HelioAxis, offset_text
 from .noaa_events import cache as noaa_cache
-from .noaa_events.day_axis import GOES_COLOUR, GUTTER
-from .noaa_events.widgets import ElidedLabel, set_source_note, source_note
-from .ui.activity import ActivityLabel
+from .ui.activity import begin_activity
 from .ui.app import SETTINGS
+from .ui.controls import SplitButton
 from .ui.date_picker import attach_date_picker
-from .ui.geometry import fit_to_screen
-from .ui.icons import as_search_field, set_icon
-from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
-from .ui.widgets import Ground, empty_note, kicker, link_button, segmented, vrule
+from .ui.icons import set_icon
+from .ui.messages import toast
+from .ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager
+from .ui.widgets import link_button, vrule, with_widest_digits
+from .ui.work_window import ViewWindow
 from .utils.saved_settings import saved
 from .video.ui.progress import WorkDialog
 
 logger = logging.getLogger(__name__)
 
-TITLE = "Helioviewer browser"
+TITLE = "Images of the Sun (Helioviewer)"
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
-CUSTOM = "custom"  # the span of a range typed into Start and End
-# (label, compact label, seconds each side of the time; None: the whole UTC day; CUSTOM: as typed)
-SPANS = (
-    ("±15 min", "±15m", 900),
-    ("±30 min", "±30m", 1800),
-    ("±1 h", "±1h", 3600),
-    ("±3 h", "±3h", 10800),
-    ("Day", "Day", None),
-    ("Custom", "Custom", CUSTOM),
-)
 MOST_RANGE = timedelta(hours=HelioAxis.MAX_SPAN)  # the longest range: what the time band can show
+ONE_SPAN = timedelta(hours=1)  # each side of the time: how far around it one image is looked for, and stepped from
 BOTH = "both"  # Start and End were both typed into
-# (label, compact label, seconds between frames; None: every image the archive has)
-STEPS = (("Every image", "All", None), ("1 min", "1m", 60), ("5 min", "5m", 300), ("15 min", "15m", 900), ("1 h", "1h", 3600))
-DIFF_MODES = ("None", "Running", "Base", "Base = radio time")
-FPS_CHOICES = Playback.FPS
-NOTE_MS = 5000  # how long a note holds the activity line
-LINK_NOTE_MS = 15000  # a note with a link ("Show in folder") stays longer
+DIFF_MODES = tuple(mode for mode, _name, _said in DIFFERENCES)
+SOON_MS = 200  # an instrument passed on the way to another is not asked for
 DIFF_CACHE = 48  # difference pixmaps kept, by (frame, mode, base)
 PNG_BYTES_PER_PIXEL = 1.2  # about what a screenshot takes on the wire
 WIDTH_STEP = 100  # px between the widths frames are asked at
 FAR_S = 3600  # an image this far from the time asked for is said to be far
+SAME_TIME_S = 1  # an image this near is at the time
+SAME_SUN = timedelta(hours=12)  # the radio image is not drawn on a picture further from it: the Sun has turned
+CORONA_FROM = 4000  # arcsec across: an instrument with a wider field sees the corona, round an occulted disk
 DEFAULT_INSTRUMENT = "AIA 171"
-OVERLAY_OPACITY = 60  # % when a second layer is added
-SOURCE_ROLE, GROUP_ROLE, DIM_ROLE, NOTE_ROLE = Qt.UserRole, Qt.UserRole + 1, Qt.UserRole + 2, Qt.UserRole + 3
-NAMES_LEAST = 136  # px the list keeps for the names: "GOES CCOR-1" and shorter
-SHOWS_USUAL = "White light · 3.7 to 30 solar radii"  # the longest of what the instruments show, but for KCor's
-LIST_WIDTH = 540  # px, the left column at first: names and what the instruments show in full
-LIST_LEAST = 170  # px, the least height of the list: six instruments
-WELL_LEAST = 240  # px, that of the image: its labels still have room
-FIELD_ROOM = 52  # px a time field takes beside its text: its margins and the calendar button
-MESSAGE_WIDTH = 600  # px, the widest line of a message in the image's place
+PICTURE_LEAST = 240  # px, the least height of the picture: its labels still have room
+MESSAGE_WIDTH = 420  # px, the widest line of a message in the picture's place
 LINK_TIPS = {"Try again": "Ask again for what did not come", "Load the rest": "Download the images that are not in yet"}
-HELIOVIEWER_NOTE = (
-    'Images: <a href="https://helioviewer.org/">Helioviewer.org</a> · events: HEK via Helioviewer · '
-    "times are the archive's records"
-)
-LWA_NOTE = (
-    'Images: <a href="https://ovsa.njit.edu/lwa/">OVRO-LWA</a> daily movie (NJIT), not Helioviewer · '
-    "times are the movie's frame list"
-)
 KEY = "helioviewer/browser/{}"
 LWA_ORIGIN = "ovro-lwa"  # Frame.origin of the movie's frames: no Helioviewer geometry, link or archive image
+YOUR_IMAGE = "Radio image"  # the label of a mark that is the open image's time
 # Why a control is off for them
 NO_DIFFERENCE = (
     "Not for OVRO-LWA: its frames switch between original and refraction corrected images, "
     "so a difference would show the switch, not the Sun"
 )
 NO_REGION = "Not for OVRO-LWA: its frames come whole, with no coordinates to pick a region by"
-NO_LINK = "Not from Helioviewer: the movie's frames have no view there"
-NARROW_WIDTH = 1100  # under this the band does without its flare lane
-ICON_BUTTON_LEAST = 16 + 2 * SPACE_XS + 4  # px: an icon button never squeezed under its icon
 
 # Threads that outlive the window (a request cannot be interrupted), kept until they end
 _active_threads: List[QThread] = []
@@ -165,17 +148,6 @@ def parse_field(text) -> Optional[datetime]:
         except ValueError:
             continue
     return None
-
-
-def cadence_text(seconds) -> str:
-    """``36 s``, ``12 min``, ``1 h``."""
-    seconds = max(1, int(round(seconds)))
-    if seconds < 90:
-        return f"{seconds} s"
-    if seconds < 90 * 60:
-        return f"{round(seconds / 60):g} min"
-    hours = seconds / 3600
-    return f"{hours:.1f}".rstrip("0").rstrip(".") + " h"
 
 
 def span_text(start: datetime, end: datetime) -> str:
@@ -231,18 +203,6 @@ def plan_summary(name: str, plan: Plan, budget: Optional[int] = None) -> str:
     return " · ".join(parts)
 
 
-def far_note(at: datetime, nearest: Optional[datetime]) -> str:
-    """``Nearest image is 35 d earlier than asked`` when the archive's nearest
-    image is over ``FAR_S`` from the time asked for, else ""."""
-    if nearest is None:
-        return ""
-    offset = (nearest - at).total_seconds()
-    if abs(offset) <= FAR_S:
-        return ""
-    size = offset_text(abs(offset))[1:]
-    return f"Nearest image is {size} {'earlier' if offset < 0 else 'later'} than asked"
-
-
 def middle(start: datetime, end: datetime) -> datetime:
     """The time halfway from ``start`` to ``end``, to the second."""
     return (start + (end - start) / 2).replace(microsecond=0)
@@ -267,6 +227,14 @@ def range_problem(start: datetime, end: datetime) -> str:
         length = f"{math.ceil(hours * 10) / 10:g} h" if hours < 72 else f"{hours / 24:.0f} d"
         return f"A range can be {MOST_RANGE.total_seconds() / 3600:g} h at most: this one is {length}"
     return ""
+
+
+def apart(offset: float, what: str) -> str:
+    """How far an image is from ``what`` ("your image"), ``offset`` seconds:
+    "3 s earlier than your image", "At the time of your image"."""
+    if abs(offset) < SAME_TIME_S:
+        return f"At the time of {what}"
+    return f"{offset_text(abs(offset))[1:]} {'earlier' if offset < 0 else 'later'} than {what}"
 
 
 # ---------------------------------------------------------------- the opener
@@ -307,22 +275,6 @@ def open_helioviewer(opener=None, at=None, span=None, fov=None, mark=None, instr
     browser.show()
     _open_windows[browser] = (monotonic(), weakref.ref(opener) if opener is not None else lambda: None, target)
     return browser
-
-
-def pane_time(opener) -> Optional[datetime]:
-    """The observation time of the image pane the browser was opened from, or None."""
-    pane = use.pane_of(opener)
-    reader = getattr(pane, "_observation_datetime", None)
-    if reader is None:
-        return None
-    try:
-        when = reader()
-    except Exception as e:
-        logger.warning("Could not read the image's time: %s", e)
-        return None
-    if when is not None and not isinstance(when, datetime):
-        when = datetime.combine(when, time())
-    return when
 
 
 # ---------------------------------------------------------------- threads
@@ -409,6 +361,34 @@ class RetryPlan(Plan):
         return [frame for frame in super().order(at) if frame.state in (FAILED, PLANNED)]
 
 
+class FewPlan(RetryPlan):
+    """A plan of which only the frames ``wanted`` (their indexes) are downloaded,
+    in that order."""
+
+    wanted: Tuple[int, ...] = ()
+
+    @classmethod
+    def of(cls, plan: Plan, wanted) -> "FewPlan":
+        few = super().of(plan)
+        few.wanted = tuple(wanted)
+        return few
+
+    def order(self, at=None):
+        frames = [self.frames[index] for index in self.wanted]
+        originals = dict.fromkeys(frame.index if frame.duplicate_of is None else frame.duplicate_of for frame in frames)
+        return [self.frames[index] for index in originals if self.frames[index].state in (FAILED, PLANNED)]
+
+
+def same_times(plan: Plan, view: View, layers: str) -> Plan:
+    """The images of ``plan`` in another ``view`` or of other ``layers``: their
+    times are known, and none of them is fetched yet."""
+    look = dict(
+        layers=layers, image_scale=view.image_scale, x0=view.x0, y0=view.y0, width=view.width, height=view.height,
+        state=PLANNED, error="", path=None, pixmap=None,
+    )
+    return dataclasses.replace(plan, view=view, frames=[dataclasses.replace(frame, **look) for frame in plan.frames])
+
+
 def lwa_frames(plan: lwa.Plan, view_name: str) -> Tuple[List[Frame], dict]:
     """OVRO-LWA's plan as frames, with the note each carries ("from the
     2024-05-14 movie"). A clip's unproved frames are spread over their
@@ -438,195 +418,70 @@ def lwa_frames(plan: lwa.Plan, view_name: str) -> Tuple[List[Frame], dict]:
     return frames, notes
 
 
-# ---------------------------------------------------------------- the band with a GOES lane
-
-
-class HelioBand(FrameBand):
-    """The time band with, under its lanes, the GOES 1–8 Å curve of the
-    range's day(s) when Solar Activity has saved it (no fetch here)."""
-
-    GOES = 44  # px: room for the curve and the class letters beside it
-
-    def __init__(self, axis=None, parent=None, inset=SPACE_L):
-        self.goes = {}  # date -> one value per minute, None in a gap
-        super().__init__(axis, parent, inset)
-
-    def set_goes(self, curves):
-        """``{day: flux}`` for the days the range touches; empty for no lane."""
-        self.goes = {day: list(flux) for day, flux in (curves or {}).items() if flux}
-        self._set_height()
-
-    def _set_height(self):
-        super()._set_height()
-        if getattr(self, "goes", None):
-            self.setFixedHeight(self.height() + self.GOES)
-
-    def _goes_points(self):
-        """``[(hours, value)]`` of the curve inside the band's range, in order."""
-        points = []
-        for day in sorted(self.goes):
-            base = (day - self.axis.day).days * 24
-            for minute, value in enumerate(self.goes[day]):
-                hours = base + minute / 60
-                if value is not None and value > 0 and self.axis.first <= hours <= self.axis.last:
-                    points.append((hours, value))
-                elif points and points[-1] is not None:
-                    points.append(None)  # a gap
-        return points
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        if not self.goes:
-            return
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        palette = theme_manager.palette
-        left, right = self.axis.x_of(self.axis.start, self), self.axis.x_of(self.axis.end, self)
-        top = self.height() - 2 - self.GOES
-        painter.setFont(self._font(FONT_CAPTION))
-        painter.setPen(QColor(palette["text_3"]))
-        painter.drawText(QRectF(self.inset, top, GUTTER - SPACE_S, self.LANE), Qt.AlignVCenter, "GOES 1–8 Å")
-        points = self._goes_points()
-        values = [v for p in points if p is not None for v in (p[1],)]
-        area = QRectF(left, top, right - left, self.GOES)
-        if not values:
-            painter.drawText(area, Qt.AlignCenter, "No GOES data in this range")
-            painter.end()
-            return
-        low = math.floor(math.log10(min(values)))
-        high = max(math.ceil(math.log10(max(values))), low + 2)
-        y_of = lambda value: top + self.GOES - 1 - (math.log10(value) - low) / (high - low) * (self.GOES - 2)
-        painter.setFont(self._font(FONT_CAPTION, mono=True))
-        last_label_y = None
-        for name, power in (("A", -8), ("B", -7), ("C", -6), ("M", -5), ("X", -4)):
-            if low <= power <= high:
-                y = y_of(10.0 ** power)
-                painter.setPen(QPen(QColor(palette["line"]), 1, Qt.DotLine))
-                painter.drawLine(QPointF(left, y), QPointF(right, y))
-                # The letter beside its line, kept inside the lane and clear of the one before
-                label_y = min(max(y, top + 6), top + self.GOES - 6)
-                if last_label_y is None or abs(label_y - last_label_y) >= 11:
-                    painter.setPen(QColor(palette["text_3"]))
-                    painter.drawText(QRectF(left - 14, label_y - 7, 11, 14), Qt.AlignRight | Qt.AlignVCenter, name)
-                    last_label_y = label_y
-        painter.save()
-        painter.setClipRect(area)
-        painter.setPen(QPen(QColor(GOES_COLOUR), 1.2))
-        run = []
-        for point in points:
-            if point is None:
-                if run:
-                    painter.drawPolyline(QPolygonF(run))
-                run = []
-            else:
-                run.append(QPointF(self.axis.x_of(point[0], self), y_of(point[1])))
-        if run:
-            painter.drawPolyline(QPolygonF(run))
-        painter.restore()
-        painter.end()
-
-
-# ---------------------------------------------------------------- the instrument list
-
-
-class SourceTree(QTreeWidget):
-    """The instruments, grouped by observatory. A Ctrl+click on an entry
-    asks for it as the composite's second layer instead of selecting it."""
-
-    overlay_picked = pyqtSignal(object)  # the item
-    resized = pyqtSignal()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.resized.emit()
-
-    def mousePressEvent(self, event):
-        item = self.itemAt(event.pos())
-        if event.button() == Qt.LeftButton and event.modifiers() & Qt.ControlModifier and item is not None and item.data(0, SOURCE_ROLE):
-            self.overlay_picked.emit(item)
-            return
-        super().mousePressEvent(event)
-
-    def mouseDoubleClickEvent(self, event):
-        if not event.modifiers() & Qt.ControlModifier:  # (that is the second layer's click, twice)
-            super().mouseDoubleClickEvent(event)
-
-
-class SourceDelegate(QStyledItemDelegate):
-    """Group rows in the strong text, the second and third columns muted, an
-    instrument without images of the day dimmed: by role, so a theme change
-    repaints them without touching the items."""
-
-    def initStyleOption(self, option, index):
-        super().initStyleOption(option, index)
-        palette = theme_manager.palette
-        if index.data(GROUP_ROLE):
-            option.font.setWeight(QFont.DemiBold)
-            option.palette.setColor(option.palette.Text, QColor(palette["text"]))
-        elif index.data(DIM_ROLE):
-            option.palette.setColor(option.palette.Text, QColor(palette["text_off"]))
-        elif index.column() > 0:
-            option.palette.setColor(option.palette.Text, QColor(palette["text_3"]))
-        if index.column() == 2 and index.data(NOTE_ROLE):
-            option.font.setPointSizeF(FONT_CAPTION)
-
-
 # ---------------------------------------------------------------- the window
 
 
-class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
-    """Images of a time range: the header picks its Start and End (a span
-    fills them about a time) and the step, the list the instrument, Load
-    finds the frames and downloads them, nearest the time of interest first;
-    the band seeks, the footer plays, compares, reframes, zooms and exports.
-    ``opener`` is the widget it was opened from; the window is owned by the
+class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
+    """The window: at the left the instruments, in the middle the picture with
+    what the pointer is at under it (and, for a movie, its strip), at the right
+    what the picture shows and how; over it all its time, and what to do with
+    it. ``opener`` is the widget it was opened from; the window is owned by the
     main window that widget is in, and closes with that one only."""
 
     time_chosen = pyqtSignal(object)  # the user chose a time on the band (a datetime)
 
     def __init__(self, opener=None, target: Optional[Target] = None, loader: Optional[FrameLoader] = None, settings: Optional[QSettings] = None):
-        super().__init__(use.main_window(opener) if opener is not None else None)
+        super().__init__(TITLE, "helioviewer", use.main_window(opener) if opener is not None else None)
         self._opener = weakref.ref(opener) if opener is not None else None
-        self.setWindowTitle(TITLE)
         self.target = target or Target()
         self.settings = settings if settings is not None else QSettings(*SETTINGS)
+        # The image open in the viewer
+        self.open_image: Optional[radio.OpenImage] = None
+        self._open_state = None  # what it was read from (radio.state_of)
+        self.radio_fov = self.target.fov
+        self.mark = self.target.mark  # (what it is, its time), or None
         # What is loaded
         self.sources: List[catalog.Source] = []
         self.instruments_problem = ""
+        self.movie = False  # all the images of the range, or the one that is shown
         self.plan: Optional[Plan] = None
         self.loaded: Optional[Request] = None  # what ``plan`` answers
         self.frames: List[Frame] = []
-        self.loaded_text, self.loaded_tone = "", None  # the summary of the frames, before how many came
         self.frame_notes = {}  # index -> what the stamp says after the time (OVRO-LWA's movie)
         self.current: Optional[int] = None
+        self._shown = None  # (name, frame): of the picture in view, while another one is on its way
         self.loading = False
         self.lwa_mode = False  # the frames shown are OVRO-LWA's
-        self.lwa_notes: List[str] = []
+        self.lwa_entry = None  # and of which of its entries
         self._lwa_known = False  # the frames of the movie load under way are known, and shown
         self._lwa_request = None  # what ``_load_lwa`` was asked for the frames shown
-        self._range_shown = None  # the Start and End that the frames shown are of
-        self.region: Optional[hvw.Region] = None  # the reframed field, None for the full one
-        self.overlay: Optional[Tuple[catalog.Source, int]] = None  # the composite's second layer and its opacity
-        self.radio_fov = self.target.fov
+        self._way = 0  # the way one steps, +1 or -1: the next image that way is fetched ahead
+        self._ahead = False  # what is being fetched is that one
+        self._replacing = False  # a fetch is given up for another one
+        self._beyond: Optional[Tuple[int, datetime, int]] = None  # (the way, from when, how often tried): past the end of the list
+        self._hopped = False  # the range had no image: the one nearest to it was gone to
+        self._asked: Optional[datetime] = None  # the time that was asked for, if one was
+        self._play_soon = False  # the movie that is being fetched is to be played
+        # What is in the picture
+        self.region: Optional[hvw.Region] = None  # a box that was drawn, or the open image's region
+        self.field_key = 0  # a preset's number, AS_IMAGE, ROUND_REGION or DRAWN
+        self.overlay: Optional[Tuple[catalog.Source, int]] = None  # the second instrument and its strength in %
         self.events_rows = None
         self.diff_mode_name = "None"
         self.diff_base_index = 0
-        self._base_time: Optional[datetime] = None  # what "Set base here" chose, for the loads to come too
+        self._base_time: Optional[datetime] = None  # what "Subtract the image shown" chose, for the loads to come too
         self._diff_cache: "OrderedDict[tuple, QPixmap]" = OrderedDict()
-        self._compact = False
-        self._footer_compact = 0  # which footer labels are short (_footer_short)
         self._jobs = OrderedDict()
+        self._pill = None
         self._closing = False
         self._close_after_export = False
         self._instrument = self.target.instrument or ""  # what the list selects when its entries come
-        self._prompting = False  # the well says what a Load would bring (_show_empty)
         # The range: what Start and End last held, what the user typed since,
-        # and the time of interest in it (its frame is the one shown first)
+        # and the time of interest in it (its image is the one shown first)
         self._filled = (None, None)
         self._length: Optional[timedelta] = None
         self._typed = None  # the one field typed into, BOTH, or None
         self._focus: Optional[datetime] = None
-        self._go_to: Optional[datetime] = None
         # Threads
         self.loader = loader if loader is not None else FrameLoader(parent=self)
         self.loader.frame_ready.connect(self._on_frame_ready)
@@ -637,20 +492,21 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.planner: Optional[PlanThread] = None
         self.events_thread: Optional[EventsFetch] = None
         self.lwa_loader: Optional[lwa.LwaMovieLoader] = None
+        self._soon = QTimer(self, singleShot=True, interval=SOON_MS, timeout=self.load)
 
         self._build_ui()
         self._setup_shortcuts()
-        themed(self, self._restyle)
         set_hand_cursor(self)
-        fit_to_screen(self, 1600, 1000)
         self._restore_settings()
+        self._take_sources(catalog.fallback_catalogue())
+        self._look_at_image()
         self._apply_target()
         self.load_instruments()
 
     def opener(self):
-        """The widget the browser was opened from: an image pane, the main
+        """The widget the window was opened from: an image pane, the main
         window, Solar activity. Once that has gone, the main window (whose
-        current image then counts), or None for a browser without one."""
+        current image then counts), or None for a window without one."""
         widget = self._opener() if self._opener is not None else None
         if widget is not None and not sip.isdeleted(widget):
             return widget
@@ -664,544 +520,265 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     # ------------------------------------------------------------ building
 
     def _build_ui(self):
-        central = Ground()
-        self.setCentralWidget(central)
-        layout = QVBoxLayout(central)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        self.header = self._build_header()
-        layout.addWidget(self.header)
-
-        self.splitter = QSplitter(Qt.Horizontal)
-        self.splitter.addWidget(self._build_left())
-        self.splitter.addWidget(self._build_image_column())
-        self.splitter.setStretchFactor(1, 1)
-        page = QVBoxLayout()
-        page.setContentsMargins(SPACE_L, SPACE_S, SPACE_L, SPACE_S)  # (both columns clear of the footer)
-        page.setSpacing(SPACE_S)
-        page.addWidget(self.splitter, 1)
-        layout.addLayout(page, 1)
-
-        self.footer = self._build_footer()
-        layout.addWidget(self.footer)
-        self.source_line = source_note(HELIOVIEWER_NOTE)
-        self.source_line.setContentsMargins(SPACE_L, SPACE_XS, SPACE_L, SPACE_S)
-        layout.addWidget(self.source_line)
-        # The band takes the keys nothing else uses, from the start: Space plays
-        central.heir = self.band
-        self.band.setFocus()
-
-    def _build_header(self):
-        top = QFrame()
-        top.setObjectName("TopBar")
-        # The window may be dragged narrower than the row's full labels: the
-        # labels shorten (_fit_labels) and the window stops where the short ones end
-        top.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        column = QVBoxLayout(top)
-        column.setContentsMargins(0, SPACE_M, 0, SPACE_S)
-        column.setSpacing(SPACE_S)
-
-        row = QHBoxLayout()
-        row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
-        row.setSpacing(SPACE_S)
-        row.addWidget(self._step_button("chevron-left", "Earlier by the length of the range (Alt+Left)", -1))
-        self.start_edit = self._time_field(
-            "Start", "The images start here, UTC: YYYY-MM-DD HH:MM:SS",
-            now=("Until now", "Moves the whole range, so that it ends now", self._until_now))
-        row.addWidget(self.start_edit)
-        self.to_label = QLabel("–")
-        self.to_label.setObjectName("Label")
-        row.addWidget(self.to_label)
-        self.end_edit = self._time_field("End", "The images end here, UTC: YYYY-MM-DD HH:MM:SS")
-        row.addWidget(self.end_edit)
-        row.addWidget(self._step_button("chevron-right", "Later by the length of the range (Alt+Right)", 1))
-        self.from_image_btn = QPushButton("From image")
-        self.from_image_btn.setToolTip("Centre the range on the time of the image open in SolarViewer")
-        self.from_image_btn.clicked.connect(self.from_image)
-        self.from_image_btn.setVisible(self.parent() is not None)
-        row.addWidget(self.from_image_btn)
-        row.addSpacing(SPACE_XS)
-        self.span_label = QLabel("Span")
-        self.span_label.setObjectName("Label")
-        row.addWidget(self.span_label)
-        self.span_group, self.span_buttons = self._choice(SPANS, "This far each side of the middle of the range, or of the time just typed")
-        self.span_buttons[-2].setToolTip("The whole UTC day of the middle of the range, or of the time just typed")
-        self.span_buttons[-1].setToolTip("The range as typed into Start and End")
-        self.span_group.buttonToggled.connect(self._span_toggled)
-        self.span_group.buttonClicked.connect(self._span_clicked)
-        row.addWidget(segmented(self.span_buttons))
-        row.addSpacing(SPACE_XS)
-        self.step_label = QLabel("Step")
-        self.step_label.setObjectName("Label")
-        row.addWidget(self.step_label)
-        self.step_group, self.step_buttons = self._choice(STEPS, "One frame per step, the archive's image nearest each; Every image keeps them all")
-        self.step_group.buttonClicked.connect(lambda button: self._ask_for_load(f"Step: {STEPS[self.step_group.id(button)][0]}"))
-        row.addWidget(segmented(self.step_buttons))
-        row.addStretch()
-        column.addLayout(row)
-
-        line = QHBoxLayout()
-        line.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
-        line.setSpacing(SPACE_S)
-        self.summary_label = ElidedLabel("")
-        line.addWidget(self.summary_label, 1)
-        self.activity_line = ActivityLabel()
-        self.activity_line.label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.activity_line.hide()
-        line.addWidget(self.activity_line, 1)
-        self.note_link = link_button("")
-        self.note_link.hide()
-        line.addWidget(self.note_link)
-        self.retry_link = link_button("Try again", lambda: self._summary_slot())  # the summary's own link
-        self.retry_link.hide()
-        line.addWidget(self.retry_link)
-        self.cancel_btn = QPushButton("Cancel")
-        self.cancel_btn.setToolTip("Stop what is said at the left; the images that are in stay")
-        self.cancel_btn.clicked.connect(self.cancel_latest_job)
-        self.cancel_btn.hide()
-        line.addWidget(self.cancel_btn)
-        self.load_btn = QPushButton("Load")
-        self.load_btn.setObjectName("PrimaryButton")
-        self.load_btn.setToolTip("Find the images and download them (Ctrl+L, or Enter outside a control)")
-        self.load_btn.clicked.connect(self.load)
-        line.addWidget(self.load_btn)
-        column.addLayout(line)
-
-        self._note_timer = QTimer(self)
-        self._note_timer.setSingleShot(True)
-        self._note_timer.timeout.connect(self._note_over)
-        self._note_link_slot = None
-        self._summary_slot = None
-        return top
-
-    def _time_field(self, name, tip, now=None):
-        """Start or End: a time typed or picked, Return loads. ``now`` is the
-        calendar's button for that (see attach_date_picker)."""
-        field = QLineEdit()
-        field.setAccessibleName(f"{name} time, UTC")
-        field.setToolTip(tip)
-        field.setPlaceholderText("YYYY-MM-DD HH:MM:SS")
-        # Room for a whole time and the calendar button, and little more:
-        # there are two of them
-        field.ensurePolished()
-        room = field.fontMetrics().horizontalAdvance("0000-00-00 00:00:00") + FIELD_ROOM
-        field.setMinimumWidth(room)
-        field.setMaximumWidth(room + 32)
-        # The calendar shades the days to the range's other end
-        attach_date_picker(field, lambda _text: self._fields_committed(), band=lambda: self._other_end(field), now=now)
-        field.editingFinished.connect(self._fields_committed)
-        field.returnPressed.connect(self.load)
-        return field
-
-    def _step_button(self, icon, tip, direction):
-        button = self._icon_button(icon, tip)
-        button.clicked.connect(lambda: self.step_range(direction))
-        return button
-
-    def _choice(self, rows, tip):
-        """Checkable buttons for ``rows`` of (label, compact label, value) in one exclusive group."""
-        group = QButtonGroup(self)
-        group.setExclusive(True)
-        buttons = []
-        for i, (label, short, _value) in enumerate(rows):
-            button = QPushButton(label)
-            button.setCheckable(True)
-            button.setToolTip(tip)
-            button.setProperty("labels", (label, short))
-            group.addButton(button, i)
-            buttons.append(button)
-        buttons[0].setChecked(True)
-        return group, buttons
-
-    def _build_left(self):
-        panel = QWidget()
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(0, 0, SPACE_S, 0)
-        layout.setSpacing(SPACE_S)
-
-        self.filter_edit = QLineEdit()
-        self.filter_edit.setPlaceholderText("Filter instruments (Ctrl+F)")
-        self.filter_edit.setToolTip("Words of the name, the observatory or what it shows: 171, stereo, corona (Enter loads the first one listed)")
-        as_search_field(self.filter_edit)
-        self.filter_edit.textChanged.connect(self._filter_typed)
-        self.filter_edit.returnPressed.connect(self._filter_entered)
-        layout.addWidget(self.filter_edit)
-        self.filter_note = QLabel("No instrument has these words")
-        self.filter_note.setObjectName("Hint")
-        self.filter_note.hide()
-        layout.addWidget(self.filter_note)
-
-        self.tree = SourceTree()
-        self.tree.setMinimumHeight(LIST_LEAST)
-        self.tree.setHeaderLabels(["Instrument", "Shows", "Cadence"])
-        self.tree.setColumnCount(3)
-        header = self.tree.header()
-        # The name column is sized to the names (a group's spanned title would widen it): see _size_columns
-        header.setSectionResizeMode(0, QHeaderView.Interactive)
-        header.setSectionResizeMode(1, QHeaderView.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.Interactive)
-        header.setStretchLastSection(False)
-        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        # The column of what an instrument shows gives way, cut short with an ellipsis, rather than a scrollbar
-        self.tree.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.tree.setTextElideMode(Qt.ElideRight)
-        self.tree.setAlternatingRowColors(True)
-        self.tree.setRootIsDecorated(True)
-        self.tree.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.tree.setItemDelegate(SourceDelegate(self.tree))
-        self.tree.itemSelectionChanged.connect(self._selection_changed)
-        self.tree.overlay_picked.connect(self._overlay_picked)
-        self.tree.itemDoubleClicked.connect(self._item_double_clicked)
-        self.tree.setToolTip("Double-click an instrument to load it; Ctrl+click another to lay it over as a second layer")
-        self.tree.resized.connect(self._size_columns)
-        self.lwa_group = None
-        layout.addWidget(self.tree, 1)
-
-        # Said when the list is not the one Helioviewer gave
-        self.instruments_note = QWidget()
-        note = QHBoxLayout(self.instruments_note)
-        note.setContentsMargins(0, 0, 0, 0)
-        note.setSpacing(SPACE_S)
-        self.instruments_note_label = QLabel("")
-        self.instruments_note_label.setObjectName("Hint")
-        self.instruments_note_label.setWordWrap(True)
-        note.addWidget(self.instruments_note_label, 1)
-        ask_again = link_button("Try again", self.load_instruments)
-        ask_again.setToolTip("Ask Helioviewer for its instruments again")
-        note.addWidget(ask_again, 0, Qt.AlignTop)
-        self.instruments_note.hide()
-        layout.addWidget(self.instruments_note)
-
-        # The composite's second layer
-        self.overlay_chip = QFrame()
-        self.overlay_chip.setObjectName("Surface")
-        chip = QHBoxLayout(self.overlay_chip)
-        chip.setContentsMargins(9, 5, 7, 5)
-        chip.setSpacing(SPACE_S)
-        self.overlay_label = QLabel("")
-        self.overlay_label.setObjectName("Hint")
-        chip.addWidget(self.overlay_label)
-        self.opacity_slider = QSlider(Qt.Horizontal)
-        self.opacity_slider.setRange(20, 100)
-        self.opacity_slider.setValue(OVERLAY_OPACITY)
-        self.opacity_slider.setToolTip("How strongly the second layer shows (20–100%)")
-        self.opacity_slider.valueChanged.connect(self._opacity_changed)
-        chip.addWidget(self.opacity_slider, 1)
-        self.opacity_label = QLabel(f"{OVERLAY_OPACITY}%")
-        self.opacity_label.setObjectName("SecondaryText")
-        chip.addWidget(self.opacity_label)
-        self.overlay_remove = link_button("Remove", self.remove_overlay)
-        self.overlay_remove.setToolTip("Load the instrument alone again")
-        chip.addWidget(self.overlay_remove)
-        self.overlay_chip.hide()
-        layout.addWidget(self.overlay_chip)
-
-        layout.addSpacing(SPACE_XS)
-        layout.addWidget(kicker("Field of view"))
-        self.fov_group = QButtonGroup(self)
-        self.fov_group.setExclusive(True)
-        self.fov_buttons = []
-        presets = list(catalog.FOV_PRESETS) + [("Radio map", None)]
-        for i, (label, arcsec) in enumerate(presets):
-            button = QPushButton(label)
-            button.setCheckable(True)
-            button.setProperty("labels", (label, label))
-            button.setToolTip(
-                "The field of the radio image this browser was opened from" if arcsec is None
-                else f"{arcsec / hv.RSUN_ARCSEC:.1f} solar radii across: {hvw.arcsec_text(arcsec)} from 1 AU"
-            )
-            self.fov_group.addButton(button, i)
-            self.fov_buttons.append(button)
-        self.fov_buttons[0].setChecked(True)
-        self._preset = 0  # the one that counts when no region is asked for
-        self.fov_group.buttonClicked.connect(self._preset_clicked)
-        self.fov_buttons[-1].setVisible(self.radio_fov is not None)
-        self.fov_row = segmented(self.fov_buttons)
-        layout.addWidget(self.fov_row)
-        line = QHBoxLayout()
-        line.setSpacing(SPACE_S)
-        self.fov_hint = QLabel("")
-        self.fov_hint.setObjectName("Hint")
-        self.fov_hint.setWordWrap(True)
-        self.fov_hint.hide()
-        line.addWidget(self.fov_hint, 1)
-        self.full_field_link = link_button("Back to full field", self.back_to_full_field)
-        self.full_field_link.setToolTip("Load the preset's field again, in place of the region")
-        self.full_field_link.hide()
-        line.addWidget(self.full_field_link)
-        layout.addLayout(line)
-
-        layout.addSpacing(SPACE_XS)
-        self.view = hvw.FrameView(settings=self.settings)
-        self.toggles = hvw.OverlayToggles(self.view)
-        self.toggles.set_radio_available(self.radio_fov is not None)
-        layout.addWidget(self.toggles)
-        return panel
-
-    def _build_image_column(self):
-        panel = QWidget()
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(SPACE_S, 0, 0, 0)
-        layout.setSpacing(SPACE_S)
-
-        caption = QHBoxLayout()
-        caption.setSpacing(SPACE_S)
-        self.filter_edit.ensurePolished()
-        caption.addStrut(self.filter_edit.sizeHint().height())  # (level with the filter; the image, with the list)
-        self.caption_name = ElidedLabel("")
-        self.caption_name.setObjectName("Heading")
-        caption.addWidget(self.caption_name, 1)
-        self.caption_time = QLabel("")
-        caption.addWidget(self.caption_time)
-        self.caption_offset = QLabel("")
-        self.caption_offset.setObjectName("SecondaryText")
-        caption.addWidget(self.caption_offset)
-        self.diff_hint = QLabel("")
-        self.diff_hint.setObjectName("SecondaryText")
-        self.diff_hint.hide()
-        caption.addWidget(self.diff_hint)
-        self.set_base_link = link_button("Set base here", self.set_base_here)
-        self.set_base_link.hide()
-        caption.addWidget(self.set_base_link)
-        caption.addSpacing(SPACE_S)
-        self.caption_count = QLabel("")
-        self.caption_count.setObjectName("Meta")
-        caption.addWidget(self.caption_count)
-        layout.addLayout(caption)
-
-        self.well = QStackedWidget()
-        self.well.setMinimumHeight(WELL_LEAST)
-        self.well.addWidget(self.view)
-        self.message = QFrame()
-        self.message.setObjectName("ImageWell")
-        column = QVBoxLayout(self.message)
-        column.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
-        column.addStretch()
-        self.message_label = empty_note("")
-        self.message_label.setMaximumWidth(MESSAGE_WIDTH)
-        column.addLayout(self._centred(self.message_label))
-        self.message_activity = ActivityLabel()
-        self.message_activity.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
-        self.message_activity.hide()
-        column.addWidget(self.message_activity, 0, Qt.AlignCenter)
-        # What a request came back with, in full: shown where the message is, to be read or copied
-        self.details_text = QPlainTextEdit()
-        self.details_text.setReadOnly(True)
-        self.details_text.setMaximumSize(MESSAGE_WIDTH, 110)
-        self.details_text.hide()
-        column.addLayout(self._centred(self.details_text))
-        links = QHBoxLayout()
-        links.addStretch()
-        self.details_link = link_button("Show details", self._toggle_details)
-        self.details_link.setToolTip("What the request came back with, in full")
-        self.details_link.hide()
-        links.addWidget(self.details_link)
-        self.frame_retry_link = link_button("Try again", self.retry_failed)
-        self.frame_retry_link.hide()
-        links.addWidget(self.frame_retry_link)
-        self.go_link = link_button("Go to that image", self.go_to_nearest)
-        self.go_link.hide()
-        links.addWidget(self.go_link)
-        links.addStretch()
-        column.addLayout(links)
-        column.addStretch()
-        self.well.addWidget(self.message)
-        layout.addWidget(self.well, 1)
-
-        self.readout = hvw.Readout(self.view)
-        layout.addWidget(self.readout)
-        self.band = HelioBand()
+        self._build_head()
+        self.list = InstrumentList()
+        self.tree, self.filter_edit, self.filter_note = self.list.tree, self.list.filter_edit, self.list.filter_note
+        self.list.selected.connect(self._instrument_chosen)
+        self.list.laid_over.connect(self._lay_over)
+        self.list.entered.connect(self.load)
+        view = hvw.FrameView(settings=self.settings)
+        middle = self._build_middle(view)
+        self.strip = MovieStrip()
+        self.strip.hide()
+        self.band, self.playback = self.strip.band, self.strip.playback
         self.band.current_changed.connect(self.show_frame)
-        self.band.cursor_set.connect(self._cursor_set)
-        layout.addWidget(self.band)
+        self.band.cursor_set.connect(self.time_chosen)
+        self.band.play_toggle.connect(self.toggle_play)
+        self.band.fps_step.connect(self.playback.step_fps)
+        self.playback.fps_changed.connect(self._fps_changed)
+        self.strip.saved.connect(lambda: self.export_animation())
+        self.strip.closed.connect(self.one_image)
+        self._build_column(view)
 
-        self.view.zoom_changed.connect(lambda _scale: self._zoom_changed())
-        self.view.frame_changed.connect(self._show_tools)
-        self.view.frame_step.connect(self.band.step_frame)
-        self.view.reframe_requested.connect(self._reframe_requested)
-        self.view.reframe_ended.connect(self._reframe_ended)
-        self.view.set_radio_field(self.radio_fov, self._radio_label())
-        return panel
+        inside = QHBoxLayout()
+        inside.setSpacing(0)
+        inside.addWidget(self.list)
+        inside.addWidget(middle, 1)
+        left = QVBoxLayout()
+        left.setSpacing(0)
+        left.addLayout(inside, 1)
+        left.addWidget(self.strip)
+        page = QWidget()
+        whole = QHBoxLayout(page)
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.setSpacing(0)
+        whole.addLayout(left, 1)
+        whole.addWidget(self.column)
+
+        self.start_page = StartPage()
+        self.start_page.wanted.connect(self._start)
+        self.pages = QStackedWidget()
+        self.pages.addWidget(page)
+        self.pages.addWidget(self.start_page)
+        self.set_view(self.pages)
+        self.view = view  # (the picture: what is saved and put into the viewer)
+        self.view.setFocus()
+
+    def _build_head(self):
+        """The time of the picture, which one can go to another one by, and how
+        far that is from the radio image; at the right what to do with it."""
+        lead = QWidget()
+        row = QHBoxLayout(lead)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SPACE_XS)
+        self.earlier_btn = self._icon_button("chevron-left", "The image before ([)", self.prev_frame)
+        self.later_btn = self._icon_button("chevron-right", "The next image (])", self.next_frame)
+        self.time_edit = QLineEdit()
+        self.time_edit.setAccessibleName("Time of the image, UTC")
+        attach_date_picker(self.time_edit, lambda _text: self._time_entered(), now=("Now", "The latest image", lambda: datetime.utcnow()))
+        self.time_edit.returnPressed.connect(self._time_entered)
+        self.time_edit.ensurePolished()
+        metrics = self.time_edit.fontMetrics()
+        self.time_edit.setFixedWidth(metrics.horizontalAdvance(with_widest_digits(metrics, "0000-00-00 00:00:00")) + 52)
+        utc = QLabel("UTC")
+        utc.setObjectName("Label")
+        for widget in (self.earlier_btn, self.time_edit, utc, self.later_btn):
+            row.addWidget(widget)
+        self.head.add_lead(lead)
+        self.time_row = lead
+
+        self.save_menu = self.save_menu_of_frames()
+        self.save_split = self.head.add_step(SplitButton("Save", "save", self.save_current_frame, self.save_menu))
+        self.save_split.button.setToolTip("The picture as it is shown, as a PNG file (Ctrl+S)")
+        self.beside_btn = self.head.add_step("Beside it", self.use_beside, icon="columns-2")
+        self.use_menu = self.use_in_viewer_menu()
+        self.use_split = self.head.add_step(SplitButton("Put under my image", "combine", self.use_main, self.use_menu, main=True))
+        self._use_way = "under"  # what its main button does: "under", "beside" or "tab"
 
     @staticmethod
-    def _centred(widget):
-        """A row with ``widget`` in the middle, up to its greatest width."""
-        row = QHBoxLayout()
-        row.addStretch(1)
-        row.addWidget(widget, 1000)
-        row.addStretch(1)
-        return row
-
-    def _build_footer(self):
-        bar = QFrame()
-        bar.setObjectName("CanvasBar")
-        bar.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        layout = QHBoxLayout(bar)
-        layout.setContentsMargins(SPACE_M, 6, SPACE_M, 6)
-        layout.setSpacing(SPACE_S)
-
-        self.transport_buttons = []
-        for attribute, icon, tip, slot in (
-            ("first_btn", "chevron-first", "First frame (Shift+[, Home)", self.first_frame),
-            ("prev_btn", "chevron-left", "Previous frame ([, or Left on the image)", self.prev_frame),
-            ("play_btn", "play", "Play (P, Space)", self.toggle_play),
-            ("next_btn", "chevron-right", "Next frame (], or Right on the image)", self.next_frame),
-            ("last_btn", "chevron-last", "Last frame (Shift+], End)", self.last_frame),
-        ):
-            button = self._icon_button(icon, tip)
-            button.clicked.connect(slot)
-            setattr(self, attribute, button)
-            self.transport_buttons.append(button)
-        layout.addWidget(segmented(self.transport_buttons))
-        self.playback = Playback(self.band)
-        self.playback.changed.connect(self._playing_changed)
-        self.playback.fps_changed.connect(self._fps_changed)
-        self.fps_group = QButtonGroup(self)
-        self.fps_group.setExclusive(True)
-        self.fps_buttons = []
-        for fps in FPS_CHOICES:
-            button = QPushButton(str(fps))
-            button.setCheckable(True)
-            button.setToolTip(f"{fps} frame{'s' if fps != 1 else ''} a second (> and < change the speed)")
-            self.fps_group.addButton(button, fps)
-            self.fps_buttons.append(button)
-        self.fps_group.buttonClicked.connect(lambda button: self.playback.set_fps(self.fps_group.id(button)))
-        layout.addWidget(segmented(self.fps_buttons))
-        self.fps_label = QLabel("fps")
-        self.fps_label.setObjectName("Meta")
-        layout.addWidget(self.fps_label)
-        self._check_fps(self.playback.fps)
-
-        layout.addWidget(vrule())
-        self.diff_group = QButtonGroup(self)
-        self.diff_group.setExclusive(True)
-        self.diff_buttons = []
-        for i, mode in enumerate(DIFF_MODES):
-            button = QPushButton(mode)
-            button.setCheckable(True)
-            button.setProperty("labels", (mode, {"Base = radio time": "Base=radio"}.get(mode, mode)))
-            self.diff_group.addButton(button, i)
-            self.diff_buttons.append(button)
-        self.diff_buttons[0].setChecked(True)
-        self.diff_buttons[0].setToolTip("The frames as they are (D cycles the modes)")
-        self.diff_buttons[1].setToolTip("Each frame minus the image before it")
-        self.diff_buttons[2].setToolTip("Each frame minus a base frame")
-        self.diff_buttons[3].setToolTip("Each frame minus the one nearest the radio image's time")
-        self.diff_buttons[3].setVisible(self.target.mark is not None)
-        self.diff_group.buttonClicked.connect(lambda button: self.set_diff_mode(DIFF_MODES[self.diff_group.id(button)]))
-        self.diff_row = segmented(self.diff_buttons)
-        layout.addWidget(self.diff_row)
-        self.reframe_btn = QPushButton("Reframe")
-        self.reframe_btn.setCheckable(True)
-        self.reframe_btn.setToolTip("Drag a box on the image to load that region at full detail (G)")
-        self.reframe_btn.toggled.connect(self._reframe_toggled)
-        layout.addWidget(self.reframe_btn)
-        layout.addStretch()
-
-        self.zoom_buttons = []
-        cluster = [self._zoom_button("zoom-in", "Zoom in (+)", self.zoom_in)]
-        self.zoom_label = QLabel("")
-        self.zoom_label.setObjectName("Meta")
-        self.zoom_label.setAlignment(Qt.AlignCenter)
-        self.zoom_label.setMinimumWidth(self.zoom_label.fontMetrics().horizontalAdvance("0000%"))
-        self.zoom_label.setToolTip("Image pixels to screen pixels")
-        cluster.append(self.zoom_label)
-        cluster.append(self._zoom_button("zoom-out", "Zoom out (-)", self.zoom_out))
-        cluster.append(self._zoom_button("maximize", "Fit the frame to the window (R)", self.fit))
-        self.zoom_row = segmented(cluster)
-        keep = self.zoom_row.sizePolicy()
-        keep.setRetainSizeWhenHidden(True)  # (its place is counted from the start: _fit_labels)
-        self.zoom_row.setSizePolicy(keep)
-        layout.addWidget(self.zoom_row)
-
-        self.save_btn = QPushButton("Save frame…")
-        self.save_btn.setProperty("labels", ("Save frame…", "Save…"))
-        self.save_btn.setToolTip("Save the frame as shown, or without the overlays and the difference, as a PNG with a JSON record of what it is (Ctrl+S)")
-        self.save_btn.clicked.connect(self.save_current_frame)
-        layout.addWidget(self.save_btn)
-        self.export_btn = QPushButton("Export…")
-        self.export_btn.setToolTip("The frames as an MP4, a GIF or PNG files (Ctrl+E)")
-        self.export_btn.clicked.connect(lambda: self.export_animation())
-        layout.addWidget(self.export_btn)
-        self.use_btn = QPushButton("Use in viewer")
-        self.use_btn.setProperty("labels", ("Use in viewer", "Use"))
-        self.use_btn.setToolTip(
-            "The archive's image of this time as a FITS file, in SolarViewer or saved: the instrument's whole field, "
-            "without the region, the second layer or the difference shown here"
-        )
-        self.use_btn.setMenu(self.use_in_viewer_menu())
-        layout.addWidget(self.use_btn)
-        self.link_btn = QPushButton("Copy Helioviewer link")
-        self.link_btn.setProperty("labels", ("Copy Helioviewer link", "Copy link"))
-        self.link_btn.setToolTip("The same view on helioviewer.org, to the clipboard")
-        self.link_btn.clicked.connect(self.copy_helioviewer_link)
-        layout.addWidget(self.link_btn)
-        self._refresh_controls()
-        self._show_tools()
-        return bar
-
-    def _zoom_button(self, icon, tip, slot):
-        button = self._icon_button(icon, tip)
-        button.clicked.connect(slot)
-        self.zoom_buttons.append(button)
-        return button
-
-    def _icon_button(self, icon, tip):
+    def _icon_button(icon, tip, slot):
         button = QPushButton()
         button.setObjectName("IconOnlyNBGButton")
+        button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
         set_icon(button, icon)
-        button.setMinimumWidth(ICON_BUTTON_LEAST)
-        self._explain(button, tip)
+        button.setToolTip(tip)
+        button.setAccessibleName(tip.partition(" (")[0])
+        button.setAutoDefault(False)
+        button.clicked.connect(lambda: slot())
         return button
 
-    @staticmethod
-    def _explain(button, tip):
-        """The tooltip of a button that has only an icon, and its name for a screen reader."""
-        button.setToolTip(tip)
-        button.setAccessibleName(tip.split(" (")[0])
+    def _build_middle(self, view):
+        """The picture, and the line under it."""
+        self.message = self._build_message()
+        self.well = QStackedWidget()
+        self.well.setMinimumHeight(PICTURE_LEAST)
+        view.setProperty("flat", "true")
+        self.well.addWidget(view)
+        self.well.addWidget(self.message)
+        view.zoom_changed.connect(lambda _scale: self._zoom_changed(view))
+        view.reframe_requested.connect(self._reframe_requested)
+        view.frame_step.connect(lambda step: self.step_frame(step))
+
+        self.bar = QFrame()
+        self.bar.setObjectName("CanvasBar")
+        self.bar.setFixedHeight(FOOT)
+        row = QHBoxLayout(self.bar)
+        row.setContentsMargins(SPACE_S, 0, SPACE_S, 0)
+        row.setSpacing(SPACE_S)
+        self.movie_btn = QPushButton("Make a movie")
+        self.movie_btn.setObjectName("GhostButton")
+        set_icon(self.movie_btn, "film")
+        self.movie_btn.clicked.connect(lambda: self.make_movie())
+        self.readout = hvw.Readout(view)
+        self.zoom_row = QWidget()
+        zoom = QHBoxLayout(self.zoom_row)
+        zoom.setContentsMargins(0, 0, 0, 0)
+        zoom.setSpacing(0)
+        self.zoom_label = QLabel("100%")
+        self.zoom_label.setObjectName("Label")
+        self.zoom_label.setAlignment(Qt.AlignCenter)
+        self.zoom_label.ensurePolished()
+        self.zoom_label.setMinimumWidth(self.zoom_label.fontMetrics().horizontalAdvance("1600%") + SPACE_XS)
+        self.zoom_buttons = [
+            self._icon_button("minus", "Zoom out (-)", self.zoom_out),
+            self._icon_button("plus", "Zoom in (+)", self.zoom_in),
+            self._icon_button("maximize", "The whole picture (R)", self.fit),
+        ]
+        for widget in (self.zoom_buttons[0], self.zoom_label, *self.zoom_buttons[1:]):
+            zoom.addWidget(widget)
+        self._bar_rule = vrule()
+        for widget, stretch in ((self.movie_btn, 0), (self._bar_rule, 0), (self.readout, 1), (self.zoom_row, 0)):
+            row.addWidget(widget, stretch)
+
+        middle = QWidget()
+        column = QVBoxLayout(middle)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.well, 1)
+        column.addWidget(self.bar)
+        return middle
+
+    def _build_message(self):
+        """What stands in the picture's place when there is none."""
+        page = QFrame()
+        page.setObjectName("ImageWell")
+        page.setProperty("flat", "true")
+        column = QVBoxLayout(page)
+        column.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
+        column.setSpacing(SPACE_M)
+        column.addStretch()
+        self.message_label = QLabel()
+        self.message_label.setWordWrap(True)
+        self.message_label.setAlignment(Qt.AlignCenter)
+        self.message_label.setTextFormat(Qt.PlainText)
+        self.message_label.setMaximumWidth(MESSAGE_WIDTH)
+        self.message_label.setMinimumWidth(min(MESSAGE_WIDTH, 260))
+        column.addWidget(self.message_label, 0, Qt.AlignHCenter)
+        self.frame_retry_link = QPushButton()
+        self._retry = None
+        self.frame_retry_link.clicked.connect(lambda: self._retry())
+        column.addWidget(self.frame_retry_link, 0, Qt.AlignHCenter)
+        self.details_link = link_button("Show details", self._toggle_details)
+        column.addWidget(self.details_link, 0, Qt.AlignHCenter)
+        self.details_text = QPlainTextEdit()
+        self.details_text.setReadOnly(True)
+        self.details_text.setMaximumSize(MESSAGE_WIDTH, 120)
+        column.addWidget(self.details_text, 0, Qt.AlignHCenter)
+        column.addStretch()
+        return page
+
+    def _build_column(self, view):
+        self.start_edit, self.end_edit = QLineEdit(), QLineEdit()
+        for field, name, other in ((self.start_edit, "Start", self.end_edit), (self.end_edit, "End", self.start_edit)):
+            field.setAccessibleName(f"{name}, UTC")
+            field.setToolTip(f"{name} of the movie, YYYY-MM-DD HH:MM:SS, UTC")
+            field.editingFinished.connect(self._fields_committed)
+            attach_date_picker(
+                field, lambda _text: self._fields_committed(), band=partial(self._other_end, field),
+                now=("Now", "The range ends now", self._until_now) if field is self.end_edit else None,
+            )
+        self.column = PictureColumn(view, self.start_edit, self.end_edit, (
+            ("Solar activity", "Flares, radio bursts and active regions at this time", self.show_solar_activity),
+            ("Radio spectra", "Dynamic spectra of e-Callisto and others at this time, to download", self.show_radio_spectra),
+            ("Science data", "The instruments' own data at this time, to download", self.show_science_data),
+        ))
+        self.toggles = self.column.shown
+        self.column.field.chosen.connect(self._field_chosen)
+        self.column.difference.chosen.connect(self.set_diff_mode)
+        self.column.difference.base_wanted.connect(self.set_base_here)
+        self.column.second.chosen.connect(self._second_chosen)
+        self.column.second.strength.connect(self._strength_changed)
+        movie = self.column.movie
+        movie.span_chosen.connect(self._span_chosen)
+        movie.step_chosen.connect(self._step_chosen)
+        movie.speed_chosen.connect(self.playback.set_fps)
+        movie.go.connect(lambda: self.make_movie())
+        self._strength = QTimer(self, singleShot=True, interval=400, timeout=self._show_look)  # (a slider passes many values)
+
+    KEYS = (
+        ("The picture", (
+            ("[  or  ]", "The image before, the next one", "step"),
+            ("Shift+[  or  Shift+]", "The first, the last one of a movie", "Home End"),
+            ("Alt+Left  or  Alt+Right", "Earlier, later by the whole span", ""),
+            ("+  or  -", "Zoom in and out", "="),
+            ("R", "The whole picture", "fit"),
+            ("G", "Draw a box round the part to show", "region reframe"),
+            ("D", "What is subtracted: the next in the list", "difference running base"),
+            ("Ctrl+L", "Look again, for newer images too", "load"),
+        )),
+        ("A movie", (
+            ("Space  or  P", "Make one, play and pause it", ""),
+            (">  or  <", "Faster, slower", ". ,"),
+            ("Alt+[  or  Alt+]", "The flare before, the next one", ""),
+        )),
+        ("This window", (
+            ("Ctrl+F", "Find an instrument", "filter"),
+            ("Ctrl+S", "Save the picture", ""),
+            ("Ctrl+E", "Save a movie", "export animation"),
+            ("Esc", "Leave the box, the words to find, the zoom of the times", ""),
+            ("Ctrl+W", "Close it", "Ctrl+Q"),
+            ("F1", "These keys", "help"),
+        )),
+    )
 
     def _setup_shortcuts(self):
-        # Space and Return are not window shortcuts: a focused button, switch
-        # or field keeps them (see keyPressEvent for when nothing does); the
-        # band's own Space and < > reach Playback directly
+        """The keys; a field typed into keeps those that are text to it (Qt
+        gives it the key press before a shortcut)."""
         for keys, slot in (
+            ("]", self.next_frame), ("[", self.prev_frame),
+            ("Shift+]", self.last_frame), ("}", self.last_frame), ("End", self.last_frame),
+            ("Shift+[", self.first_frame), ("{", self.first_frame), ("Home", self.first_frame),
+            ("Alt+]", lambda: self.step_flare(1)), ("Alt+[", lambda: self.step_flare(-1)),
             ("P", self.toggle_play),
-            ("]", self.next_frame),
-            ("[", self.prev_frame),
-            ("Shift+]", self.last_frame),
-            ("Shift+[", self.first_frame),
-            ("Home", self.first_frame),
-            ("End", self.last_frame),
-            ("Alt+]", lambda: self.band.step_flare(1)),
-            ("Alt+[", lambda: self.band.step_flare(-1)),
-            ("+", self.zoom_in),
-            ("=", self.zoom_in),
-            ("-", self.zoom_out),
-            ("R", self.fit),
-            (">", lambda: self.playback.step_fps(1)),
-            (".", lambda: self.playback.step_fps(1)),
-            ("<", lambda: self.playback.step_fps(-1)),
-            (",", lambda: self.playback.step_fps(-1)),
+            ("+", self.zoom_in), ("=", self.zoom_in), ("-", self.zoom_out), ("R", self.fit),
+            (">", lambda: self.playback.step_fps(1)), (".", lambda: self.playback.step_fps(1)),
+            ("<", lambda: self.playback.step_fps(-1)), (",", lambda: self.playback.step_fps(-1)),
             ("D", self.cycle_diff_mode),
-            ("G", self._toggle_reframe),
-            ("Ctrl+S", self.save_current_frame),
-            ("Ctrl+E", lambda: self.export_animation()),
+            ("G", self.toggle_box),
+            ("Ctrl+S", self.save_current_frame), ("Ctrl+E", lambda: self.export_animation()),
             ("Ctrl+L", self.load),
-            ("Ctrl+F", lambda: (self.filter_edit.setFocus(), self.filter_edit.selectAll())),
-            ("Alt+Left", lambda: self.step_range(-1)),
-            ("Alt+Right", lambda: self.step_range(1)),
+            ("Ctrl+F", self.find_instrument),
+            ("Alt+Left", lambda: self.step_range(-1)), ("Alt+Right", lambda: self.step_range(1)),
             ("Esc", self._escape),
             ("Ctrl+Q", self.close),
+            ("F1", self.show_keys),
         ):
             QShortcut(QKeySequence(keys), self).activated.connect(slot)
 
+    def show_keys(self):
+        """The shortcuts window on this window's own keys."""
+        from .dialogs.shortcuts import ShortcutsDialog
+
+        picture, movie, window = self.KEYS
+        ShortcutsDialog([[picture], [movie, window]], self).exec_()
+
     def keyPressEvent(self, event):
-        """Space plays and Return loads when no control took the key (a
+        """Space plays and Return looks again when no control took the key (a
         focused button, switch or field keeps its own)."""
         focus = QApplication.focusWidget()
         # A button or a field lets Return through to here: the button's is not a Load, the field's loaded already
-        taken = isinstance(focus, (QAbstractButton, QLineEdit))
-        if event.key() == Qt.Key_Space and event.modifiers() == Qt.NoModifier:
+        taken = isinstance(focus, (QAbstractButton, QLineEdit)) or self._at_start()
+        if event.key() == Qt.Key_Space and event.modifiers() == Qt.NoModifier and not self._at_start():
             self.toggle_play()
             event.accept()
         elif event.key() in (Qt.Key_Return, Qt.Key_Enter) and event.modifiers() in (Qt.NoModifier, Qt.KeypadModifier) and not taken:
@@ -1210,34 +787,33 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         else:
             super().keyPressEvent(event)
 
-    def _restyle(self, palette):
-        """The rows of the tree paint themselves in the colours of the theme."""
-        self.tree.viewport().update()
+    def find_instrument(self):
+        if self._at_start():
+            self.start_page.box.setFocus(Qt.ShortcutFocusReason)
+        else:
+            self.list.focus_field()
+
+    # ------------------------------------------------------------ what it opens with
 
     def _restore_settings(self):
         span = self.settings.value(KEY.format("span"), 3600)
         step = self.settings.value(KEY.format("step"), "")
-        self._check_choice(self.span_group, SPANS, None if span in ("", None, "None") else saved(KEY.format("span"), 3600, self.settings))
-        self._check_choice(self.step_group, STEPS, None if step in ("", None, "None") else saved(KEY.format("step"), 0, self.settings) or None)
+        self._check_span(None if span in ("", None, "None") else saved(KEY.format("span"), 3600, self.settings))
+        self._check_step(None if step in ("", None, "None") else saved(KEY.format("step"), 0, self.settings) or None)
         self.playback.set_fps(saved(KEY.format("fps"), 4, self.settings))
-        # (a list that was dragged shut is back; what the window has beyond the two goes to the image)
-        width = saved(KEY.format("list_width"), LIST_WIDTH, self.settings) or LIST_WIDTH
-        self.splitter.setSizes([width, LIST_WIDTH])
+        self.column.movie.show_speed(self.playback.fps)
 
-    def _reopen(self):
-        """The last range loaded; with none, the last span about now."""
-        start = parse_field(str(self.settings.value(KEY.format("start"), "") or ""))
-        end = parse_field(str(self.settings.value(KEY.format("end"), "") or ""))
-        if start is None or end is None or range_problem(start, end):
-            self.set_time(datetime.now(timezone.utc).replace(tzinfo=None, second=0, microsecond=0))
-            return
-        custom = self.settings.value(KEY.format("custom"), False, type=bool)
-        if custom:
-            self._check_choice(self.span_group, SPANS, CUSTOM)
-        self.set_range(start, end, focus=None if custom else middle(start, end))
+    def _check_span(self, seconds):
+        """The span ``seconds`` each side (None: the day; CUSTOM), if there is such a one."""
+        if any(row[2] == seconds for row in SPANS):
+            self.column.movie.show_span(seconds)
+
+    def _check_step(self, seconds):
+        if any(row[1] == seconds for row in STEPS):
+            self.column.movie.show_step(seconds)
 
     def _remember(self, start, end):
-        """The range and span of a load, for the next time the browser opens."""
+        """The range and span of a load, for the next time the window opens."""
         span = self.span_seconds()
         if span != CUSTOM:
             self.settings.setValue(KEY.format("span"), span if span is not None else "")
@@ -1245,154 +821,206 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.settings.setValue(KEY.format("start"), start.strftime(TIME_FORMAT))
         self.settings.setValue(KEY.format("end"), end.strftime(TIME_FORMAT))
 
-    @staticmethod
-    def _check_choice(group, rows, value):
-        for i, (_label, _short, held) in enumerate(rows):
-            if held == value:
-                group.button(i).setChecked(True)
-                return
+    def _last_time(self) -> datetime:
+        """The time looked at when the window was open last, or now."""
+        start = parse_field(str(self.settings.value(KEY.format("start"), "") or ""))
+        end = parse_field(str(self.settings.value(KEY.format("end"), "") or ""))
+        now = datetime.now(timezone.utc).replace(tzinfo=None, second=0, microsecond=0)
+        if start is None or end is None or range_problem(start, end):
+            return now
+        return min(middle(start, end), now)
 
     def _apply_target(self):
         """The opener's time or range, mark and instrument; with neither a
-        time nor a range, the last range loaded."""
+        time nor a range, the page that asks for one."""
         target = self.target
         presets = [row[2] for row in SPANS if isinstance(row[2], int)]
+        known = True
         if target.start is not None and target.end is not None:
-            self._check_choice(self.span_group, SPANS, CUSTOM)
+            self._check_span(CUSTOM)
             self.set_range(target.start, target.end, focus=target.at)
         elif target.at is not None and target.span is not None and target.span not in presets:
             # A span no preset has is kept as asked for, not moved to the nearest one
-            self._check_choice(self.span_group, SPANS, CUSTOM)
+            self._check_span(CUSTOM)
             half = timedelta(seconds=target.span)
             self.set_range(target.at - half, target.at + half, focus=target.at)
         elif target.at is not None:
             if target.span is not None:
-                self._check_choice(self.span_group, SPANS, target.span)
+                self._check_span(target.span)
             self.set_time(target.at)
         elif target.movie_day is not None:
             # The whole day, until the movie gives its first and last frames
-            self._check_choice(self.span_group, SPANS, None)
+            self._check_span(None)
             self.set_time(datetime.combine(target.movie_day, time(12)))
         else:
-            self._reopen()
-        if target.mark is not None:
-            label, when = target.mark
-            tip = f"{target.mark_tip} · {when:%Y-%m-%d %H:%M:%S} UTC" if target.mark_tip else ""
-            self.band.set_mark(label, when, tip)
-        self.diff_buttons[3].setVisible(target.mark is not None)
-        self._show_empty()
+            known = False
+        self._show_mark()
+        self._refresh_controls()
+        if not known:
+            self._show_start()
+            return
+        self.pages.setCurrentIndex(0)
+        self._tell()
         if target.movie_day is not None:
-            # OVRO-LWA's movie needs nothing from Helioviewer: it loads now
+            # OVRO-LWA's movie needs nothing from Helioviewer
             self.select_named(target.instrument or lwa.ALL_BANDS) or self.select_named(lwa.ALL_BANDS)
             QTimer.singleShot(0, self.load)
+        elif self._known_instrument():
+            QTimer.singleShot(0, self.load)
+        # (else once Helioviewer has said what it is: _on_sources)
 
-    # ------------------------------------------------------------ the activity line
+    def _known_instrument(self) -> bool:
+        """Whether the instrument asked for is in the list already."""
+        return not self._instrument or self.selected_name() == self._instrument
 
-    def begin_job(self, key, text, cancel):
-        """Show ``text`` until ``end_job(key)``; ``cancel()`` is what Cancel calls."""
-        self._jobs[key] = [text, cancel]
-        self._note_timer.stop()
+    def _show_start(self):
+        """Nothing is open: a day and an instrument, and Show."""
+        self.start_page.set_time(self._last_time())
+        self.start_page.fill(self.sources, self._wanted_instrument())
+        self.head.hide()
+        self.pages.setCurrentWidget(self.start_page)
+        self.start_page.time_edit.setFocus()
+        self.start_page.time_edit.selectAll()
+
+    def _at_start(self) -> bool:
+        return self.pages.currentWidget() is self.start_page
+
+    def _start(self, text, name):
+        """Show, on that page."""
+        when = parse_field(text)
+        if when is None:
+            self.start_page.refuse("Give a day as 2023-03-10, or a time as 2023-03-10 13:25, in UTC")
+            return
+        if when > datetime.utcnow():
+            self.start_page.refuse("That time is still to come")
+            return
+        if when.time() == time() and len(text.strip()) <= 10:
+            when = datetime.combine(when.date(), time(12))  # (a day alone: its middle)
+            when = min(when, datetime.utcnow().replace(microsecond=0))
+        self.head.show()
+        self.pages.setCurrentIndex(0)
+        self.select_named(name)
+        self._asked = when
+        self.set_time(when)
+        self.view.setFocus()
+        self.load()
+
+    # ------------------------------------------------------------ the image open in the viewer
+
+    def _look_at_image(self):
+        """Read the open image's time, field, region and contours, if it is
+        another one than before, or shown otherwise."""
+        pane = use.pane_of(self.opener()) if self.opener() is not None else None
+        if pane is None or getattr(pane, "current_image_data", None) is None:
+            state = found = None
+        else:
+            try:
+                state = radio.state_of(pane)
+            except Exception as e:
+                logger.info("The open image could not be read: %s", e)
+                state = None
+            if state is not None and state == self._open_state:
+                return
+            found = radio.look_at(pane)
+        self._open_state, self.open_image = state, found
+        if found is not None and found.when is not None and (self.mark is None or self.mark[0] == YOUR_IMAGE):
+            self.mark = (YOUR_IMAGE, found.when)
+        if self.target.fov is None:
+            self.radio_fov = found.view if found is not None else None
+        self._show_mark()
+        if self.plan is not None or self.frames:
+            self._offer_overlays()
+            self._tell()
+
+    def _show_mark(self):
+        """Its time on the band, and among what can be subtracted."""
+        if self.mark is not None:
+            label, when = self.mark
+            named = self.target.mark_tip or (self.open_image.name if self.open_image is not None else "")
+            tip = f"{named} · {when:%Y-%m-%d %H:%M:%S} UTC" if named else ""
+            self.band.set_mark(label, when, tip)
+        self.column.difference.offer(self.mark is not None)
+        self._offer_overlays()
+        self._offer_fields()
+
+    def _image_near(self) -> bool:
+        """Whether the open image is of about the time of the picture: else the
+        Sun has turned on, and nothing of it is drawn there."""
+        image, when = self.open_image, self._time_shown()
+        return image is not None and (image.when is None or when is None or abs(image.when - when) <= SAME_SUN)
+
+    def _offer_overlays(self):
+        """What the picture has to draw of the open image, and the switches for it."""
+        near = self._image_near()
+        contours = self.open_image.contours if near else []
+        field = self.radio_fov if self.target.fov is not None else self.open_image.field if near else None
+        self.view.set_contours(contours)
+        self.view.set_radio_field(field, self._radio_label())
+        self.column.shown.offer(bool(contours), field is not None, self.view.earth_view, not self.lwa_mode)
+
+    def _radio_label(self) -> str:
+        name = self.open_image.name if self.open_image is not None else ""
+        when = f"{self.mark[1]:%H:%M}" if self.mark is not None else ""
+        return " ".join(filter(None, (name or "Radio map", when)))
+
+    def _offer_fields(self):
+        source = self.selected_source()
+        near = not isinstance(source, catalog.Source) or source.near_earth
+        region = self.open_image.region if self.open_image is not None else None
+        self.column.field.fill(self.radio_fov is not None and near, region is not None and near, self.field_key == DRAWN)
+        self.column.field.show_field(self.field_key)
+
+    def changeEvent(self, event):
+        """Coming back to the window: the image in the viewer may be another one."""
+        super().changeEvent(event)
+        if event.type() == QEvent.ActivationChange and self.isActiveWindow() and not self._closing and hasattr(self, "column"):
+            QTimer.singleShot(0, lambda: None if self._gone() else self._look_at_image())
+
+    # ------------------------------------------------------------ what goes on, and what is said
+
+    def begin_job(self, key, text, stop):
+        """Say ``text`` until ``end_job(key)``; ``stop()`` is what its Stop does."""
+        self._jobs[key] = [text, stop]
         self._show_jobs()
 
-    def update_job(self, key, text):
+    def update_job(self, key, text, done=0, total=0):
         if key in self._jobs:
             self._jobs[key][0] = text
-            self._show_jobs()
+            self._show_jobs(done, total)
 
     def end_job(self, key):
-        self._jobs.pop(key, None)
-        self._show_jobs()
+        if self._jobs.pop(key, None) is not None:
+            self._show_jobs()
 
-    def _show_jobs(self):
-        """The latest job is the one shown, and the one Cancel stops; with
-        none, the summary and what can be done about it."""
-        running = bool(self._jobs)
-        self.cancel_btn.setVisible(running)
-        self.load_btn.setEnabled("plan" not in self._jobs)
-        if self._note_timer.isActive():
-            pass  # a note has the line for now
-        elif running:
-            self.activity_line.start(list(self._jobs.values())[-1][0])
-            self.activity_line.show()
-            self.note_link.hide()
-        else:
-            self.activity_line.stop()
-            self.activity_line.hide()
-            self.note_link.hide()
-        self._show_summary()
-
-    def _show_summary(self):
-        shown = self.activity_line.isHidden()
-        self.summary_label.setVisible(shown)
-        self.retry_link.setVisible(shown and self._summary_slot is not None)
-
-    def cancel_latest_job(self):
-        if not self._jobs:
-            return
-        key = list(self._jobs)[-1]
-        cancel = self._jobs[key][1]
-        self._jobs.pop(key)
-        cancel()
-        self._show_jobs()  # (Cancel goes, Load comes back, whatever the cancel said)
-
-    def say(self, text, link=None):
-        """A short note in the activity line, gone after a few seconds;
-        ``link`` is ``(label, callable)`` for a link after it."""
-        self.activity_line.stop(text)
-        self.activity_line.show()
-        if link is not None:
-            label, slot = link
-            self.note_link.setText(label)
-            if self._note_link_slot is not None:
-                self.note_link.clicked.disconnect(self._note_link_slot)
-            self._note_link_slot = slot
-            self.note_link.clicked.connect(slot)
-            self.note_link.show()
-        else:
-            self.note_link.hide()
-        self._note_timer.start(LINK_NOTE_MS if link else NOTE_MS)
-        self._show_summary()
-
-    def _note_over(self):
-        if self._note_link_slot is not None:
-            try:
-                self.note_link.clicked.disconnect(self._note_link_slot)
-            except TypeError:
-                pass
-            self._note_link_slot = None
-        self._show_jobs()
-
-    def set_summary(self, text, tone=None, link=None, tip=""):
-        """The line under the time: what is loaded, or what went wrong
-        (``tone`` error or warning); ``link`` is ``(label, callable)`` for
-        what to do about it, ``tip`` what the tooltip adds."""
-        self.summary_label.setText(text)
-        self.summary_label.setToolTip(f"{text}\n{tip}" if tip else text)
-        set_tone(self.summary_label, tone)
-        label, self._summary_slot = link or ("", None)
-        self.retry_link.setText(label)
-        self.retry_link.setToolTip(LINK_TIPS.get(label, ""))
-        self._show_summary()
-
-    def _summarise(self):
-        """The summary of what is loaded, after how much of it is missing."""
-        text, tone, link = self.loaded_text, self.loaded_tone, None
-        wanted = [frame for frame in self.frames if frame.duplicate_of is None]
-        failed = [frame.error for frame in wanted if frame.state == FAILED]
-        ready = sum(frame.state == READY for frame in wanted)
-        if not text:
-            text = "Nothing loaded yet"  # (what to do is in the image's place: _show_empty)
-        elif not self.loading and ready < len(wanted):
-            each = "frames" if self.lwa_mode else "images"
-            if ready + len(failed) < len(wanted):  # it was cancelled
-                short = f"{ready:,} of {len(wanted):,} {each} are in" + (f", {len(failed):,} failed" if failed else "")
-                link = ("Load the rest", self.retry_failed)
+    def _show_jobs(self, done=0, total=0):
+        """The latest job is the one said: in the strip of a movie, else over
+        the picture."""
+        text = next(reversed(self._jobs.values()))[0] if self._jobs else ""
+        if text and self.movie:
+            if not self.strip.working:
+                self.strip.start(text, self.stop_latest_job)
+            self.strip.go_on(text, done, total)
+        elif self.strip.working:
+            self.strip.end()
+        if text and not self.movie:
+            if self._pill is None:
+                self._pill = begin_activity(text, self, blocking=False, over=self.well, stop=self.stop_latest_job)
             else:
-                many = f"{len(failed):,} of {len(wanted):,}" if ready else f"All {len(wanted):,}"
-                short = f"{many} {each} failed: {max(set(failed), key=failed.count)}"
-                tone, link = "warning" if ready else "error", ("Try again", self.retry_failed)
-            text = f"{short} · {text}"
-        self.set_summary(text, tone, link)
+                self._pill.update(text)
+        elif self._pill is not None:
+            self._pill.finish()
+            self._pill = None
+
+    def stop_latest_job(self):
+        if self._jobs:
+            _text, stop = self._jobs.popitem()[1]
+            stop()
+            self._show_jobs()
+
+    def say(self, text, link=None, tone="info"):
+        """A short note over the foot of the picture, gone after a few seconds;
+        ``link`` is ``(label, callable)`` for a link in it."""
+        toast(self, text, link=link, tone=tone)
 
     # ------------------------------------------------------------ the range
 
@@ -1419,15 +1047,19 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         return start, end
 
     def _refuse(self, field, text):
-        self.say(text)
+        self.column.movie.set_open(True)
+        self.say(text, tone="warning")
         field.setFocus()
         field.selectAll()
 
     def set_range(self, start: datetime, end: datetime, focus: Optional[datetime] = None):
-        """Start and End as given; the span control is left as it is.
-        ``focus`` is the time of interest in the range: a load shows its
-        frame first, and a span goes around it."""
+        """Start and End as given, but for what is still to come; the span
+        control is left as it is. ``focus`` is the time of interest in the
+        range: its image is the one shown first, and a span goes around it."""
+        now = datetime.utcnow()
         start, end = start.replace(microsecond=0), end.replace(microsecond=0)
+        if start < now < end:
+            end = now.replace(microsecond=0)
         self.start_edit.setText(start.strftime(TIME_FORMAT))
         self.end_edit.setText(end.strftime(TIME_FORMAT))
         self._filled = (start, end)
@@ -1439,12 +1071,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def set_time(self, when: datetime):
         """The range the span makes about ``when``, the time of interest."""
-        when = when.replace(microsecond=0)
+        when = min(when.replace(microsecond=0), datetime.utcnow().replace(microsecond=0))
         self.set_range(*self.range_about(when), focus=when)
 
     def range_about(self, at: datetime) -> Tuple[datetime, datetime]:
         """The range the span makes about ``at``: so far each side, the whole
-        UTC day, or (Custom) as long as the range is now."""
+        UTC day, or (one's own) as long as the range is now."""
         span = self.span_seconds()
         if span is None:
             start = datetime.combine(at.date(), time())
@@ -1498,130 +1130,203 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         return now - (self._length or timedelta(hours=2))
 
     def _fields_committed(self):
-        """Start or End was typed into or picked: the span is the user's own."""
+        """Start or End was typed into or picked: the span is the user's own,
+        and a movie is of it from now on."""
         note = self._take_typed()
         if note is None:
             return
-        self._check_choice(self.span_group, SPANS, CUSTOM)
+        self._check_span(CUSTOM)
         if note:
             self.say(note)
         self._range_changed()
-        self._ask_for_range(note)
+        start, end = self._fields()
+        if start is not None and end is not None and not range_problem(start, end):
+            self._range_chosen()
 
-    def _span_toggled(self, button, checked):
-        """A span chosen (by a click or by the code) fills Start and End about the time."""
-        if not checked or SPANS[self.span_group.id(button)][2] == CUSTOM:
+    def _span_chosen(self):
+        """Another span: it goes about the time looked at."""
+        if self.span_seconds() == CUSTOM:
+            self.start_edit.setFocus()
+            self.start_edit.selectAll()
+            self._say_movie()
             return
-        self._take_typed()
         at = self._centre()
         if at is not None:
             self.set_time(at)
+        self._range_chosen()
 
-    def _span_clicked(self, button):
-        if SPANS[self.span_group.id(button)][2] == CUSTOM:
-            self.start_edit.setFocus()
-            self.start_edit.selectAll()
-        else:
-            self._ask_for_range()
+    def _step_chosen(self):
+        self.settings.setValue(KEY.format("step"), self.step_seconds() if self.step_seconds() is not None else "")
+        self._range_chosen()
 
-    def _ask_for_range(self, text=""):
-        """The range just chosen (or ``text``, about it) takes a Load."""
-        start, end = self._fields()
-        if start is not None and end is not None and not range_problem(start, end):
-            self._ask_for_load(text or span_text(start, end))
+    def _range_chosen(self):
+        """A movie is of the range just chosen at once; for one image it is the
+        range that a movie would have."""
+        if self.movie:
+            self.load()
+            return
+        got = self._fields()
+        if None not in got and not range_problem(*got):
+            self._remember(*got)
+        self._say_movie()
 
     def _centre(self) -> Optional[datetime]:
-        """The time a span goes around: the one time just typed, else the
-        time of interest, else the middle of the range."""
+        """The time a span goes around: that of the picture, else the time of
+        interest, else the middle of the range."""
         start, end = self._fields()
-        if self._typed is self.start_edit and start is not None:
-            return start
-        if self._typed is self.end_edit and end is not None:
-            return end
         if start is None or end is None:
             return start if start is not None else end
-        if self._focus is not None and start <= self._focus <= end:
-            return self._focus
+        shown = self._time_shown()
+        for when in (shown, self._focus):
+            if when is not None and start <= when <= end:
+                return when
         return middle(start, end)
 
     def _range_changed(self):
-        """After Start or End changed: the list dims by the new dates, and
-        with nothing loaded the band shows the range the next Load covers."""
-        self._dim_by_range()
-        start, end = self._fields()
-        if start is None or end is None:
-            return
-        problem = range_problem(start, end)
-        if problem:
-            self.say(problem)
-        elif not self.frames and not self.loading:
-            self.band.set_range(start, end)
-            self._show_empty()
-
-    def _dim_by_range(self):
+        """After Start or End changed: the list says which instruments have
+        images of these days."""
         start, end = self._fields()
         if start is not None or end is not None:
-            self._refresh_tree_dates((start or end).date(), (end or start).date())
+            days = sorted({(start or end).date(), (end or start).date()})
+            self.list.set_days(days[0], days[-1])
+            self._fill_second()
+        if start is not None and end is not None and range_problem(start, end):
+            self.say(range_problem(start, end), tone="warning")
+        self._say_movie()
 
     def step_range(self, direction):
-        """The range moved by its own length, earlier (-1) or later (1)."""
-        self._fields_committed()
+        """Earlier (-1) or later (1) by the length of the range."""
+        if self._at_start():
+            return
+        self._take_typed()
         got = self.range_fields()
         if got is None:
             return
         start, end = got
         move = direction * (end - start)
+        focus = self._time_shown() or self._focus
         try:
-            self.set_range(start + move, end + move, focus=None if self._focus is None else self._focus + move)
+            if direction > 0 and start + move > datetime.utcnow():
+                self.say("There are no later images yet")
+                return
+            self.set_range(start + move, end + move, focus=None if focus is None else focus + move)
         except OverflowError:
             self.say(f"There is no date {'before' if direction < 0 else 'after'} {(start if direction < 0 else end):%Y-%m-%d}")
             return
-        self._ask_for_range()
-
-    def from_image(self):
-        when = pane_time(self.opener())
-        if when is None:
-            there = getattr(use.pane_of(self.opener()), "imagename", "")
-            self.say("The image open in SolarViewer has no observation time" if there else "No image is open in SolarViewer")
-            return
-        self.set_time(when)
-        text = f"Time taken from the image: {when:%Y-%m-%d %H:%M:%S} UTC"
-        self.say(text)
-        self._ask_for_range(text)
-
-    def go_to_nearest(self):
-        """The range had no image: it moves to the archive's nearest one, and loads."""
-        if self._go_to is None:
-            return
-        self.set_time(self._go_to)
+        self._asked = self._focus
         self.load()
 
     def span_seconds(self):
         """The span chosen: seconds each side, None for the day, or CUSTOM."""
-        return SPANS[self.span_group.checkedId()][2]
+        return self.column.movie.span_seconds()
 
     def step_seconds(self) -> Optional[int]:
-        return STEPS[self.step_group.checkedId()][2]
+        return self.column.movie.step_seconds()
+
+    # ------------------------------------------------------------ the time
+
+    def _time_shown(self) -> Optional[datetime]:
+        """When the image was taken that is looked at, None without one."""
+        return self.frames[self.current].observed if self.current is not None else None
+
+    def _time_entered(self):
+        """A time was typed or picked: to the image nearest to it."""
+        when = parse_field(self.time_edit.text())
+        if when is None:
+            self.say("Give a time as 2023-03-10 13:25, in UTC", tone="warning")
+            self.time_edit.selectAll()
+            return
+        self.view.setFocus()
+        shown = self._time_shown()
+        if shown is not None and when == shown.replace(microsecond=0):
+            return
+        if when > datetime.utcnow():
+            self.say("That time is still to come: this is the latest image")
+        self.go_to(when)
+
+    def go_to(self, when: datetime):
+        """The image nearest to ``when``: one of those known, or of another range."""
+        self._way, self._asked = 0, when
+        if self.frames and self.frames[0].observed <= when <= self.frames[-1].observed:
+            self.band.set_current(self.band.nearest_time(when, ready_only=False))
+            self._tell()
+            return
+        self.set_time(when)
+        self.load()
+
+    def from_image(self):
+        """Back to the time of the image open in the viewer (or of what else
+        the window was opened from)."""
+        self._look_at_image()
+        if self.mark is None:
+            there = getattr(use.pane_of(self.opener()), "imagename", "")
+            self.say("The image open in SolarViewer has no observation time" if there else "No image is open in SolarViewer")
+            return
+        self._asked = None
+        self.go_to(self.mark[1])
+
+    def go_to_nearest(self, when):
+        """The range had no image: to the archive's nearest one."""
+        self.set_time(when)
+        self.load()
+
+    def _mark_words(self) -> str:
+        return "your image" if self.mark[0] == YOUR_IMAGE else f"the {self.mark[0]}"
+
+    def _tell(self):
+        """In the header the time of the image looked at, and how far that is
+        from the radio image, or from the time asked for."""
+        frame = self.frames[self.current] if self.current is not None else None
+        when = frame.observed if frame is not None else self._focus
+        if when is not None and not (self.time_edit.hasFocus() and self.time_edit.isModified()):
+            self.time_edit.setText(f"{when:%Y-%m-%d %H:%M:%S}")
+        self.time_edit.setToolTip(self._provenance_tip(frame) if frame is not None else "")
+        words, far, back = "", False, None
+        if frame is not None and self.lwa_mode:
+            words = self.frame_notes.get(frame.index, "")
+            far = words.startswith("Time not confirmed")
+            words = words[:1].upper() + words[1:]
+        elif frame is not None and self.mark is not None:
+            offset = (when - self.mark[1]).total_seconds()
+            words = apart(offset, self._mark_words())
+            far = abs(offset) > FAR_S
+            nearest = min(self.frames, key=lambda each: abs((each.observed - self.mark[1]).total_seconds()))
+            back = self.from_image if nearest.observed != when else None
+        elif frame is not None and self._asked is not None and abs((when - self._asked).total_seconds()) > FAR_S:
+            words, far = apart((when - self._asked).total_seconds(), "the time asked for"), True
+        self.head.set_subject(words, back, "Back to it")
+        self.head.subject.setToolTip(words)
+        set_tone(self.head.subject, "warning" if far else None)
+        self.earlier_btn.setEnabled(frame is not None and (not self.movie or self.current > 0))
+        self.later_btn.setEnabled(frame is not None and (not self.movie or self.current < len(self.frames) - 1))
+        self.strip.tell(frame, len(self.frames))
+        self._say_difference()
+        name = f"{self.source_name()}, {when:%Y-%m-%d} — " if self.frames and when is not None else ""
+        self.setWindowTitle(f"{name}{TITLE}")
+
+    def _provenance_tip(self, frame) -> str:
+        lines = [f"Observed {frame.observed:%Y-%m-%d %H:%M:%S} UTC"]
+        if frame.wanted != frame.observed:
+            lines.append(f"Asked for {frame.wanted:%H:%M:%S} ({offset_text(frame.offset)})")
+        subtracted = self._reference_of(frame.index)
+        if subtracted is not None:
+            lines.append(f"Minus the image of {self.frames[subtracted].observed:%H:%M:%S} UTC")
+        if self.lwa_mode:
+            lines.append(self.frame_notes.get(frame.index, ""))
+            return "\n".join(line for line in lines if line)
+        lines.append(f"Image id {frame.image_id if frame.image_id is not None else 'not looked up yet'} · source {frame.source_id}")
+        lines.append(f"{frame.image_scale:.4g}″/px · scale correction {frame.scale_correction:.4f} · {frame.width:,} × {frame.height:,} px at ({frame.x0:g}, {frame.y0:g})″")
+        lines.append(frame.url)
+        return "\n".join(lines)
 
     # ------------------------------------------------------------ the instruments
 
     def load_instruments(self):
-        """Ask Helioviewer for its instruments, on a thread: the window opens
-        at once, with a spinner in the list until they are in."""
+        """Ask Helioviewer for its instruments, on a thread; until it answers
+        the list has the usual ones."""
         self.instruments_problem = ""
-        self.instruments_note.hide()
-        if self.sources_thread is not None:  # asked again: the note's Try again
+        if self.sources_thread is not None:
             _park(self.sources_thread)
-            self._instrument = self.selected_name() or self._instrument
-        self._clear_helioviewer_items()
-        self.sources = []
-        row = QTreeWidgetItem()
-        self.tree.insertTopLevelItem(0, row)
-        row.setFlags(Qt.NoItemFlags)
-        row.setFirstColumnSpanned(True)
-        self.instruments_status = ActivityLabel(parent=self.tree)
-        self.instruments_status.start("Loading the instruments…")
-        self.tree.setItemWidget(row, 0, self.instruments_status)
         self.sources_thread = SourcesThread()
         self.sources_thread.done.connect(lambda sources, problem, t=self.sources_thread: self._on_sources(t, sources, problem))
         self.sources_thread.start()
@@ -1630,334 +1335,167 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         if self._gone() or thread is not self.sources_thread:
             return
         _park(thread)
-        self._clear_helioviewer_items()
-        self.sources = list(sources)
+        self.sources_thread = None
+        waited = not self._known_instrument()
         if problem:
             self.instruments_problem = problem
-            self.instruments_note_label.setText(f"{problem}: these are the usual instruments, and may not all have images.")
-            self.instruments_note.show()
-        for observatory, group in catalog.group_by_observatory(self.sources):
-            item = QTreeWidgetItem()
-            item.setText(0, hvw.observer_name(observatory))
-            item.setToolTip(0, catalog.OBSERVATORY_NAMES.get(observatory, observatory))
-            item.setData(0, GROUP_ROLE, True)
-            item.setFlags(Qt.ItemIsEnabled)
-            for source in group:
-                child = QTreeWidgetItem()
-                child.setText(0, source.label)
-                child.setText(1, source.shows)
-                child.setText(2, cadence_text(source.cadence))
-                child.setData(0, SOURCE_ROLE, source)
-                lines = [source.name, source.shows, source.observatory_name, f"Images usually {cadence_text(source.cadence)} apart"]
-                for column in range(3):
-                    child.setToolTip(column, "\n".join(line for line in lines if line))
-                item.addChild(child)
-            place = self.tree.topLevelItemCount()
-            if self.lwa_group is not None:  # it stays last
-                place = self.tree.indexOfTopLevelItem(self.lwa_group)
-            self.tree.insertTopLevelItem(place, item)
-            item.setFirstColumnSpanned(True)
-        if self.lwa_group is None:
-            self._add_lwa_group()
-        self.tree.expandAll()
-        self._size_columns()
-        self._dim_by_range()
-        self._filter_tree(self.filter_edit.text())
-        if not self.tree.selectedItems():
-            wanted = self._instrument or self.settings.value(KEY.format("instrument"), DEFAULT_INSTRUMENT)
-            self.select_named(wanted) or self.select_named(DEFAULT_INSTRUMENT)
-        if self.tree.selectedItems():
-            self.tree.scrollToItem(self.tree.selectedItems()[0])
-        if (self.target.at is not None or self.target.start is not None) and self.plan is None and not self.loading and not self.lwa_mode:
-            QTimer.singleShot(0, self.load)  # opened on a time or a range: its images come at once
+        else:
+            self._take_sources(sources)
+        self.list.say("Helioviewer's own list did not come: these are the usual instruments" if problem else "")
+        if waited and not self._at_start() and not self.frames and not self._jobs:
+            self.load()  # (it waited for its instrument to be known)
 
-    def _size_columns(self):
-        """The three columns in the list's width: the name column as wide as
-        the longest name if the cadence and what the instruments show leave
-        that much (a name or a text that is elided is whole in its tooltip)."""
-        metrics = self.tree.fontMetrics()
-        small = QFont(self.tree.font())
-        small.setPointSizeF(FONT_CAPTION)  # ("to 2011-01-11", in the cadence's place: SourceDelegate)
-        small = QFontMetrics(small)
-        header = self.tree.header()
-        widest = max((metrics.horizontalAdvance(item.text(0)) for _group, item in self._items()), default=80)
-        wanted = widest + 2 * self.tree.indentation() + SPACE_L
-        third = max(((small if item.data(2, NOTE_ROLE) else metrics).horizontalAdvance(item.text(2)) for _group, item in self._items()), default=0)
-        third = max(third + SPACE_L, header.sectionSizeHint(2))
-        room = self.tree.viewport().width() or self.tree.width()
-        if room > 0:
-            shows = metrics.horizontalAdvance(SHOWS_USUAL) + SPACE_L
-            wanted = min(wanted, max(NAMES_LEAST, room - third - shows))
-        header.resizeSection(0, wanted)
-        header.resizeSection(2, third)
+    def _wanted_instrument(self) -> str:
+        return self._instrument or str(self.settings.value(KEY.format("instrument"), DEFAULT_INSTRUMENT) or DEFAULT_INSTRUMENT)
 
-    def _clear_helioviewer_items(self):
-        for i in reversed(range(self.tree.topLevelItemCount())):
-            if self.tree.topLevelItem(i) is not self.lwa_group:
-                self.tree.takeTopLevelItem(i)
-
-    def _add_lwa_group(self):
-        """OVRO-LWA's daily movie: the montage of its 12 bands, and each band."""
-        group = QTreeWidgetItem()
-        group.setText(0, f"{lwa.OBSERVATORY} · not from Helioviewer")
-        group.setToolTip(
-            0,
-            "Owens Valley Radio Observatory Long Wavelength Array: its daily movie, from the "
-            "OVRO-LWA portal (NJIT), not from Helioviewer. Each frame shows at the time it was taken.",
-        )
-        group.setData(0, GROUP_ROLE, True)
-        group.setFlags(Qt.ItemIsEnabled)
-        for entry in lwa.entries():
-            item = QTreeWidgetItem()
-            item.setText(0, entry[0])
-            item.setText(1, "12 bands, 34–84 MHz" if lwa.view_of(entry) == lwa.MONTAGE else "Radio, one band")
-            item.setText(2, "10–60 s")
-            item.setData(0, SOURCE_ROLE, entry)
-            for column in range(3):
-                item.setToolTip(column, f"{entry[0]}\nFrom OVRO-LWA's daily movie, not from Helioviewer.\nFrames come every 10 to 60 s, with gaps.")
-            group.addChild(item)
-        self.tree.addTopLevelItem(group)
-        group.setFirstColumnSpanned(True)
-        group.setExpanded(True)
-        self.lwa_group = group
-        self._size_columns()
-
-    def _items(self):
-        for i in range(self.tree.topLevelItemCount()):
-            group = self.tree.topLevelItem(i)
-            for j in range(group.childCount()):
-                yield group, group.child(j)
-
-    def _refresh_tree_dates(self, first: date, last: Optional[date] = None):
-        """Instruments without images from ``first`` to ``last`` (the days
-        of the range) are dimmed, with when they have them."""
-        last = first if last is None else last
-        for _group, item in self._items():
-            source = item.data(0, SOURCE_ROLE)
-            if not isinstance(source, catalog.Source):
-                continue
-            # Dimmed only when the whole range is before the archive, or after it
-            before, after = source.date_note(last), source.date_note(first)
-            note = before if before.startswith("from") else after if after.startswith("to") else ""
-            item.setData(0, DIM_ROLE, bool(note))
-            item.setData(1, DIM_ROLE, bool(note))
-            item.setData(2, DIM_ROLE, bool(note))
-            item.setData(2, NOTE_ROLE, bool(note))
-            item.setText(2, note or cadence_text(source.cadence))
-            item.setToolTip(2, f"Helioviewer has {source.name} images {note}" if note else item.toolTip(0))
-        self._size_columns()
-        self.tree.viewport().update()
-
-    def _filter_tree(self, text):
-        words = text.lower().split()
-        for i in range(self.tree.topLevelItemCount()):
-            group = self.tree.topLevelItem(i)
-            shown = 0
-            for j in range(group.childCount()):
-                item = group.child(j)
-                haystack = " ".join((item.text(0), item.text(1), group.text(0), group.toolTip(0))).lower()
-                hide = any(word not in haystack for word in words)
-                item.setHidden(hide)
-                shown += not hide
-            group.setHidden(bool(words) and shown == 0 and group.childCount() > 0)
-        self.filter_note.setVisible(bool(words) and all(item.isHidden() for _group, item in self._items()))
-
-    def _filter_typed(self, text):
-        self._filter_tree(text)
-        if self._prompting:
-            self._show_empty()  # (an instrument the words leave out is not selected for now)
-
-    def _filter_entered(self):
-        """Return in the filter loads the instrument selected or, when the
-        words leave it out, the first listed that has images of the range."""
-        listed = [item for _group, item in self._items() if not item.isHidden()]
-        if not listed:
-            return
-        if not any(item.isSelected() for item in listed):
-            first = next((item for item in listed if not item.data(0, DIM_ROLE)), listed[0])
-            self.tree.setCurrentItem(first)
-        self.load()
-
-    def _entry_named(self, name):
-        for _group, item in self._items():
-            data = item.data(0, SOURCE_ROLE)
-            held = data.name if isinstance(data, catalog.Source) else (data[0] if data else None)
-            if held == name:
-                return item
-        return None
+    def _take_sources(self, sources):
+        """``sources`` are Helioviewer's instruments from now on."""
+        self.sources = list(sources)
+        self.list.set_sources(self.sources)
+        wanted = self._wanted_instrument()
+        if self.selected_name() != wanted and (self._instrument or not self.selected_name()):
+            self.select_named(wanted) or self.selected_name() or self.select_named(DEFAULT_INSTRUMENT)
+        self._fill_second()
+        if hasattr(self, "pages") and self._at_start():
+            self.start_page.fill(self.sources, self.start_page.box.currentData() or wanted)
 
     def select_named(self, name) -> bool:
-        """Select the entry ``name``; Helioviewer's are there once they load."""
-        if self._entry_named(name) is None and name in {entry[0] for entry in lwa.entries()}:
-            self._add_lwa_group()
-        item = self._entry_named(name)
-        if item is None:
-            return False
-        self.tree.setCurrentItem(item)  # (selects it, and the arrow keys go on from it)
-        self.tree.scrollToItem(item)
-        return True
+        """Select the instrument ``name``, if it is in the list; nothing is fetched."""
+        self.list.blockSignals(True)
+        there = self.list.select(name)
+        self.list.blockSignals(False)
+        if there:
+            self.list.show_selected()
+            self._instrument_changed()
+        return there
 
     def selected_source(self):
         """The ``Source`` selected, or OVRO-LWA's entry tuple, or None."""
-        for item in self.tree.selectedItems():
-            data = item.data(0, SOURCE_ROLE)
-            if data:
-                return data
-        return None
+        return self.list.selected_source()
 
     def selected_name(self) -> str:
-        source = self.selected_source()
-        if source is None:
-            return ""
-        return source.name if isinstance(source, catalog.Source) else source[0]
+        return self.list.selected_name()
 
-    def _item_double_clicked(self, item, _column):
-        if item.data(0, SOURCE_ROLE):
-            self.load()
-
-    def _selection_changed(self):
-        source = self.selected_source()
-        if source is None:
-            return
-        is_lwa = not isinstance(source, catalog.Source)
+    def _instrument_chosen(self):
+        """The user went to another instrument: its image of this time."""
+        self._instrument = ""
         self.settings.setValue(KEY.format("instrument"), self.selected_name())
-        self.fov_row.setEnabled(not is_lwa)
-        self._refresh_fov_hint()
-        if not is_lwa:
-            far = source.observatory in catalog.FAR_OBSERVATORIES
-            self._offer(self.fov_buttons[-1], f"The radio image's field is as seen from the Earth: {source.name} sees the Sun from elsewhere" if far else "")
-            self._fov_for_source(source)
-        self._ask_for_load(self.selected_name())
-        if not is_lwa and self.overlay is not None and self.overlay[0].source_id == source.source_id:
-            self.remove_overlay()
-        if not self.frames and not self.loading and self.planner is None:
-            self._show_empty()  # (it names the instrument)
+        self._instrument_changed()
+        self._soon.start()
 
-    # ------------------------------------------------------------ the field of view and the second layer
+    def _instrument_changed(self):
+        source = self.selected_source()
+        if isinstance(source, catalog.Source):
+            if self.overlay is not None and self.overlay[0].source_id == source.source_id:
+                self.overlay = None
+            self._fov_for_source(source)
+        self._fill_second()
+
+    # ------------------------------------------------------------ the field and the second instrument
 
     def _fov_for_source(self, source):
-        """The preset nearest the instrument's own field."""
+        """The preset nearest the instrument's own field; a box stays, and what
+        the open image has while the instrument sees the Sun as the Earth does."""
+        if self.field_key == DRAWN or (self.field_key in (AS_IMAGE, ROUND_REGION) and source.near_earth and source.fov < CORONA_FROM):
+            self._offer_fields()
+            return
         wanted = source.fov
         if self.overlay is not None:
             wanted = max(wanted, self.overlay[0].fov)
         choices = [(i, arcsec) for i, (_label, arcsec) in enumerate(catalog.FOV_PRESETS)]
-        self._preset = min(choices, key=lambda pair: abs(math.log(pair[1] / wanted)))[0]
-        self._set_region(self.region)
+        self.field_key = min(choices, key=lambda pair: abs(math.log(pair[1] / wanted)))[0]
+        self.region = None
+        self._offer_fields()
 
-    def _preset_clicked(self, button):
-        """A preset takes the place of a reframed region."""
-        self._preset = self.fov_group.id(button)
-        self._set_region(None)
-        self._ask_for_load(f"Field of view: {button.text()}")
+    def _field_chosen(self, key):
+        """The field from the list of them."""
+        if key == DRAW:
+            self.toggle_box()
+            return
+        self._set_field(key, self._region_of_image() if key == ROUND_REGION else None)
+        self._show_look()
 
-    def _set_region(self, region):
-        """The next load asks for ``region`` (a reframed one: no preset is
-        lit, and the line under them says so), or for the preset's field."""
-        self.region = region
-        self.fov_group.setExclusive(False)
-        for i, button in enumerate(self.fov_buttons):
-            button.setChecked(region is None and i == self._preset)
-        self.fov_group.setExclusive(True)
-        self._refresh_fov_hint()
-        self.full_field_link.setVisible(region is not None)
+    def _region_of_image(self) -> hvw.Region:
+        """The part of the Sun about the region drawn on the open image."""
+        box = radio.around(self.open_image.region)
+        correction = self._radio_correction()
+        x1, y1, x2, y2 = (value / correction for value in box)
+        return hvw.Region((x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1, box)
 
-    def _refresh_fov_hint(self):
-        """What the presets do not say of the field."""
-        hint = ""
-        if self.selected_source() is not None and not isinstance(self.selected_source(), catalog.Source):
-            hint = "The movie has its own field"
-        elif self.region is not None:
-            hint = f"The region you drew: {self.region.size_text()}"
-        self.fov_hint.setText(hint)
-        self.fov_hint.setVisible(bool(hint))
-
-    def _ask_for_load(self, text):
-        """``text``, what was just chosen, and that it takes a Load, when
-        the images shown are not those a Load would bring now."""
-        if self.frames and not self._asked_is_shown():
-            self.say(f"{text} · press Load")
-
-    def _asked_is_shown(self) -> bool:
-        source, loaded = self.selected_source(), self.loaded
-        if source is None or self._fields() != self._range_shown:
-            return False
-        if self.lwa_mode:
-            return (source, self.step_seconds()) == (self._lwa_request[0], self._lwa_request[4])
-        return (
-            loaded is not None and isinstance(source, catalog.Source)
-            and (self.layers(source), self.request_field(), self.step_seconds()) == (loaded.layers, loaded.field, loaded.step_s)
-        )
-
-    def _radio_label(self) -> str:
-        if self.target.mark is not None:
-            return f"Radio map {self.target.mark[1]:%H:%M}"
-        return "Radio map"
+    def _set_field(self, key, region=None):
+        self.field_key, self.region = key, region
+        self._offer_fields()
 
     def request_field(self) -> Tuple[float, float, float, Optional[float]]:
         """``(fov across, x0, y0, height across or None)`` of the request, in
-        Helioviewer's arcsec: the preset, the radio image's field, or the
-        reframed region."""
+        Helioviewer's arcsec: the preset, the open image's field, or the box
+        that was drawn."""
         if self.region is not None:
             return self.region.width, self.region.x0, self.region.y0, self.region.height
-        if self._preset == len(catalog.FOV_PRESETS) and self.radio_fov is not None:
+        if self.field_key == AS_IMAGE and self.radio_fov is not None:
             x1, y1, x2, y2 = (value / self._radio_correction() for value in self.radio_fov)
             return max(abs(x2 - x1), abs(y2 - y1)), (x1 + x2) / 2, (y1 + y2) / 2, None
-        return catalog.FOV_PRESETS[self._preset][1], 0.0, 0.0, None
+        return catalog.FOV_PRESETS[self.field_key if isinstance(self.field_key, int) else 0][1], 0.0, 0.0, None
 
     def _radio_correction(self) -> float:
-        """True arcsec per Helioviewer's arcsec for the radio image: it was taken from the Earth."""
-        when = self.target.mark[1] if self.target.mark is not None else self.target.at
+        """True arcsec per Helioviewer's arcsec for the open image: it was taken from the Earth."""
+        when = self.mark[1] if self.mark is not None else self.target.at
         return hv.earth_correction(when) if when is not None else 1.0
 
     def frame_width(self) -> int:
-        """The pixels a frame is asked at: the well's width (the view's
-        viewport is not laid out until the first frame shows), 256 to 1200,
-        in steps of ``WIDTH_STEP``: a window a little wider or narrower finds
-        its frames in the cache."""
-        width_px = self.well.width() - 2 if self.well.width() > 2 else (self.view.viewport().width() or 1024)
+        """The pixels across that an image is asked at. One alone: the most
+        there are, to zoom into. Those of a movie: as many as the picture is
+        wide, 256 to 1200, in steps of ``WIDTH_STEP``: a window a little wider
+        or narrower finds its images in the cache."""
+        if not self.movie:
+            return MOST_WIDTH
+        width_px = (self.well.width() - 2) * self.devicePixelRatioF() if self.well.width() > 2 else 1024
         return max(256, min(math.ceil(width_px / WIDTH_STEP) * WIDTH_STEP, MOST_WIDTH))
 
     def request_view(self) -> View:
-        """The view of the next load: the field across the well's width (at most 1200 px)."""
+        """The view of the next load."""
         width_px = self.frame_width()
         fov, x0, y0, height = self.request_field()
         height_px = None if height is None else max(1, round(width_px * height / fov))
+        if height_px is not None and height_px > MOST_WIDTH:  # (a box higher than wide)
+            width_px, height_px = max(1, round(width_px * MOST_WIDTH / height_px)), MOST_WIDTH
         return View.of_fov(fov, width_px, x0, y0, height_px)
 
-    def _overlay_picked(self, item):
-        source = item.data(0, SOURCE_ROLE)
+    def _fill_second(self):
+        """What can lie over the instrument: those with images of the day."""
+        chosen = self.overlay[0] if self.overlay is not None else None
+        self.column.second.fill(self.list.sources_of_the_day(), self.selected_source(), chosen)
+        self.list.mark_laid_over(chosen)
+
+    def _lay_over(self, source):
+        """A Ctrl+click in the list: this one over the one shown, or no longer."""
         primary = self.selected_source()
         if not isinstance(source, catalog.Source) or not isinstance(primary, catalog.Source):
-            self.say("A second layer must be one of Helioviewer's instruments")
-            return
-        if source.source_id == primary.source_id:
-            self.say("That is the layer shown already: Ctrl+click another instrument")
-            return
-        self.overlay = (source, self.opacity_slider.value())
-        self.overlay_label.setText(f"Second layer: {source.name}")
-        self.overlay_chip.show()
-        self._fov_for_source(primary)
-        self.say(f"{source.name} laid over {primary.name} at {self.overlay[1]}% · press Load")
+            self.say("Only Helioviewer's instruments can lie over one another")
+        elif source.source_id == primary.source_id:
+            self.say("That is the instrument shown: Ctrl+click another one")
+        elif self.overlay is not None and self.overlay[0].source_id == source.source_id:
+            self._second_chosen(None)
+        else:
+            self._second_chosen(source)
 
-    def remove_overlay(self):
-        """The next load is of the instrument alone."""
-        if self.overlay is None:
-            return
-        name, self.overlay = self.overlay[0].name, None
-        self.overlay_chip.hide()
+    def _second_chosen(self, source):
+        """``source`` lies over the instrument from now on, or nothing does."""
+        self.overlay = (source, self.column.second.slider.value()) if source is not None else None
+        self.column.second.show_chosen(source)
+        self.list.mark_laid_over(source)
         primary = self.selected_source()
         if isinstance(primary, catalog.Source):
             self._fov_for_source(primary)
-        self._ask_for_load(f"{name} is no longer laid over")
+        self._show_look()
 
-    def _opacity_changed(self, value):
-        self.opacity_label.setText(f"{value}%")
+    def _strength_changed(self, value):
         if self.overlay is not None:
             self.overlay = (self.overlay[0], int(value))
-            self._ask_for_load(f"{self.overlay[0].name} at {value}%")
+            self._strength.start()
 
     def layers(self, source: catalog.Source) -> str:
-        """The request's layer string: the instrument, and the second layer over it."""
+        """The request's layer string: the instrument, and the second one over it."""
         if self.overlay is None:
             return source.layer
         other, opacity = self.overlay
@@ -1966,11 +1504,13 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     # ------------------------------------------------------------ loading
 
     def load(self):
-        """Find the images of the range and download them, those nearest the
-        time of interest first (the first ones, when the range has none).
-        For the range shown already (another instrument of it, another field,
-        a region) that is the time looked at."""
-        self._fields_committed()  # Return in a field loads before the field says it was edited
+        """Ask which images there are about the time looked at (for a movie: in
+        its range), and fetch the nearest one (for a movie: all, that one first)."""
+        self._soon.stop()
+        if self._at_start():
+            self.start_page.show_button.click()
+            return
+        self._take_typed()  # Return in a field loads before the field says it was edited
         got = self.range_fields()
         if got is None:
             return
@@ -1980,26 +1520,49 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.say("Choose an instrument first")
             self.tree.setFocus()
             return
-        self._remember(start, end)
         self.settings.setValue(KEY.format("step"), self.step_seconds() if self.step_seconds() is not None else "")
-        at = self._focus if self._focus is not None and start <= self._focus <= end else None
-        if self.frames and self.current is not None and self._range_shown == (start, end):
-            at = self.frames[self.current].wanted
+        shown = self._time_shown()
+        if shown is not None and start <= shown <= end and self._focus is None:
+            at = shown
+        elif shown is not None and start <= shown <= end and self.loaded is not None and self._same_range(start, end):
+            at = shown  # (another instrument of the same range: it stays at the time looked at)
+        else:
+            at = self._focus if self._focus is not None and start <= self._focus <= end else None
+        self._remember(start, end)
+        if self.instruments_problem and self.sources_thread is None:
+            self.load_instruments()
         self._stop_everything()
-        if isinstance(source, catalog.Source):
+        self.banner.hide()
+        if not isinstance(source, catalog.Source):
+            movie_day, self.target.movie_day = self.target.movie_day, None
+            self._enter_movie()
+            self._load_lwa(source, at, start, end, self.step_seconds(), movie_day)
+        elif self.movie:
             self._load_helioviewer(source, at, start, end)
         else:
-            movie_day, self.target.movie_day = self.target.movie_day, None
-            self._load_lwa(source, at, start, end, self.step_seconds(), movie_day)
+            at = at or middle(start, end)
+            self._load_helioviewer(source, at, *self._range_of_one(at, source))
+
+    def _same_range(self, start, end) -> bool:
+        return self.plan is not None and self.plan.start <= start and end <= self.plan.end or not self.movie
+
+    def _range_of_one(self, at, source, wider=1) -> Tuple[datetime, datetime]:
+        """Where one image is looked for, and stepped from: about ``at``, wide
+        enough for a slow instrument to have some."""
+        half = min(max(ONE_SPAN, timedelta(seconds=3 * source.cadence)) * wider, MOST_RANGE / 2)
+        end = min(at + half, datetime.utcnow().replace(microsecond=0))
+        return at - half, max(end, at + timedelta(seconds=1))
 
     def _stop_everything(self):
         """A new load: whatever was running for the last one stops. Its
         frames stay as they are until the new ones are known: a load that
-        fails or is cancelled takes nothing away."""
+        fails or is stopped takes nothing away."""
         self.playback.pause()
         self._drop_planner()
         if self.loader.busy:
+            self._replacing = True
             self.loader.cancel()
+            self._replacing = False
         if self.lwa_loader is not None:
             self._abandon_lwa(self.lwa_loader)
             self.lwa_loader = None
@@ -2007,7 +1570,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.end_job("frames")
         self.end_job("plan")
         self.loading = False
-        self._summarise()  # (an earlier failure is not said of this load)
 
     def _drop_planner(self):
         if self.planner is not None:
@@ -2015,34 +1577,65 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             _park(self.planner)
             self.planner = None
 
+    def _request(self, source, start, end, at) -> Request:
+        return Request(
+            source, start, end, self.step_seconds() if self.movie else None, self.request_view(), self.layers(source),
+            self.request_field(), overlay=self.overlay, region=self.region, at=at,
+        )
+
     def _load_helioviewer(self, source, at, start, end):
         """Ask for the list of the range's images, on a thread."""
-        request = Request(
-            source, start, end, self.step_seconds(), self.request_view(), self.layers(source), self.request_field(),
-            overlay=self.overlay, region=self.region, at=at,
-        )
-        finding = f"Finding {source.name} images…"
-        self.begin_job("plan", finding, self._cancel_plan)
+        request = self._request(source, start, end, at)
+        self.begin_job("plan", f"Looking for {source.name} images…", self._cancel_plan)
         if not self.frames:
-            self._show_message("", spinner=finding)
+            self._show_message("")
         planner = PlanThread(request)
         planner.done.connect(lambda plan, error, t=planner: self._on_planned(t, plan, error))
         self.planner = planner
         planner.start()
 
+    def _show_look(self):
+        """The same images in another field, of other layers, or smaller for a
+        movie: their times are known."""
+        self._strength.stop()
+        source = self.selected_source()
+        if not isinstance(source, catalog.Source):
+            return
+        if self.plan is None or not self.plan.frames or self.loaded.source.source_id != source.source_id or self.planner is not None:
+            if self.plan is not None or self.planner is not None or self.lwa_mode:
+                self.load()
+            return
+        request = self._request(source, self.plan.start, self.plan.end, self._time_shown())
+        if (request.layers, request.view) == (self.loaded.layers, self.loaded.view):
+            return
+        events, thread = self.events_rows, self.events_thread
+        self.events_thread = None  # (they are of the same range: the fetch goes on)
+        self._stop_everything()
+        self.events_thread = thread
+        self.banner.hide()
+        self._take_plan(request, same_times(self.plan, request.view, request.layers), events=events, known=True)
+
     def _cancel_plan(self):
         self._drop_planner()
         self._load_given_up()
-        self.say("Cancelled")
+        if not self.frames:
+            self._show_message("Stopped", "Look again", self.load)
 
     def _load_given_up(self):
-        """A load that brought no list of images, or was cancelled before:
-        back to what is shown, or to the prompt when that is nothing."""
-        self._set_region(self.loaded.region if self.loaded is not None else None)
-        if not self.frames:
-            self._show_empty()
-        elif self._flares_missing():
+        """A load that brought no list of images, or was stopped before: back
+        to what is shown."""
+        self._beyond = None
+        if self.loaded is not None:
+            self._back_to(self.loaded)
+        if self.frames and self._flares_missing():
             self._fetch_events(self.plan.start, self.plan.end)
+
+    def _back_to(self, request):
+        """The controls say again what is shown."""
+        self.overlay, self.region = request.overlay, request.region
+        self.select_named(request.source.name)
+        self._fill_second()
+        self._offer_fields()
 
     def _on_planned(self, thread, plan, error):
         if self._gone() or thread is not self.planner:
@@ -2051,102 +1644,341 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.planner = None
         self.end_job("plan")
         if plan is None:
-            self._plan_failed(thread.request.source.name, error)
+            self._plan_failed(thread.request, error)
         else:
             self._take_plan(thread.request, plan)
 
-    def _plan_failed(self, name, error):
-        """No list of images: what went wrong and what to do about it, in the
-        summary and, with nothing else to show, in the well."""
+    def _plan_failed(self, request, error):
+        """No list of images: what went wrong and what to do about it, once.
+        Images kept on this computer are shown under it."""
         plain, advice, raw = hv.plain_error(error), hv.advice(error), str(error)
-        more = raw != plain  # (some errors are said in full already)
-        retry, tip = ("Try again", self.load), f"{advice}\n{raw}" if more else advice
-        if self.frames:
-            self.set_summary(f"{plain}: the {name} images were not loaded, those shown are the last ones", "error", retry, tip)
-            if self._flares_missing():
-                self.band.set_events_note(f"The flares were not fetched: {plain}")
-            return
-        self._nothing_loaded()
-        self.set_summary(plain, "error", retry, tip)
-        self._show_message(
-            f"{plain}: the list of {name} images could not be fetched.\n{advice}",
-            details=raw if more else None, retry="Try again",
-        )
+        more = raw if raw != plain else None  # (some errors are said in full already)
+        self._beyond = None
+        name = request.source.name
+        kept = self._kept_plan(request) if not self._shows(request) else None
+        if kept is not None:
+            self._take_plan(request, kept, ask=False)
+            self._warn(f"{plain}: this is the nearest {name} image kept on this computer", advice, more)
+        elif self.frames:
+            self._load_given_up()
+            self._warn(f"{plain}: the {name} images were not found, this is the last one", advice, more)
+        else:
+            self._show_message(f"{plain}.\n{advice}", "Try again", self.load, details=more)
 
-    def _take_plan(self, request, plan):
-        """The plan's frames take the place of the ones shown, and download."""
+    def _shows(self, request) -> bool:
+        """Whether the picture is of what ``request`` asks for already."""
+        loaded = self.loaded
+        return loaded is not None and bool(self.frames) and (loaded.source.source_id, loaded.layers) == (request.source.source_id, request.layers)
+
+    def _warn(self, text, advice="", details=None):
+        """What went wrong, over a picture that is still there."""
+        self.banner.say(text, "warning", ("Try again", self.load))
+        self.banner.setToolTip("\n".join(filter(None, (advice, details))))
+
+    def _kept_plan(self, request) -> Optional[Plan]:
+        """The images of a request that failed that are in the cache, as a plan;
+        None without one near its time."""
+        view, source, at = request.view, request.source, request.at or middle(request.start, request.end)
+        probe = Frame(0, at, at, source.source_id, request.layers, view.image_scale, view.x0, view.y0, view.width, view.height)
+        kept = self.loader.cache.kept(probe)
+        if self.movie:
+            near = {when: size for when, size in kept.items() if request.start <= when <= request.end}
+        else:
+            near = {when: size for when, size in kept.items() if abs(when - at) <= MOST_RANGE / 2}
+        if not near:
+            return None
+        plan = Plan(source=source, start=min(request.start, min(near)), end=max(request.end, max(near)), step_s=None, view=view)
+        for index, when in enumerate(sorted(near)):
+            width, height = near[when]
+            frame = dataclasses.replace(
+                probe, index=index, wanted=when, observed=when, width=width, height=height, image_scale=view.image_scale * view.width / width,
+            )
+            frame.scale_correction = float(self.loader.cache.read_record(frame).get("scale_correction") or hv.earth_correction(when))
+            plan.frames.append(frame)
+        plan.scale_correction = plan.frames[0].scale_correction
+        return plan
+
+    def _take_plan(self, request, plan, events=None, known=False, ask=True):
+        """The plan's frames take the place of the ones shown: all are fetched
+        for a movie, else the one nearest the time of interest. ``known``: they
+        are those that were shown, in another look; with ``ask`` off nobody is
+        asked for events."""
         source = request.source
         for frame in plan.frames:
             frame.layers = request.layers
-        self.lwa_mode = False
-        self._leave_lwa_look()
-        self.plan, self.loaded = plan, request
-        self._range_shown = (plan.start, plan.end)
-        self._take_frames(plan.frames)
-        self._set_region(request.region)
-        self.view.set_observer(source.observatory)
-        self.toggles.set_earth_view(self.view.earth_view, source.observatory_name)
-        over = request.overlay
-        both = [source, over[0]] if over else [source]
-        seen_by = list(dict.fromkeys(hvw.observer_name(each.observatory) for each in both))
-        self.caption_name.setText(f"{self.source_name()} · {source.observatory_name if len(seen_by) == 1 else ' and '.join(seen_by)}")
-        self.caption_name.setToolTip(f"{over[0].name} is laid over at {over[1]}%: the archive's image nearest each time" if over else "")
-        self._name_window(plan.start)
-        set_source_note(self.source_line, HELIOVIEWER_NOTE)
-        self.band.set_plan(plan)
-        self._load_goes(plan.start, plan.end)
-        self._fetch_events(plan.start, plan.end)
         if not plan.frames:
-            # Where the nearest image is, and a way to it
-            where = outside_note(plan.start, plan.end, plan.nearest_outside)
-            parts = [f"No {source.name} images for {span_text(plan.start, plan.end)}", where, plan.message]
-            self.loaded_text, self.loaded_tone = " · ".join(part for part in parts if part), "warning"
-            self._summarise()
-            self.loader.release()
-            self._show_message(
-                f"Helioviewer has no {source.name} images in this range." + (f"\n{where}." if where else ""),
-                go_to=plan.nearest_outside if where else None,
-            )
+            self._nothing_in(request, plan)
             return
-        # With no time of interest in the range, the frames show from the first
+        beyond, self._beyond = self._beyond, None
         at = request.at
         nearest = plan.nearest(at) if at is not None else plan.frames[0]
-        summary = plan_summary(self.source_name(), plan, self.loader.memory_bytes)
-        far = far_note(at, nearest.observed) if at is not None else ""
-        self.loaded_text, self.loaded_tone = f"{summary} · {far}" if far else summary, "warning" if far else None
-        self._download(plan)
+        if beyond is not None:
+            way, since, tried = beyond
+            further = [frame for frame in plan.frames if (frame.observed - since).total_seconds() * way > 0]
+            if not further:
+                self._look_further(source, way, since, tried)
+                return
+            nearest = min(further, key=lambda frame: abs((frame.observed - since).total_seconds()))
+        self._hopped = False
+        self._leave_lwa()
+        self.plan, self.loaded = plan, request
+        self.view.set_observer(source.observatory)
+        self._take_frames(plan.frames)
+        self.band.set_plan(plan)
+        self._offer_overlays()
+        if self.movie:
+            self._load_goes(plan.start, plan.end)
+        if known and events is not None:
+            self._events_known(events, plan.start, plan.end)
+        elif ask and not (known and self.events_thread is not None):
+            self._fetch_events(plan.start, plan.end)
+        elif not ask:
+            self.band.set_events_note("The flares were not fetched")
+            self.view.set_events([])
+        self._say_movie()
+        self._refresh_controls()
+        if self.movie:
+            self._download(plan, nearest.index)
         self.band.set_current(nearest.index)
         if self.current is None:
             self.show_frame(nearest.index)
+        if self._play_soon:
+            self._play_soon = False
+            self.playback.play()
 
-    def _name_window(self, day):
-        """What is loaded in the title bar: several browsers can be open."""
-        self.setWindowTitle(f"{self.source_name()}, {day:%Y-%m-%d} — {TITLE}")
+    def _look_further(self, source, way, since, tried):
+        """Nothing after (or before) the last image of the list: once more, further."""
+        if tried >= 2:
+            self.say(f"Helioviewer has no {'later' if way > 0 else 'earlier'} {source.name} image within a day")
+            return
+        self._beyond = (way, since, tried + 1)
+        half = self._range_of_one(since, source, wider=6 ** (tried + 1))
+        self._load_helioviewer(source, since, *half)
+
+    def _nothing_in(self, request, plan):
+        """The range has no image. For one image: to the nearest one there is;
+        for a movie: where that is, and a way to it."""
+        source, nearest = request.source, plan.nearest_outside
+        if self._beyond is not None:
+            way, since, tried = self._beyond
+            self._beyond = None
+            self._look_further(source, way, since, tried)
+            return
+        if not self.movie and nearest is not None and not self._hopped:
+            self._hopped, self._asked = True, self._asked or request.at
+            self.set_time(nearest)
+            self.load()
+            return
+        self._hopped = False
+        where = outside_note(plan.start, plan.end, nearest)
+        self._leave_lwa()
+        self.loader.release()
+        self.plan, self.loaded = plan, request
+        self._take_frames([])
+        self.view.set_frame(None)
+        self.band.set_plan(plan)
+        text = f"Helioviewer has no {source.name} images {'in this range' if self.movie else 'of this time'}." + (f"\n{where}." if where else "")
+        if where:
+            self._show_message(text, "Go to it", lambda: self.go_to_nearest(nearest))
+        else:
+            self._show_message(text)
+        self._say_movie()
+        self._refresh_controls()
 
     def _take_frames(self, frames, notes=None):
-        """``frames`` are the ones shown from now on, none of them yet."""
+        """``frames`` are the ones looked at from now on, none of them yet. The
+        picture stays until the first of them has come."""
         self.playback.pause()
         self.frames = frames
         self.frame_notes = notes or {}
         self.current = None
         self._diff_cache.clear()
         self.view.reset_limb_check()
-        self.view.set_frame(None)
-        for label in (self.caption_time, self.caption_offset, self.caption_count):
-            label.setText("")
-            label.setToolTip("")
-        self.diff_hint.hide()
-        self.set_base_link.hide()
         self._find_base()
-        self._refresh_controls()
+        self._tell()
 
-    def _download(self, plan):
-        """Download what ``plan`` orders, nearest the frame shown first (with
-        none shown yet, the time of interest)."""
+    # ------------------------------------------------------------ one image
+
+    def _fetch(self, indexes, ahead=False):
+        """Fetch these frames of the list, in this order; with ``ahead`` nobody
+        waits for them, and nothing is said."""
+        plan = FewPlan.of(self.plan, indexes)
+        if not plan.order():
+            return
+        self._replacing = True  # (one that is on its way for another time is given up)
+        self.loader.start(plan, at=self.frames[self.current].observed if self.current is not None else None)
+        self._replacing = False
+        self._ahead = ahead
+        self.loading = not ahead
+        if ahead:
+            self.end_job("frames")
+        else:
+            frame = self.frames[indexes[0]]
+            self.begin_job("frames", f"Fetching {self.source_name()} of {frame.observed:%H:%M:%S}…", self.cancel_loading)
+
+    def _fetch_ahead(self):
+        """The next image the way one steps, before it is asked for."""
+        if self.movie or self.lwa_mode or not self._way or self.current is None or self.loader.busy:
+            return
+        after = self.current + self._way
+        if 0 <= after < len(self.frames) and self.frames[after].state == PLANNED:
+            self._fetch([index for index in (after, self._reference_of(after)) if index is not None], ahead=True)
+
+    def step_frame(self, direction, to_end=False):
+        """The next image (1) or the one before (-1); past the end of the list
+        of a single image on to what comes there."""
+        if self.current is None:
+            return
+        self._way = direction
+        if self.movie or to_end or 0 <= self.current + direction < len(self.frames):
+            self.band.step_frame(direction, to_end)
+            return
+        source, since = self.loaded.source, self.frames[self.current].observed
+        if direction > 0 and datetime.utcnow() - since < timedelta(seconds=source.cadence):
+            self.say("This is the latest image")
+            return
+        self._asked = None
+        self._beyond = (direction, since, 0)
+        self._stop_everything()
+        self._load_helioviewer(source, since, *self._range_of_one(since, source))
+
+    # ------------------------------------------------------------ a movie
+
+    def _enter_movie(self):
+        self.movie = True
+        self.strip.show()
+        self.movie_btn.hide()
+        self._bar_rule.hide()
+        self.column.movie.set_open(True)
+        self._say_movie()
+
+    def make_movie(self, play=False):
+        """All the images of the range instead of the one: its strip comes, and
+        they are fetched, those nearest to the one shown first."""
+        if self._at_start() or self.movie or self.current is None and not self.frames and self.plan is None:
+            return
+        self._enter_movie()
+        self._play_soon = play
+        if self.selected_source() is None or not isinstance(self.selected_source(), catalog.Source):
+            return
+        shown = self._time_shown()
+        if shown is not None:
+            self._focus = shown
+        start, end = self._fields()
+        if self._matches(start, end):
+            self._show_look()
+            if self.planner is None and not self.loader.busy:  # (they are in the look that a movie has already)
+                self._download(self.plan, self.current)
+                self._load_goes(self.plan.start, self.plan.end)
+        else:
+            self.load()
+
+    def _matches(self, start, end) -> bool:
+        """Whether the list of times known is that of the movie."""
+        plan = self.plan
+        return bool(plan is not None and plan.frames and (plan.start, plan.end, plan.step_s) == (start, end, self.step_seconds()))
+
+    def one_image(self):
+        """Back to the one image; those that have come are kept for as long as
+        one steps among them."""
+        if not self.movie:
+            return
+        self.playback.pause()
+        was_lwa = self.lwa_mode
+        if self.lwa_loader is not None or was_lwa:
+            self._stop_everything()
+        elif self.loader.busy:
+            self.loader.cancel()
+        self.movie = False
+        self._show_jobs()
+        self.strip.hide()
+        self.movie_btn.show()
+        self._bar_rule.show()
+        self.column.movie.set_open(False)
+        self._say_movie()
+        self._refresh_controls()
+        self.view.setFocus()
+        if was_lwa:  # (that is a movie by nature: to the instrument used before)
+            self.select_named(self._last_instrument())
+            self.load()
+        elif self.current is not None:
+            self.show_frame(self.current)
+
+    def _last_instrument(self) -> str:
+        return self.loaded.source.name if self.loaded is not None else DEFAULT_INSTRUMENT
+
+    def _say_movie(self):
+        """What a movie takes: in its block, on its button, and in its strip."""
+        start, end = self._fields()
+        block, source = self.column.movie, self.selected_source()
+        if start is None or end is None or range_problem(start, end) or source is None:
+            block.tell("")
+            return
+        if not isinstance(source, catalog.Source):
+            block.tell("" if self.movie else "Its frames come every 10 to 60 s", "" if self.movie else "Make a movie")
+            self._say_strip()
+            return
+        view = self.plan.view if self.movie and self.plan is not None else self._view_of_movie()
+        if self._matches(start, end):
+            count = len(self.plan.downloads)
+            gap = typical_gap([frame.observed for frame in self.plan.downloads]) or source.cadence
+            many = f"{count:,} images"
+        else:
+            gap = max(self.step_seconds() or 0, source.cadence)
+            count = max(1, int((end - start).total_seconds() // gap))
+            many = f"About {count:,} images"
+        said = f"{many}, one every {cadence_text(gap)}, {megabytes(count, view.width, view.height)}"
+        block.tell(f"{span_text(start, end)}\n{said}", "" if self.movie else "Make a movie")
+        self.movie_btn.setToolTip(f"{said}, of {span_text(start, end)}\n(Space; the block Movie at the right has the span)")
+        self._say_strip()
+
+    def _view_of_movie(self) -> View:
+        """The view that a movie would have now."""
+        was, self.movie = self.movie, True
+        try:
+            return self.request_view()
+        finally:
+            self.movie = was
+
+    def _say_strip(self):
+        """In the strip: what the movie is of, and how much of it is missing."""
+        if not self.movie:
+            return
+        name, link = self.source_name() if self.frames else self.selected_name(), None
+        wanted = [frame for frame in self.frames if frame.duplicate_of is None]
+        failed = [frame.error for frame in wanted if frame.state == FAILED]
+        ready = sum(frame.state == READY for frame in wanted)
+        text, tone, notes = name, None, []
+        if self.lwa_mode:
+            count = len(self.frames)
+            text = f"{name} · {span_text(self.frames[0].observed, self.frames[-1].observed)} · {count:,} frame{'s' if count != 1 else ''} at their own times"
+            notes = list(self.lwa_notes)
+        elif self.plan is not None and self.frames:
+            text = plan_summary(name, self.plan, self.loader.memory_bytes)
+        if wanted and not self.loading and ready < len(wanted):
+            each = "frames" if self.lwa_mode else "images"
+            if ready + len(failed) < len(wanted):  # it was stopped
+                short = f"{ready:,} of {len(wanted):,} {each} are in" + (f", {len(failed):,} failed" if failed else "")
+                link = ("Load the rest", self.retry_failed)
+            else:
+                many = f"{len(failed):,} of {len(wanted):,}" if ready else f"All {len(wanted):,}"
+                short = f"{many} {each} failed: {max(set(failed), key=failed.count)}"
+                tone, link = "warning" if ready else "error", ("Try again", self.retry_failed)
+            text = f"{short} · {text}"
+        text = " · ".join([text, *notes])
+        self.strip.say(text, tone or ("warning" if any("not confirmed" in note for note in notes) else None), link, LINK_TIPS.get(link[0], "") if link else "")
+
+    def _download(self, plan, index=None):
+        """Fetch what ``plan`` orders, nearest the frame looked at first."""
         self.loading = True
-        self._summarise()
-        self.begin_job("frames", f"Downloading 0 of {len(plan.order())}", self.cancel_loading)
-        self.loader.start(plan, at=self.loaded.at if self.current is None else self.frames[self.current].observed)
+        self._ahead = False
+        index = self.current if index is None else index
+        order = plan.order()
+        if order:
+            self.begin_job("frames", f"Fetching {len(order):,} images", self.cancel_loading)
+        self._replacing = True
+        self.loader.start(plan, at=self.frames[index].observed if index is not None else None)
+        self._replacing = False
 
     def retry_failed(self):
         """Fetch what the last load did not bring: the list of images, the
@@ -2155,11 +1987,15 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self._stop_everything()
             self._load_lwa(*self._lwa_request)
             return
-        if self.plan is None:
+        if self.plan is None or not self.frames:
             self.load()
             return
+        self.banner.hide()
         if self._flares_missing():
             self._fetch_events(self.plan.start, self.plan.end)
+        if not self.movie:
+            self.show_frame(self.current if self.current is not None else 0)
+            return
         retry = RetryPlan.of(self.plan)
         if not retry.order():
             return
@@ -2169,7 +2005,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.show_frame(self.current)
 
     def cancel_loading(self):
-        """Stop the downloads; the frames in are kept."""
+        """Stop the fetching; the images that are in are kept."""
         if self.lwa_loader is not None:
             self._abandon_lwa(self.lwa_loader)
             self.lwa_loader = None
@@ -2178,7 +2014,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             else:
                 self.loading = False
                 self._load_given_up()
-                self.say("Cancelled")
+                if not self.frames:
+                    self._show_message("Stopped", "Look again", self.load)
             return
         if self.loader.busy:
             self.loader.cancel()  # its finished(True) says the rest
@@ -2190,55 +2027,71 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         if self.current is None:
             self.band.set_current(frame.index)
         elif frame.index == self.current or frame.index == self._reference_of(self.current):
-            self.show_frame(frame.index if frame.index == self.current else self.current)
+            self.show_frame(self.current)
 
     def _reference_of(self, index) -> Optional[int]:
         """The frame subtracted from frame ``index`` in the difference mode
         on: the base, or the frame before that has another image (one that
         failed is passed over); None when there is nothing to subtract."""
         mode = self.diff_mode()
-        if mode == "None" or index is None:
+        if mode == "None" or index is None or not self.frames:
             return None
         if mode == "Running":
-            return frame_before(self.frames, index, lambda frame: frame.state in (READY, LOADING))
+            return frame_before(self.frames, index, self._to_be_had)
         same = self.frames[index].observed == self.frames[self.diff_base_index].observed
         return None if same else self.diff_base_index
+
+    def _to_be_had(self, frame) -> bool:
+        """Whether ``frame`` has its image, or gets one."""
+        return frame.state in (READY, LOADING) or (not self.movie and not self.lwa_mode and frame.state == PLANNED)
 
     def _on_frame_failed(self, frame):
         if self._gone() or self.lwa_mode:
             return
         self.band.refresh()
-        if frame.index == self.current:
+        if frame.index == self.current and self.movie:
             self.show_frame(frame.index)
 
     def _on_progress(self, done, failed, total):
-        if self._gone() or self.lwa_mode:
+        if self._gone() or self.lwa_mode or not self.movie:
             return
-        text = f"Downloading {done + failed:,} of {total:,}"
-        if failed:
-            text += f" · {failed:,} failed"
-        self.update_job("frames", text)
+        text = f"Fetching {total:,} images" + (f", {failed:,} failed" if failed else "")
+        self.update_job("frames", text, done + failed, total)
 
     def _on_finished(self, cancelled):
-        if self._gone() or self.lwa_mode:
+        if self._gone() or self.lwa_mode or self._replacing:
             return
         self.loading = False
-        self._summarise()
-        self._find_base()  # (the base may be among those that did not come)
         self.end_job("frames")
-        ready = sum(1 for frame in self.frames if frame.state == READY and frame.duplicate_of is None)
-        failed = sum(1 for frame in self.frames if frame.state == FAILED and frame.duplicate_of is None)
-        total = len(self.plan.downloads) if self.plan is not None else len(self.frames)
-        if cancelled:
-            self.say(f"Cancelled · {ready:,} frame{'s' if ready != 1 else ''} kept")
-        else:
-            text = f"Loaded {ready:,} of {total:,}"
-            if failed:
-                text += f" · {failed:,} failed"
-            self.say(text, ("Try again", self.retry_failed) if failed else None)
         self.band.refresh()
+        if not self.movie:
+            self._one_came(cancelled)
+            return
+        self._find_base()  # (the base may be among those that did not come)
+        self._say_strip()
         if self.current is not None:
             self.show_frame(self.current)
+
+    def _one_came(self, stopped):
+        """The one image is in, or it failed, or was stopped: then back to the
+        one in view, with why."""
+        ahead, self._ahead = self._ahead, False
+        if self.current is None or ahead:
+            return
+        wanted = [index for index in (self.current, self._reference_of(self.current)) if index is not None]
+        missing = next((self.band.original(index) for index in wanted if not self.band.is_ready(index)), None)
+        if missing is None:
+            self._fetch_ahead()
+            return
+        shown = self._shown[1] if self._shown is not None else None
+        back = shown is not None and any(frame is shown for frame in self.frames)
+        why = "" if stopped else f"The image of {missing.observed:%H:%M:%S} could not be fetched: {missing.error}"
+        if back and missing.index != shown.index:
+            self.band.set_current(shown.index)
+        if why and self.view.frame is not None:
+            self._warn(why)
+        elif self.view.frame is None:
+            self._show_message(f"{why}." if why else "Stopped", "Try again" if why else "Look again", self.retry_failed)
 
     def _ready(self, index) -> bool:
         if index is None or not 0 <= index < len(self.frames):
@@ -2274,8 +2127,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         if error:
             self.band.set_events_note(f"The flares could not be fetched: {error}")
             return
+        self._events_known(rows, thread.start_time, thread.end_time)
+
+    def _events_known(self, rows, start, end):
         self.events_rows = rows
-        self.band.set_events(rows, hv.event_gap(thread.start_time, thread.end_time))
+        self.band.set_events(rows, hv.event_gap(start, end))
         self.view.set_events(rows)
 
     def _load_goes(self, start, end):
@@ -2299,12 +2155,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         """OVRO-LWA's frames between ``start`` and ``end`` (or all of
         ``movie_day``'s movie), at their own times, by a thread of its own."""
         request = (entry, at, start, end, step, movie_day)
-        asking = "Asking OVRO-LWA for the movie…"
         self.loading = True
         self._lwa_known = False
-        self.begin_job("frames", asking, self.cancel_loading)
+        self.begin_job("frames", "Asking OVRO-LWA for the movie…", self.cancel_loading)
         if not self.frames:
-            self._show_message("", spinner=asking)
+            self._show_message("")
         loader = lwa.LwaMovieLoader(lwa.view_of(entry), start, end, interval=step or lwa.LEAST_CADENCE, side=self.frame_width(), movie_day=movie_day)
         self.lwa_loader = loader
         loader.stage.connect(lambda text, done, total, l=loader: self._on_lwa_stage(l, text, done, total))
@@ -2315,22 +2170,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         loader.done.connect(lambda l=loader: self._on_lwa_done(l))
         loader.start()
 
-    def _enter_lwa_look(self):
-        """The movie's frames have no geometry: no overlays, no readout, no
-        Helioviewer link (Use in viewer says so in its entries)."""
-        self.toggles.setEnabled(False)
-        for name in hvw.OVERLAYS:
-            self.view.overlays[name] = False
-        self.view.set_coordinates_known(False)
-        self.view.set_observer("")
-        self._refresh_controls()
-
-    def _leave_lwa_look(self):
-        self.toggles.setEnabled(True)
-        for name in hvw.OVERLAYS:
-            self.view.overlays[name] = self.toggles.switches[name].isChecked()
+    def _leave_lwa(self):
+        """Helioviewer's images have their coordinates (OVRO-LWA's have none:
+        nothing is drawn over them, and nothing read off)."""
+        self.lwa_mode, self.lwa_entry = False, None
         self.view.set_coordinates_known(True)
-        self._refresh_controls()
 
     def _current_lwa(self, loader):
         return not self._gone() and loader is self.lwa_loader
@@ -2338,12 +2182,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     def _on_lwa_stage(self, loader, text, done, total):
         if not self._current_lwa(loader):
             return
-        if text == "Decoding frames":
-            self.update_job("frames", f"Decoding {done:,} of {total:,} frames")
-            return
-        self.update_job("frames", text)
-        if not self.frames:
-            self.message_activity.start(text)
+        self.update_job("frames", text, done if total else 0, total or 0)
 
     def _on_lwa_planned(self, loader, request, plan):
         """The frames to come, at their own times, take the place of the ones
@@ -2352,30 +2191,20 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             return
         entry, at = request[:2]
         self._lwa_known, self._lwa_request = True, request
-        self._range_shown = self._filled if request[-1] is not None else request[2:4]  # (a day's movie filled the fields itself)
         self.loader.release()  # Helioviewer's frames go: the movie has a budget of its own
-        self.plan = self.loaded = None
-        self.lwa_mode = True
-        self._enter_lwa_look()
+        self.plan = None
+        self.lwa_mode, self.lwa_entry = True, entry
+        self.lwa_notes = (["Times not confirmed: the movie's frames do not match its frame list"] if plan.clip else []) + list(plan.notes)
+        self.view.set_coordinates_known(False)
+        self.view.set_observer("")
+        self.diff_mode_name = "None"
         self._take_frames(*lwa_frames(plan, lwa.view_of(entry)))
-        self.set_diff_mode("None")
-        self._set_region(None)
-        self.caption_name.setText(f"{entry[0]} · {lwa.OBSERVATORY}")
-        self.caption_name.setToolTip("")
-        self._name_window(self.frames[0].observed)
-        set_source_note(self.source_line, LWA_NOTE)
         self.band.set_goes({})
         self.band.set_events_note("")
         self.view.set_events([])
         self.band.set_frames(self.frames)
-        count = len(self.frames)
-        parts = [entry[0], span_text(self.frames[0].observed, self.frames[-1].observed)]
-        parts.append(f"{count:,} frames at their own times" if count != 1 else "1 frame at its own time")
-        if plan.clip:
-            parts.append("Times not confirmed: the movie's frames do not match its frame list")
-        self.lwa_notes = list(plan.notes)
-        self.loaded_text, self.loaded_tone = " · ".join(parts + self.lwa_notes), "warning" if plan.clip else None
-        self._summarise()
+        self._refresh_controls()
+        self._say_movie()
         when = at or self.frames[0].observed
         nearest = min(self.frames, key=lambda f: abs((f.observed - when).total_seconds()))
         self.band.set_current(nearest.index)
@@ -2384,13 +2213,13 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def _on_lwa_range(self, loader, first, last):
         """One day's movie: Start and End become its first and last frames,
-        so the next Load asks for what is shown."""
+        so the next load asks for what is shown."""
         if not self._current_lwa(loader):
             return
         start = first.replace(microsecond=0)
         end = last.replace(microsecond=0) + timedelta(seconds=1 if last.microsecond else 0)
         if end > start:
-            self._check_choice(self.span_group, SPANS, CUSTOM)
+            self._check_span(CUSTOM)
             self.set_range(start, end, focus=self._focus)
             self._remember(start, end)
 
@@ -2416,12 +2245,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             return
         self.loading = False
         self.end_job("frames")
-        kept = " The frames shown are the last ones." if self.frames else ""
-        self.set_summary(text + kept, "error", ("Try again", self.load))
-        if not self.frames:
-            self._show_message(text.replace(". ", ".\n"), retry="Try again")  # (what happened, then what to do)
-        elif self._flares_missing():
-            self._fetch_events(self.plan.start, self.plan.end)
+        if self.frames:
+            self._load_given_up()
+            self._warn(f"{text} The images shown are the last ones.")
+        else:
+            self._show_message(text.replace(". ", ".\n"), "Try again", self.load)  # (what happened, then what to do)
 
     def _on_lwa_done(self, loader):
         if not self._current_lwa(loader):
@@ -2436,15 +2264,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         for frame in self.frames:
             if frame.state != READY:
                 frame.state = PLANNED
-        self._summarise()
         self.end_job("frames")
-        ready = sum(1 for frame in self.frames if frame.state == READY)
+        self._say_strip()
         if error:
-            self.set_summary(f"{ready:,} of {len(self.frames):,} frames are in. {error}", "error", ("Try again", self.retry_failed))
-        elif cancelled:
-            self.say(f"Cancelled · {ready:,} frame{'s' if ready != 1 else ''} kept")
-        else:
-            self.say(f"Loaded {ready:,} of {len(self.frames):,} OVRO-LWA frames")
+            ready = sum(1 for frame in self.frames if frame.state == READY)
+            self.strip.say(f"{ready:,} of {len(self.frames):,} frames are in. {error}", "error", ("Try again", self.retry_failed), LINK_TIPS["Try again"])
         self.band.refresh()
         if self.current is not None:
             self.show_frame(self.current)
@@ -2460,7 +2284,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         loader.stop()
         _park(loader)
 
-    # ------------------------------------------------------------ showing a frame
+    # ------------------------------------------------------------ showing an image
 
     def _pixmap_of(self, frame) -> Optional[QPixmap]:
         """The frame's image: OVRO-LWA's from the frame, Helioviewer's from the
@@ -2473,156 +2297,109 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         return self.loader.pixmap_of(frame)
 
     def show_frame(self, index):
-        """Frame ``index`` on the well: its picture, or why there is none."""
+        """Frame ``index`` in the middle: its picture, or why there is none;
+        without a movie it is fetched if it is not there."""
         if not 0 <= index < len(self.frames):
             return
         self.current = index
+        frame = self.frames[index]
         if not self.lwa_mode:
             self.loader.set_current(index)
-        frame = self.frames[index]
-        self._show_caption(frame)
+        self._tell()
+        if not self.movie and self._fetch_shown(index):
+            return
         pixmap = self._pixmap_of(frame)
-        state = self.band.original(index).state
         if pixmap is None:
-            self._show_missing(frame, state)
+            self._show_missing(frame, self.band.original(index).state)
             return
         shown, note = self._with_difference(index, pixmap)
         if shown is None:
             if note or self.view.frame is None:
                 self._show_message(note)
             return  # (no note: the image to subtract is on its way from disk, the frame before stays until then)
+        self._shown = (self.source_name(), frame)
+        self.view.set_name(self.source_name(), f"{frame.observed:%Y-%m-%d %H:%M:%S} UTC", *self._minus(index))
         self.view.set_frame(frame if frame.pixmap is shown else dataclasses.replace(frame, pixmap=shown), difference=shown is not pixmap)
-        self.message_activity.stop()
         self.well.setCurrentWidget(self.view)
         self._show_tools()
-        self._zoom_changed()
+        self._zoom_changed(self.view)
+        self._refresh_controls()
+        self._fetch_ahead()
+
+    def _fetch_shown(self, index) -> bool:
+        """Fetch what the picture of frame ``index`` needs and has not, if
+        anything; whether it is on its way."""
+        wanted = [i for i in (index, self._reference_of(index)) if i is not None]
+        states = [self.band.original(i).state for i in wanted]
+        if all(state == READY for state in states):
+            if self._ahead and self.loader.busy:
+                pass  # (the next one, quietly)
+            elif self.loader.busy:
+                self.loader.cancel()  # one that nobody waits for any more
+            return False
+        if not all(state in (READY, LOADING) for state in states):
+            self._fetch(wanted)
+        elif self._ahead:  # it comes already: now somebody waits for it
+            self._ahead = False
+            self.begin_job("frames", f"Fetching {self.source_name()} of {self.frames[index].observed:%H:%M:%S}…", self.cancel_loading)
+        if self.view.frame is None:
+            self._show_message("")
+        return True
 
     def _show_missing(self, frame, state):
         """Why frame ``frame`` has no picture, in its place."""
         if state == FAILED:
             error = self.band.original(frame.index).error
-            self._show_message(f"This frame could not be downloaded: {error}.", retry="" if self.loading else "Try again")
+            self._show_message(f"This image could not be fetched: {error}.", "" if self.loading else "Try again", self.retry_failed)
         elif state == LOADING:
-            self._show_message("", spinner="Decoding this frame…" if self.lwa_mode else "Downloading this frame…")
+            self._show_message("Reading this frame…" if self.lwa_mode else "This image is on its way…")
         elif state == READY and not self.lwa_mode and self.loader.rereading(frame):
             if self.view.frame is None:
-                self._show_message("", spinner="Reading this frame…")
+                self._show_message("Reading this image…")
             # (else the frame before stays for the moment this one takes from disk)
         else:
-            self._show_message("This frame was not downloaded.", retry="" if self.loading else "Load the rest")
+            self._show_message("This image was not fetched.", "" if self.loading else "Load the rest", self.retry_failed)
 
-    def _show_caption(self, frame):
-        self.caption_time.setText(f"{frame.observed:%H:%M:%S} UTC")
-        self.caption_time.setToolTip(self._provenance_tip(frame))
-        if self.lwa_mode:
-            self.caption_offset.setText(self.frame_notes.get(frame.index, ""))
-            set_tone(self.caption_offset, "warning" if self.frame_notes.get(frame.index, "").startswith("Time not confirmed") else None)
-        else:
-            offset = frame.offset
-            cadence = self.plan.source.cadence if self.plan is not None else 60
-            self.caption_offset.setText(offset_text(offset) if frame.wanted != frame.observed else "")
-            set_tone(self.caption_offset, "warning" if abs(offset) > cadence else None)
-        self.caption_offset.setToolTip(self.caption_time.toolTip())
-        self.caption_count.setText(f"Frame {frame.index + 1:,} of {len(self.frames):,}")
-        self._show_subtracted(frame)
-
-    def _show_subtracted(self, frame):
-        """Beside the time, that of the image subtracted; and, to choose
-        another base, the link that takes this one."""
-        mode, subtracted = self.diff_mode(), self._reference_of(frame.index)
-        base = mode == "Base" and subtracted is None
-        self.diff_hint.setText("the base" if base else f"minus {self.frames[subtracted].observed:%H:%M:%S}" if subtracted is not None else "")
-        self.diff_hint.setToolTip(self.caption_time.toolTip())
-        self.diff_hint.setVisible(bool(self.diff_hint.text()))
-        self.set_base_link.setVisible(self.diff_mode_name == "Base")
-        self.set_base_link.setEnabled(not base)
-        self.set_base_link.setToolTip("This frame is the base" if base else "Subtract this frame from the others")
-
-    def _provenance_tip(self, frame) -> str:
-        lines = [f"Observed {frame.observed:%Y-%m-%d %H:%M:%S} UTC"]
-        if frame.wanted != frame.observed:
-            lines.append(f"Asked for {frame.wanted:%H:%M:%S} ({offset_text(frame.offset)})")
-        subtracted = self._reference_of(frame.index)
-        if subtracted is not None:
-            lines.append(f"Minus the image of {self.frames[subtracted].observed:%H:%M:%S} UTC")
-        if self.lwa_mode:
-            lines.append(self.frame_notes.get(frame.index, ""))
-            return "\n".join(line for line in lines if line)
-        lines.append(f"Image id {frame.image_id if frame.image_id is not None else 'not looked up yet'} · source {frame.source_id}")
-        lines.append(f"{frame.image_scale:.4g}″/px · scale correction {frame.scale_correction:.4f} · {frame.width:,} × {frame.height:,} px at ({frame.x0:g}, {frame.y0:g})″")
-        lines.append(frame.url)
-        return "\n".join(lines)
-
-    def _show_message(self, text, spinner=None, details=None, retry="", go_to=None):
-        """The well's message page: ``text``, a spinner with ``spinner``'s
-        text, Show details for ``details`` (the error in full), a link named
-        ``retry`` that fetches what is missing, and a way to the image at
-        ``go_to`` (the nearest one, when the range has none)."""
-        self._prompting = False
-        self._go_to = go_to
-        self.go_link.setVisible(go_to is not None)
-        self.go_link.setToolTip(f"Load the images around {go_to:%Y-%m-%d %H:%M} UTC" if go_to is not None else "")
+    def _show_message(self, text, verb="", retry=None, details=None):
+        """``text`` in the picture's place, with a button ``verb`` that does
+        ``retry``, and at request the ``details`` of an error."""
         self.message_label.setText(text)
         self.message_label.setVisible(bool(text))
-        if spinner:
-            self.message_activity.start(spinner)
-            self.message_activity.show()
-        else:
-            self.message_activity.stop()
-            self.message_activity.hide()
+        self._retry = retry
+        self.frame_retry_link.setText(verb)
+        self.frame_retry_link.setToolTip(LINK_TIPS.get(verb, ""))
+        self.frame_retry_link.setVisible(bool(verb))
         self.details_text.setPlainText(details or "")
         self.details_text.hide()
         self.details_link.setText("Show details")
         self.details_link.setVisible(bool(details))
-        self.frame_retry_link.setText(retry)
-        self.frame_retry_link.setToolTip(LINK_TIPS.get(retry, ""))
-        self.frame_retry_link.setVisible(bool(retry))
         self.well.setCurrentWidget(self.message)
         self._show_tools()
-
-    def _show_empty(self):
-        """Nothing is loaded: what a Load would bring."""
-        self._nothing_loaded()
-        start, end = self._fields()
-        name = self.selected_name()
-        if start is None or end is None or range_problem(start, end):
-            text = "Give a range of times, then press Load."
-        elif not name:
-            text = f"Choose an instrument, then press Load for its images of {span_text(start, end)}."
-        elif self._entry_named(name).data(2, NOTE_ROLE):  # (dimmed in the list)
-            text = f"Helioviewer has {name} images only {self._entry_named(name).text(2)}: choose another time or instrument."
-        else:
-            text = f"Press Load for the {name} images of {span_text(start, end)}."
-        self._show_message(text)
-        self._prompting = True
-        self.loaded_text, self.loaded_tone = "", None
-        self._summarise()
-
-    def _nothing_loaded(self):
-        """No list of images, and no name of one over the well or on the title bar."""
-        self.plan = self.loaded = None
-        self.caption_name.setText("")
-        self.setWindowTitle(TITLE)
+        self._refresh_controls()
 
     def _toggle_details(self):
         shown = self.details_text.isHidden()
         self.details_text.setVisible(shown)
         self.details_link.setText("Hide details" if shown else "Show details")
 
+    def _in_view(self) -> bool:
+        """Whether there is a picture to look at, and no message in its place."""
+        return self.view.frame is not None and self.well.currentWidget() is self.view
+
     def _refresh_controls(self):
-        """What the footer offers, by the frames shown: with none there is
-        nothing to play, compare or save, and OVRO-LWA's cannot be compared,
-        reframed or linked to. A control that is off says why."""
-        nothing = "" if self.frames else "Load images first"
-        movie = self.lwa_mode and not nothing
-        for button in self.transport_buttons:
+        """What can be done with what is shown; what cannot says why."""
+        if not hasattr(self, "pages"):
+            return
+        shown, lwa_shown = self._in_view(), self.lwa_mode and bool(self.frames)
+        nothing = "" if shown else "There is no picture yet"
+        for button in (self.save_split.button, self.save_split.arrow, self.strip.save_button, self.movie_btn):
             self._offer(button, nothing)
-        for button in (self.save_btn, self.export_btn, self.use_btn):
-            self._offer(button, nothing)
-        for button in self.diff_buttons:
-            self._offer(button, NO_DIFFERENCE if movie else nothing)
-        self._offer(self.reframe_btn, NO_REGION if movie else nothing)
-        self._offer(self.link_btn, NO_LINK if movie else nothing)
+        self.column.field.setVisible(not lwa_shown)
+        self.column.difference.setVisible(not lwa_shown)
+        self.column.second.setVisible(not lwa_shown)
+        self._offer_overlays()
+        self._refresh_use()
+        self._show_tools()
 
     @staticmethod
     def _offer(button, why_not):
@@ -2630,56 +2407,72 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         if button.isEnabled():
             button.setProperty("tip", button.toolTip())
         button.setEnabled(not why_not)
-        button.setToolTip(why_not or button.property("tip"))
-
-    def _cursor_set(self, when):
-        self.time_chosen.emit(when)
+        button.setToolTip(why_not or button.property("tip") or "")
 
     # ------------------------------------------------------------ difference
 
     def set_diff_mode(self, mode):
-        if mode not in DIFF_MODES or mode == self.diff_mode_name:
+        if mode not in DIFF_MODES or self.lwa_mode and mode != "None":
             return
-        if self.lwa_mode and mode != "None":
+        if mode == "Base = radio time" and self.mark is None:
             return
         self.diff_mode_name = mode
-        self.diff_buttons[DIFF_MODES.index(mode)].setChecked(True)
         self._find_base()
         if self.current is not None:
             self.show_frame(self.current)
+        self._say_difference()
 
     def cycle_diff_mode(self):
-        if not self.diff_buttons[0].isEnabled():
-            self.say(self.diff_buttons[0].toolTip())
+        if self.lwa_mode:
+            self.say(NO_DIFFERENCE)
             return
-        modes = [mode for i, mode in enumerate(DIFF_MODES) if not self.diff_buttons[i].isHidden()]
+        modes = self.column.difference.modes()
         self.set_diff_mode(modes[(modes.index(self.diff_mode_name) + 1) % len(modes)])
 
     def set_base_here(self):
+        """The image shown is subtracted from all the others."""
         if self.current is None:
             return
         if not self._ready(self.current):
-            self.say("This frame has no image to subtract from the others")
+            self.say("This image is not there yet, to subtract it from the others")
             return
+        self.diff_mode_name = "Base"
         self._base_time = self.frames[self.current].observed
         self._find_base()
         self.show_frame(self.current)
 
     def _find_base(self):
         """The base among the frames that have an image or are to get one:
-        the one nearest the radio image's time, or the time last set by "Set
-        base here" when the range holds it, else the first."""
+        the one nearest the radio image's time, or the time last set by
+        "Subtract the image shown" when the range holds it, else the first."""
         when = self._base_time
-        if self.diff_mode_name == "Base = radio time":
-            when = self.target.mark[1]
+        if self.diff_mode_name == "Base = radio time" and self.mark is not None:
+            when = self.mark[1]
         elif when is not None and self.frames and not self.frames[0].observed <= when <= self.frames[-1].observed:
             when = None
-        there = [frame for frame in self.frames if frame.state in (READY, LOADING)] or self.frames
+        there = [frame for frame in self.frames if self._to_be_had(frame)] or self.frames
         self.diff_base_index = there[0].index if there else 0
         if when is not None and there:
             self.diff_base_index = min(there, key=lambda f: abs((f.observed - when).total_seconds())).index
-        if self.current is not None:
-            self._show_caption(self.frames[self.current])
+
+    def _minus(self, index) -> tuple:
+        """The line that says which image is subtracted, if one is."""
+        subtracted = self._reference_of(index)
+        return () if subtracted is None else (f"minus {self.frames[subtracted].observed:%H:%M:%S}",)
+
+    def _say_difference(self):
+        """In its block, which image is subtracted."""
+        block, note = self.column.difference, ""
+        mode = self.diff_mode()
+        if mode != "None" and self.current is not None and self.frames:
+            subtracted = self._reference_of(self.current)
+            if subtracted is not None:
+                note = f"The image of {self.frames[subtracted].observed:%H:%M:%S} is subtracted: what is lighter than grey became brighter since"
+                if self.frames[subtracted].observed > self.frames[self.current].observed:
+                    note = f"The image of {self.frames[subtracted].observed:%H:%M:%S} is subtracted: what is lighter than grey was brighter then"
+            elif mode == "Base":
+                note = "This is the image that is subtracted from the others"
+        block.show_mode(self.diff_mode_name, note, another=self.current is not None and (mode != "Base" or self._reference_of(self.current) is not None))
 
     def diff_mode(self) -> str:
         """(For the exports.) "None", "Running" or "Base"."""
@@ -2696,7 +2489,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             return pixmap, ""
         ref_index = self._reference_of(index)
         if ref_index is None:
-            return None, "This is the base frame: every other is shown minus it." if mode == "Base" else "There is no earlier image to subtract."
+            return None, "This is the image that is subtracted from the others: go to another one." if mode == "Base" else "There is no earlier image to subtract."
         key = (self.band.original(index).index, mode, ref_index)
         held = self._diff_cache.get(key)
         if held is not None:
@@ -2717,40 +2510,41 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self._diff_cache.popitem(last=False)
         return result, ""
 
-    # ------------------------------------------------------------ playback and transport
+    # ------------------------------------------------------------ playing and stepping
 
     def toggle_play(self):
-        self.playback.toggle()
-
-    def _playing_changed(self, playing):
-        set_icon(self.play_btn, "pause" if playing else "play")
-        self._explain(self.play_btn, "Pause (P, Space)" if playing else "Play (P, Space)")
-
-    def _check_fps(self, fps):
-        button = self.fps_group.button(fps)
-        if button is not None and not button.isChecked():
-            button.setChecked(True)
+        if self.movie:
+            self.playback.toggle()
+        else:
+            self.make_movie(play=True)
 
     def _fps_changed(self, fps):
-        self._check_fps(fps)
+        self.column.movie.show_speed(fps)
         self.settings.setValue(KEY.format("fps"), fps)
 
     def fps(self) -> int:
         return self.playback.fps
 
     def first_frame(self):
-        self.band.step_frame(-1, to_end=True)
+        self.step_frame(-1, to_end=True)
 
     def prev_frame(self):
-        self.band.step_frame(-1)
+        self.step_frame(-1)
 
     def next_frame(self):
-        self.band.step_frame(1)
+        self.step_frame(1)
 
     def last_frame(self):
-        self.band.step_frame(1, to_end=True)
+        self.step_frame(1, to_end=True)
 
-    # ------------------------------------------------------------ zoom and reframe
+    def step_flare(self, way):
+        """To the image nearest the peak of the next flare, or of the one before."""
+        if not self.band.flare_peaks():
+            self.say("Finding the flares…" if self.events_thread is not None else "No flare is known in this range")
+            return
+        self.band.step_flare(way, ready_only=self.movie)
+
+    # ------------------------------------------------------------ zoom and the box
 
     def zoom_in(self):
         self.view.zoom_in()
@@ -2761,57 +2555,106 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     def fit(self):
         self.view.fit()
 
-    def _zoom_changed(self):
-        self.zoom_label.setText(self.view.zoom_text())
+    def _zoom_changed(self, view):
+        self.zoom_label.setText(view.zoom_text())
 
     def _show_tools(self):
-        """The zoom and the line under the well are there with a frame to
-        zoom and to read off, and rest while a message has its place."""
+        """What the pointer is at and the zoom are there with a picture, and
+        rest while a message has its place."""
         shown = self.view.frame is not None
-        self.zoom_row.setVisible(shown)
-        self.readout.setVisible(shown)
-        in_view = self.well.currentWidget() is self.view
-        self.zoom_row.setEnabled(in_view)
-        self.readout.set_image_shown(in_view)
+        for widget in (self.zoom_row, self.readout):
+            widget.setVisible(shown)
+        self.zoom_row.setEnabled(self._in_view())
+        self.readout.set_image_shown(self._in_view())
 
-    def _toggle_reframe(self):
-        if self.reframe_btn.isEnabled():
-            self.reframe_btn.toggle()
+    def toggle_box(self):
+        """A box is to be drawn round the part of the picture to show, or not after all."""
+        if self.view.reframing:
+            self.view.cancel_reframe()
+        elif self.lwa_mode:
+            self.say(NO_REGION)
+        elif not self._in_view() or self.view.frame_geometry is None:
+            self.say("Wait for the image, then draw a box on it")
         else:
-            self.say(self.reframe_btn.toolTip())
-
-    def _reframe_toggled(self, on):
-        if on:
-            if self.view.frame_geometry is None or self.well.currentWidget() is not self.view:
-                self.reframe_btn.setChecked(False)
-                self.say("Wait for the image, then drag a box on it" if self.loading else "Go to a frame that has its image, then drag a box on it")
-                return
             self.playback.pause()
             self.view.start_reframe()
-        elif self.view.reframing:
-            self.view.cancel_reframe()
 
     def _reframe_requested(self, region):
-        self._set_region(region)
-        self.load()
-
-    def _reframe_ended(self):
-        if self.reframe_btn.isChecked():
-            self.reframe_btn.setChecked(False)
-
-    def back_to_full_field(self):
-        self._set_region(None)
-        self.load()
+        self._set_field(DRAWN, region)
+        self._show_look()
 
     def _escape(self):
         if self.view.reframing:
             self.view.cancel_reframe()
         elif self.band.cancel_drag():
             pass
-        elif self.filter_edit.hasFocus() and self.filter_edit.text():
-            self.filter_edit.clear()
+        elif self.list.clear_field():
+            pass
         elif self.band.axis.zoomed:
             self.band.axis.whole_range()
+
+    # ------------------------------------------------------------ into the viewer, and to other windows
+
+    def _refresh_use(self):
+        """What the accented button does: the picture under the radio image;
+        beside an image that is one of the Sun itself; or as it is, with none
+        open. Without a viewer it is not there."""
+        opener, source = self.opener(), self.plan.source if self.plan is not None else None
+        viewer = use.main_window(opener) is not None
+        pane = use.pane_of(opener) if viewer else None
+        image = self.open_image if pane is not None and getattr(pane, "imagename", "") else None
+        far = source is not None and not source.near_earth
+        way = "tab" if image is None else "under" if image.kind == "radio" and not far else "beside"
+        words, icon, tip = {
+            "under": ("Put under my image", "combine", "The picture under the radio image, in one figure: the radio image shows as contours or colours over it"),
+            "beside": ("Open beside my image", "columns-2", "The two images in one tab, side by side"),
+            "tab": ("Open in SolarViewer", "sun", "The archive's image of this time, with its coordinates, in a tab of its own"),
+        }[way]
+        nothing = "OVRO-LWA's pictures have no coordinates to place them by" if self.lwa_mode else "" if self._in_view() else "There is no picture yet"
+        if way != self._use_way:
+            self._use_way = way
+            self.use_split.button.setText(words)
+            set_icon(self.use_split.button, icon, ink="on_accent")
+        self.use_split.button.setToolTip(tip)
+        self.use_split.button.setProperty("tip", tip)
+        self.use_split.setVisible(viewer)
+        self.beside_btn.setToolTip("The two images in one tab, side by side, both in Solar X and Y")
+        self.beside_btn.setVisible(way == "under")
+        self._offer(self.use_split.button, nothing or (use.why_not_beside(opener) if way == "beside" else ""))
+        self._offer(self.use_split.arrow, nothing)
+        self._offer(self.beside_btn, nothing or (use.why_not_beside(opener) if way == "under" else ""))
+
+    def use_main(self):
+        """What the accented button says."""
+        self._use({"under": self._put_under, "beside": use.open_beside, "tab": use.open_as_new_tab}[self._use_way])
+
+    def use_beside(self):
+        self._use(use.open_beside)
+
+    def _put_under(self, *args, **kwargs):
+        kind = "corona" if self.plan.source.fov >= CORONA_FROM else "euv"
+        return use.put_under(*args, kind=kind, **kwargs)
+
+    def _other_window(self, launch):
+        """``launch(parent, when)`` opens another window on the time of the picture."""
+        when = self._time_shown() or self._focus
+        if when is not None:
+            launch(use.main_window(self.opener()) or self, when)
+
+    def show_solar_activity(self):
+        from .noaa_events import show_noaa_events_viewer
+
+        self._other_window(show_noaa_events_viewer)
+
+    def show_radio_spectra(self):
+        from .radio_data_downloader import launch_gui
+
+        self._other_window(lambda parent, when: launch_gui(parent, initial_datetime=when))
+
+    def show_science_data(self):
+        from .solar_data_downloader import launch_gui
+
+        self._other_window(lambda parent, when: launch_gui(parent, initial_datetime=when))
 
     # ------------------------------------------------------------ what the exports ask
 
@@ -2823,28 +2666,28 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def source_name(self):
         """What the frames show: the instrument, and the one laid over it."""
-        if self.loaded is not None and self.loaded.overlay is not None:
+        if self.loaded is not None and self.loaded.overlay is not None and not self.lwa_mode:
             return f"{self.instrument_name()} + {self.loaded.overlay[0].name}"
         return self.instrument_name()
 
     def instrument_name(self):
-        if self.lwa_mode and self.frames:
-            held = self.caption_name.text().split(" · ")[0]
-            return held or lwa.ALL_BANDS
+        if self.lwa_mode:
+            return self.lwa_entry[0]
         if self.plan is not None:
             return self.plan.source.name
         return self.selected_name() or "Helioviewer"
 
     def band_zoom(self):
         axis = self.band.axis
-        if not axis.zoomed:
+        if not axis.zoomed or not self.movie:
             return None
         return axis.datetime_of(axis.start), axis.datetime_of(axis.end)
 
     def overlay_painter(self):
         """``fn(painter, frame, width, height)``: the overlays as the view draws
         them, for that frame's geometry; None when none is on."""
-        if self.lwa_mode or not any(self.view.overlays.values()) or self.view.overlay_scene() is None:
+        drawn = [name for name, on in self.view.overlays.items() if on and name != "label"]
+        if self.lwa_mode or not drawn or self.view.overlay_scene() is None:
             return None
         paint = hvw.overlay_painter(self.view)
         template = self.view.overlay_scene()
@@ -2877,81 +2720,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     # ------------------------------------------------------------ the window
 
-    def _footer_buttons(self):
-        return self.diff_buttons + [self.reframe_btn, self.link_btn, self.save_btn, self.use_btn, self.export_btn]
-
-    @staticmethod
-    def _saving(bar, button):
-        """What ``button``'s short label gives up of ``bar``'s width."""
-        pair = button.property("labels")
-        if not pair or not button.isVisibleTo(bar):
-            return 0
-        metrics = button.fontMetrics()
-        return max(0, metrics.horizontalAdvance(pair[0]) - metrics.horizontalAdvance(pair[1]))
-
-    @classmethod
-    def _bar_widths(cls, bar, buttons, compact) -> tuple:
-        """The widths ``bar`` wants with every label in full and with the
-        short ones: its hint, plus or minus what the shortened labels give up."""
-        hint = bar.sizeHint().width()
-        saved = sum(cls._saving(bar, button) for button in buttons)
-        return (hint + saved, hint) if compact else (hint, hint - saved)
-
-    def _footer_short(self, level):
-        """The footer's buttons with short labels at ``level``: 0 none, 1 only
-        the longest label (the link's), 2 all."""
-        return ([], [self.link_btn], self._footer_buttons())[level]
-
-    def _footer_width(self, level):
-        """The width the footer wants at ``level`` (_footer_short)."""
-        now = sum(self._saving(self.footer, b) for b in self._footer_short(self._footer_compact))
-        then = sum(self._saving(self.footer, b) for b in self._footer_short(level))
-        return self.footer.sizeHint().width() + now - then
-
-    def _fit_labels(self):
-        """Each bar shortens its labels when its full ones would not fit the
-        window, so nothing is ever cut off: the footer first (it is the
-        wider; its longest label alone first, then all), then the header
-        too; under ``NARROW_WIDTH`` the band also drops its flare lane. The
-        bars do not size the window (they would hold it at their full
-        labels); the window itself stops where the short ones end."""
-        width = self.width()
-        # The short widths are taken before the labels change: the segments
-        # sit in frames of their own, and a bar only learns their new widths
-        # with the next layout pass
-        header_full, header_short = self._bar_widths(self.header, self.span_buttons + self.step_buttons, self._compact)
-        footer_short = self._footer_width(2)
-        footer = next((level for level in (0, 1) if self._footer_width(level) <= width), 2)
-        self._set_compact(header_full > width or width < NARROW_WIDTH, footer)
-        self.setMinimumWidth(max(header_short, footer_short))
-        self.band.set_compact(width < NARROW_WIDTH)
-
-    def _set_compact(self, compact, footer=None):
-        """Short header labels when ``compact``; the footer's at ``footer``'s
-        level (_footer_short), all short with the header's."""
-        footer = 2 if compact else (footer or 0)
-        if compact == self._compact and footer == self._footer_compact:
-            return
-        self._compact, self._footer_compact = compact, footer
-        for button in self.span_buttons + self.step_buttons:
-            self._label(button, compact)
-        short = self._footer_short(footer)
-        for button in self._footer_buttons():
-            self._label(button, button in short)
-
-    @staticmethod
-    def _label(button, short):
-        labels = button.property("labels")
-        if labels:
-            button.setText(labels[1] if short else labels[0])
-
     def activity_area(self):
-        """Where a pill says what is going on (ui.activity): over the picture."""
-        return getattr(self, "well", None)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._fit_labels()
+        """Where a pill and a toast say what is going on: over the picture."""
+        return getattr(self, "well", None) or super().activity_area()
 
     def _export_dialog(self):
         """The window of an export under way, or None."""
@@ -2962,7 +2733,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         """What closing the window stops, for SolarViewer to ask about as it
         closes (not a fetch for the viewer: nothing is lost with that)."""
         dialog = self._export_dialog()
-        return "The Helioviewer browser is still exporting" if dialog is not None and dialog.writes else ""
+        return "Images of the Sun is still saving" if dialog is not None and dialog.writes else ""
 
     def closeEvent(self, event):
         if self._closing:  # closed once already: there is nothing left to stop
@@ -2976,8 +2747,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             event.ignore()
             return
         self._closing = True
+        for timer in (self._soon, self._strength):
+            timer.stop()
         self.playback.pause()
-        self._note_timer.stop()
         self._drop_planner()
         if self.lwa_loader is not None:
             self._abandon_lwa(self.lwa_loader)
@@ -2985,16 +2757,19 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._drop_events_fetch()
         _park(self.sources_thread)
         self.loader.close(wait_ms=0)  # a request under way is parked, not waited for
-        self.settings.setValue(KEY.format("list_width"), self.splitter.sizes()[0])
+        self._jobs.clear()
+        if self._pill is not None:
+            self._pill.finish()
+            self._pill = None
         # The frames go now: the theme's hold on the window can outlast it
         self.view.set_frame(None)
         self.frames = []
-        self.plan = None
+        self.plan = self._shown = self.open_image = None
         self._diff_cache.clear()
         if self.testAttribute(Qt.WA_DeleteOnClose):
             theme_manager.unregister_owner(self)
         QTimer.singleShot(0, partial(_open_windows.pop, self, None))  # (not while Qt is closing it)
-        event.accept()
+        super().closeEvent(event)
 
 
 def main():
@@ -3006,12 +2781,12 @@ def main():
     from .utils.command_line import command, utc
 
     parser = command(
-        "Helioviewer browser: images of SDO, SOHO, STEREO and others around a time",
-        "  heliobrowser                     # Open it on the range last used\n"
-        "  heliobrowser 2023-03-10          # Images of that day\n"
-        "  heliobrowser 2023-03-10T13:25    # Images around that time",
+        "Images of the Sun (Helioviewer): what SDO, SOHO, STEREO and others saw at a time",
+        "  heliobrowser                     # Choose a day and an instrument\n"
+        "  heliobrowser 2023-03-10          # An image of that day, and a movie of it for the asking\n"
+        "  heliobrowser 2023-03-10T13:25    # The image nearest to that time",
     )
-    parser.add_argument("time", nargs="?", type=utc, help="A date, or a time (UTC), whose images are loaded at once")
+    parser.add_argument("time", nargs="?", type=utc, help="A date, or a time (UTC), whose nearest image is shown at once")
     args = parser.parse_args()
     app = create_app(args.theme)
     asked = {"at": args.time}
