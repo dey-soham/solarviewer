@@ -250,12 +250,14 @@ def reason(error, image=None):
     may be gone, or closed to the user, or cut short (a compressed one is then read as
     if it held no image)."""
     if image is not None:
-        from .series_frames import CUT_SHORT, cut_short
+        from .fits_io import COMING, what_is_wrong
+        from .series_frames import CUT_SHORT
 
         if lost := cannot_be_read(image):
             return capital(lost)
-        if cut_short(image):
-            return CUT_SHORT
+        if wrong := what_is_wrong(image)[0].rstrip("."):
+            # (not how much is missing, which is another number of each file: of several it says the same)
+            return next((said for said in (COMING, CUT_SHORT) if wrong.startswith(said.split(":")[0])), wrong)
     if isinstance(getattr(error, "reason", None), str):
         return error.reason  # (a CasaTaskError's: that of the error in its process)
     # (CASA begins with the kind of the error, and adds the place in its source)

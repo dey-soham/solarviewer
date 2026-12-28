@@ -40,7 +40,7 @@ from ..processing.image_data import (
 )
 from ..processing.stokes import StokesUnavailable, missing_planes, uses_rms
 from ..tools.converted_view import what_it_lacks
-from ..ui.messages import THE_IMAGE, fault, toast
+from ..ui.messages import THE_PICTURE, clear_fault, fault, toast
 from ..ui.product_names import product_words
 from ..ui.stokes_picker import offer_products
 from ..utils.reasons import because, clause, ended, why_failed
@@ -494,7 +494,7 @@ class LoadingMixin:
             elif not cancelled:
                 why, advice = why_not_shown(f"{product_words(stokes, first=True)} of {self.shown_name()}", e)
                 more = "" if isinstance(e, ImageNotShown) else traceback.format_exc()
-                fault(self, why, advice=advice, detail=more, about=THE_IMAGE)
+                fault(self, why, advice=advice, detail=more, about=THE_PICTURE)
             # Back to the product still on screen
             shown = getattr(self, "_range_stokes", "I")
             if self.stokes_combo.currentText() != shown:
@@ -503,6 +503,7 @@ class LoadingMixin:
                 self.stokes_combo.blockSignals(False)
             return
 
+        clear_fault(self, THE_PICTURE)
         if self.current_image_data is not None:
             self.go_over_to_look(None)  # (the other image may lack the product)
             dropped = self.keep_display_filters()

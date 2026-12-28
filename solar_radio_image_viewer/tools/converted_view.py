@@ -167,8 +167,8 @@ class ConvertedViewMixin:
         in ``unit`` ("jy" or "k"), or as it is now where one is not given. It
         looks the same: its range, stretch and colormap stay, and zoomed in,
         the part of the sky shown. Returns whether it is shown: if it cannot
-        be converted, or the user cancels (None), what was shown stays, and a
-        dialog says why it could not (``quiet``: the status bar)."""
+        be converted, or the user cancels (None), what was shown stays, and the
+        banner says why it could not (``quiet``: the status bar)."""
         if self.current_image_data is None:
             self.show_status_message("No image is open")
             return False

@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import QApplication
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
-from ..ui.messages import THE_IMAGE, copy_picture, fault, toast
+from ..ui.messages import THE_PICTURE, clear_fault, copy_picture, fault, toast
 from ..ui.open_image import copied_paths
 from ..ui.product_names import product_words
 from ..ui.styles import theme_manager
@@ -65,8 +65,9 @@ class CopyingMixin:
         except CannotWrite as why:
             toast(self, "This cannot be copied as Python", str(why), tone="warning")
         except OSError as e:
-            fault(self, f"{os.path.basename(path)} could not be read", reason(e), about=THE_IMAGE)
+            fault(self, f"{os.path.basename(path)} could not be read", reason(e), about=THE_PICTURE)
         else:
+            clear_fault(self, THE_PICTURE)
             QApplication.clipboard().setText(script)
             toast(self, f"Python script copied, {len(script.splitlines())} lines", "Paste it into a file or a notebook: it draws this figure.")
 

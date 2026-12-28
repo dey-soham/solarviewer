@@ -23,7 +23,7 @@ from ..tools.image_stats import FLUX, IN_A_REGION
 from ..tools.roi_stats import go_by_name, pixel_count
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import REGIONS_NEEDED, SELECTION_NEEDED, say_image_needed
-from ..ui.messages import THE_IMAGE, fault, toast
+from ..ui.messages import A_REGIONS_FILE, clear_fault, fault, toast
 from ..ui.product_names import product_words
 from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
@@ -261,15 +261,14 @@ class RegionCommandsMixin:
     # -------------------------------------------------------- out of a file
     def choose_regions(self):
         """Measure > Regions from a file…: choose a file, and put what is in it on
-        the image."""
+        the image. Whether there was any."""
         pane = self._tab_to_export()
         if pane is None:
-            return
+            return False
         path, _filter = QFileDialog.getOpenFileName(
             self, "Regions from a file", pane.source_folder(), "Region files (*.crtf *.reg);;All files (*)"
         )
-        if path:
-            self.import_regions(path, pane)
+        return bool(path and self.import_regions(path, pane))
 
     def import_regions(self, path, pane=None, refused=None):
         """Put the regions of the file ``path`` on the image of ``pane`` (the
@@ -289,10 +288,11 @@ class RegionCommandsMixin:
         except (OSError, ValueError) as e:
             what, why = f"{name} could not be read", reason(e)
             if refused is None:
-                fault(self, what, why, ("Open another…", self.choose_regions), about=THE_IMAGE)
+                fault(self, what, why, ("Open another…", self.choose_regions), about=A_REGIONS_FILE)
             else:
                 refused.append((f"{what}: {why}", None))
             return False
+        clear_fault(self, A_REGIONS_FILE)
         pane.add_regions(found.regions)
         count = len(found.regions)
         left_out = (

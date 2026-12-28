@@ -54,6 +54,8 @@ NOT_SAVED = "Stopped: nothing was saved"
 AS_BEFORE = "Stopped: the image is shown as before"
 # What a fault is about: a file saved after all, or another image shown, takes it away
 SAVING, THE_IMAGE = "saving", "the image"
+THE_PICTURE = "the picture"  # ...or the same image, read, filtered or put together after all
+A_REGIONS_FILE, A_SESSION = "regions", "session"  # ...or another such file
 KEEPING = "keeping"  # ...but not this one: what is open is not kept for the next start
 THE_PAGE = "the page"  # (of a spectrum)
 
@@ -243,7 +245,7 @@ class FaultsOf(Banner):
 
     def follow(self):
         """Something else may be shown now."""
-        if self.about in (SAVING, THE_IMAGE) and not self.isHidden() and self._shown() != self._of:
+        if self.about not in ("", KEEPING) and not self.isHidden() and self._shown() != self._of:
             self.hide()
 
 
