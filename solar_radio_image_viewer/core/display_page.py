@@ -481,6 +481,7 @@ class DisplayPageMixin:
         self.more_ranges_button.offer([(*_said_of(rule), short) for rule, short in MORE_RANGES.items()])
         self.more_ranges_button.chosen.connect(lambda number: self.choose_range(tuple(MORE_RANGES)[number]))
         rules = segmented(buttons, stretch=True)
+        rules.glides = False
         rules.setProperty("tight", True)
         rules.take_rest(self.more_ranges_button, self.more_ranges_button.is_on)
         for index, button in enumerate(buttons):  # (each as wide as its words need, and a share of the rest)
