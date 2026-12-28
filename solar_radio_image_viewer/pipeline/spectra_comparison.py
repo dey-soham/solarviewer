@@ -31,7 +31,7 @@ class ComparisonWindow(PlotWindow):
     edits = True
 
     def __init__(self, viewer, picture, pair):
-        self._file, self._stem = os.path.basename(viewer.current_filename), viewer._shown_stem()
+        self._file, self._stem = os.path.basename(viewer.current_filename), viewer.path_to_save("")
         super().__init__(f"{self._file} — {NAME}", "spectrum_comparison", size=(1120, 560))
         self._viewer, self._picture, self._pair = viewer, picture, pair
         self._times, self._freqs = viewer.canvas._time_axis, viewer.canvas._freq_axis  # (it may open another file)
