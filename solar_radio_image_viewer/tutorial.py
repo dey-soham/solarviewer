@@ -147,8 +147,8 @@ _MAIN_WINDOW_LEGEND = (
     ("Cursor", "The pixel, the position and the value under the pointer ([[coordinates]])."),
     (
         "Status bar",
-        "Messages, the connection to a server (**Not connected**, see [[remote]]) and, when there is "
-        "one, **Update available**.",
+        "Messages, the name of the server while you are connected to one ([[remote]]) and, when there "
+        "is one, **Update available**.",
     ),
 )
 
@@ -325,8 +325,8 @@ SECTIONS = (
             "the others in new tabs.",
             "An image that takes a while shows **Please wait** with **Cancel**, which stops the "
             "reading; the tab then keeps the image it had.",
-            "Images on another computer: {File > Connect to a server…}. While connected, "
-            "{File > Open…} shows the server's files ([[remote]]).",
+            "Images on another computer: {File > Connect to a server…}. While connected, a switch at "
+            "the top of **Open…** goes over to the server's files ([[remote]]).",
             "A dynamic spectrum opened in any of these ways goes to the "
             "[[spectrum-viewer|Dynamic spectrum viewer]]; {File > Open…} opens one "
             "there directly.",
@@ -1374,7 +1374,7 @@ SECTIONS = (
         Steps((
             Item("**Run on**: **This computer** or **Server**. The main window's server is used by "
                  "itself when it signs in with a key or the SSH agent. Otherwise choosing **Server** "
-                 "opens **Connect to remote server**. Beside the buttons, **Change…** signs in to "
+                 "opens **Connect to a server**. Beside the buttons, **Change…** signs in to "
                  "another server, and **Sign in again…** is there when the connection was lost.",
                  "Tools > Dynamic spectra from Measurement Sets…"),
             "**Data** tab: the folder of Measurement Sets (or one MS). Use **Browse…**, drop it on the "
@@ -1404,45 +1404,46 @@ SECTIONS = (
         Tip("A job on a server goes on when the window is closed or the connection is lost: the next "
             "time, the window says how it stands and offers to **Re-attach** to it."),
     ), "other"),
-    Section("remote", "Other windows", "Remote server", (
+    Section("remote", "Other windows", "Images on a server", (
         Para("SolarViewer can open images that are on another computer, over SSH, as if they were "
-             "here: each image is downloaded when it is opened, and kept."),
+             "here: only what you open is copied to this computer, and kept."),
         Steps((
-            Item("{File > Connect to a server…|Ctrl+Shift+R}, or click **Not connected** at the "
-                 "right of the status bar.", "File > Connect to a server…"),
-            "In **Connect to remote server**, type the host and username, and choose how to **Sign in "
-            "with**: **SSH agent**, **Key file** or **Password**. The host can be a name of your "
-            "%%~/.ssh/config%%: its address, user, keys and gateways are then used as ssh uses them. "
-            "**Test connection** tries without connecting. A server under **Saved servers** connects "
-            "at once with a double-click; **Import…**, under the list, adds the hosts of "
-            "%%~/.ssh/config%%.",
-            "Press **Connect**. The first time, SolarViewer shows the server's key fingerprint and "
-            "asks whether to trust it. A server that wants more than a key or a password, such as a "
-            "code, asks for it in a small window.",
-            "{File > Open…|Ctrl+O} now shows the server's files, as {File > Server > Open from "
-            "the server…} does. At the top left, **This computer** switches to the files here "
-            "and the server's name back to its own; **Read header** shows a file's header before it "
-            "is downloaded.",
-            "`[` and `]` step through the images of the server's folder. Each is downloaded once, and "
+            Item("{File > Connect to a server…|Ctrl+Shift+R}, or **From a server…** on the page of an "
+                 "empty tab.", "File > Connect to a server…"),
+            "Type the **Address** of the server, your **User name** there and your **Password**, as for "
+            "ssh, and press **Connect**. **Use a key instead** signs in with a key: any of this "
+            "computer, or the file you name. The address can be a name of your %%~/.ssh/config%%: its "
+            "address, user, keys and gateways are then used as ssh uses them. A click on one of the "
+            "**Saved servers** connects at once.",
+            "The first time you are asked whether it is the right computer: compare the key it shows "
+            "with the one its administrators give. A server that wants more than a password or a key, "
+            "such as a code, asks for that in a small window.",
+            "Its files are shown in a window like **Open…**, with the times and frequencies of the "
+            "images. Choose an image, or a folder of images, and press **Open**.",
+            "`[` and `]` step through the images of the server's folder. Each is fetched once, and "
             "again only if it has changed there; reloading an image looks for that too.",
         )),
         Bullets((
-            "**Save to list** keeps the server for next time, under its **Name**. **Remember in "
-            "system keyring** keeps the password, or the passphrase asked for with a locked key, if "
-            "the keyring package is installed; otherwise it is greyed. Turned off, it forgets the "
-            "password at once.",
-            "While connected, the status bar button names the server; a click on it disconnects at "
-            "once, as {File > Server > Disconnect} does.",
-            "If the connection drops, that button says **Connection lost** and SolarViewer connects "
-            "again by itself; a click tries at once. If it says **Login refused**, a click asks for "
-            "the login again.",
+            "The name of the server is at the right of the status bar while you are connected. A click "
+            "on it, or {File > Server}, has what can be done with it: **Open from the server…**, "
+            "**Create a dynamic spectrum there…**, **Connect to another server…** and **Disconnect**.",
+            "{File > Open…|Ctrl+O} begins with the files of this computer. The switch at its top "
+            "goes over to the server's and back (`Ctrl+Tab`).",
+            "**Save this server**, under **Port, gateway and name**, keeps it for next time; **Test "
+            "connection** tries without connecting. **Remember it on this computer** keeps the password, "
+            "or the passphrase of a key, in the keyring of your system, if the Python package keyring is "
+            "installed. Turned off, it is forgotten at once.",
+            "If the connection is lost, SolarViewer connects again by itself, and a line over the image "
+            "says so, with **Connect again**. If the server no longer accepts the sign-in, that line "
+            "asks you to sign in again.",
             "The path field shows where a server's image is, as %%me@server:/folder/image.fits%%. "
             "While connected, a path typed or pasted like that opens too.",
-            "The downloaded copies stay until they are cleared: {Edit > Preferences…}, **Storage**.",
+            "The copies stay on this computer until you clear them: **Clear…** in the window of the "
+            "server's files, or {Edit > Preferences…}, **Storage**.",
             "**Save video** can take its images over the same connection. The "
             "dynamic spectrum viewer's **Open from a server…** and **Create dynamic spectra** connect "
-            "to the same server by themselves when you sign in with a key or the SSH agent; with a "
-            "password, type it again in their **Connect to remote server** window.",
+            "to the same server by themselves when you sign in with a key, or with a password that is "
+            "remembered; otherwise they ask for the password again.",
         )),
     )),
     Section("activity", "Other windows", "Solar activity", (

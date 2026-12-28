@@ -1193,25 +1193,25 @@ class ImagePage(QWidget):
             pane.batch_position = pane.batch_refused = None
 
     def add_image(self, slot=None):
-        """Choose an image for ``slot`` (the first free one otherwise): on
-        the server when connected to one."""
+        """Choose an image for ``slot`` (the first free one otherwise), here or
+        on the server that is connected: where that shown last is."""
         from ..ui.open_image import choose_image
         from ..ui.recent_files import last_image_folder
 
         window = self.window()
+        shown = [pane for pane in self.panes if pane.imagename]
+        there = bool(shown) and shown[-1]._is_remote_mode
+        start = shown[-1].source_folder() if shown and not there else last_image_folder()
         connection = getattr(window, "remote_connection", None)
         if connection is not None and connection.is_connected():
-            self._add_remote_image(window, slot)
+            self._add_remote_image(window, slot, "server" if there else "computer", start)
             return
-
-        shown = [pane for pane in self.panes if pane.imagename]
-        start = shown[-1].source_folder() if shown else last_image_folder()
         path = choose_image(self.window(), "Open an image to compare", directory=start)
         if path:
             self.open_in_new_pane(path, slot)
 
-    def _add_remote_image(self, window, slot):
-        """An image from the server's remote file browser into ``slot``."""
+    def _add_remote_image(self, window, slot, begin, start):
+        """An image of the server, or of this ``computer``, into ``slot``."""
         from .file_navigation import FileNavigationMixin
 
         def on_image(local_path, is_remote, folder):
@@ -1225,7 +1225,7 @@ class ImagePage(QWidget):
             if not loaded or pane.current_image_data is None:
                 self.remove_pane(pane)
 
-        FileNavigationMixin.browse_remote(window, on_image)
+        FileNavigationMixin.browse_remote(window, on_image, begin=begin, start=start)
 
     @property
     def active_pane(self):

@@ -444,7 +444,8 @@ class MenusMixin:
         self._add(data, "helioviewer", self.open_helioviewer_browser,
                   "Images of SDO, SOHO, STEREO and more over a time range, from Helioviewer")
         self.connect_remote_act = add(
-            "connect", self.connect_to_server, "Open the images on another computer, over SSH")
+            "connect", partial(self.show_remote_connection_dialog, then_open=True),
+            "Open the images on another computer, over SSH")
         self.server_menu = self._submenu(menu, "server")
         self.reconnect_remote_act = self._add(
             self.server_menu, "reconnect", self.reconnect_remote, "Make the lost connection to the server again")
@@ -455,7 +456,7 @@ class MenusMixin:
             self.server_menu, "create there", partial(self._launch_pipeline_tool, "create_dynamic_spectra"),
             "Make a dynamic spectrum from Measurement Sets that are on the server, without copying them")
         self.other_server_act = self._add(
-            self.server_menu, "other server", self.show_remote_connection_dialog,
+            self.server_menu, "other server", partial(self.show_remote_connection_dialog, then_open=True),
             "Sign in to another server, in the place of this one")
         self.disconnect_remote_act = self._add(
             self.server_menu, "disconnect", self.disconnect_remote, "End the connection to the server")
@@ -500,11 +501,6 @@ class MenusMixin:
         add("new tab", self.handle_add_tab, "An empty tab, for another image")
         add("close tab", self.close_current_tab, "Close this tab and what it shows")
         add("exit", self.leave, "Quit SolarViewer, and close its windows")
-
-    def connect_to_server(self):
-        """File > Connect to a server…, and its key, also while there is one: its
-        card there says so, and the others are a click away."""
-        self.show_remote_connection_dialog()
 
     # ---------------------------------------------------------------- Edit
     def _fill_edit_menu(self, menu):
