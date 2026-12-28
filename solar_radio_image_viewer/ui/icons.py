@@ -45,6 +45,7 @@ DRAWINGS = {
     "images": "several images: a folder of them, the example of the start page",
     "spectrum": "a dynamic spectrum: lists of files, recent files",
     "table": "a table of CASA: lists of files on a server",
+    "scroll-text": "a log: Log files",
     "app-window": "a session: lists of files, recent files",
     "history": "the last session: recent files",
     "server": "a server: start page",

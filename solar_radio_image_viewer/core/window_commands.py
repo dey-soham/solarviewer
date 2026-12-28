@@ -96,7 +96,7 @@ FIRST = {
 OTHERWISE = ("stokes", "stretch", "colormap", "recent files")
 # In the strip's menu or on a page, but the menus of the window have them by other names
 ELSEWHERE = ("Copy", "Hide timeline", "Title and labels…", "Reset the display", "All header entries…", "Solar activity…",
-             "Images of the Sun…", "Fit a source", "Light curve", "Delete all", "Save regions…", "Move the box…")
+             "Images of the Sun…", "Light curve", "Delete all", "Save regions…", "Move the box…")
 PANEL = COMMANDS["inspector"].name  # where the pages are
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py). (The commands

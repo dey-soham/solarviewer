@@ -353,7 +353,7 @@ MOVED = tuple(Moved(*one) for one in (
     ("export-ds9", "DS9 region file…", "File > Export region as", "save region ds9"),
     ("export-regions", "Export all…", "Image > Regions", "save regions"),
     ("regions-copy-table", "Copy table", "Inspector > Statistics > Regions", Now("Copy the table", REGIONS)),
-    ("regions-save-table", "Save table…", "Inspector > Statistics > Regions", Now("Save…, as a table of their numbers", REGIONS)),
+    ("regions-save-table", "Save table…", "Inspector > Statistics > Regions", "save regions"),
     ("create-video", "Create video…", "Tools", "save video"),
     ("overview-figure", "Figure…", "Overview, its foot", Now("Figure…", OVERVIEW)),
     ("overview-names", "Copy names", "Overview, its foot", Now("Copy names", OVERVIEW)),

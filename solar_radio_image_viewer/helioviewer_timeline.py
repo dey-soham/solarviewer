@@ -1,5 +1,5 @@
 """
-The Helioviewer browser's time band, its seekbar: the frames of a load as
+The time band of Images of the Sun (Helioviewer), its seekbar: the frames of a load as
 marks on a UTC ruler, each at the time the archive observed it; the radio
 image's time beside them; the flares of the range under them; and a cursor
 on the frame shown. Clicks and keys choose frames, playback glides the
@@ -413,8 +413,9 @@ class FrameBand(QWidget):
         """The flares' peak times (their starts when none is given), in hours, in order."""
         return sorted(self.axis.hours_of(peak or start) for start, peak, _end, _label, _tip in self.flares)
 
-    def step_flare(self, direction):
-        """The frame nearest the flare peak after (or before) the cursor."""
+    def step_flare(self, direction, ready_only=True):
+        """The frame nearest the flare peak after (or before) the cursor, one
+        that is ready unless ``ready_only`` is off."""
         peaks = self.flare_peaks()
         if not peaks:
             return
@@ -428,7 +429,7 @@ class FrameBand(QWidget):
             return
         peak = beyond[0] if direction > 0 else beyond[-1]
         if self.frames:
-            index = self.nearest(peak)
+            index = self.nearest(peak, ready_only)
             self._choose(index)
             self._peak_step = (index, peak)
         else:

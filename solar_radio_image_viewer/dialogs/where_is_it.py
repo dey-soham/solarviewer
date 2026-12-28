@@ -82,7 +82,7 @@ class _Row(QStyledItemDelegate):
             now.setRight(now.right() - painter.fontMetrics().horizontalAdvance(key) - SPACE_M)
         self._write(painter, then, one.name, one.place, palette["text_2"], palette["text_3"])
         self._write(painter, now, one.new_name, one.new_place, palette["text"], palette["text_2"])
-        draw_mark(painter, "arrow-right", QRectF(now.left() - ARROW, row.top(), ARROW - SPACE_S, row.height()), "text_3", 14)
+        draw_mark(painter, "arrow-right", QRectF(now.left() - ARROW, row.top(), ARROW - SPACE_S, row.height()), "text_3")
         painter.restore()
 
     @staticmethod
