@@ -91,7 +91,7 @@ class FileInfoWindow(ViewWindow):
         layout = QVBoxLayout(column)
         layout.setContentsMargins(0, 0, SPACE_L, SPACE_L)
         layout.setSpacing(SPACE_XL)
-        self.note_label = QLabel(note)
+        self.note_label = QLabel(note, column)
         self.note_label.setObjectName("Hint")
         self.note_label.setWordWrap(True)
         self.note_label.setVisible(bool(note))
@@ -110,7 +110,7 @@ class FileInfoWindow(ViewWindow):
                 section.body.addWidget(rows)
                 layout.addWidget(section)
                 self.sections[title] = section, rows, values
-        self.history = Section(HISTORY)
+        self.history = Section(HISTORY, parent=column)
         text = QLabel(self._history)
         text.setTextFormat(Qt.PlainText)
         text.setObjectName("Hint")
