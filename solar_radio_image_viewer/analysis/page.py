@@ -525,8 +525,7 @@ class Page(QWidget):
         self._stack.addWidget(self._nothing)
         layout.addWidget(self._stack, 1)
         self.controls = QWidget()
-        self.side = ScrollPage(self.controls, parent=self)
-        self.side.setFixedWidth(COLUMN + SPACE_L)
+        self.side = ScrollPage(self.controls, parent=self, wide=COLUMN + SPACE_L)
         layout.addWidget(self.side)
         self._build_side()
 

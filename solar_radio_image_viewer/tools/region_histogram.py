@@ -240,9 +240,7 @@ class RegionHistogram(HistogramFiles, PlotWindow):
         numbers.body.addWidget(self.numbers)
         layout.addWidget(numbers)
         layout.addStretch()
-        page = ScrollPage(column)
-        page.setFixedWidth(COLUMN + SPACE_L)
-        return page
+        return ScrollPage(column, wide=COLUMN + SPACE_L)
 
     @staticmethod
     def _switch(layout, text, tip):

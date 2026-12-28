@@ -14,6 +14,7 @@ from typing import NamedTuple
 from ..solar_context.active_regions import region_number
 from ..solar_context.archives import NotCovered
 from ..solar_context.realtime_data import g_scale
+from ..utils.words import grouped
 from . import noaa_events as ne
 
 EVENT_KINDS = {"xray": "X-ray", "optical": "H-alpha", "radio": "Radio", "cme": "CME", "other": "Other"}
@@ -115,7 +116,7 @@ def _frequency_text(event):
     if event.event_type == "XRA":
         return value.replace("-", "–").replace("A", " Å")
     if event.type_info.get("category") == "radio":
-        parts = [p.lstrip("0") or "0" for p in value.split("-")]
+        parts = [grouped(int(p)) if p.isdigit() else p or "0" for p in value.split("-")]
         return f"{'–'.join(parts)} MHz"
     return value
 
@@ -127,7 +128,7 @@ def _class_and_detail(event):
     if event.event_type == "XRA":
         rest = [f"{rest[0]} J/m²"] if rest else []
     elif event.event_type in ("RBR", "RNS"):
-        return "—", " ".join([f"{first} sfu" if first.isdigit() else first, *rest]) or "—"
+        return "—", " ".join([f"{grouped(int(first))} sfu" if first.isdigit() else first, *rest]) or "—"
     elif event.event_type == "RSP" and first.startswith("II/") and rest and rest[0].isdigit():
         rest[0] = f"{rest[0]} km/s"  # its shock's speed
     elif event.event_type not in ("FLA", "RSP"):
