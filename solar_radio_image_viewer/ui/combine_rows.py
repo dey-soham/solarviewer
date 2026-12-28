@@ -88,6 +88,7 @@ class ChoiceRow(QFrame):
         if choice.options and self.box is None:
             box = self.box = (AgoBox if choice.typed else TickBox if choice.most else OptionBox)()
             box.setFixedWidth(OPTIONS_WIDTH)
+            box.setProperty("tight", True)
             box.changed.connect(self._say)
             if choice.typed:
                 box.entered.connect(self._ask)
