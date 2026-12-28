@@ -120,8 +120,9 @@ COMMANDS = {
                           "overview thumbnails gallery grid mosaic contact sheet small pictures sort order by peak time "
                           "brightest first find the burst", ("sort", "order", "burst", "find burst", "find the burst")),
     "timeline": Command("View > Timeline", (), "strip light curve under the picture"),
-    "ra dec": Command("View > RA/Dec", (), "coordinates frame equatorial sky j2000"),
-    "solar xy": Command("View > Solar XY", (), "coordinates frame helioprojective hpc x/y arcsec rotate north up convert"),
+    "ra dec": Command("View > RA/Dec", (), "frame equatorial sky j2000", full="Coordinates in RA/Dec"),
+    "solar xy": Command("View > Solar XY", (), "frame helioprojective hpc x/y arcsec rotate north up convert",
+                        full="Coordinates in Solar XY"),
     "inspector": Command("View > Panel at the right", ("I",), "inspector sidebar settings hide fold away more room"),
     "dark theme": Command("View > Dark theme", ("Ctrl+D",), "light mode night colours appearance"),
     "full screen": Command("View > Full screen", ("F11",), "fullscreen maximize presentation"),
@@ -165,7 +166,6 @@ COMMANDS = {
                         "radial filter nrgf fnrgf corona coronagraph median flatten"),
     "subtract background": Command("Image > Even out the fall-off with distance > Subtract background", (),
                                    "f corona stray light lasco cor1 cor2 k corona"),
-    "noise box": Command("Image > Where the noise is measured…", (), "rms box noise sigma", ("noise", "sigma")),
     # --------------------------------------------------------------- Measure
     "move": Command("Measure > Move", ("H",), "pan hand drag tool"),
     "region": Command("Measure > Region", ("B",), "rectangle box square select area draw tool"),
@@ -181,6 +181,7 @@ COMMANDS = {
     "delete regions": Command("Measure > Delete all regions", (), "remove clear"),
     "region names": Command("Measure > Names on the picture", (), "region label", full="Names of the regions on the picture"),
     "load regions": Command("Measure > Regions from a file…", (), "import open load crtf reg ds9 casa"),
+    "noise box": Command("Measure > Where the noise is measured…", (), "rms box noise sigma move", ("sigma",)),
     # ------------------------------------------------------------------ Time
     "play": Command("Time > Play", ("Space",), "movie animate animation start stop pause blink film"),
     "previous image": Command("Time > Previous image", ("[",), "back before file step blink"),
@@ -252,6 +253,12 @@ DIFFERENCES = {
     "": "image itself", "running": "running difference", "running over": "running over", "base": "base difference",
     "ratio": "base ratio",
 }
+# ... and all there are: one of them is in use, and the others are not "off"
+CHOICES = frozenset((
+    *LAYOUTS.values(), *DIFFERENCES.values(), "less this image", "less another image", "jy/beam", "kelvin", "ra dec", "solar xy",
+    "full range", "range 1-99", "range 0.1-99.9", "range 5-95", "range above 0", "range by noise", "zscale",
+    "move", "region", "region ellipse", "ruler", "profile", "annotate",
+))
 
 
 def menu_path(name):

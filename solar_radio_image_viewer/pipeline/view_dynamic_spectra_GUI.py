@@ -45,6 +45,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..core.places import menu_path
 from ..dialogs.form import readable_number
 from ..processing.example_data import make_example
 from ..remote.remote_fits import Cancelled
@@ -767,7 +768,8 @@ class MainWindow(
             self.backgroundAct, self.activityThenAct, self.helioviewerThenAct, *self.toolActs.values(),
         ):
             set_usable(act, none)
-        alone = none or ("" if self.link.connected else "It is shown in SolarViewer: open this window from its Tools menu")
+        alone = none or ("" if self.link.connected else (
+            f"It is shown in SolarViewer: open this window from there ({menu_path('spectrum viewer')})"))
         for control in (self.imageAtTimeBtn, self.imageThenAct):
             set_usable(control, alone)
         set_usable(

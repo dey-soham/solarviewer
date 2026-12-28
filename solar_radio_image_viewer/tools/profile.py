@@ -72,7 +72,7 @@ def full_width(distances, values):
 
 
 class Gaussian(NamedTuple):
-    """The Gaussian over an even ground that fits a cut best, each with the
+    """The Gaussian on a constant background that fits a cut best, each with the
     standard deviation of the fit."""
 
     base: tuple

@@ -32,9 +32,9 @@ class PanelsMixin:
     Host attributes/methods used:
 
     ``_apply_gamma_change``, ``_on_threshold_edited``,
-    ``_show_roi_histogram``, ``_toggle_tb_mode``, ``apply_auto_range``,
+    ``_toggle_tb_mode``, ``apply_auto_range``,
     ``_on_colormap_chosen``, ``contour_note``, ``current_image_data``, ``imagename``,
-    ``invalidate_contours``, ``launch_helioprojective_viewer``, ``_note_view``,
+    ``init_page_menus``, ``invalidate_contours``, ``launch_helioprojective_viewer``, ``_note_view``,
     ``offer_tools``, ``on_checkbox_changed``, ``on_contours_switched``,
     ``prepare_contours``, ``_contours_cancelled``, ``on_stokes_changed``,
     ``on_stretch_changed``, ``on_visualization_changed``,
@@ -58,7 +58,7 @@ class PanelsMixin:
         self.measure_page = ScrollPage(self._measure_page(), fades=True)
         self.time_page = ScrollPage(self._time_page(), fades=True)
         self.info_page = ScrollPage(self._info_page(), fades=True)
-        self.layers_page = ScrollPage(self._layers_page(), fades=True)
+        self.setup_layers_block()
         self.cursor_readout = PointerReadout(self)
         self.cursor_readout.follow_tools(self._tool_tips)
         self.inspector_tabs = None  # the tabs of the inspector's pages
@@ -71,6 +71,7 @@ class PanelsMixin:
                 self.stretch_combo, self.cmap_combo,
             )
         }
+        self.init_page_menus()
         self.show_image_context(None)
 
     def show_image_context(self, time):
@@ -119,8 +120,3 @@ class PanelsMixin:
         layout.setSpacing(SPACE_XL)
         return page, layout
 
-    def _layers_page(self):
-        page, layout = self._blank_page()
-        layout.addWidget(self.setup_layers_block())  # (where there is a composite)
-        layout.addStretch()
-        return page
