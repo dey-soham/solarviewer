@@ -6,7 +6,7 @@ the readout of the cursor. What stands over the image is in core/header.py, the
 page before an image in core/start_page.py.
 """
 
-from PyQt5.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..ui.cursor_readout import CursorReadout
 from ..ui.styles import SPACE_L, SPACE_XL
@@ -97,9 +97,7 @@ class PanelsMixin:
                 self.stokes_combo, self.reset_display_btn, self.rms_settings_btn, self.plot_button,
                 self.plot_style_btn, self.keep_range_switch,
                 self.stretch_combo, self.cmap_combo,
-                *(control for row in self._overlay_rows for control in row.findChildren(QAbstractButton)),
             )
-            if control is not self.show_beam_checkbox  # (the loaders': not every image has a beam)
         }
         self.show_image_context(None)
 
@@ -118,6 +116,8 @@ class PanelsMixin:
         for button, tip in self._image_button_tips.items():
             button.setEnabled(loaded)
             button.setToolTip(tip if loaded else without_image(tip))
+        for row in self._overlay_rows:
+            row.show_for(loaded, NO_IMAGE)
         self.stokes_label.setEnabled(loaded)
         if not loaded:
             # (and the loaders offer what an image has of these)

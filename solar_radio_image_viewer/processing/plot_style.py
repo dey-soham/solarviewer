@@ -204,14 +204,32 @@ def title_height(ps, lines=1):
     return 1.5 * ps.get("title_fontsize", 12) * lines + max(0.0, title_pad(ps) - 8.0)
 
 
+def ground_is_dark(ps, dark):
+    """Whether what is written round an image has the light colours of a
+    ``dark`` look or the dark ones of a light look: those of the look, unless
+    they could not be read on the ground that the user has chosen in ``ps``."""
+    from matplotlib.colors import to_rgb
+
+    from .colour_mixing import contrast
+
+    try:
+        ground = to_rgb(ps.get("figure_bg_color", "auto"))
+    except ValueError:  # ("auto", or no colour)
+        return dark
+    return dark if contrast(ground, (0.9,) * 3 if dark else (0, 0, 0)) >= 2 else not dark
+
+
 def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=None):
     """Apply plot customization settings ``ps`` (see DEFAULT_PLOT_SETTINGS)
     to ``ax`` and its colorbar ``cb`` (or None) in ``figure``.
 
-    "auto" colours follow a dark or light theme (``dark``); ``bunit`` labels
-    the colorbar unless ``ps`` gives a label. ``on_error(message)`` hears of
-    settings that could not be applied.
+    "auto" colours follow a dark or light theme (``dark``: see
+    ``ground_is_dark``); ``bunit`` labels the colorbar unless ``ps`` gives a
+    label. ``on_error(message)`` hears of settings that could not be applied.
+    ``ps`` may have a "name_color" of the axes' names, a "title_color" and a
+    "tick_pad" as well (core/screen_plot.py).
     """
+    dark = ground_is_dark(ps, dark)
     # (in the dark theme the frame stands back: white lines round an image
     # outshine its faint parts)
     theme_text = "#e9e9ed" if dark else "#000000"
@@ -229,11 +247,12 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
         tick_color = theme_tick  # Explicitly set based on theme
 
     # Build label kwargs with color if specified
+    name_color, title_color = (ps.get(name, text_color) for name in ("name_color", "title_color"))
     label_kwargs = {"fontsize": ps.get("axis_label_fontsize", 12)}
     title_kwargs = {"fontsize": ps.get("title_fontsize", 12), "pad": title_pad(ps)}
     if text_color:
-        label_kwargs["color"] = text_color
-        title_kwargs["color"] = text_color
+        label_kwargs["color"] = name_color
+        title_kwargs["color"] = title_color
 
     # Apply custom labels and fontsizes
     # For WCS axes, we need to re-set the label to apply fontsize
@@ -264,6 +283,8 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
         "length": ps.get("tick_length", 4),
         "width": ps.get("tick_width", 1.0),
     }
+    pad = {"pad": ps["tick_pad"]} if "tick_pad" in ps else {}
+    tick_params.update(pad)
     if tick_color:
         tick_params["color"] = tick_color  # Only tick marks, not labels
     if text_color:
@@ -289,6 +310,7 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
             "direction": ps.get("tick_direction", "in"),
             "length": ps.get("tick_length", 4),
             "width": ps.get("tick_width", 1.0),
+            **pad,
         }
         if tick_color:
             cb_tick_params["color"] = tick_color  # Only tick marks
@@ -301,14 +323,14 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
         colorbar_label = ps.get("colorbar_label", "") or scaled_unit(cb, bunit or "")
         cb_label_kwargs = {"fontsize": ps.get("colorbar_label_fontsize", 10)}
         if text_color:
-            cb_label_kwargs["color"] = text_color
+            cb_label_kwargs["color"] = name_color
         cb.set_label(colorbar_label, **cb_label_kwargs)
 
     # Apply text color to labels and title
     if text_color:
-        ax.xaxis.label.set_color(text_color)
-        ax.yaxis.label.set_color(text_color)
-        ax.title.set_color(text_color)
+        ax.xaxis.label.set_color(name_color)
+        ax.yaxis.label.set_color(name_color)
+        ax.title.set_color(title_color)
 
     # Apply background colors
     plot_bg = ps.get("plot_bg_color", "auto")

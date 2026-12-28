@@ -13,8 +13,8 @@ from PyQt5.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLabel, QSpinBox
 from ..dialogs.form import canvas_ground, readable_number, stat_row
 from ..ui.busy import busy
 from ..ui.geometry import fit_to_screen
-from ..ui.plot_theme import FONT_SIZE, style_figure
-from ..ui.styles import SPACE_M, set_hand_cursor, theme_manager, themed
+from ..ui.plot_theme import style_figure
+from ..ui.styles import FONT_CAPTION, SPACE_M, set_hand_cursor, theme_manager, themed
 from ..ui.widgets import button_bar, dialog_layout
 
 # The histogram is drawn again this long after the last change of its bins
@@ -137,8 +137,8 @@ class RegionHistogram(QDialog):
             counts, edges, _bars = ax.hist(
                 self.values,
                 bins=self.bins.value(),
-                color=palette["accent_text"],
-                edgecolor=palette["accent_soft"],
+                color=palette["curve"],
+                edgecolor=palette["window"],
                 alpha=0.7,
             )
             if self.marks.isChecked():
@@ -165,7 +165,7 @@ class RegionHistogram(QDialog):
                     loc="outside upper center",
                     ncols=5,
                     frameon=False,
-                    fontsize=FONT_SIZE,
+                    fontsize=FONT_CAPTION,
                     labelcolor=palette["text_2"],
                 )
             style_figure(self.figure)

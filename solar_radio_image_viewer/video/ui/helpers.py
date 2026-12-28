@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
 
 from ...processing.fits_io import is_casa_image
 from ...processing.planes import cube_of
+from ...ui.styles import SPACE_M, SPACE_XL
 from ...ui.widgets import ScrollPage
 
 
@@ -51,8 +52,8 @@ def tab_page():
     """A tab's scrolling page: (its scroll area, the layout to fill)."""
     content = QWidget()
     layout = QVBoxLayout(content)
-    layout.setContentsMargins(0, 12, 12, 12)
-    layout.setSpacing(12)
+    layout.setContentsMargins(0, SPACE_M, SPACE_M, SPACE_M)
+    layout.setSpacing(SPACE_XL)
     return ScrollPage(content), layout
 
 
@@ -89,7 +90,7 @@ def form_group(title, layout):
     (the group, its Form)."""
     group = QGroupBox(title)
     form = Form(group)
-    form.setContentsMargins(12, 4, 12, 8)
+    form.setContentsMargins(0, 0, 0, 0)
     form.setVerticalSpacing(8)
     form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
     layout.addWidget(group)

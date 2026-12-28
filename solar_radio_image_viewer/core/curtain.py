@@ -6,9 +6,9 @@ come and go faster (a series played, a key held, the timeline dragged along),
 the pane keeps the one it has, whole, and pictures of the others, made in
 worker processes (processing/pictures.py), pass in front of it: on the pixels
 of its canvas, and nowhere else. A picture brings what is of its image alone:
-the image, its beam, its Sun with what is drawn on and round that, its title,
-its scale on the colorbar, and of a composite its contours, names, beams and
-key. The rest of the drawing (the axes, the coordinate grid, the scale bar,
+the image, its beam, its Sun with what is drawn on and round that, its scale on
+the colorbar, and of a composite its contours, names, beams and key. The rest of
+the drawing (the axes, the coordinate grid, the scale bar,
 annotations) stays; the pane's own contours, which are not of that image, are
 left out while it is there.
 """
@@ -57,7 +57,7 @@ class Curtain:
         self._over = None  # what the drawing has over the image: see _drawn_over
         self._sun = None  # (a frequency, places, the Sun of a picture there): see _sun_over
         self._above = None  # the canvas above the image, without the title
-        self._titled = None  # (the title, the rows and columns it is in) on the canvas
+        self._untitled = False  # whether the title on the canvas was taken away
         self._bar = None  # the picture whose scale the colorbar on the canvas shows
         self._key = None  # the rows and columns the key of a composite is in, beside the image
         self._numbers = None  # what draws such a scale: see _bar_without_numbers
@@ -81,7 +81,7 @@ class Curtain:
         lines, marks = (picture.lines, picture.marks) if made_for_it else (None, None)
         for drawn in (disk, under, lines, names, over, marks):
             _paste(part, drawn)
-        self._draw_title(title)
+        self._take_title_away()
         self._draw_bar(picture)
         self._draw_key(picture)
         canvas.update()
@@ -121,7 +121,8 @@ class Curtain:
 
     def redrawn(self):
         """The canvas was drawn afresh, with the pane's own image."""
-        self._over = self._sun = self._above = self._titled = self._bar = self._key = self._numbers = None
+        self._over = self._sun = self._above = self._bar = self._key = self._numbers = None
+        self._untitled = False
         self.place = self._place_now()
         if self.picture is not None:
             if self.place is None:
@@ -382,23 +383,16 @@ class Curtain:
         each = under, artists[len(under):]
         return tuple(over_image(drawn_apart(pane.figure, some), self.place) for some in each), above
 
-    def _draw_title(self, text):
-        pane, title = self._pane, self._pane.image_plot.axes.title
-        text = "" if pane.compact_plot else pane._fit_title(text)
-        shown = self._titled or (title.get_text(), self._pixels_of(title))
-        if text == shown[0]:
-            self._titled = shown
+    def _take_title_away(self):
+        """A title on the canvas is one that the user typed for the pane's own
+        image: another image goes without."""
+        title = self._pane.image_plot.axes.title
+        if self._untitled or not title.get_text().strip():
             return
-        own = title.get_text()
-        title.set_text(text)
-        try:
-            rows, columns = shown[1]
-            rows = slice(rows.start, min(rows.stop, len(self._above)))
-            np.asarray(pane.canvas.buffer_rgba())[rows, columns] = self._above[rows, columns]
-            title.draw(pane.canvas.get_renderer())
-            self._titled = text, self._pixels_of(title)
-        finally:
-            title.set_text(own)
+        rows, columns = self._pixels_of(title)
+        rows = slice(rows.start, min(rows.stop, len(self._above)))
+        np.asarray(self._pane.canvas.buffer_rgba())[rows, columns] = self._above[rows, columns]
+        self._untitled = True
 
     def _draw_bar(self, picture):
         """The colorbar with the scale of the picture, where that is not the
@@ -455,6 +449,8 @@ class Curtain:
             _axis_along(numbers).set_tick_params(which, **style)  # (as many as there is room for at that size)
         line.set_label_position(own.get_label_position())
         line.label.update_from(own.label)
+        if bar.orientation == "vertical":
+            pane.place_unit(line)
         bare = np.array(pane.canvas.buffer_rgba())
         pixels = self._pixels_of(bar.ax)
         own.set_visible(False)

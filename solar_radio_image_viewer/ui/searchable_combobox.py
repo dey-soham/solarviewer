@@ -478,6 +478,8 @@ class ColormapSelector(QWidget):
         return self.current_colormap
 
     def setCurrentText(self, text):
+        if text == self.current_colormap:  # (perhaps only seen for now)
+            return
         self.current_colormap = text
         if self.combo.findText(text) < 0:
             self.combo.addItem(text)
