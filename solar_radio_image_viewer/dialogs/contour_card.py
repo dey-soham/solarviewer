@@ -64,7 +64,7 @@ class ContourCard(OverlayCard):
 
         self.image_label = ElidedLabel(least=12)
         self.image_label.setFixedHeight(CONTROL_HEIGHT)
-        self.change_button = link_button("Change…", self._of_another)
+        self.change_button = link_button("Change…", self._of_another, flush=True)
         self.change_button.setToolTip("Choose another image")
         image = QHBoxLayout()
         image.setSpacing(SPACE_S)

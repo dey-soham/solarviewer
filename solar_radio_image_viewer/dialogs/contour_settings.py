@@ -281,7 +281,7 @@ class ContourSettingsDialog(LiveWindow):
     least = QSize(560, 380)
 
     def __init__(self, parent=None, layers=None, options=None, take=None, series_folder_picker=None):
-        super().__init__(parent, "Contours", "The contours", remembers="contours", size=(620, 640), live=take is not None)
+        super().__init__(parent, "Contours", "The contours", remembers="contours", size=(640, 640), live=take is not None)
         self._draw_them = take
         self.for_video = take is None
         # Choosing the folder of a series some other way (on a server):
@@ -406,7 +406,7 @@ class ContourSettingsDialog(LiveWindow):
         self.image_label = ElidedLabel(least=10, mode=Qt.ElideRight)
         self._image_row = self.add_row("Image", _line(self.image_label))
         self.apart_label = ElidedLabel(role="Caption", least=10, mode=Qt.ElideRight)
-        self.browse_button = link_button("Change…", self._of_another)
+        self.browse_button = link_button("Change…", self._of_another, flush=True)
         self.browse_button.setToolTip("Choose another image")
         self._apart_row = self.add_row("", _line(self.apart_label, self.browse_button))
         self.plane_combo = QComboBox()
@@ -424,7 +424,7 @@ class ContourSettingsDialog(LiveWindow):
         self.series_dir_edit = PathEdit()
         self.series_dir_edit.setPlaceholderText("Folder of the images")
         self.series_dir_edit.editingFinished.connect(self.changed)
-        folder = link_button("Change…", self._of_a_folder)
+        folder = link_button("Change…", self._of_a_folder, flush=True)
         folder.setToolTip("Choose another folder")
         self._folder_row = self.add_row("Folder", _line(self.series_dir_edit, folder))
         self.series_pattern_edit = QLineEdit()

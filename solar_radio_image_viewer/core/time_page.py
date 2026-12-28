@@ -200,7 +200,7 @@ class TimePageMixin:
         self._to_label.setContentsMargins(SPACE_XS, 0, 0, 0)  # (as beside a link that does not begin the line)
         lines.addLayout(self._line(self._first_file_btn, self._to_label, self._last_file_btn, self._zone_label, apart=0))
         self._highest_label = FittingLabel(mode=Qt.ElideRight, least=12)
-        self.highest_button = link_button("Go there", self._go_to_highest)
+        self.highest_button = link_button("Go there", self._go_to_highest, flush=True)
         self._highest_line = QWidget()
         highest = QHBoxLayout(self._highest_line)
         highest.setContentsMargins(0, 0, 0, 0)
