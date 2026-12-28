@@ -22,7 +22,7 @@ from ..ui.styles import (
     text_font,
     theme_manager,
 )
-from ..ui.widgets import ElidedLabel, ScrollPage, kicker, quiet_button
+from ..ui.widgets import ElidedLabel, ScrollPage, WrappedLabel, quiet_button
 from ..ui.work_window import NAMES
 
 SIGNS = {"warning": "triangle-alert", "error": "circle-alert"}
@@ -53,16 +53,13 @@ def from_to(first, last):
     return whole
 
 
-class FieldNote(QLabel):
+class FieldNote(WrappedLabel):
     """The line under a field: what there is to say of what it holds or, in the
     place of that and in red, what is wrong with it. Not there while there is
     neither."""
 
     def __init__(self):
-        super().__init__()
-        self.setObjectName("Hint")
-        self.setTextFormat(Qt.PlainText)
-        self.setWordWrap(True)
+        super().__init__(role="Hint")
         self.setTextInteractionFlags(Qt.TextSelectableByMouse)  # (a path in it can be copied)
         self._said, self._wrong = ("", None), ""
         self.hide()
@@ -103,10 +100,8 @@ class Facts(QWidget):
     def say(self, facts):
         """``facts``: [(name, text, tooltip), ...]."""
         while len(self.rows) < len(facts):
-            name, value = QLabel(), QLabel()
+            name, value = QLabel(), WrappedLabel()
             name.setObjectName("Label")
-            value.setTextFormat(Qt.PlainText)
-            value.setWordWrap(True)
             value.setTextInteractionFlags(Qt.TextSelectableByMouse)
             at = len(self.rows)
             self._grid.addWidget(name, at, 0, Qt.AlignTop)
@@ -133,9 +128,7 @@ class Remark(QWidget):
         row.setSpacing(SPACE_S)
         if tone in SIGNS:
             row.addWidget(IconLabel(SIGNS[tone], 16, tone), 0, Qt.AlignTop)
-        self.label = QLabel(text)
-        self.label.setTextFormat(Qt.PlainText)
-        self.label.setWordWrap(True)
+        self.label = WrappedLabel(text)
         self.label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.label.setToolTip(tip)
         row.addWidget(self.label, 1)
@@ -151,12 +144,11 @@ class Page(ScrollPage):
         self.column = QVBoxLayout(body)
         self.column.setContentsMargins(SPACE_XL, SPACE_XL, SPACE_XL, SPACE_XL)
         self.column.setSpacing(SPACE_L)
-        self.heading, self.note = kicker(heading), QLabel()
+        self.heading, self.note = ElidedLabel(heading, "Heading"), QLabel()
         self.note.setObjectName("Caption")
         head = QHBoxLayout()
         head.setSpacing(SPACE_S)
-        head.addWidget(self.heading)
-        head.addStretch(1)
+        head.addWidget(self.heading, 1)
         head.addWidget(self.note)
         self.column.addLayout(head)
         self.figure = QLabel()
@@ -165,9 +157,7 @@ class Page(ScrollPage):
         self.figure.setWordWrap(True)
         self.spinner = Spinner(16)
         self.spinner.hide()
-        self.text = QLabel()
-        self.text.setTextFormat(Qt.PlainText)
-        self.text.setWordWrap(True)
+        self.text = WrappedLabel()
         self.text.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.sign = IconLabel("triangle-alert", 16, "warning")
         self.sign.hide()
@@ -288,6 +278,8 @@ class Coverage(QWidget):
         (first, last), (low, high) = self._marks
         side = max(metrics.horizontalAdvance(low), metrics.horizontalAdvance(high)) + SPACE_S
         ground = QRectF(side, 0, self.width() - side, self.height() - self.AXIS)
+        if metrics.horizontalAdvance(first + last) + SPACE_M > ground.width():
+            first, last = first.split()[-1], last.split()[-1]  # (no room for the days: they are told below)
         painter.fillRect(on_pixels(painter, ground), QColor(palette["field"]))
         blocks = [on_pixels(painter, self._place(ground, block)) for block in self.blocks]
         for block in blocks:

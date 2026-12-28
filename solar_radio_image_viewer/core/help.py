@@ -69,6 +69,11 @@ class HelpMixin:
     def show_about_dialog(self):
         self._show_one(AboutDialog)
 
+    def show_report(self):
+        from ..dialogs.report import report_problem
+
+        report_problem(self)
+
     first_steps = None  # the cards that are on the window (ui/first_steps.py)
 
     def show_first_steps(self, *_checked):

@@ -243,9 +243,10 @@ COMMANDS = {
     "keyboard shortcuts": Command("Help > Keyboard shortcuts", ("F1", "?"), "keys hotkeys mouse gestures manual guide help"),
     "what's new": Command("Help > What's new", (), "whats changes release notes news version"),
     "where is it now": Command("Help > Where is it now?", (), "old names 1.4 moved gone missing help"),
-    "messages": Command("Help > Messages of SolarViewer", ("Ctrl+L",), "log console terminal errors output report fault crash"),
+    "messages": Command("Help > Messages of SolarViewer", ("Ctrl+L",), "log console terminal errors output fault crash"),
+    "report": Command("Help > Report a problem…", (), "bug fault crash error issue github help"),
     "updates": Command("Help > Check for updates…", (), "new version upgrade install"),
-    "about": Command("Help > About SolarViewer", (), "version bug report license licence fonts icons author credits"),
+    "about": Command("Help > About SolarViewer", (), "version license licence fonts icons author credits"),
 }
 
 # Those that are choices of one thing, by what is chosen: a page's layouts, by how
