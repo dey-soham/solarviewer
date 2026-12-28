@@ -9,6 +9,7 @@ controls that hold how its image is shown.
 """
 
 import os
+import posixpath
 import re
 from typing import NamedTuple
 
@@ -117,6 +118,15 @@ def without_spacecraft(words):
     return words.removeprefix("SDO/").removeprefix("SOHO ")
 
 
+def _place_of(pane, path):
+    """Where the image at ``path`` is, as one can type it: an image from a server
+    is there, not where its copy is."""
+    there = pane._server_image
+    if there is None or not path:
+        return str(path)
+    return f"{there.account}:{posixpath.join(posixpath.dirname(there.path), os.path.basename(str(path).rstrip('/')))}"
+
+
 def what_is_shown(pane):
     """The :class:`Shown` of the image on the screen of ``pane``."""
     path, title, time = (what or "" for what in pane.image_on_screen())
@@ -128,7 +138,7 @@ def what_is_shown(pane):
             its = os.path.basename(place["path"])
             return Shown(its, f"Waits for {place['server']}", whole=place["path"], name=its)
         if name:
-            return Shown(name, "Loading…", whole=str(path), name=name)
+            return Shown(name, "Loading…", whole=_place_of(pane, path), name=name)
         return Shown("No image", "Open one, or drop it here")
     line = pane.timeline  # (its places are those of the strip, at one frequency of several)
     place, total, of_times = line.place_on_screen(), len(line.steps), line.along_planes and line.kind == "image"
@@ -160,12 +170,12 @@ def what_is_shown(pane):
     else:
         height = " × ".join(f"{size:,}" for size in pane._full_image_shape[:2])
         second = " · ".join(filter(None, [*of_what, f"{height} pixels", cube, at]))
-        return Shown(name, second, whole=str(path), name=name)
+        return Shown(name, second, whole=_place_of(pane, path), name=name)
     if is_made_up(pane.current_header):
         kind = MADE_UP
     first = " · ".join(filter(None, first)) or name
     second = " · ".join(filter(None, [kind, day, cube, at]))
-    return Shown(first, second, shorter_forms(first), str(path), name if first.endswith(name) else "")
+    return Shown(first, second, shorter_forms(first), _place_of(pane, path), name if first.endswith(name) else "")
 
 
 def _width(text, font):
@@ -412,6 +422,7 @@ class PageHeader(_CanvasBar):
         if button.property("words") == word and button.property("on") == bool(state):
             return
         button.setProperty("words", word)
+        self._needs = {}  # (the word may be out of sight now: how much room it takes is another)
         button.setAccessibleName(word)
         if button.text():
             button.setText(word)
