@@ -990,10 +990,16 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         return when
 
     def _time_and_frequency(self, path):
-        """Of an image, in seconds and in Hz, each None if it is not known: of a cube that of
-        the channel shown."""
+        """Of an image, in seconds and in Hz, each None if it is not known."""
         known = self._table.facts.get(path) if self._table is not None else None
-        return known or (self._time_of(path), self._pane.plane_shown().frequency or self._pane.timeline.frequency)
+        return known or (self._time_of(path), self._frequencies([path])[0])
+
+    def _frequencies(self, paths):
+        """That of each of these images, in Hz, None if it is not known: of a cube that of the
+        channel shown. (Asked at each step of a drag over thousands.)"""
+        facts = self._table.facts if self._table is not None else {}
+        own = self._pane.plane_shown().frequency or self._pane.timeline.frequency
+        return [facts[path][1] if path in facts else own for path in paths]
 
     # ------------------------------------------------------ what the user does
     def _open(self, number):

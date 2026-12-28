@@ -42,9 +42,9 @@ class DeedsMixin:
 
     Host attributes/methods used:
 
-    ``_as_table``, ``_compared_with``, ``_difference``, ``grid``, ``_known``, ``_numbers``, ``_one_range``,
-    ``_open``, ``_pane``, ``_paths``, ``_range``, ``range_of``, ``_range_of_these``, ``selection``,
-    ``_time_and_frequency``, ``why_none``
+    ``_as_table``, ``_compared_with``, ``_difference``, ``_frequencies``, ``grid``, ``_known``, ``_numbers``,
+    ``_one_range``, ``_open``, ``_pane``, ``_paths``, ``_range``, ``range_of``, ``_range_of_these``,
+    ``selection``, ``_time_and_frequency``, ``why_none``
     """
 
     def _make_deeds(self):
@@ -106,7 +106,7 @@ class DeedsMixin:
             return ITSELF_NEEDED
         if len(paths) < 2:
             return "Select the images of other frequencies, or of two other times, to show them with it"
-        of_each = Counter(self._time_and_frequency(path)[1] for path in paths)
+        of_each = Counter(self._frequencies(paths))
         if len(of_each) == 1:
             return "At most three times can be told apart by colour" if len(paths) > THREE else ""
         if len(of_each) > MOST_COLOURS:

@@ -1,166 +1,125 @@
 """
-The dynamic spectrum viewer's metadata window: the headers of all parts of
-the file shown, in tabs, with a filter over them.
+The window Spectrum information: what the file of a dynamic spectrum says of itself,
+in plain words and as the headers of all its parts.
 """
 
-import os
+import numpy as np
 
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import (
-    QAbstractItemView,
-    QApplication,
-    QDialog,
-    QHeaderView,
-    QLineEdit,
-    QTableWidget,
-    QTableWidgetItem,
-    QTabWidget,
-)
+from ..dialogs.file_info import HISTORY, FileInfoWindow
+from ..processing.fits_io import history_lines
+from .spectra_common import QUANTITIES, clock, length_text, utc
 
-from ..ui.geometry import fit_to_screen
-from ..ui.icons import as_search_field
-from ..ui.styles import FONT_CAPTION, mono_font, theme_manager, themed
-from ..ui.widgets import ElidedLabel, button_bar, dialog_layout
+TITLE = "Spectrum information"  # as the menu calls it
 
 
-class _HeaderTable(QTableWidget):
-    """A FITS header as Keyword | Value | Comment that fills its width at
-    any size: the keyword as wide as the longest, the value as wide as its
-    values up to a share of the room, the comment taking the rest. A value
-    or comment too long for its column wraps onto more lines (a long
-    HISTORY line reads whole). No sideways scrolling."""
-
-    VALUE_SHARE = 0.5  # of the room after the keyword, at most, for the value
-
-    def __init__(self, header, parent=None):
-        super().__init__(parent)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setTextElideMode(Qt.ElideNone)
-        self.setWordWrap(True)  # (at spaces, or anywhere in a long path)
-        self.setColumnCount(3)
-        self.setHorizontalHeaderLabels(["Keyword", "Value", "Comment"])
-        self.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.setTabKeyNavigation(False)  # (Tab goes on to the buttons)
-        self.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.setAlternatingRowColors(True)
-        self.setShowGrid(False)
-        # Each row as tall as its wrapped text needs, again at every width
-        self.verticalHeader().setVisible(False)
-        self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        titles = self.horizontalHeader()
-        titles.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        titles.setHighlightSections(False)  # (bold over a chosen row)
-        titles.setMinimumSectionSize(48)
-        titles.setStretchLastSection(True)
-        self._fill(header)
-        # What the keyword and value columns want
-        self.resizeColumnToContents(0)
-        self.resizeColumnToContents(1)
-        self._value_wants = self.columnWidth(1)
-        self._share()
-
-    def _fill(self, header):
-        mono = mono_font(FONT_CAPTION)
-        cards = header.cards
-        self.setRowCount(len(cards))
-        for row, card in enumerate(cards):
-            value = "" if card.value is None else str(card.value)
-            for column, text in enumerate((str(card.keyword), value, str(card.comment or ""))):
-                item = QTableWidgetItem(text)
-                item.setFont(mono)
-                self.setItem(row, column, item)
-
-    def tint_comments(self, palette):
-        for row in range(self.rowCount()):
-            self.item(row, 2).setForeground(QColor(palette["text_3"]))
-
-    def show_matching(self, text):
-        """Only the rows that hold ``text``."""
-        text = text.lower()
-        for row in range(self.rowCount()):
-            self.setRowHidden(
-                row, not any(text in self.item(row, column).text().lower() for column in range(3))
-            )
-
-    def _share(self):
-        titles = self.horizontalHeader()
-        titles.setSectionResizeMode(0, QHeaderView.Fixed)
-        titles.setSectionResizeMode(1, QHeaderView.Interactive)
-        room = self.viewport().width() - self.columnWidth(0)
-        if room > 0 and self._value_wants:
-            self.setColumnWidth(1, max(80, min(self._value_wants, int(room * self.VALUE_SHARE))))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._share()
-
-
-class MetadataWindow(QDialog):
-    """The headers of the file shown. Left open, it follows the viewer to
-    the next file (``show_file``), its filter kept."""
+class SpectrumInfo(FileInfoWindow):
+    """Left open, it follows the viewer to the next file, its search kept."""
 
     def __init__(self, parent=None):
-        super().__init__(parent, Qt.Window)
-        self.setAttribute(Qt.WA_DeleteOnClose)
-        fit_to_screen(self, 750, 750)
-        self._headers = []
-        layout = dialog_layout(self)
+        super().__init__(TITLE, "spectrum_information", parent)
 
-        # The file's name as a plain line (as in the main window's metadata),
-        # then a filter across the tables
-        self.name_label = ElidedLabel("", "DetailName")
-        layout.addWidget(self.name_label)
-        self.filter_edit = QLineEdit()
-        self.filter_edit.setPlaceholderText("Filter keywords, values and comments…")
-        self.filter_edit.setToolTip("Only the rows that hold this text, in every tab")
-        as_search_field(self.filter_edit)
-        self.filter_edit.textChanged.connect(self._filter)
-        layout.addWidget(self.filter_edit)
-        self.tabs = QTabWidget()
-        layout.addWidget(self.tabs, 1)
-        box, buttons = button_bar(
-            secondary=("Close", self.close), extras=[("Copy to clipboard", self._copy)]
-        )
-        self.copy_button = buttons["Copy to clipboard"]
-        self.copy_button.setToolTip("Copy the headers of all tabs as text")
-        self.copy_button.setMinimumWidth(self.copy_button.sizeHint().width())  # (as wide with "Copied")
-        layout.addWidget(box)
-        themed(self, self._tint)
+    def show_spectrum(self, path, headers, words):
+        """``headers`` is [(name, header)] of the parts of the file ``path``, and
+        ``words`` what they say (``in_words``)."""
+        self.show_file(path, words, headers, _as_text(path, words, headers))
 
-    def show_file(self, file_name, headers):
-        """Show ``headers`` ([(name, header)]) of ``file_name``."""
-        name = os.path.basename(file_name)
-        self._headers = list(headers)
-        self.setWindowTitle(f"{name} — Metadata")
-        self.name_label.setFullText(name)
-        while self.tabs.count():
-            table = self.tabs.widget(0)
-            self.tabs.removeTab(0)
-            table.deleteLater()
-        before = self.tabs.tabBar()
-        for hdu_name, header in self._headers:
-            table = _HeaderTable(header)
-            self.tabs.addTab(table, hdu_name)
-            self.setTabOrder(before, table)  # (not after the buttons)
-            before = table
-        self._tint(theme_manager.palette)
-        self._filter(self.filter_edit.text())
 
-    def _tint(self, palette):
-        for i in range(self.tabs.count()):
-            self.tabs.widget(i).tint_comments(palette)
+def in_words(header, times, freqs, channels):
+    """What the ``header`` of a spectrum with so many ``channels`` says of it, and its
+    ``times`` (MJD seconds) and ``freqs`` (MHz, or None): {section: {name: text}}, with
+    what it says something of."""
+    told = {
+        "Observation": _observation(header, times),
+        "Spectrum": _spectrum(header, times, freqs, channels),
+        "Processing": _processing(header),
+    }
+    words = {}
+    for section, rows in told.items():
+        rows = {name: str(text).strip() for name, text in rows.items() if text is not None}
+        words[section] = {name: text for name, text in rows.items() if text}
+    return {section: rows for section, rows in words.items() if rows}
 
-    def _filter(self, text):
-        for i in range(self.tabs.count()):
-            self.tabs.widget(i).show_matching(text)
 
-    def _copy(self):
-        QApplication.clipboard().setText(
-            "\n".join(f"=== HDU: {name} ===\n{header.tostring(sep=chr(10))}\n" for name, header in self._headers)
-        )
-        self.copy_button.setText("Copied")
-        QTimer.singleShot(1500, self._name_copy_button)
+def _observation(header, times):
+    first, last = times[0], times[-1]
+    day, end = (f"{utc(when):%Y-%m-%d}" for when in (first, last))
+    return {
+        "Date/Time": f"{day} {clock(first, 0)} to {'' if day == end else end + ' '}{clock(last, 0)} UTC",
+        "Length": length_text(last - first) if len(times) > 1 else None,
+        "Telescope": header.get("TELESCOP"),
+        "Instrument": header.get("INSTRUME"),
+        "Observer": header.get("OBSERVER"),
+        "Object": header.get("OBJECT"),
+    }
 
-    def _name_copy_button(self):
-        self.copy_button.setText("Copy to clipboard")
+
+def _spectrum(header, times, freqs, channels):
+    unit = str(header.get("BUNIT", "")).strip()
+    named = unit.lower() in QUANTITIES  # (what is measured, in the place of its unit)
+    rows = {"Samples": f"{len(times):,}{_apart(times, _seconds)}"}
+    unit_of_freqs = "MHz"
+    if freqs is not None:
+        if np.max(freqs) < 1:  # (as the window has it)
+            freqs, unit_of_freqs = 1000 * freqs, "kHz"
+        low, high = float(np.min(freqs)), float(np.max(freqs))
+        rows["Frequency"] = f"{low:.6g}{f' to {high:.6g}' if channels > 1 else ''} {unit_of_freqs}"
+    rows["Channels"] = f"{channels:,}{_apart(freqs, lambda step: f'{step:.4g} {unit_of_freqs}')}"
+    rows["Polarization"] = header.get("POL")
+    rows["Quantity"] = unit.capitalize() if named else header.get("BTYPE")
+    rows["Units"] = None if named else unit
+    return rows
+
+
+def _processing(header):
+    sets, failed = header.get("NMS"), header.get("NFAILED")
+    read, flagged = (_number(header, key) for key in ("NSAMPLES", "NFLAGGED"))
+    shortest, longest = (_number(header, key) for key in ("UVMIN", "UVMAX"))
+    lengths = f"{shortest:g} to {longest:g}" if longest else f"{shortest:g} and longer"
+    return {
+        "Origin": header.get("ORIGIN"),
+        "Measurement Sets": f"{sets}, {failed} failed" if sets and failed else sets,
+        "Data column": header.get("DATACOL"),
+        "Baselines": "None: autocorrelations" if header.get("AUTOCORR") is True
+        else f"{lengths} wavelengths" if shortest or longest else None,
+        "Flagged": f"{flagged / read:.1%} of what was read" if read and flagged else None,
+        HISTORY: "\n".join(history_lines(header)),
+    }
+
+
+# --------------------------------------------------------- values as written
+def _number(header, keyword):
+    """The number ``header`` gives for ``keyword``, 0 for none."""
+    try:
+        value = float(header.get(keyword, 0))
+    except (TypeError, ValueError):
+        return 0.0  # (a header can hold anything)
+    return value if np.isfinite(value) else 0.0
+
+
+def _apart(along, written):
+    """", 1 s apart" for what lies evenly ``along`` an axis, ", 1 s to 5 min apart"
+    for what does not; "" for one alone, or without an axis."""
+    if along is None or len(along) < 2:
+        return ""
+    steps = np.abs(np.diff(along))
+    least, most = float(np.min(steps)), float(np.max(steps))
+    if most - least <= 0.01 * most:  # (times in days are good to a microsecond)
+        return f", {written(float(np.median(steps)))} apart"
+    (low, of_low), (high, unit) = (written(step).split() for step in (least, most))
+    return f", {low if of_low == unit else f'{low} {of_low}'} to {high} {unit} apart"
+
+
+def _seconds(step):
+    return f"{step:.4g} s" if step < 60 else length_text(step)
+
+
+def _as_text(path, words, headers):
+    """All of it, to be copied."""
+    lines = [path]
+    for title, rows in words.items():
+        lines += ["", title]
+        lines += [f"  {name}: {text}" for name, text in rows.items()]
+    for name, header in headers:
+        lines += ["", f"=== HDU: {name} ==="]
+        lines += [line.rstrip() for line in header.tostring(sep="\n", padding=False).split("\n")]
+    return "\n".join(lines).strip() + "\n"

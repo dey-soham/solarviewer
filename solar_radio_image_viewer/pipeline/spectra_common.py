@@ -16,11 +16,13 @@ from PyQt5.QtCore import pyqtSignal, QThread
 from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
+from ..ui.value_rows import true_minus
 from ..ui.widgets import DecimalSpinBox
 
 logger = logging.getLogger(__name__)
 
 NAMES = 104  # pixels for the names in the viewer's panel, of which "Frequency axis" is the longest: all fields are in line
+QUANTITIES = ("amplitude", "intensity", "power", "flux", "flux density")  # what files have as BUNIT that is no unit
 
 
 def utc(seconds, digits=6):
@@ -38,6 +40,14 @@ def clock(seconds, digits=2, dated=False):
     when = utc(seconds, digits or 3)
     text = f"{when:%H:%M:%S.%f}"[: 8 + (digits + 1 if digits else 0)]
     return f"{when:%m-%d} {text}" if dated else text
+
+
+def length_text(seconds):
+    """How long something is: "12.5 h", "15 min"."""
+    for unit, length in (("days", 86400), ("h", 3600), ("min", 60)):
+        if seconds >= 0.995 * (2 if unit == "days" else 1) * length:
+            return f"{round(seconds / length, 1):g} {unit}"
+    return f"{round(seconds, 1):g} s"
 
 
 def times_text(first, last):
@@ -178,6 +188,11 @@ def write_replacing(path, write, cancelled):
         raise
 
 
+def value_text(value, digits=4):
+    """``value`` as the window writes it: "−0.0283", "4.97 × 10⁷"."""
+    return true_minus(readable_number(value, digits))
+
+
 def value_texts(values, apart=math.inf, largest=0.0):
     """``values`` as a colorbar writes them, all in one way: "5,000", and from
     a million on "4.97 × 10⁷". They have three digits, or as many more as they
@@ -192,7 +207,7 @@ def value_texts(values, apart=math.inf, largest=0.0):
     powers = largest > 0 and not 1e-3 <= largest < 1e6
     room = {v: 0.02 * min([apart, *(abs(v - other) for other in known if other != v)]) for v in known}
     digits = next((n for n in range(3, 15) if all(abs(float(f"{v:.{n}g}") - v) <= room[v] for v in known)), 15)
-    return [readable_number(v, digits, powers) for v in values]
+    return [true_minus(readable_number(v, digits, powers)) for v in values]
 
 
 def limit_texts(low, high):

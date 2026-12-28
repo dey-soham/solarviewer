@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .messages import toast
-from .styles import FONT_CAPTION, SPACE_S, mono_font, themed
+from .styles import FONT_BODY, FONT_CAPTION, SPACE_M, SPACE_S, mono_font, text_font, themed
 
 _TEXT_MARGIN = 3  # px that Qt keeps on each side of a text, within the padding
 TEXTS = ("COMMENT", "HISTORY", "")  # the keywords of lines that are a text, without a comment
@@ -69,7 +69,7 @@ class _WrappingTable(QTableWidget):
             for column in range(self.columnCount()):
                 room = sum(widths[column : column + self.columnSpan(row, column)]) - 2 * self.PADDING
                 index = self.model().index(row, column)
-                text = index.data()
+                text = index.data() or ""  # (none under one that spans the columns)
                 font = index.data(Qt.FontRole) or self.font()
                 if font.key() not in measures:
                     option.rect = QRect(0, 0, 10000, 1)
@@ -86,18 +86,28 @@ class HeaderTable(_WrappingTable):
     """The FITS header ``header`` as Keyword | Value | Comment: the keyword
     as wide as the longest, the value as wide as its values up to a share of
     the room, the comment taking the rest; a line that is a text (HISTORY) goes
-    over both. The lines that are selected can be copied, as the file has them,
-    or the value of the last one alone."""
+    over both. It may be a list, [(name, header)], of the parts of a file: each
+    stands under its name. The lines that are selected can be copied, as the file
+    has them, or the value of the last one alone. ``count`` is how many there are."""
 
     VALUE_SHARE = 0.62  # of the room after the keyword, at most, for the value
 
     def __init__(self, header, parent=None):
-        super().__init__(len(header.cards), 3, parent)
+        lines, names = [], {}  # (a line that is no card has the name of a part)
+        for name, part in header if isinstance(header, list) else [("", header)]:
+            if name:
+                names[len(lines)] = range(len(lines) + 1, len(lines) + 1 + len(part.cards))
+                lines.append(name)
+            lines += part.cards
+        super().__init__(len(lines), 3, parent)
         self.setHorizontalHeaderLabels(["Keyword", "Value", "Comment"])
         self.setTabKeyNavigation(False)  # (Tab goes on to what is beside it)
-        self._cards = list(header.cards)
-        self._fill(header)
-        self.resizeColumnToContents(0)
+        self._lines, self._names = lines, names  # (of each name's row, the rows of its lines)
+        self.count = len(lines) - len(names)
+        self._fill()
+        self.resizeColumnToContents(0)  # (the names of the parts go over all three)
+        for row in names:
+            self._write_name(row)
         themed(self, self._tint)
         for text, slot, keys in (("Copy lines", self.copy_lines, QKeySequence.Copy), ("Copy value", self.copy_value, None)):
             action = QAction(text, self)
@@ -110,23 +120,26 @@ class HeaderTable(_WrappingTable):
 
     def copy_lines(self):
         """The lines selected."""
-        rows = sorted(index.row() for index in self.selectionModel().selectedRows() if not self.isRowHidden(index.row()))
+        chosen = {index.row() for index in self.selectionModel().selectedRows()} - set(self._names)
+        rows = sorted(row for row in chosen if not self.isRowHidden(row))
         if rows:
-            wholes = [self._cards[row].image for row in rows]
+            wholes = [self._lines[row].image for row in rows]
             lines = [whole[at : at + CARD].rstrip() for whole in wholes for at in range(0, len(whole), CARD)]
             QApplication.clipboard().setText("\n".join(lines) + "\n")
             toast(self, "Line copied" if len(rows) == 1 else f"{len(rows)} lines copied")
 
     def copy_value(self):
         """The value of the line that was clicked last."""
-        if self.currentRow() >= 0:
+        if self.currentRow() >= 0 and self.currentRow() not in self._names:
             QApplication.clipboard().setText(self.item(self.currentRow(), 1).text())
             toast(self, f"{self.item(self.currentRow(), 0).text()} copied", self.item(self.currentRow(), 1).text())
 
-    def _fill(self, header):
+    def _fill(self):
         mono, longest = mono_font(FONT_CAPTION), 0
         letters = QFontMetrics(mono)
-        for row, card in enumerate(header.cards):
+        for row, card in enumerate(self._lines):
+            if row in self._names:
+                continue
             value = card.value
             if isinstance(value, bool):
                 value = "T" if value else "F"  # (as in the file)
@@ -141,18 +154,38 @@ class HeaderTable(_WrappingTable):
                 longest = max(longest, letters.horizontalAdvance(value))
         self._value_wants = longest + 2 * (self.PADDING + _TEXT_MARGIN) + 1
 
+    def _write_name(self, row):
+        """The name of a part, over its lines."""
+        item = QTableWidgetItem(self._lines[row])
+        item.setFont(text_font(FONT_BODY, "semibold"))
+        item.setTextAlignment(Qt.AlignLeft | Qt.AlignBottom)
+        item.setFlags(Qt.ItemIsEnabled)  # (no line to be copied)
+        self.setItem(row, 0, item)
+        self.setSpan(row, 0, 1, 3)
+
     def _tint(self, palette):
         for row in range(self.rowCount()):
-            self.item(row, 2).setForeground(QColor(palette["text_3"]))
+            if row not in self._names:
+                self.item(row, 2).setForeground(QColor(palette["text_3"]))
+
+    def fit_rows(self):
+        super().fit_rows()
+        for row in self._names:
+            if not self.isRowHidden(row):
+                self.setRowHeight(row, self.rowHeight(row) + (SPACE_M if row else 0))  # (away from the lines before)
 
     def show_matching(self, text):
-        """Only the rows that hold ``text``; returns how many those are."""
+        """Only the rows that hold ``text``, and the names of their parts; returns how
+        many lines those are."""
         text = text.lower()
         shown = 0
         for row in range(self.rowCount()):
-            found = any(text in self.item(row, column).text().lower() for column in range(3))
-            self.setRowHidden(row, not found)
-            shown += found
+            if row not in self._names:
+                found = any(text in self.item(row, column).text().lower() for column in range(3))
+                self.setRowHidden(row, not found)
+                shown += found
+        for row, lines in self._names.items():
+            self.setRowHidden(row, all(self.isRowHidden(line) for line in lines))
         self.fit_rows()  # (those hidden till now, at the width it has)
         return shown
 

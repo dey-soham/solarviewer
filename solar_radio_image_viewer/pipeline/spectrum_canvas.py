@@ -18,7 +18,6 @@ from PyQt5 import QtWidgets
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QImage
 import matplotlib.pyplot as plt
-from ..dialogs.form import readable_number
 from ..ui.busy import busy
 from ..ui.plot_theme import name_style, style_axis
 from ..ui.styles import FONT_CAPTION, palette_for as get_palette, text_font
@@ -32,10 +31,12 @@ from .spectra_common import (
     clock,
     dark_in_linear,
     digits_apart,
+    length_text,
     log_steepness,
     time_axis_name,
     time_step,
     time_texts,
+    value_text,
     value_texts,
 )
 from .spectra_range import look_at, range_of
@@ -1617,7 +1618,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         it near the right edge), the chip, shorter than the readout:
         11:35:36 · 120.20 MHz · 0.791."""
         if np.isfinite(val):
-            value = readable_number(val, 3)
+            value = value_text(val, 3)
         else:
             value = self.why_blank(*self.hovered) if self.why_blank else "no data"
         time_str, freq_str = self._sample_labels(*self.hovered, least=(0, 2))
@@ -1907,12 +1908,8 @@ class OverviewStrip(QWidget):
 
     def set_span(self, seconds):
         """The file's length, for the words over it ("Whole file · 12.5 h")."""
-        self._span = ""
-        if seconds is not None and np.isfinite(seconds) and seconds > 0:
-            for unit, length in (("days", 86400), ("h", 3600), ("min", 60), ("s", 1)):
-                if seconds >= 0.995 * (2 if unit == "days" else 1) * length or unit == "s":
-                    self._span = f"{round(seconds / length, 1):g} {unit}"
-                    break
+        there = seconds is not None and np.isfinite(seconds) and seconds > 0
+        self._span = length_text(seconds) if there else ""
         self.update()
 
     def set_image_times(self, marks):
