@@ -1766,7 +1766,6 @@ def _start_page(p):
         border: none;
         padding: 0px {SPACE_S}px;
         min-height: {CONTROL_HEIGHT}px;
-        text-align: left;
         font-weight: 400;
     }}
     QPushButton#StartCard:hover, QPushButton#RecentTile:hover, QPushButton#OtherImage:hover {{

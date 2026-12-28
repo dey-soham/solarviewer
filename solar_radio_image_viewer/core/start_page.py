@@ -119,19 +119,24 @@ class StartPageMixin:
         """What the pane shows in place of the page: how to get the image it waits
         for, or, as one of several, how to put an image here. None: the page."""
         window, waiting, page = self.window(), self.session_waiting, getattr(self, "page", None)
+        among_others = page is not None and page.layout_size > 1
         if self.no_image is not None:
-            return self._its_image(page is not None and page.layout_size > 1)
-        if waiting is not None:  # (an image of a session, on a server)
+            thing = self._its_image(among_others)
+        elif waiting is not None:  # (an image of a session, on a server)
             its, name = waiting["file"]["server"], os.path.basename(waiting["file"]["path"])
             if self._connected_to() == its:  # (it did not come: the user cancelled, or it could not be had)
                 start = Start("", "Fetch it", f"Get it from {its}", lambda: window.open_waiting_images(self))
-                return Small("server", name, f"It is on {its}, and has not been fetched.", start)
-            start = Start("", "Connect…", f"Connect to {its}", window.show_remote_connection_dialog)
-            return Small("server", name, f"It is on {its}, and opens once SolarViewer is connected to it.", start)
-        if page is None or page.layout_size < 2:
+                thing = Small("server", name, f"It is on {its}, and has not been fetched.", start)
+            else:
+                start = Start("", "Connect…", f"Connect to {its}", window.show_remote_connection_dialog)
+                thing = Small("server", name, f"It is on {its}, and opens once SolarViewer is connected to it.", start)
+        elif among_others:
+            start = Start("", "Open…", "An image to show here", self.select_file_or_directory, "Ctrl+O")
+            thing = Small(
+                "image", "No image here yet", "", start, "or drop an image here", tuple(self._images_elsewhere()))
+        else:
             return None
-        start = Start("", "Open…", "An image to show here", self.select_file_or_directory, "Ctrl+O")
-        return Small("image", "No image here yet", "", start, "or drop an image here", tuple(self._images_elsewhere()))
+        return thing._replace(among_others=among_others)
 
     def _its_image(self, among_others):
         """What the pane says of the image it was to show (its ``no_image``)."""

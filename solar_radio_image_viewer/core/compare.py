@@ -703,8 +703,8 @@ class EmptySlot(QFrame):
 
     def _fit(self):
         self.badge.adjustSize()
-        self.badge.move(8, 8)
-        self._form.fit(self.size())
+        self.badge.move(9, 7)  # (where the header of a pane has it, which would have as much room)
+        self._form.fit(self.size() - QSize(0, 1), 2 * self.badge.y() + self.badge.height())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
