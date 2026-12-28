@@ -1,5 +1,5 @@
 """
-Saving from the Helioviewer browser: the current frame, the animation as
+Saving from Images of the Sun (Helioviewer): the current frame, the animation as
 MP4 or GIF, the frames as PNG files, the science-data script and the
 Helioviewer link. Every file written gets a JSON sidecar that says exactly
 which archive images it holds and how they were asked for.
@@ -39,6 +39,7 @@ from .ui.busy import busy
 from .ui.controls import Switch
 from .ui.errors import show_error
 from .ui.geometry import fit_to_screen
+from .ui.messages import toast
 from .ui.saving import ask_save_path, show_in_folder
 from .ui.styles import MONO_FAMILY, SPACE_S
 from .ui.widgets import button_bar, dialog_layout, kicker, segmented
@@ -697,12 +698,13 @@ class HelioviewerExportMixin:
         The window's close deferred until an export's dialog has gone.
 
     What the window calls: ``save_current_frame`` (Ctrl+S), ``export_animation``
-    (Export…, Ctrl+E), ``batch_download`` (the same, PNG frames first),
-    ``copy_helioviewer_link``, ``science_data_script``, ``use_in_viewer_menu()``
-    (a QMenu for the "Use in viewer" button).
+    (Ctrl+E), ``batch_download`` (the same, PNG frames first),
+    ``copy_helioviewer_link``, ``science_data_script``, ``save_menu_of_frames()``
+    (the QMenu of its "Save") and ``use_in_viewer_menu()`` (that of the button
+    that puts the frame into the viewer).
     """
 
-    _use_menu = None
+    _use_menu = _save_menu = None
 
     # --- what the host has
 
@@ -1035,33 +1037,45 @@ class HelioviewerExportMixin:
     # --- the viewer
 
     def use_in_viewer_menu(self):
-        """The "Use in viewer" menu: the current frame as a FITS file in the
-        viewer (a new tab, beside the radio image, as a contour layer) or
-        saved. Made once; its entries follow the frame and the viewer when
-        it opens."""
-        if self._use_menu is None:
-            from . import helioviewer_use as use
-
-            menu = QMenu("Use in viewer", self)
-            menu.setToolTipsVisible(True)  # (they say why an entry is off)
-            self._use_actions = {
-                "tab": menu.addAction("Open as new tab", lambda: self._use(use.open_as_new_tab)),
-                "beside": menu.addAction("Open beside the radio image", lambda: self._use(use.open_beside)),
-                "contour": menu.addAction("Add as contour layer", lambda: self._use(use.add_contour_layer)),
-            }
-            menu.addSeparator()
-            self._use_actions["save"] = menu.addAction("Save FITS…", lambda: self._use(use.save_fits))
-            menu.addSeparator()
-            full = menu.addAction("Full size")  # (how many pixels that is: _refresh_use_menu)
-            full.setCheckable(True)
-            full.setChecked(_settings().value("helioviewer/fits_full_size", False, type=bool))
-            full.toggled.connect(lambda on: _settings().setValue("helioviewer/fits_full_size", on))
-            self._use_actions["full"] = full
-            menu.addSeparator()
-            self._use_actions["script"] = menu.addAction("Science-data script (SunPy/VSO)…", self.science_data_script)
-            menu.aboutToShow.connect(self._refresh_use_menu)
-            self._use_menu = menu
+        """The ways of the current frame into the viewer, as a FITS file, other
+        than the main one. Made once, as the other menu; the entries follow the
+        frame and the viewer when it opens."""
+        self._make_menus()
         return self._use_menu
+
+    def save_menu_of_frames(self):
+        """What can be saved of the frames, and how."""
+        self._make_menus()
+        return self._save_menu
+
+    def _make_menus(self):
+        if self._use_menu is not None:
+            return
+        from . import helioviewer_use as use
+
+        into, save = self._use_menu, self._save_menu = QMenu("Use in viewer", self), QMenu("Save", self)
+        actions = self._use_actions = {
+            "contour": into.addAction("As contours on my image", lambda: self._use(use.add_contour_layer)),
+            "beside": into.addAction("Beside my image", lambda: self._use(use.open_beside)),
+            "tab": into.addAction("In a tab of its own", lambda: self._use(use.open_as_new_tab)),
+        }
+        into.addSeparator()
+        full = actions["full"] = into.addAction("Full size")  # (how many pixels that is: _refresh_use_menu)
+        full.setCheckable(True)
+        full.setChecked(_settings().value("helioviewer/fits_full_size", False, type=bool))
+        full.toggled.connect(lambda on: _settings().setValue("helioviewer/fits_full_size", on))
+        actions["picture"] = save.addAction("Picture…\tCtrl+S", self.save_current_frame)
+        actions["movie"] = save.addAction("Movie…\tCtrl+E", lambda: self.export_animation())
+        actions["pictures"] = save.addAction("Every image as a picture…", self.batch_download)
+        save.addSeparator()
+        actions["save"] = save.addAction("FITS file…", lambda: self._use(use.save_fits))
+        save.addAction(full)  # (of that file too)
+        save.addSeparator()
+        actions["script"] = save.addAction("Script for the science data (SunPy)…", self.science_data_script)
+        actions["link"] = save.addAction("Copy the link to helioviewer.org", self.copy_helioviewer_link)
+        for menu in (into, save):
+            menu.setToolTipsVisible(True)  # (they say why an entry is off)
+            menu.aboutToShow.connect(self._refresh_use_menu)
 
     def _refresh_use_menu(self):
         from . import helioviewer_use as use
@@ -1069,24 +1083,36 @@ class HelioviewerExportMixin:
         opener = self._host("opener")
         actions = self._use_actions
         elsewhere = "" if self._from_helioviewer() else NOT_HELIOVIEWER
-        no_frame = elsewhere or ("" if self.current_export_frame() is not None else self._no_image())
+        no_picture = "" if self.current_export_frame() is not None else self._no_image()
+        no_frame = elsewhere or no_picture
+        no_movie = "" if len(self.export_candidates()["All"]) > 1 else "There is one image so far: make a movie first"
         side = self._host("original_side") or 0
         small = side >> hv.halvings(side)
         actions["full"].setText(f"Full size ({side} px)" if side else "Full size")
         why_whole = f"The archive's images of {self._instrument_name()} are {side} px across: they always come whole" if side and small == side else ""
         for key, why_not, tip in (
             ("tab", no_frame or use.why_not_tab(opener), "The archive's image of this time in a tab of its own"),
-            ("beside", no_frame or use.why_not_beside(opener), "The two images in one tab, side by side"),
+            ("beside", no_frame or use.why_not_beside(opener), "The two images in one tab, side by side, both in Solar X and Y"),
             ("contour", no_frame or use.why_not_contours(opener), "Its contours drawn over the radio image"),
+            ("picture", no_picture, "The picture as it is shown, as a PNG file"),
+            ("movie", no_picture or no_movie, "As an MP4 video or a GIF"),
+            ("pictures", no_picture or no_movie, "A PNG file each, in a folder"),
             ("save", no_frame, "The archive's image of this time as a FITS file, with its coordinates"),
             ("full", elsewhere or why_whole, f"The archive's image as it is; otherwise one of {small or hv.SMALL_SIDE} px, quicker to fetch and open"),
             ("script", elsewhere or ("" if self._frames() else "Load frames first: the script covers their time range"),
              "A Python script that downloads the original science data behind the loaded frames"),
+            ("link", elsewhere or ("" if self._frames() else "There is no image yet"), "The same view on helioviewer.org, to the clipboard"),
         ):
             actions[key].setEnabled(not why_not)
             actions[key].setToolTip(why_not or tip)
 
     def _use(self, action):
+        """Do ``action`` of ``helioviewer_use`` with the frame shown. What puts
+        it into the viewer returns something: that window comes forward then,
+        and says it."""
+        from . import helioviewer_use as use
+        from .noaa_events.widgets import bring_up
+
         frame = self.current_export_frame()
         if frame is None:
             self.say(self._no_image())
@@ -1096,7 +1122,15 @@ class HelioviewerExportMixin:
             return
         full = self._use_actions["full"]
         whole = full.isChecked() or not full.isEnabled()  # (off: the archive's own are no larger)
+        said, opener = [], self._host("opener")
         try:
-            action(self._host("opener"), frame, self._instrument_name(), whole=whole, say=self.say, dialog_parent=self)
+            done = action(opener, frame, self._instrument_name(), whole=whole, say=lambda *words: said.append(words), dialog_parent=self)
+            viewer = use.main_window(opener) if done and action is not use.save_fits else None
+            if viewer is not None:
+                bring_up(viewer)
+                toast(viewer, *(words[0] for words in said[-1:]))
+            else:
+                for words in said:
+                    self.say(*words)
         finally:
             self._after_job()

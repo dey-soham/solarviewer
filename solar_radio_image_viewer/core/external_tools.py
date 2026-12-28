@@ -1,5 +1,5 @@
 """
-Launching downloaders, Helioviewer browser and pipeline tools.
+Launching downloaders, Images of the Sun (Helioviewer) and pipeline tools.
 """
 
 import logging
@@ -40,7 +40,7 @@ def _capital(name):
 
 
 class ExternalToolsMixin:
-    """Launch data downloaders, the Helioviewer browser and pipeline GUI tools.
+    """Launch data downloaders, Images of the Sun and pipeline GUI tools.
 
     Mixed into :class:`SolarRadioImageViewerApp`; relies on its attributes via ``self``.
 
@@ -50,59 +50,39 @@ class ExternalToolsMixin:
     """
 
     def launch_data_downloader_gui(self):
-        """Open the Download solar data window, on the current image's time."""
-        try:
-            with busy("Opening Download solar data…", self):
-                from ..solar_data_downloader import launch_gui as launch_downloader_gui
-
-                # Try to extract datetime from current tab
-                initial_datetime = self._get_current_tab_datetime()
-                launch_downloader_gui(self, initial_datetime=initial_datetime)
-        except Exception:
-            show_error(self, "Could not open Download solar data", MISSING_HINT, traceback.format_exc())
+        """Open Get data on its side with the images of the Sun."""
+        self._open_get_data(0)
 
     def launch_radio_data_downloader_gui(self):
-        """Open the Download radio spectra window, on the current image's time."""
+        """Open Get data on its side with the radio spectra."""
+        self._open_get_data(1)
+
+    def _open_get_data(self, side):
+        """(It asks which image is in front, for its time.)"""
         try:
-            with busy("Opening Download radio spectra…", self):
-                from ..radio_data_downloader import (
-                    launch_gui as launch_radio_downloader_gui,
-                )
+            with busy("Opening Get data…", self):
+                from ..ui.download_window import show_get_data
 
-                # Try to extract datetime from current tab
-                initial_datetime = self._get_current_tab_datetime()
-                launch_radio_downloader_gui(self, initial_datetime=initial_datetime)
+                show_get_data(side, self)
         except Exception:
-            show_error(self, "Could not open Download radio spectra", MISSING_HINT, traceback.format_exc())
-
-    def _get_current_tab_datetime(self):
-        """When the current tab's image was taken (a datetime; midnight if it
-        only says the day), or None."""
-        from datetime import datetime
-        from datetime import time as clock
-
-        pane = self.tab_widget.currentWidget()
-        when = pane._observation_datetime() if pane is not None else None
-        if when is not None and not isinstance(when, datetime):
-            when = datetime.combine(when, clock())
-        return when
+            show_error(self, "Could not open Get data", MISSING_HINT, traceback.format_exc())
 
     def open_helioviewer_browser(self):
-        """Open the Helioviewer browser: on the current image as its own
+        """Open Images of the Sun (Helioviewer): on the current image as its own
         button does, or with no image on the last range used."""
         pane = self.tab_widget.currentWidget()
         if getattr(pane, "current_image_data", None) is not None:
             pane.open_helioviewer_with_time()
             return
         try:
-            with busy("Opening the Helioviewer browser…", self):
+            with busy("Opening Images of the Sun…", self):
                 from ..helioviewer_browser import open_helioviewer
 
                 open_helioviewer(self)
         except Exception:
             show_error(
                 self,
-                "Could not open the Helioviewer browser",
+                "Could not open Images of the Sun",
                 OPEN_FAILED,
                 traceback.format_exc(),
             )

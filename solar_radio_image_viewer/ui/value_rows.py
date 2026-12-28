@@ -29,6 +29,7 @@ MARK = 14  # of the sign at the end of a value under the pointer
 NONE = "—"
 # What an item has beside its text: its unit, what a click on it takes, whether it is a head
 UNIT, TAKEN, HEAD = (Qt.UserRole + number for number in (1, 2, 3))
+SIGNS = "°′″%"  # the units that are one
 _HYPHEN = re.compile(r"(?<![\w.)\]])-(?=[\d.])")
 _ANY_HEIGHT = 10_000
 
@@ -37,6 +38,11 @@ def true_minus(text):
     """``text`` with the sign for a minus before its numbers, where a program
     writes a hyphen."""
     return _HYPHEN.sub("\N{MINUS SIGN}", text)
+
+
+def with_unit(text, unit):
+    """``text``, a number, and its ``unit``: a sign stands right behind it."""
+    return f"{text}{'' if unit[:1] in SIGNS else ' '}{unit}" if unit else text
 
 
 def names_width(names):
@@ -209,7 +215,7 @@ class ValueRows(QTableWidget):
         if taken:
             QApplication.clipboard().setText(taken)
             unit = index.data(UNIT)
-            toast(self, f"{self.item(index.row(), 0).text()} copied", f"{true_minus(taken)} {unit}".rstrip())
+            toast(self, f"{self.item(index.row(), 0).text()} copied", with_unit(true_minus(taken), unit))
 
 
 class _Row(QStyledItemDelegate):
@@ -221,7 +227,7 @@ class _Row(QStyledItemDelegate):
     def height(self, item):
         """What the text of ``item`` needs."""
         letters, room = QFontMetricsF(self._font(item)), self.parent().room(item.row(), item.column())
-        text = item.text() if item.column() == 0 else f"{item.text()} {item.data(UNIT)}".rstrip()
+        text = item.text() if item.column() == 0 else with_unit(item.text(), item.data(UNIT))
         lines = 1
         if room > 0 and letters.horizontalAdvance(text) > room and " " in text:
             box = QRectF(0, 0, room, _ANY_HEIGHT)
@@ -247,15 +253,16 @@ class _Row(QStyledItemDelegate):
         painter.setPen(QColor(palette[ink]))
         box.adjust(0, OVER, 0, 0)
         box.setWidth(room)
-        long = letters.horizontalAdvance(f"{text} {unit}".rstrip()) > room
-        if long and " " in text:
-            painter.drawText(box, Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop, f"{text} {unit}".rstrip())
+        whole = with_unit(text, unit)
+        number = whole.removesuffix(f" {unit}")  # (with a sign, which is as strong as it)
+        if letters.horizontalAdvance(whole) > room and " " in text:
+            painter.drawText(box, Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop, whole)
         else:
-            text = letters.elidedText(text, Qt.ElideRight, room)
-            painter.drawText(box, Qt.TextSingleLine | Qt.AlignLeft | Qt.AlignTop, text)
-            if unit:
+            shown = letters.elidedText(number, Qt.ElideRight, room)
+            painter.drawText(box, Qt.TextSingleLine | Qt.AlignLeft | Qt.AlignTop, shown)
+            if number != whole:
                 painter.setPen(QColor(palette["text_off" if off else "text_3"]))
-                behind = letters.horizontalAdvance(f"{text} ")
+                behind = letters.horizontalAdvance(f"{shown} ")
                 painter.drawText(box.adjusted(behind, 0, 0, 0), Qt.TextSingleLine | Qt.AlignLeft | Qt.AlignTop, unit)
         if table.is_over(index):
             sign = QRectF(box.left() + room - MARK - SPACE_XS, option.rect.top() + (ROW - MARK) / 2, MARK, MARK)

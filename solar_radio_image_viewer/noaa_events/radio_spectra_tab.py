@@ -1865,7 +1865,7 @@ class RadioSpectraTabMixin:
         when = self.day_axis.cursor_datetime()
         if when is None and day is not None:
             when = datetime(day.year, day.month, day.day, 12, 0, 0)
-        launch_gui(self, initial_datetime=when)
+        launch_gui(self, initial_datetime=when, source="ecallisto")
 
     def _spectrum_name(self, source, suffix):
         date_str = f"{self._spectra_date:%Y%m%d}"
