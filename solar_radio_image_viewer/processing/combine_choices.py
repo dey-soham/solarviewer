@@ -104,7 +104,8 @@ def beside(shown, around=None, page=None, peak="", count=0):
     page = page or Page()
     rows = [_open(shown, page), _composite_apart(page), *_of_series(shown, around, peak, page), _places(page)]
     if count > 1:
-        rows.append(Choice("pick", f"All {count:,} images of the folder, shown small: select up to {MOST_BESIDE}"))
+        there = f"All {count:,} images" if count > 2 else "Both images"
+        rows.append(Choice("pick", f"{there} of the folder, shown small: select up to {min(count, MOST_BESIDE)}"))
     rows = [row._replace(title=row.title or SIDE_BY_SIDE[row.kind]) for row in rows if row]
     alone = around is not None and not any(row.kind in ("spectrum", "three") for row in rows)
     return Offer(tuple(rows), _why_alone(shown, around) if alone else "", no_files=NO_ROOM if page.images >= MOST_BESIDE else "")
