@@ -24,6 +24,7 @@ Authors: Soham Dey, Deepan Patra (6 February 2025)
 """
 
 import sys
+from html import escape
 from typing import NamedTuple
 
 import numpy as np
@@ -47,7 +48,7 @@ from PyQt5.QtWidgets import (
 
 from ..core.places import menu_path
 from ..dialogs.form import readable_number
-from ..processing.example_data import make_example
+from ..processing.example_data import example_folder, make_example
 from ..remote.remote_fits import Cancelled
 from ..ui.app import apply_theme
 from ..ui.background import run_in_thread
@@ -60,14 +61,14 @@ from ..ui.icons import add_icon, set_icon
 from ..ui.messages import toast
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.status_line import StatusLine
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager, themed
+from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager, themed
 from ..ui.styles import palette_for as get_palette
-from ..ui.widgets import DecimalSpinBox, segmented
+from ..ui.widgets import segmented
 from ..ui.work_window import ViewWindow
 from ..utils.saved_settings import saved
 from .image_position import ImagePositionMixin
 from .spectra_colours import SpectraColoursMixin
-from .spectra_common import _channel_medians, clock, listed, rebin, set_usable, utc
+from .spectra_common import ShortSpinBox, _channel_medians, clock, listed, rebin, set_usable, utc
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
 from .spectra_measured import SpectraMeasuredMixin
@@ -76,7 +77,7 @@ from .spectra_navigation import SpectraNavigationMixin
 from .spectra_saving import SpectraSavingMixin
 from .spectra_side import SpectraSideMixin
 from .spectra_tools import SpectraToolsMixin
-from .spectrum_canvas import OverviewStrip, PyQtGraphSpectrumCanvas
+from .spectrum_canvas import OverviewStrip, PyQtGraphSpectrumCanvas, StripTimes
 from .viewer_link import ViewerLink
 
 WHAT_IT_IS = (
@@ -86,9 +87,10 @@ WHAT_IT_IS = (
 
 class _FittingBar(QFrame):
     """A bar of controls in a row that gives way while it is too narrow for
-    them all: they stand closer (its grouped buttons too, the CanvasBar
-    role's ``tight`` look), then it leaves out what it can do without
-    (``spare``), one at a time."""
+    them all: it leaves out what it can do without (``spare``), one at a time,
+    then the rest stands closer (its grouped buttons too, the CanvasBar role's
+    ``tight`` look): last, for a button that changes its width under the
+    pointer is no button to click twice."""
 
     SLACK = 8  # px to spare before one comes back (it does not flicker)
 
@@ -174,9 +176,6 @@ class _FittingBar(QFrame):
             self._saves = {button: width - button.sizeHint().width() for button, width in loose.items()}
             self.updateGeometry()
         need = self._need()
-        self._set_tight(need > self.width() - (self.SLACK if self._tight else 0))
-        if self._tight:
-            need -= self._gain()
         for widgets in self._spare:
             shown, hidden = self._belongs(widgets), widgets[0].isHidden()
             if shown and need > self.width() - (self.SLACK if hidden else 0):
@@ -185,6 +184,7 @@ class _FittingBar(QFrame):
             if shown == hidden:
                 for widget in widgets:
                     widget.setVisible(shown)
+        self._set_tight(need > self.width() - (self.SLACK if self._tight else 0))
 
     def minimumSizeHint(self):
         """The width it can do with."""
@@ -309,6 +309,7 @@ class MainWindow(
         # with its maximum for the strip: _start_overview_stats)
         self._strip_peaks = None  # (time, frequency): those maxima, once they are known
         self._strip_kept = None  # (key, the data it is of, what the strip shows of that)
+        self._strip_places = None  # (the file's times, where they are across the strip)
         self._overview_job = None
         self._lowres_skip = 1  # Skip factor for lowres data
 
@@ -339,10 +340,11 @@ class MainWindow(
         self._rfi_page_flags = None  # the shown page's flags (after Keep regions)
         self._rfi_share = None  # how much of the page they cover (0..1)
         self._rfi_refused = False  # the page has values below zero: it cannot be flagged
+        self._rfi_front = False  # a burst's front may be among them
         self._fill_cache = None  # (key, the page as read, it with its flags filled)
         self._fill_job = None
         self._keeps = []  # regions the automatic flags leave alone (as masks)
-        self._rfi_cache = {}  # (id of a page as read, factors) -> (page, flags)
+        self._rfi_cache = {}  # (id of a page as read, factors) -> (page, flags, a burst's front may be among them)
         self._rfi_job = None
         self._bin = (1, 1)  # samples averaged (time, frequency) for display
         self._shown_raw = None  # (data, time axis, freq axis) before averaging
@@ -400,7 +402,7 @@ class MainWindow(
     # plot, the strip of the whole file and the time bar, and the panel. While no
     # spectrum is open there is the page to start from instead of all that.
     PANEL_WIDTH = 336  # at first; dragged wider or narrower, remembered
-    PANEL_LIMITS = (300, 560)
+    PANEL_LIMITS = (324, 560)  # (narrower, its buttons would not fit)
 
     def _createMainWidgets(self):
         self.current_filename = ""
@@ -422,6 +424,7 @@ class MainWindow(
         self.viewStack.addWidget(self.emptyCanvas)
         self.viewStack.addWidget(page)
         self.set_view(self.viewStack)
+        self.banner.setProperty("over", "edges")
         self._furnish_head()
 
         # The plot, as wide as that the strip of the whole file, and the time bar
@@ -505,7 +508,8 @@ class MainWindow(
         except Cancelled:
             return
         except OSError as e:
-            show_error(self, "No example", "It is made the first time, and could not be written.", e)
+            where, why = e.filename or example_folder(), e.strerror or e
+            show_error(self, "No example", f"It is made the first time, and {where} could not be written: {why}.")
             return
         self.openFile(str(example.spectrum))
 
@@ -571,12 +575,12 @@ class MainWindow(
         pagesLayout = QHBoxLayout(self.pagesWidget)
         pagesLayout.setContentsMargins(0, 0, 0, 0)
         pagesLayout.setSpacing(SPACE_S)
-        self.navDurationSpin = DecimalSpinBox()
+        self.navDurationSpin = ShortSpinBox()
         self.navDurationSpin.setRange(1.0, 1440.0)
         self.navDurationSpin.setDecimals(1)
         self.navDurationSpin.setValue(15.0)
         self.navDurationSpin.setSuffix(" min")
-        self.navDurationSpin.setButtonSymbols(DecimalSpinBox.NoButtons)
+        self.navDurationSpin.setButtonSymbols(ShortSpinBox.NoButtons)
         self.navDurationSpin.setFixedWidth(80)
         self.navDurationSpin.setToolTip("How much time a page holds")
         self.navDurationSpin.valueChanged.connect(self.onNavDurationChanged)
@@ -633,8 +637,9 @@ class MainWindow(
         add_icon(self.gotoEdit, "clock", "Go to time")
         self.gotoEdit.returnPressed.connect(self.onGoToTime)
         layout.addWidget(self.gotoEdit)
-        # (the times shown are along the axis too, and Enter does what Show does)
-        bar.add_spare(perPage, (self.firstBtn, self.lastBtn), self.pageSpanLabel, self.rangeShowBtn)
+        # (a click in the strip goes to the first page too; the times shown are along
+        # the axis; Enter does what Show does)
+        bar.add_spare((self.firstBtn, self.lastBtn), perPage, self.pageSpanLabel, self.rangeShowBtn)
         return bar
 
     def _pager(self):
@@ -707,7 +712,10 @@ class MainWindow(
             factor, unit = (1000.0, "kHz") if high < 1 else (1.0, "MHz")
             wide = factor * (high - low) / max(1, len(freqs) - 1)
             places = 0 if wide >= 0.5 else 1 if wide >= 0.05 else 2
-            said.append(f"{low * factor:,.{places}f} to {high * factor:,.{places}f} {unit}")
+            low, high = round(low * factor, places), round(high * factor, places)
+            if low == int(low) and high == int(high):
+                places = 0
+            said.append(f"{low:,.{places}f} to {high:,.{places}f} {unit}")
         if self._image_name():
             said.append(self._image_name())
         return ", ".join(said)
@@ -744,6 +752,10 @@ class MainWindow(
         there = self.hdul is not None
         self.head.setVisible(there)
         self.viewStack.setCurrentIndex(1 if there else 0)
+        if self.status_line.property("bare") != (not there):  # (the line over it parts nothing on the first page)
+            self.status_line.setProperty("bare", not there)
+            self.status_line.style().unpolish(self.status_line)
+            self.status_line.style().polish(self.status_line)
         times = self._full_time_axis
         span = ""
         if times is not None and len(times):
@@ -760,6 +772,8 @@ class MainWindow(
         self.cleanStatus.setText(self._cleaning_words() if there else "")
         self.cleanStatus.setVisible(bool(self.cleanStatus.text()))
         self.rangeSection.set_aside(self._unit_shown() if there else "")
+        for label in (self.cursorReadout.what, self.profilePanel.names["Value"]):
+            label.setText(self._value_word() if there else "Value")
         self._describe_background()
         self._note_rfi()
         self._sum_up_steps()
@@ -841,15 +855,11 @@ class MainWindow(
         if not time_str and not freq_str:
             self.cursorReadout.show_cursor("", "", "")
             return
-        muted = self._palette["text_3"]
         if val is None or np.isnan(val):
-            why = self._why_blank(*self.canvas.hovered) if self.canvas.hovered else "no data"
-            value = f'none <span style="color:{muted}">· {why}</span>'
+            value, more = "", self._why_blank(*self.canvas.hovered) if self.canvas.hovered else "no data"
         else:
-            value = readable_number(val)
-            if self._is_bandpass_enabled:
-                how = "× background" if self._bandpass_method == "divide" else "above background"
-                value += f' <span style="color:{muted}">· {how}</span>'
+            value, more = f"{readable_number(val)} ", self._unit_shown()
+        value += f'<span style="color:{self._palette["text_3"]}; font-size:{FONT_CAPTION}pt">{escape(more)}</span>'
         when = time_str if self.canvas._time_axis is None else f"{time_str} UTC"
         self.cursorReadout.show_cursor(when, freq_str, value)
 
@@ -911,7 +921,11 @@ class MainWindow(
         super().closeEvent(event)
 
     # ------------------------------------------------- the strip of the file
-    STRIP_COLUMNS = 2000
+    def _strip_times(self):
+        """Where the samples of the file are across the strip."""
+        if self._strip_places is None or self._strip_places[0] is not self._full_time_axis:
+            self._strip_places = self._full_time_axis, StripTimes(self._full_time_axis)
+        return self._strip_places[1]
 
     def _draw_strip(self):
         """The strip of the whole file, drawn as the spectrum over it is; or, if
@@ -926,8 +940,7 @@ class MainWindow(
             self.minimap.show_as(self.canvas.picture_of(data), self.canvas.ground())
 
     def _strip_data(self):
-        """The whole file as it is cleaned, in no more columns than STRIP_COLUMNS,
-        each with the brightest of its samples, so that short bursts stay: what is
+        """The whole file as it is cleaned, in the columns of the strip: what is
         shown if that is the whole file, else the overview of it (in which there is
         no telling interference from bursts); None before there is one."""
         if self.canvas._data is None:
@@ -940,19 +953,17 @@ class MainWindow(
             key = (id(source), self._mask_version, self._is_bandpass_enabled, self._bandpass_method, self._bin[1])
         if source is None:
             return None
-        kept = getattr(self, "_strip_kept", None)
+        kept = self._strip_kept
         if kept is not None and kept[0] == key and kept[1] is source:
             return kept[2]
-        data = source
+        data, step = source, self._bin[0]
         if key[1] != "shown":
+            step = self._lowres_skip
             times = self._full_time_axis[:: self._lowres_skip][: len(data)]
             data = rebin(self._apply_masks(data, times), self._bin[1], 1)
             if self._is_bandpass_enabled:
                 data = self._over_background(data, _channel_medians(data))[0]
-        if len(data) > self.STRIP_COLUMNS:
-            begins = np.arange(0, len(data), -(-len(data) // self.STRIP_COLUMNS))
-            with np.errstate(invalid="ignore"):
-                data = np.fmax.reduceat(data, begins, axis=0)
+        data = self._strip_times().columns(data, step)
         self._strip_kept = (key, source, data)
         return data
 

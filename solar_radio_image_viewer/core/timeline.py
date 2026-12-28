@@ -77,7 +77,7 @@ BESIDE_S = 0.05
 
 # How the curve stands over its base line: (as the setting has it, in the menu, its tip)
 SCALINGS = (
-    ("auto", "By itself", "Logarithmic where the highest point is more than 20 times the middle one, else linear"),
+    ("auto", "Automatic", "Logarithmic where the highest point is more than 20 times the middle one, else linear"),
     ("linear", "Linear", "Twice the value is twice as high"),
     ("log", "Logarithmic", "Ten times the value is one step higher: faint and bright times can be read together"),
 )
@@ -1170,9 +1170,10 @@ class PaneTimeline(QObject):
             of += f", not the {pane.difference_name()}"
             tip += f"\nThe images are measured, not the {pane.difference_name()} on screen"
         elif pane.shown_composite() is not None:
-            # (of one frequency at several times it is of all of them)
-            own = pane.own_name() if pane.composite.kind == "times" else pane.own_label(product=False)
-            own = " · ".join(filter(None, (own, pane.own_product())))
+            # (of one frequency at several times it is of all of them; and one of several is called as the strip has it)
+            kind = pane.composite.kind
+            own = pane.own_name() if kind == "times" else self.frequency_name() if kind == "frequencies" else ""
+            own = " · ".join(filter(None, (own or pane.own_label(product=False), pane.own_product())))
             name += f" of {own}"
             tip += f"\nIt is of {own} alone, not of the composite"
         strip.set_caption(f"{name}, {of}", tip)
@@ -1547,7 +1548,7 @@ class PaneTimeline(QObject):
             (True, "Of the selected region", "Region", OF_REGION_TIP),
         ], self._choose_region)
         self.scalings = _choice(
-            menu, "Scale", [(name, text, "Log" if name == "log" else None, tip) for name, text, tip in SCALINGS],
+            menu, "Scale", [(name, text, {"auto": "Auto", "log": "Log"}.get(name), tip) for name, text, tip in SCALINGS],
             self._choose_scaling
         )
         menu.addSeparator()

@@ -10,8 +10,9 @@ import sys
 import threading
 from bisect import bisect_left
 from datetime import timedelta
+from functools import partial
 
-from PyQt5.QtCore import QEvent, QMimeData, QObject, QPointF, QRectF, QSize, Qt, pyqtSignal, pyqtSlot
+from PyQt5.QtCore import QEvent, QMimeData, QObject, QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication,
@@ -65,18 +66,29 @@ def abandoned(kind):
 
 class _Answer(QObject):
     """Carries a background question's answer to the GUI thread, unless it is
-    ``stopped``: nobody waits for it any more, or the application quits."""
+    ``stopped``: nobody waits for it any more, or the application quits.
+
+    It is held in _on_their_way until the answer is there. What the answer is for
+    may be a closure that names this, and once a window has closed nothing else
+    holds the two: cleared as garbage with the answer still in the queue of events,
+    they took the application down."""
 
     ready = pyqtSignal(object, object)  # key, answer
+    _on_their_way = set()
 
     def __init__(self):
         super().__init__()
         self.stopped = False
+        self._on_their_way.add(self)
         QApplication.instance().aboutToQuit.connect(self.stop)
 
     @pyqtSlot()
     def stop(self):
         self.stopped = True
+
+    @pyqtSlot()
+    def arrived(self):
+        QTimer.singleShot(0, partial(self._on_their_way.discard, self))  # (not while Qt still delivers to it)
 
 
 def ask_in_background(key, question, slot):
@@ -86,17 +98,20 @@ def ask_in_background(key, question, slot):
     Returns a handle whose ``stopped`` flag drops the answer."""
     carrier = _Answer()
     carrier.ready.connect(slot)
+    carrier.ready.connect(carrier.arrived)
 
     def run():
         try:
             answer = question()
         except Exception as e:
             answer = e
-        if not carrier.stopped:
-            try:
-                carrier.ready.emit(key, answer)
-            except RuntimeError:  # the window has gone
-                pass
+        if carrier.stopped:
+            carrier._on_their_way.discard(carrier)
+            return
+        try:
+            carrier.ready.emit(key, answer)
+        except RuntimeError:  # the application has gone
+            pass
 
     threading.Thread(target=run, daemon=True).start()
     return carrier

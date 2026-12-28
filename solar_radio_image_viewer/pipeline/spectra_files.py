@@ -278,7 +278,7 @@ def why_not_opened(name, error):
     if isinstance(error, NotASpectrum):
         return f"{name} cannot be shown as a dynamic spectrum: {error}."
     if isinstance(error, FileNotFoundError):
-        return f"{name} is not there any more."
+        return f"{name} is not there."
     if isinstance(error, IsADirectoryError):
         return f"{name} is a folder. Choose a FITS file in it."
     if isinstance(error, PermissionError):
@@ -302,18 +302,19 @@ class SpectraFilesMixin:
     ``_forget_measurements``, ``_full_freq_axis``, ``_full_lowres_data``,
     ``_full_time_axis``, ``_get_slice_data``, ``_global_masked_freq_indices``,
     ``_goto_time``, ``_image_index``, ``_images``, ``_is_bandpass_enabled``,
-    ``_is_large_file``, ``_keeps``, ``_lowres_skip``, ``_masks``,
-    ``_metadata_dialog``, ``_nav_mode``, ``_orders``, ``_original_data``,
-    ``_overview_job``, ``_page_origin``, ``_page_read``, ``_pending_page``,
-    ``_previewing``, ``_range``, ``_range_agreed``, ``_redisplay``, ``_remote``,
-    ``_remote_files``, ``_remote_reads``, ``_restore_masks``, ``_rfi_job``,
-    ``_saved_cleaning``, ``_scale_chosen``, ``_scale_open``, ``_select_region``,
-    ``_shown_raw``, ``_spectrum_index``, ``_strip_peaks``, ``_time_dim``,
-    ``_total_pages``, ``_unread``, ``_updateNavigationStats``,
-    ``_update_mask_summary``, ``_update_status_summary``, ``_working``,
-    ``canvas``, ``current_filename``, ``emptyCanvas``, ``hdul``, ``imageMenu``,
-    ``levels``, ``link``, ``loadSlice``, ``logger``, ``minimap``,
-    ``navModeCombo``, ``openField``, ``overviewAct``, ``updateHoverInfo``
+    ``_is_large_file``, ``_keeps``, ``_lowres_skip``, ``_maps_timer``,
+    ``_masks``, ``_metadata_dialog``, ``_nav_mode``, ``_orders``,
+    ``_original_data``, ``_overview_job``, ``_page_origin``, ``_page_read``,
+    ``_pending_page``, ``_previewing``, ``_range``, ``_range_agreed``,
+    ``_redisplay``, ``_remote``, ``_remote_files``, ``_remote_reads``,
+    ``_restore_masks``, ``_rfi_job``, ``_saved_cleaning``, ``_scale_chosen``,
+    ``_scale_open``, ``_select_region``, ``_shown_raw``, ``_spectrum_index``,
+    ``_strip_peaks``, ``_strip_times``, ``_time_dim``, ``_total_pages``,
+    ``_unread``, ``_updateNavigationStats``, ``_update_mask_summary``,
+    ``_update_status_summary``, ``_working``, ``canvas``, ``current_filename``,
+    ``emptyCanvas``, ``gotoEdit``, ``hdul``, ``imageMenu``, ``levels``,
+    ``link``, ``loadSlice``, ``logger``, ``minimap``, ``navModeCombo``,
+    ``openField``, ``overviewAct``, ``updateHoverInfo``
     """
 
     @staticmethod
@@ -484,8 +485,7 @@ class SpectraFilesMixin:
         self._lowres_skip = skip
         self._full_lowres_data, self._strip_peaks = overview, None
 
-        # Minimap makes its own copy internally, so pass view directly
-        self.minimap.set_full_data(overview.T, self._full_freq_axis)
+        self.minimap.set_full_data(self._strip_times().columns(overview, skip).T, self._full_freq_axis)
         # Then, in the background, from every sample (a burst shorter than
         # a block shows in the strip, as its maximum)
         self._overview_exact = False
@@ -507,7 +507,7 @@ class SpectraFilesMixin:
             image, time_dim, total = self._image(), self._time_dim, len(self._full_time_axis)
             try:
                 skip, overview, _ = self._server_work(
-                    "Reading the overview from the server…",
+                    "Reading the strip from the server…",
                     lambda *_: read_view(image, time_dim, total, False),
                 )
             except Exception as e:
@@ -594,7 +594,7 @@ class SpectraFilesMixin:
             self._full_lowres_data = np.ascontiguousarray(mean, dtype=np.float32)
             self._strip_peaks = np.ascontiguousarray(peak, dtype=np.float32)
             self._cached_bandpass_profile = None
-            self.minimap.set_full_data(np.ascontiguousarray(peak.T), self._full_freq_axis)
+            self.minimap.set_full_data(self._strip_times().columns(self._strip_peaks, skip).T, self._full_freq_axis)
             self._draw_strip()
             self._updateNavigationStats()
             if self._is_bandpass_enabled and self._bandpass_scope == "file":
@@ -911,7 +911,7 @@ class SpectraFilesMixin:
             if orders[1] is not None:
                 freq_axis = freq_axis[orders[1]]
 
-        progress(stage="Reading the spectrum…" if not is_large else "Reading the overview…")
+        progress(stage="Reading the spectrum…")
         return SimpleNamespace(
             spectrum=spectrum,
             images=images,
@@ -990,6 +990,7 @@ class SpectraFilesMixin:
         self._data_cache.clear()
         self._cached_bandpass_profile = None
         self._goto_time = None
+        self.gotoEdit.clear()
         self._range, self._range_agreed = None, 0
         self._current_page = self._page_origin = 0
         self._masks = []
@@ -1019,6 +1020,7 @@ class SpectraFilesMixin:
         if remote is None:
             remember_spectrum(fileName)
             keep_picture(fileName, self.minimap.drawer())
+        self._maps_timer.start()
 
     def _name_window(self):
         """The window's title and its header name the file shown; the metadata

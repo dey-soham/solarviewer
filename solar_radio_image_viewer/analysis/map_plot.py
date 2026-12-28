@@ -15,7 +15,7 @@ from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainterPath, QPen
 from ..tools.geometry import segment_distance
 from ..ui.plot_theme import name_style, style_axis
 from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS, theme_manager
-from .plot import NEAR, FrequenciesUp, Marks, SeriesPlot, Values
+from .plot import NEAR, FrequenciesUp, Marks, SeriesPlot, Values, sharp
 
 GRIP = 34  # px from its foot, that the mark is dragged by where a drag draws a speed
 LEAST = 4  # px, of a line that is drawn
@@ -142,8 +142,8 @@ class MapMarks(Marks):
     def _paint_mark(self, painter, palette, ground):
         """(Its line is seen on the map whatever the theme is.)"""
         super()._paint_mark(painter, palette, ground)
-        x = round(self._plot._screen(self.mark).x()) + 0.5
-        self._stroke(painter, QPointF(x, ground.top()), QPointF(x, ground.bottom() - self.KNOB - 1), 1)
+        x = sharp(self._plot._screen(self.mark).x())
+        self._stroke(painter, QPointF(x, ground.top() + 2), QPointF(x, ground.bottom() - self.KNOB - 1), 1)
 
     def _paint_reading(self, painter, palette, ground):
         reading, at = self.reading, self._plot._screen(self.reading.x, self.reading.y)
