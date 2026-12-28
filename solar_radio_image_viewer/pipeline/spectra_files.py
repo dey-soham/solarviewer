@@ -27,6 +27,7 @@ from ..remote.browser_parts import progress_text, size_text
 from ..ui.activity import begin_activity, track_thread
 from ..ui.background import Cancelled, on_thread, wait_for
 from ..ui.busy import busy
+from ..ui.download_parts import abandon
 from ..ui.errors import ask
 from ..ui.geometry import bring_forward
 from ..ui.messages import THE_PAGE, fault
@@ -45,6 +46,8 @@ from ..utils.words import told_path
 from .spectra_common import _RemoteRead, _local_block_stats, read_view
 
 logger = logging.getLogger(__name__)
+
+STOPS_WITHIN_S = 5  # as the window closes, all that is being read for it
 
 
 class _NoDataImage:
@@ -1287,28 +1290,22 @@ class SpectraFilesMixin:
             self._overview_job = None
 
     def _stop_remote_reads(self, wait=False):
-        """Stop the background work on what is shown; with ``wait`` (closing),
-        until it has stopped, 5 s at most in all."""
-        deadline = time.monotonic() + 5
-
-        def stop(job):
-            job.stop()
-            if wait:
-                job.wait(max(0, int(1000 * (deadline - time.monotonic()))))
-
+        """Stop the background work on what is shown; with ``wait`` (closing), until
+        it has stopped, STOPS_WITHIN_S at most in all: what a disk that does not
+        answer holds longer outlives the window."""
         self._end_page_wait()
-        if self._fill_job is not None:
-            stop(self._fill_job)
-            self._fill_job = None
-        if self._rfi_job is not None:
-            stop(self._rfi_job)
-            self._rfi_job = None
-        if wait and self._overview_job is not None:
-            stop(self._overview_job)
-        for read in list(self._remote_reads.values()):
-            stop(read)
+        for job in (self._fill_job, self._rfi_job, *self._remote_reads.values()):
+            if job is not None:
+                job.stop()
+        self._fill_job = self._rfi_job = None
         self._remote_reads.clear()
         self._pending_page = -1  # (nor is one read that was about to be)
+        deadline = time.monotonic() + STOPS_WITHIN_S
+        for job in self.findChildren(_RemoteRead) if wait else ():  # (those stopped before, too)
+            job.stop()
+            if not job.wait(max(0, int(1000 * (deadline - time.monotonic())))):
+                job.setParent(None)  # (to destroy it while it runs would end the program)
+                abandon(job)
 
     def _close_file(self):
         """Forget the open file (e.g. when showing it failed)."""
