@@ -1460,7 +1460,7 @@ SECTIONS = (
             "more, and **What is this?** says what the words on a page mean.",
             "The line under them says what was on at the time marked, or what is known of an event, and "
             "leads on from there: to your own image nearest to it, to [[helioviewer|Images of the Sun]], "
-            "to the data.",
+            "to the data, and from a radio burst to **Its spectrum**, as a station of e-CALLISTO saw it.",
             "The band lays the whole day on one time axis: the GOES X-ray curve and lanes of events. "
             "Click it to mark a time, drag across it to zoom, double-click it for the whole day; `[` and "
             "`]` go to the previous or next event.",
