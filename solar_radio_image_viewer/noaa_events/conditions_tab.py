@@ -253,7 +253,7 @@ class ConditionsTabMixin:
         _StripsOverCards(values, self.indices, below)
         cards = _Cards()
         below_layout.addWidget(cards)
-        below_layout.addStretch()
+        below_layout.addStretch(1)
 
         _card, self.geomagnetic = _values_card("Geomagnetic activity (daily)", GEOMAGNETIC, cards)
         self.wind_card, self.wind = _values_card("Solar wind (daily)", WIND, cards)
