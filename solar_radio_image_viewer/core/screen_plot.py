@@ -23,6 +23,7 @@ from ..processing.plot_style import DEFAULT_PLOT_SETTINGS, ground_is_dark, title
 from ..processing.sky_view import wcs_kind
 from ..processing.sun_artists import LABEL_PT, casing, shade
 from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS, palette_for, theme_manager
+from ..ui.widgets import short_power
 
 # In points, of which the canvas has 100 pixels to 72: a pixel of a screen that is not scaled
 PIXEL = 0.72
@@ -99,8 +100,8 @@ def _width_of(text, points):
 
 
 def as_in_window(number):
-    """The text of a ``number`` as the window writes them: "−2,500"."""
-    return re.sub(r"(?<![\d.,])\d{4,}", lambda digits: f"{int(digits[0]):,}", number).replace("-", "−")
+    """The text of a ``number`` as the window writes them: "−2,500", "1.5e6"."""
+    return re.sub(r"(?<![\d.,])\d{4,}", lambda digits: f"{int(digits[0]):,}", short_power(number)).replace("-", "−")
 
 
 class _AsInWindow(ScalarFormatter):

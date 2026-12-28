@@ -27,6 +27,9 @@ WRITTEN = {
 }
 FRAMES = {"radec": "RA/Dec", "solar": "Solar XY", "degrees": "Degrees", "pixels": "Pixels"}
 STEPS = {Qt.Key_Up: 1, Qt.Key_Down: -1}
+# So many pixels beside an image nothing belongs to it any more: a slip of the keys. (A
+# cut to ten million takes seconds and gigabytes.)
+FAR = 20_000
 
 
 def frame_of(pane):
@@ -47,6 +50,7 @@ class PlaceFields(QWidget):
 
     def __init__(self, pane, of, pixels=False):
         super().__init__()
+        self._pane = pane
         self.kind = "pixels" if pixels else frame_of(pane)
         self._wcs = None if self.kind == "pixels" else pane._nav_axes().wcs
         unit = {"degrees": "°", "pixels": "px", "solar": "″"}.get(self.kind)
@@ -120,7 +124,8 @@ class PlaceFields(QWidget):
         if self._wcs is not None:
             world = (value / scale for value, scale in zip(place, unit_scales(self._wcs)))
             place = [float(value) for value in self._wcs.world_to_pixel_values(*world)]
-        if not all(map(math.isfinite, place)):
+        # (NaN, where the sky has no place there, is in no range either)
+        if not all(-FAR <= value <= size + FAR for value, size in zip(place, self._pane.current_image_data.shape)):
             self.refused.emit("The image does not reach there")
             return False
         self.refused.emit("")
