@@ -295,7 +295,7 @@ def found(query, entries, used=(), files=None):
     ("contuors") or a form ("subtraction"), come before those that merely have its
     letters, which are left out where something is, and for several words. What is in
     another window comes after all that, unless it alone was called what is typed."""
-    words = _low(query).replace("…", " ").split()  # (a name copied from a menu has them)
+    words = _low(query).replace("…", " ").replace("...", " ").split()  # (a name copied from a menu has them)
     lately = {key: rank for rank, key in enumerate(used)}
     if not words:
         return _once_each(sorted(entries, key=lambda entry: (
