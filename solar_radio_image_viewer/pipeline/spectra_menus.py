@@ -205,6 +205,7 @@ class SpectraMenusMixin:
             "Show all", lambda: self.canvas.view.show_whole(), "All of the file, the page or the time range", "R", "Ctrl+0"
         )
         self.viewBeforeAct = action("The view before", lambda: self.canvas.view.go_back(), "What was in view before the last zoom or move")
+        self.viewAfterAct = action("The view after", lambda: self.canvas.view.go_forward(), "Forward again, once gone back", "Shift+Backspace")
         self.prevPageAct = action("Previous page", self.onPrevPage, "The page before this one in time", "[")
         self.nextPageAct = action("Next page", self.onNextPage, "The page after this one in time", "]")
         self.gotoAct = action("Go to time…", self.showGoTo, "Type a time (UTC): it comes to the middle of the view", "Ctrl+G")
@@ -305,7 +306,7 @@ class SpectraMenusMixin:
         # Where the view is; how the spectrum is drawn; the strip; the file
         menu(
             "&View",
-            tool["pan"], self.zoomInAct, self.zoomOutAct, self.resetViewAct, self.viewBeforeAct, None,
+            tool["pan"], self.zoomInAct, self.zoomOutAct, self.resetViewAct, self.viewBeforeAct, self.viewAfterAct, None,
             self.prevPageAct, self.nextPageAct, self.gotoAct, self.rangeAct, None,
             self._build_image_menu, self._build_frequency_axis_menu, self.swapAct, self.smoothAct, None,
             self._build_strip_menu, self._build_image_position, None,
