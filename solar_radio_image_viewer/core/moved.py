@@ -479,6 +479,7 @@ IN_1_3 = tuple(Moved(key, name, place, {one.key: one.now for one in MOVED}[key])
 
 # What does something else now than under its old name, and the way to have what it did
 NOT_AS_BEFORE = {
+    "pan-keys": "While the whole image is shown, Left and Right go to the image before and after, Up and Down to the next frequency.",
     "range-keep": "It finds one range that suits all images. To keep the numbers of this one, press Enter in Min or Max first.",
 }
 
