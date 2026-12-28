@@ -58,7 +58,8 @@ ALSO = {
     "Colours": "colormap stretch palette contrast brightness",
     "On the picture": "overlays beam grid disk contours scale bar",
     "Reading": "units brightness temperature kelvin flux frame coordinates solar xy",
-    "Whole image": "statistics numbers mean average rms sum std minimum maximum peak position where brightest pixel",
+    "Whole image": "statistics numbers mean average rms sum std minimum maximum peak position where brightest pixel "
+                   "dynamic range signal to noise snr",
     "What is this?": "what do the words mean explain peak rms noise dynamic range flux density",
     "Min": "minimum lowest range level limit colour",
     "Max": "maximum highest range level limit colour",
@@ -84,8 +85,13 @@ OFTEN = frozenset((
     "same range", "region", "fit a source", "find an image", "light curves", "composite", "two images", "running difference",
     "spectrum viewer", "first steps", "example", "keyboard shortcuts", "where is it now",
 ))
-# The page that a word means before anything else: 1.4 had a tab Statistics
-FIRST = {"Measure": ("statistics", "stats", "numbers")}
+# What a word means before anything else, though something else is called so: 1.4
+# had a tab Statistics, the strip's curve can be the mean, a stretch is Histogram
+FIRST = {
+    "Measure": ("statistics", "stats", "numbers"),
+    "Whole image": ("mean", "average", "rms", "sum", "std", "standard deviation", "peak"),
+    "The histogram of the values": ("histogram",),
+}
 # Menus of which every entry is listed otherwise: as a choice, or a recent file
 OTHERWISE = ("stokes", "stretch", "colormap", "recent files")
 # In the strip's menu or on a page, but the menus of the window have them by other names
@@ -211,7 +217,7 @@ def window_entries(window):
 def _give_words(entry, now, also=""):
     """``entry`` is found by what 1.4 called what is ``now``, and where it had it."""
     names, places = _BEFORE.get(now, ((), ()))
-    entry.first += names
+    entry.once += names
     entry.also = " ".join(filter(None, (entry.also, also, *names)))
     entry.was = " ".join(filter(None, (entry.was, *places)))
 
@@ -269,7 +275,7 @@ def _of_what_is_shown(window, entries):
         text.rstrip("…") for entry in entries if entry.place != "Stretch" for text in (entry.text, entry.name)}
     return [
         Entry(one.new_name, one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
-              also=one.name.lower(), was=one.place.lower(), shows=True)
+              also=one.name.lower(), was=one.place.lower(), first=FIRST.get(one.new_name, ()), shows=True)
         for one in MOVED if isinstance(one.now, Now) and one.new_name.rstrip("…") not in there
     ]
 
@@ -471,7 +477,7 @@ def _of_sections(page, pane):
             if heading.objectName() in ("Heading", "FoldHeading") and heading.isVisibleTo(root) and heading.text():
                 entries.append(Entry(
                     heading.text(), f"Page {name}", lambda heading=heading: _go_to(page, heading),
-                    f"On the page {name}, at the right of the picture"))
+                    f"On the page {name}, at the right of the picture", first=FIRST.get(heading.text(), ())))
     return entries
 
 

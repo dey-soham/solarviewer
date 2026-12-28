@@ -37,7 +37,11 @@ class Moved(NamedTuple):
 
     @property
     def new_name(self):
-        return self.now.name if isinstance(self.now, Now) else COMMANDS[self.now].name
+        """What it is called, all of it: "Four images side by side", of the entry "Four"."""
+        if isinstance(self.now, Now):
+            return self.now.name
+        command = COMMANDS[self.now]
+        return command.full or command.name
 
     @property
     def new_place(self):
@@ -151,7 +155,7 @@ MOVED = tuple(Moved(*one) for one in (
     ("metadata", "Image metadata…", "Image", "image information"),
     ("cursor-readout", "Cursor (pixel, coordinates, value)", "Inspector, its foot",
      Now("What is under the pointer", STATUS)),
-    ("statistics-image", "Image (Min, Max, Mean, Std dev, Sum, RMS, Box RMS…)", "Inspector > Statistics",
+    ("statistics-image", "Image (Min, Max, Mean, Std dev, Sum, RMS, Box RMS, Pos. DR, Neg. DR)", "Inspector > Statistics",
      Now("The numbers of the whole image", WHOLE, "image_stats_table")),
     ("inspector-tabs", "Display | Statistics | Compare", "Inspector, its tabs",
      Now("Display | Measure | Time | Images | Info", PANEL)),

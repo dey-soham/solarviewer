@@ -123,7 +123,7 @@ GROUPS = (
         Row(("Esc",), "Tool Pan again"),
         Row(("Delete", "Backspace"), "Remove the box that is selected"),
         Row(("[", "]"), "Previous or next page of a long spectrum"),
-        Row(("+", "=", "Ctrl++"), "Zoom in"),
+        Row(("+", "Ctrl++"), "Zoom in", "="),
         Row(("-", "Ctrl+-"), "Zoom out"),
         Row(("R",), "The whole spectrum"),
         Row(("Arrow keys",), "Move the view"),
