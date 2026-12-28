@@ -672,7 +672,9 @@ def files_of(composite, around, progress=None, cancelled=None):
     count, when, others = len(composite.layers), around.own.time, []
     files, fetched = [*around.files_for(composite.layers), *[None] * len(composite.pictures)], []
     for number, image in enumerate((*composite.layers, *composite.pictures)):
-        if number >= count or composite.kind == "channels":  # (which are pictures of instruments too)
+        if image.stays:
+            files[number] = image.path
+        elif number >= count or composite.kind == "channels":  # (which are pictures of instruments too)
             files[number] = nearest_like(image.path, when, cancelled, around.path if around.files is HERE else "")
         elif image.like and not (around.files is HERE and around.holds(image.like)):
             its = when and when + timedelta(seconds=image.offset)
@@ -753,7 +755,8 @@ def beside(composite, around, files, before):
     layers = []
     for layer, path in zip(composite.layers, files):
         known = path or layer.like or before
-        layers.append(layer._replace(like="" if around.holds(known) else known, offset=layer.offset - now))
+        like = "" if around.holds(known) else known
+        layers.append(layer._replace(like=like, stays=layer.stays and bool(like), offset=layer.offset - now))
     return composite._replace(layers=tuple(layers))
 
 
@@ -830,8 +833,21 @@ def nearest_like(path, when, cancelled=None, own=""):
     if path not in images or when is None:
         return path
     group = _Group(None, images, images)
-    frames = HERE.frames(_about(group, group, images.index(path), HERE.most), cancelled)
-    timed = [frame for frame in frames if frame.time is not None and not frame.error]
+    near = _about(group, group, images.index(path), HERE.most)
+    found = _nearest_of(near, path, when, kind, cancelled)
+    if len(near) < len(images) and found in (near[0], near[-1]):
+        # (a part of a large folder was read, and it is at the end of that: then where the names have that time)
+        named = [(abs(time - when), n) for n, image in enumerate(images) if (time := observation_time(None, image))]
+        if named:
+            near = _about(group, group, min(named)[1], HERE.most)
+            found = _nearest_of([found, *near], path, when, kind, cancelled)
+    return found
+
+
+def _nearest_of(images, path, when, kind, cancelled):
+    """The one of the ``images`` nearest to ``when`` that is of this ``kind``
+    (_instrument), ``path`` if none is."""
+    timed = [frame for frame in HERE.frames(images, cancelled) if frame.time is not None and not frame.error]
     for frame in sorted(timed, key=lambda frame: (abs(frame.time - when), frame.path != path)):
         if frame.path == path or _instrument(frame.path) == kind:
             return frame.path
@@ -854,7 +870,10 @@ def farthest(composite, around, cancelled=None):
     )
     pictures = 0.0
     for index in {*own[:1], *own[-1:]}:
-        nearest = [nearest_like(picture.path, when[index], cancelled) for picture in composite.pictures]
+        nearest = [
+            picture.path if picture.stays else nearest_like(picture.path, when[index], cancelled)
+            for picture in composite.pictures if picture.path
+        ]
         for frame in HERE.frames(nearest, cancelled):
             if frame.time is not None:
                 pictures = max(pictures, abs((frame.time - when[index]).total_seconds()))

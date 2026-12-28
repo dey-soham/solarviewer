@@ -79,7 +79,7 @@ class DifferenceMixin:
     ``_remote_base_dir``, ``roi_at_full_resolution``, ``_server_connection``, ``_server_image``,
     ``set_background_subtraction``, ``_set_look``, ``set_radial_filter``,
     ``show_range``, ``show_range_preset``, ``show_status_message``,
-    ``_show_in_file_list``, ``_show_new_image``, ``_shown_display``,
+    ``_show_new_image``, ``_shown_display``, ``timeline``,
     ``shown_name``, ``source_folder``, ``source_path``, ``stokes_combo``,
     ``stretch_combo``
     """
@@ -92,6 +92,7 @@ class DifferenceMixin:
     base = "", 0  # the image chosen as the base, and of a cube its plane
     _base_folder = None  # ... for the images of which folder
     running_over = Difference("running", steps=2)  # as "Running over…" was last asked for
+    _difference_left = Difference("running")  # what the key D brings back
     _beside = None  # what is known of the images stepped through (a Beside)
     _look_kind = None  # whose look the controls have: None (the image's), DIFFERENCE or RATIO
     _look_image = None  # ... and of which image, as Look has it
@@ -113,7 +114,7 @@ class DifferenceMixin:
         self.show_status_message(
             self.difference_title() or self.difference_note(f"Showing {self.shown_name()} itself")
         )
-        self._show_in_file_list()
+        self.timeline.show_place()  # (what is taken away is marked there)
         QTimer.singleShot(0, self._prefetch_neighbour_files)
         return True
 
@@ -122,6 +123,15 @@ class DifferenceMixin:
         "" for the image itself."""
         base, plane = self.base_chosen() if kind != "running" else ("", 0)
         return self.set_difference(Difference(kind, base=base, plane=plane) if kind else None)
+
+    def difference_or_image(self):
+        """The key D: the image itself, or the difference there was last (from
+        the image before, if there was none)."""
+        if self.difference is not None:
+            self._difference_left = self.difference
+            return self.set_difference(None)
+        last = self._difference_left
+        return self.set_difference(last) if last.kind == "running" else self.show_difference(last.kind)
 
     def ask_running_over(self):
         """Image > Difference > Running over…: ask over how many images or
@@ -154,11 +164,13 @@ class DifferenceMixin:
         folder = self._remote_base_dir if self._is_remote_mode else os.path.abspath(self._file_base_dir or ".")
         return self._is_remote_mode, folder
 
-    def compare_with(self, path, plane=0):
+    def compare_with(self, path, plane=0, ratio=None):
         """Make the image ``path``, of a cube its ``plane``, the base of those
-        stepped through, and show the image minus it, or divided by it if a
-        ratio is shown. As set_difference returns."""
-        ratio = self.difference is not None and self.difference.kind == "ratio"
+        stepped through ("": the first of them in time), and show the image minus
+        it, or divided by it (``ratio``; None: if a ratio is shown). As
+        set_difference returns."""
+        if ratio is None:
+            ratio = self.difference is not None and self.difference.kind == "ratio"
         before = self.base, self._base_folder
         self.base, self._base_folder = (path, plane), self._folder_stepped_through()
         shown = self.show_difference("ratio" if ratio else "base")
@@ -166,12 +178,13 @@ class DifferenceMixin:
             self.base, self._base_folder = before
         return shown
 
-    def use_as_base(self):
-        """Compare the images stepped through with the one shown now."""
+    def use_as_base(self, ratio=None):
+        """Compare the images stepped through with the one shown now; ``ratio`` as
+        compare_with has it."""
         if self.current_image_data is None:
             say_image_needed(self)
             return False
-        shown = self.compare_with(self.source_path(), self.plane)
+        shown = self.compare_with(self.source_path(), self.plane, ratio)
         if shown:
             how = WORDS[self.difference.kind]
             self.show_status_message(f"{self.shown_name()} is the base: the others are shown {how} it")
@@ -572,6 +585,10 @@ class DifferenceMenuMixin:
             pane.ask_running_over()
         else:
             pane.show_difference(kind)
+
+    def difference_or_image(self):
+        """The key D, for the active pane."""
+        self._pane_to_compare().difference_or_image()
 
     def _check_difference_action(self):
         """The Difference menu marks what the current tab shows, and says

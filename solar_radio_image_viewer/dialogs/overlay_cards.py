@@ -1,9 +1,9 @@
 """
 The settings of what lies on the picture: a card each for the beam, the solar
-disk, its plasma levels, the solar grid, the coordinate grid and the scale bar,
-beside the row or the button that asked for it. Each choice is drawn at once,
-Esc takes back what was changed since the card was opened, and Reset goes back
-to how the thing looks at first.
+disk, its plasma levels, the solar grid, the coordinate grid, the scale bar and
+the contours (contour_card.py), beside the row or the button that asked for it.
+Each choice is drawn at once, Esc takes back what was changed since the card was
+opened, and Reset goes back to how the thing looks at first.
 
 They are of an image tab or of the window of Create video: of what has the look
 of a thing in ``{key}_style``, its switch in ``show_{key}_checkbox`` (or
@@ -589,6 +589,10 @@ def show_overlay_card(viewer, key, beside):
     it is made when it is first asked for."""
     card = viewer.overlay_cards.get(key)
     if card is None:
-        card = viewer.overlay_cards[key] = CARDS[key](viewer)
+        if key == "contours":  # (its words are in the module of their window, which the others need not wait for)
+            from .contour_card import ContourCard as made
+        else:
+            made = CARDS[key]
+        card = viewer.overlay_cards[key] = made(viewer)
     card.open_beside(beside)
     return card

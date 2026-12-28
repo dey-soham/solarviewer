@@ -15,8 +15,19 @@ from functools import lru_cache
 from typing import Callable, NamedTuple, Optional
 
 import numpy as np
-from PyQt5.QtCore import QAbstractListModel, QEvent, QModelIndex, QRectF, QSettings, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QBrush, QIcon, QImage, QPainter, QPixmap
+from PyQt5.QtCore import (
+    QAbstractListModel,
+    QEvent,
+    QModelIndex,
+    QRect,
+    QRectF,
+    QSettings,
+    QSize,
+    Qt,
+    QTimer,
+    pyqtSignal,
+)
+from PyQt5.QtGui import QBrush, QColor, QCursor, QIcon, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QComboBox,
     QFrame,
@@ -34,7 +45,7 @@ from ..utils.saved_settings import saved
 from .card import Popover
 from .icons import as_search_field
 from .item_delegates import KIND_ROLE, NOTE_ROLE, ROW, ListRows
-from .styles import SPACE_S, SPACE_XS
+from .styles import SPACE_S, SPACE_XS, theme_manager
 from .widgets import link_button
 
 STRIP = QSize(48, 10)
@@ -219,7 +230,8 @@ class ColormapCard(Popover):
         self.rows = ListRows(self.view, chosen=self._row_kept, notes_right=True)
         self.view.setItemDelegate(self.rows)
         self.view.viewport().installEventFilter(self)
-        self.view.entered.connect(self._over)
+        self.view.setAutoScroll(False)  # (a row that is half in sight stays there under the pointer)
+        self._pointer = QCursor.pos()
         self.view.clicked.connect(lambda index: self._keep(self.model.rows[index.row()]))
         # (the scroll bar stands between the rows and the edge, as far as there is one)
         beside, bar = QHBoxLayout(), self.view.verticalScrollBar()
@@ -242,6 +254,12 @@ class ColormapCard(Popover):
         self._rest.setInterval(REST_MS)
         self._rest.timeout.connect(self._see)
         self._list()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.all_button.isVisible():  # (the list goes on under this line)
+            foot = QRect(1, self.view.geometry().bottom() + 1, self.width() - 2, 1)
+            QPainter(self).fillRect(foot, QColor(theme_manager.palette["line"]))
 
     # --- the list
 
@@ -323,7 +341,8 @@ class ColormapCard(Popover):
             row.look.apply()
 
     def _over(self, index):
-        if index.flags() & Qt.ItemIsEnabled:
+        """The pointer was moved over ``index``."""
+        if index.isValid() and index.flags() & Qt.ItemIsEnabled and index != self.view.currentIndex():
             self.view.setCurrentIndex(index)
             self._want(self.model.rows[index.row()])
 
@@ -335,6 +354,10 @@ class ColormapCard(Popover):
         kind = event.type()
         if watched is self.search and kind == QEvent.KeyPress:
             return self._key(event.key())
+        # (not where the list only runs under it, as the keys go down: Qt says "entered" for that too)
+        if kind == QEvent.MouseMove and watched is not self.search and event.globalPos() != self._pointer:
+            self._pointer = event.globalPos()
+            self._over(self.view.indexAt(event.pos()))
         if kind == QEvent.Leave and watched is not self.search:
             # (off the list, one looks at the image as it is)
             self._stand_on(self._row_kept() if not self.search.text() else -1)
@@ -427,10 +450,9 @@ class ColormapSelector(QWidget):
     colormapSelected = pyqtSignal(str)
     colormapSeen = pyqtSignal(str)
 
-    def __init__(self, parent=None, preferred_items=None, all_items=None):
+    def __init__(self, parent=None, preferred_items=()):
         super().__init__(parent)
-        self.preferred_items = list(preferred_items or [])
-        self.all_items = list(all_items or [])
+        self.preferred_items = list(preferred_items)
         self.looks = None  # returns the Looks of instruments, if there are any to offer
         self.current_colormap = self.preferred_items[0] if self.preferred_items else "viridis"
         self.card = self._leaving = None  # while it is open, and as it goes
@@ -541,7 +563,7 @@ class ColormapSelector(QWidget):
         def rows(keys):
             return [_Row("map", colormap_name(key), key if colormap_name(key) != key else "", key) for key in keys]
 
-        there = set(matplotlib.colormaps) | {key for key in self.all_items if self.known(key)}
+        there = set(matplotlib.colormaps)
         usual = [key for key in dict.fromkeys([*self.preferred_items, self.current_colormap]) if key in there]
         parts = [("usual", "", "", rows(usual)), ("used", "Last used", "", rows(key for key in self.used() if key not in usual))]
         left = {key for key in there if key not in _TWICE and key.removesuffix("_r") not in _TWICE}

@@ -31,6 +31,7 @@ from ..core.floating import Floating
 from ..dialogs.form import readable_number
 from ..processing.figure_files import KINDS, write_figure
 from ..processing.sky_view import position_text
+from ..processing.workers import reason
 from ..shape_annotations import pixel_scales_deg
 from ..ui.card import Card
 from ..ui.controls import Switch
@@ -424,7 +425,7 @@ class ProfilePanel(Floating):
                 writer.writerow([name for name, _title, _values in columns])
                 writer.writerows(zip(*(values.tolist() for _name, _title, values in columns)))
         except OSError as e:
-            show_error(self, "Save failed", f"Could not save the profile:\n{e}")
+            show_error(self, "Could not save the profile", reason(e))
             return
         toast(self, "Profile saved", path=path)
 
@@ -444,7 +445,7 @@ class ProfilePanel(Floating):
             with look(False), whole_file(path) as unfinished:
                 write_figure(profile_figure(self.profile, self.found, self.kept), unfinished, kind, 1.0, 300)
         except (OSError, ValueError) as e:
-            show_error(self, "Save failed", f"Could not save the figure:\n{e}")
+            show_error(self, "Could not save the figure", reason(e))
             return
         toast(self, "Figure saved", path=path)
 

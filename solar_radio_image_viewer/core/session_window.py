@@ -15,17 +15,18 @@ from datetime import datetime
 from pathlib import Path
 
 from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QFileDialog, QMessageBox
+from PyQt5.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from ..processing.planes import plane_to_show
 from ..tools.roi_stats import Region
 from ..ui.background import Cancelled, one_wait, run_in_thread
 from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import LastSession, when
-from ..ui.errors import IMAGE_NEEDED, show_error
+from ..ui.errors import IMAGE_NEEDED, ask, show_error
 from ..ui.messages import toast
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
 from ..ui.saving import ask_save_path
+from ..utils.saved_settings import saved
 from ..version import __version__
 from .compare import MAX_PANES, PANES
 from .session import (
@@ -58,6 +59,7 @@ NAMED = 8  # how many of a session's files are named in a tooltip
 PAGES_OF_14 = {"Statistics": "Measure", "Compare": PANES}
 
 LAST_SESSION = "the last session"
+SAID_IT_IS_KEPT = "startup/said_it_is_kept"
 NO_LAST_SESSION = "There is no last session yet: it is kept when SolarViewer is closed with an image open"
 
 
@@ -195,6 +197,23 @@ class SessionsMixin:
             self.refresh_welcome()
         return opened
 
+    def say_it_is_kept(self):
+        """Before the user closes the window with images open, the first time:
+        that they are kept, and what brings them back. Whether to go on."""
+        settings = QSettings("SolarViewer", "SolarViewer")
+        if (
+            not self._anything_open() or saved(SAID_IT_IS_KEPT, False) or saved(REOPEN_AT_START, False)
+            or QApplication.instance().isSavingSession()  # (one logs out: nobody would answer)
+        ):
+            return True
+        settings.setValue(SAID_IT_IS_KEPT, True)
+        return ask(
+            self, "Close SolarViewer?",
+            "Your tabs and images are kept. The start page offers them as “Last session” the next time, and so "
+            "does File > Reopen last session.",
+            "Close", "Keep it open", harmless=True,
+        )
+
     def refresh_welcome(self):
         """What the welcome pages list has changed."""
         for pane in self.all_panes():
@@ -311,8 +330,8 @@ class SessionsMixin:
     def open_side_by_side(self, pane, images, rule=None):
         """Open ``images``, [(path, the range it is to be in, or None)], in the
         panes of a new tab, each shown as ``pane`` shows its own, but by itself
-        where that is in a composite. ``rule``: how each range was found in its
-        image (a pane's range_rule), None if it was not from that alone."""
+        where that is in a composite. ``rule``: how the ranges were found (a
+        pane's range_rule), None if they were set by hand."""
         files = Files()
         state, states = self._pane_state(pane, files), []
         state.pop("composite", None)
@@ -324,17 +343,24 @@ class SessionsMixin:
                 planes, number = plane_to_show(path, state["plane"]["number"], state["plane"]["of"])
                 own["plane"] = {"number": number, "of": len(planes)}
             states.append({**state, **own})
+        self.show_side_by_side(states, files)
+
+    def show_side_by_side(self, states, files):
+        """Open the images of ``states``, a pane's entry in a session each, beside one
+        another in a new tab. Returns its page, None if none opened."""
         session = {"tabs": [{"layout": len(states), "active_pane": 0, "panes": states}]}
         self._restoring, self._before = True, self.session_state(Files())
         try:
-            opened = self._restore(session, files, False, f"{len(images)} images")
+            opened = self._restore(session, files, False, f"{len(states)} images")
         finally:
             self._restoring, self._before = False, None
-        if opened:
-            page = self.tab_widget.currentPage()
-            page.sync_all()  # (one of another size opened whole)
-            if len(page.panes) == len(images):
-                self.statusBar().showMessage(f"{len(images)} images side by side")
+        if not opened:
+            return None
+        page = self.tab_widget.currentPage()
+        page.sync_all()  # (one of another size opened whole)
+        if len(page.panes) == len(states):
+            self.statusBar().showMessage(f"{len(states)} images side by side")
+        return page
 
     def _open_kept_as(self, name, path, kept):
         """Open the session in the file ``path``, called ``name``, where the
@@ -518,6 +544,10 @@ class SessionsMixin:
         page.sync.on.update({way: bool(ways[way]) for way in page.sync.on if way in ways})
         for slot, pane in there.items():
             pane.linked = tab["panes"][slot].get("linked", True) is not False
+        page.sync.on["range"] |= active.linked and active.range_locked  # (one switch: a page of 1.4 had two)
+        for pane in there.values():
+            if pane.linked:
+                pane.take_range_switch()
         try:
             page.player.restore(tab.get("playing") or {}, files)
         except Exception:  # (written by hand, perhaps)
