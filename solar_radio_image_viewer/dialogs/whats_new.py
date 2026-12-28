@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout, Q
 from ..core.moved import Moved, Now
 from ..core.places import COMMANDS
 from ..ui.app import SETTINGS
+from ..ui.geometry import bring_forward
 from ..ui.icons import logo_pixmap
 from ..ui.messages import toast
 from ..ui.recent_files import recent_images
@@ -301,9 +302,7 @@ class WhatsNewDialog(_KeepsItsSize, ReadingOrder, QDialog):
         self._main.show_where_is_it()
 
     def _back(self):
-        self.show()
-        self.raise_()
-        self.activateWindow()
+        bring_forward(self)
 
     def keyPressEvent(self, event):
         """What turns a page as well: the arrows and Page Down do by themselves."""

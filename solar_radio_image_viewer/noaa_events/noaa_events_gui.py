@@ -48,6 +48,7 @@ from ..ui.busy import busy
 from ..ui.date_picker import attach_date_picker
 from ..ui.download_parts import abandon
 from ..ui.errors import OPEN_FAILED, show_error
+from ..ui.geometry import bring_forward
 from ..ui.indicator import STOP
 from ..ui.messages import toast
 from ..ui.styles import SPACE_L, SPACE_S, set_hand_cursor, set_tone
@@ -73,7 +74,6 @@ from .widgets import (
     ElidedLabel,
     EventTable,
     Headline,
-    bring_up,
     icon_button,
     set_source_note,
     source_note,
@@ -1542,7 +1542,7 @@ def show_noaa_events_viewer(parent=None, initial_date: Optional[date] = None):
         viewer.setAttribute(Qt.WA_DeleteOnClose)  # a parent outlives many openings, each with a date's images
         viewer.show()
     else:
-        bring_up(viewer)
+        bring_forward(viewer)
         if initial_date:
             viewer.go_to(initial_date)
     return viewer

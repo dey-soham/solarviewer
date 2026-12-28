@@ -125,7 +125,7 @@ class Popover(QFrame):
 
     def _room(self):
         """The screen that what it belongs to is on, but for its very edge."""
-        screen = geometry.screen_round(self.of.mapToGlobal(self.of.rect().center()))
+        screen = geometry.room_round(self.of)
         return screen.adjusted(SPACE_S, SPACE_S, -SPACE_S, -SPACE_S)
 
     def _move_to(self, place, height):

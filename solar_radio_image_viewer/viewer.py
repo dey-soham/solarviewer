@@ -507,7 +507,7 @@ class SolarRadioImageTab(
         (the views a converted image passes through on the way are not the
         user's); that of the image shown, if it is only converted (show_view)
         or has the same range; else none."""
-        if getattr(self, "_step_display", None) is not None:
+        if self._step_display is not None:
             return self._step_display
         if self._converting is not None:
             return self._converting.display
@@ -785,8 +785,12 @@ class SolarRadioImageTab(
                     # filters (no preset)
                     vmin_val, vmax_val = self._taken_range() or held
                     self.show_range(vmin_val, vmax_val)
-                    if self._converting is None and not self.range_locked:
-                        self.show_range_preset(None, by_hand=self.range_by_hand)
+                    if kept is self._step_display:
+                        # (as it was found before the step, which may have passed through
+                        # the file as it is; that of a movie was given, by no rule)
+                        found = self._step_rule[0] if self.range_locked else None, self._step_rule[1]
+                        if found != (self.range_rule, self.range_by_hand):
+                            self.show_range_preset(*found)
                     self.plot_image(
                         vmin_val,
                         vmax_val,
@@ -1028,9 +1032,7 @@ class SolarRadioImageTab(
             window = self.settings_windows[name] = make()
             window.setAttribute(Qt.WA_DeleteOnClose)
             window.finished.connect(lambda: self.settings_windows.pop(name, None))
-        window.show()
-        window.raise_()
-        window.activateWindow()
+        geometry.bring_forward(window)
 
     def showEvent(self, event):
         super().showEvent(event)

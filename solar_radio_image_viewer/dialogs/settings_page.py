@@ -130,7 +130,8 @@ class SettingsPage(ScrollPage):
         self.title = QLabel(title)
         self.title.setObjectName("Title")
         self.says = hint(says)
-        self.says.setVisible(bool(says))
+        if not says:
+            self.says.hide()  # (never shown here: a window of its own for a moment, as it is in none yet)
         head = QVBoxLayout()
         head.setSpacing(SPACE_XS)
         head.addWidget(self.title)

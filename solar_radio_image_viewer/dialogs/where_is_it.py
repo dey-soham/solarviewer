@@ -21,7 +21,7 @@ from ..core.keys import native
 from ..core.moved import BEFORE, KNOWN_BY
 from ..core.places import COMMANDS, Command
 from ..ui.command_palette import Entry, found
-from ..ui.geometry import fit_to_screen
+from ..ui.geometry import bring_forward, fit_to_screen
 from ..ui.icons import as_search_field
 from ..ui.item_delegates import draw_mark
 from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS_S, SPACE_M, SPACE_S, text_font, theme_manager
@@ -222,9 +222,7 @@ class WhereIsItDialog(QDialog):
             self.said.setFullText(f"{one.new_name}: {one.new_place}. {self._main.why_no_place(one)}.")
 
     def _back(self):
-        self.show()
-        self.raise_()
-        self.activateWindow()
+        bring_forward(self)
         self.search.setFocus()
 
     def done(self, result):

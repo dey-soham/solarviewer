@@ -278,6 +278,8 @@ class FileNavigationMixin:
     _arriving = None  # the ServerImage whose copy is being opened (_open_from)
     _folder_unlisted = False  # the server's folder could not be listed
     _step_view = None  # what the pane showed when the step under way began (a sky_view.KeptView)
+    _step_display = None  # the display that a step under way keeps (a _shown_display)
+    _step_rule = None, False  # ...and how its range was found: range_rule, range_by_hand
     _view_due = None  # (the file shown, the sky frame and unit it could not be converted to: the next ones are)
     _passing_image = False  # the marks wait for the converted image (MarksMixin._carry_marks)
     state_before = None  # ...and all of it, as a session has it, if that ends in a converted view
@@ -1057,6 +1059,7 @@ class FileNavigationMixin:
         frame, unit = view or (due[1:] if due and due[0] == self.imagename else self.converted_to())
         self._step_view = self._view_left(listed_path, turned=frame is not None)
         self._step_display = display or self.display_to_hold(listed_path)
+        self._step_rule = self.range_rule, self.range_by_hand
         # The file as it is stays unseen when a converted view follows it
         held = (frame or unit) and self.canvas.updatesEnabled()
         if held:

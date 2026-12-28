@@ -17,6 +17,7 @@ from ..processing import fits_io
 from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import OPEN_FAILED, ask, show_error, show_warning
+from ..ui.geometry import bring_forward
 from ..ui.messages import toast
 from ..ui.previews import previews_folder
 from .places import COMMANDS, menu_path
@@ -314,8 +315,7 @@ class RemoteModeMixin:
                     dialog.then_open = then_open
                     if address:
                         dialog.show_address(address)
-                    dialog.raise_()
-                    dialog.activateWindow()
+                    bring_forward(dialog)
                     return dialog
 
             dialog = ConnectionDialog(self)
