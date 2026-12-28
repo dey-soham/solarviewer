@@ -12,6 +12,7 @@ from PyQt5.QtCore import QSettings
 from PyQt5.QtWidgets import QHBoxLayout, QLabel
 
 from ..ui.controls import Switch
+from ..ui.geometry import fit_width_to_text
 from ..ui.styles import SPACE_XS
 from ..ui.widgets import NumberEdit
 from ..utils.saved_settings import saved
@@ -23,7 +24,6 @@ from .plot import Curve, SeriesPlot
 from .power_law import fit_power_law
 
 POWER_LAW = "timeSeries/powerLaw", True
-BAND_WIDTH = 76  # px, of a field for a frequency: "110.736"
 WITHOUT_LAW = ("x_peak", "y_peak")  # where something is does not go by a power law
 LOGARITHMIC = "Frequencies and values on logarithmic scales: a power law is a straight line"
 LAW = "value = a × frequency ^ index, by least squares of the logarithms. The error\nis from the scatter of the points round the line"
@@ -75,7 +75,7 @@ class SpectrumPage(Page):
                 "The power law goes through the points from one frequency to the other, both included:\n"
                 "type them, or drag over the plot. A double-click there takes all points again"
             )
-            edit.setFixedWidth(BAND_WIDTH)
+            fit_width_to_text(edit, "000.000")
             edit.editingFinished.connect(self._type_band)
         self.band_unit = QLabel("MHz")
         for widget in (QLabel("from"), self.band_edits[0], QLabel("to"), self.band_edits[1], self.band_unit):
