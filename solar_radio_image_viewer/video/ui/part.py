@@ -6,7 +6,7 @@ preview, with its zoom buttons, in pixels, or as the main window shows it.
 from PyQt5.QtWidgets import QAction, QButtonGroup, QCheckBox, QPushButton, QSpinBox
 
 from ...ui.background import Cancelled
-from ...ui.widgets import ElidedLabel, as_typed, link_button, segmented
+from ...ui.widgets import ElidedLabel, as_typed, quiet_button, segmented
 from ..creator import reference_boxes, reference_shape
 from ..titles import name_among
 from .helpers import beside, enable_with_reason, may_be_narrow
@@ -88,7 +88,7 @@ class PartMixin:
 
         shares = []
         for percent in (25, 50, 75):
-            button = link_button(f"{percent}%", lambda _=False, p=percent: self.set_region_preset(p / 100))
+            button = quiet_button(f"{percent}%", lambda _=False, p=percent: self.set_region_preset(p / 100))
             button.setToolTip(f"The middle {percent}% of the image's width and height")
             shares.append(button)
         block.add_row("The middle", beside(*shares, stretch=True))

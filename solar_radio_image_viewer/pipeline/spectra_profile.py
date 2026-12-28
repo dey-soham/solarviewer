@@ -14,7 +14,6 @@ from PyQt5.QtCore import QRect, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QKeySequence
 from PyQt5.QtWidgets import QApplication, QButtonGroup, QPushButton, QShortcut, QStackedWidget, QToolButton
 
-from ..dialogs.form import readable_number
 from ..processing.figure_colours import figure_palette
 from ..ui.controls import Switch
 from ..ui.errors import show_error
@@ -26,7 +25,7 @@ from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, themed
 from ..ui.value_axis import ValueAxis
 from ..ui.widgets import segmented
 from ..ui.work_window import ViewWindow
-from .spectra_common import clock, digits_apart, time_axis_name, utc, value_texts, write_replacing
+from .spectra_common import clock, digits_apart, time_axis_name, utc, value_text, value_texts, write_replacing
 from .spectrum_canvas import FrequencyAxisItem, TimeAxisItem
 
 logger = logging.getLogger(__name__)
@@ -289,7 +288,7 @@ class ProfilePlot(pg.PlotWidget):
         self.line.show()
         self.dot.setData([x[i]] if known else [], [value] if known else [])
         self.dot.show()
-        self.readoutChanged.emit(self._place(i), readable_number(value) if known else "no value")
+        self.readoutChanged.emit(self._place(i), value_text(value) if known else "no value")
 
     def _place(self, i):
         p, x = self.profile, self.profile.x[i]
