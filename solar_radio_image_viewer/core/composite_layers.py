@@ -8,11 +8,13 @@ What works on the colours of one image, which would change nothing on screen, is
 greyed as long as the composite is there in its place.
 """
 
+import logging
 import os
+import threading
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QObject, Qt, pyqtSignal
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import QColorDialog, QMenu
+from PyQt5.QtWidgets import QColorDialog, QMenu, QVBoxLayout, QWidget
 
 from ..dialogs.form import swatch_icon
 from ..processing.stokes import product_title
@@ -21,12 +23,50 @@ from ..ui.errors import ONE_IMAGE_NEEDED
 from ..ui.image_rows import Line
 from ..ui.layer_list import LayersBlock, One
 from ..ui.messages import toast
-from ..ui.styles import themed
+from ..ui.styles import SPACE_S, themed
+from ..ui.widgets import link_button
 from .loading import BEAM_TIP, NO_BEAM
+
+logger = logging.getLogger(__name__)
 
 COLOURS = "Red", "Vermilion", "Amber", "Yellow", "Green", "Cyan", "Azure", "Blue"  # colour_mixing.PALETTE[8]
 TURNED = "low", "high", "gamma", "top", "colormap"  # of an image: drawn at once, while one goes on
 STEPS_THROUGH = "Step through these images"
+MORE = 1.1  # times the usual step of a folder: an image that far off is not the nearest there could be
+
+
+class _Steps(QObject):
+    """The usual time between the images of a folder, looked up once for each kind of
+    them, on a thread; ``found`` when another is known."""
+
+    found = pyqtSignal()
+
+    def __init__(self):
+        super().__init__()
+        self._seconds = {}
+
+    def of(self, path, kind):
+        """In seconds, for the images beside ``path`` that are of this ``kind``; None while
+        that is not known, and for one alone."""
+        which = os.path.dirname(path), kind
+        if which not in self._seconds:
+            self._seconds[which] = None
+            threading.Thread(target=self._look, args=(path, which), name="step-of-folder", daemon=True).start()
+        return self._seconds[which]
+
+    def _look(self, path, which):
+        from ..processing.nearest import step_beside
+
+        try:
+            self._seconds[which] = step_beside(path)
+        except Exception:
+            logger.exception("How far apart the images of a folder are could not be found out")
+            return
+        if self._seconds[which]:
+            self.found.emit()
+
+
+_steps = _Steps()
 
 
 class CompositeLayersMixin:
@@ -36,7 +76,7 @@ class CompositeLayersMixin:
 
     Host attributes/methods used:
 
-    ``_available_stokes``, ``cmap_combo``, ``composite``, ``composite_around``,
+    ``_available_stokes``, ``chosen_block``, ``cmap_combo``, ``composite``, ``composite_around``,
     ``composite_files``, ``_composite_stays``, ``composite_images``,
     ``current_image_data``, ``facts_on_screen``,
     ``fetch_image``, ``_fetching``,
@@ -79,7 +119,34 @@ class CompositeLayersMixin:
         block.place_wanted.connect(lambda: self.window().show_phase_shift_dialog())
         block.reset_wanted.connect(self.reset_composite)
         block.changed.connect(self._draw_layers_otherwise)
+        _steps.found.connect(self._steps_found, Qt.QueuedConnection)
         return block
+
+    def _steps_found(self):
+        if self.shown_composite() is not None:
+            self.show_layers()
+
+    def settings_of_chosen(self, body):
+        """The place on the page Display (``body``) for what can be set for the image of
+        a composite that is chosen, in the place of the settings of an image alone."""
+        place = QWidget(body)
+        layout = QVBoxLayout(place)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(SPACE_S)
+        others = link_button("The other images, and how all are drawn", lambda: self.page.show_page("Images"), flush=True)
+        others.setToolTip("The page Images: choose there which of them this is about")
+        layout.addWidget(others, 0, Qt.AlignLeft)
+        place.hide()
+        return place
+
+    def place_settings(self):
+        """What can be set for the image that is chosen is on the page that is open: on
+        Display, or under the rows of the page Images."""
+        if self.page is not None:
+            tabs, drawn = self.page.inspector_tabs, self.shown_composite() is not None
+            on_display = drawn and tabs.tabText(tabs.currentIndex()) == "Display"
+            self.layers_block.lend_one(self.chosen_block.layout() if on_display else None)
+            self.chosen_block.setVisible(drawn)
 
     # ------------------------------------------------------- what it says
     def show_layers(self):
@@ -103,6 +170,7 @@ class CompositeLayersMixin:
             )
         if drawing is not None:
             self._show_drawing(drawing)
+        self.place_settings()
         state = self.composite is not None, drawing is not None, painted
         if state != self._composite_state:
             begun = state[0] and not self._composite_state[0]
@@ -173,7 +241,7 @@ class CompositeLayersMixin:
         the key, ``row``, and how it is ``drawn``; ``own``: which is the pane's."""
         from ..processing.companions import of_channels
         from ..processing.composite_rules import CLEAR
-        from ..processing.composite_words import in_words, value_tip
+        from ..processing.composite_words import in_words, offset_text, value_tip
 
         layers, value, busy = self.composite.layers, row.value, False
         name = os.path.basename(image.path)
@@ -198,9 +266,13 @@ class CompositeLayersMixin:
         if number in facts.lineless:
             tip += f"\nNo contour: at its level it is less than {CLEAR} σ above the noise"
         colours, given = self._colours_given(number)
+        step = None if self._is_remote_mode or image.stays or not row.offset else _steps.of(image.path, row.name)
+        alone = step is not None and abs((drawn.time - facts.time).total_seconds()) > MORE * step
+        if alone:
+            tip += f"\nIts folder has none nearer in time, though its images are {offset_text(step)[1:]} apart"
         return Line(
             number, row.name, in_words(row.offset), row.offset, value, "" if colours else image.colour, colours, given,
-            image.shown, row.drawn, row.far, own=number == own, why_kept=self._why_it_stays(number), busy=busy, tip=tip,
+            image.shown, row.drawn, row.far or alone, own=number == own, why_kept=self._why_it_stays(number), busy=busy, tip=tip,
             value_tip=value_tip(facts, number) if row.drawn else "",
         )
 
