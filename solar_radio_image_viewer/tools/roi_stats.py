@@ -717,14 +717,14 @@ class RoiStatsMixin:
 
     Host attributes/methods used:
 
-    ``annotations_can_be_held``, ``_annot_press_at``, ``canvas``,
+    ``annotation_hold``, ``annotations_can_be_held``, ``_annot_press_at``, ``canvas``,
     ``chosen_annotations``, ``close_overview``, ``content_changed``,
     ``current_image_data``, ``current_wcs``, ``_downsample``,
     ``end_tool``, ``export_region_btn``, ``fit_gaussian_btn``, ``fits``, ``flux_of``,
     ``histogram_btn``, ``info_label``, ``_is_already_hpc``,
-    ``keep_card_clear``, ``_measure_press``, ``_nav_axes``, ``noise_box``, ``own_label``,
+    ``keep_card_clear``, ``measure_grab``, ``_measure_press``, ``_nav_axes``, ``noise_box``, ``own_label``,
     ``page``, ``_profile_quantity``, ``put_region_tool_away``, ``refresh_region_list``,
-    ``refresh_tool_card``, ``region_drawn``, ``region_held``, ``_region_layer``, ``region_mode``,
+    ``_refresh_status_line``, ``refresh_tool_card``, ``region_drawn``, ``region_held``, ``_region_layer``, ``region_mode``,
     ``_region_uses``, ``regions``, ``remember_change``, ``say_undoable``,
     ``select_annotation``, ``selected_region``, ``settings_windows``, ``show_flux``,
     ``shown_title``, ``show_status_message``, ``stats_table``,
@@ -991,6 +991,7 @@ class RoiStatsMixin:
         self.refresh_region_list()
         self.noise_box.show_region()
         self.mark_peak()
+        self._refresh_status_line()  # (which says what a drag would move)
 
     def region_tool_changed(self):
         """Another tool: the regions are drawn (and offered for editing)
@@ -1027,9 +1028,10 @@ class RoiStatsMixin:
     # ------------------------------------------------------------------
     # The mouse. With the Rectangle or Ellipse tool a drag draws a region, a
     # click selects one, and the selected one is dragged to move it, by its
-    # handles to resize it and by its round handle to turn it. With Move the
-    # picture is dragged, in a region too: there the selected one is moved by
-    # its edge, and a click in one selects it
+    # handles to resize it and by its round handle to turn it. With Move a
+    # click selects one, too, and a drag in the selected one moves it while all
+    # of it is in view. Who has gone closer, into it, drags the picture there,
+    # as everywhere else, and moves it by its edge
     # ------------------------------------------------------------------
 
     def _grab_at(self, event):
@@ -1055,12 +1057,36 @@ class RoiStatsMixin:
         handle = nearest_handle(layer.shown_handles(region.corners, region.angle), mouse, HANDLE_GRAB_PX)
         if handle is not None:
             return ("handle", handle)
+        inside = event.xdata is not None and region.contains(event.xdata, event.ydata)
         if self._region_tool():
-            held = event.xdata is not None and region.contains(event.xdata, event.ydata)
+            held = inside
         else:
             outline = [(point.x(), point.y()) for point in layer.to_widget(region.outline())]
-            held = outline_distance((mouse.x(), mouse.y()), outline) <= GRAB_PX
+            held = outline_distance((mouse.x(), mouse.y()), outline) <= GRAB_PX or inside and self._inside_holds(event)
         return ("move", None) if held else None
+
+    def _inside_holds(self, event):
+        """Whether the selected region goes with a drag in it with Move: if all of
+        it is in view, and no line or annotation is under the mouse, which would
+        lie under it out of reach. (A double click goes closer, there too.)"""
+        return (
+            self.region_in_view() == "all" and not event.dblclick
+            and self.measure_grab(event) is None and self.annotation_hold(event) is None
+        )
+
+    def region_in_view(self):
+        """What the view has of the selected region: "all" of it, a part of its
+        "edge", or "": neither."""
+        region, layer = self.selected_region, self._region_layer
+        if region is None or region.away or self._nav_axes() is None:
+            return ""
+        view, outline = layer.axes_rect(), QPolygonF(layer.to_widget(region.outline()))
+        if view.adjusted(-1, -1, 1, 1).contains(outline.boundingRect()):  # (one drawn to the edge of the picture is)
+            return "all"
+        path = QPainterPath()
+        path.addPolygon(outline)
+        path.closeSubpath()
+        return "edge" if path.intersects(view) and not path.contains(view) else ""
 
     def region_cursor(self, event):
         """The cursor for the mouse at ``event``: a move, resize or turn
