@@ -1,14 +1,15 @@
 """
-What can be made of the image on screen together with others: the rows of the
-card that starts a composite (ui/composite_card.py) and the commands of the
-menu, each with the images it is made of, or with why it cannot be made.
+What can be made of the image on screen together with others in one picture: the
+rows of the Combine card (ui/combine_card.py) under Composite and the commands of
+the menu, each with the images it is made of, or with why it cannot be made.
+Those side by side and the differences are in combine_choices.py.
 
 The menus have their names from here as the application starts: the engine is
 imported where it is needed. No Qt here.
 """
 
 from datetime import datetime, timedelta
-from math import inf
+from math import inf, isclose
 from typing import NamedTuple, Optional
 
 from .companions import NEAR, spread
@@ -17,13 +18,14 @@ from .instruments import MAGNETOGRAPHS
 # What can be made, by its kind: "files" are chosen by hand, which is no row
 TITLES = {
     "page": "The images of this page",
+    "with": "With another radio image",
     "frequencies": "All frequencies at this time",
     "channels": "Three EUV channels",
     "radio": "Radio over it",
     "euv": "Over an EUV image",
     "corona": "Inside a coronagraph image",
     "contours": "Contours of every frequency",
-    "times": "Three times",
+    "times": "Before, now and after",
     "stokes": "Stokes I and V",
     "files": "Choose images…",
 }
@@ -73,6 +75,9 @@ class Shown(NamedTuple):
     beside: tuple = ()  # the Open images of the other panes of its page
     open: tuple = ()  # the Open images of the other panes
     under: tuple = ()  # of which kinds the pictures of its composite are
+    # (the path of one of ``open``, the nearest.Nearest to it of its folder) of each that has one; None
+    # while they are looked for
+    near: Optional[tuple] = ()
 
     @property
     def clock(self):
@@ -90,6 +95,8 @@ class Option(NamedTuple):
     source: str = ""  # Helioviewer's name of the instrument whose image is fetched
     listed: str = ""  # its name among the others, where that has to say more
     layers: tuple = ()  # what an open radio image gives a composite: see Open
+    stays: bool = False  # it is this image at every step, not the nearest of its kind
+    title: str = ""  # what the row is called with it, in the place of its title
 
 
 A_FILE = Option("Image file…", "A FITS file or CASA image you choose")
@@ -98,7 +105,7 @@ A_FILE = Option("Image file…", "A FITS file or CASA image you choose")
 class Choice(NamedTuple):
     """A row of the card."""
 
-    kind: str
+    kind: str  # of TITLES, or those of combine_choices.py
     said: str  # what it would be made of, or why it cannot be made
     title: str = ""
     possible: bool = True
@@ -108,6 +115,8 @@ class Choice(NamedTuple):
     chosen: tuple = ()  # which of the options are chosen, by number
     always: tuple = ()  # which of them always are
     most: int = 0  # so many of them can be; 0: always one
+    why_most: str = ""  # what is said of one more
+    typed: bool = False  # another than those in ``options`` can be typed (combine_choices.ago_from)
 
     @property
     def option(self):
@@ -116,28 +125,38 @@ class Choice(NamedTuple):
 
 
 def choices(shown, around=None, picked: Optional[dict] = None, why=""):
-    """The :class:`Choice` rows for the image ``shown``. ``around`` is its
-    companions.Around, None while that is still looked for, or if it was not
-    found, and then ``why``. ``picked``: what was chosen the last time, by kind
-    of row, as :func:`to_remember` has it."""
+    """The :class:`Choice` rows for the image ``shown``, those with an image that is
+    open first: it is most likely open for that. ``around`` is its companions.Around,
+    None while that is still looked for, or if it was not found, and then ``why``.
+    ``picked``: what was chosen the last time, by kind of row, as :func:`to_remember`
+    has it."""
     made = dict(
         frequencies=_frequencies, contours=_contours, euv=_euv, corona=_corona, radio=_radio, channels=_channels,
         times=_times, stokes=_stokes,
     )  # fmt: skip
     rows = [made[kind](shown, around) for kind in ROWS[shown.kind]]
-    if shown.beside:
-        names = [shown.name, *(image.name for image in shown.beside)]
-        unit = " " + names[-1].rpartition(" ")[2]
-        if all(name.endswith(unit) for name in names):  # ("110.74, 36.80 and 240.10 MHz")
-            names = [*(name.removesuffix(unit) for name in names[:-1]), names[-1]]
-        rows.insert(0, Choice("page", _listed(names), f"The {len(names)} images of this page"))
+    if shown.kind == "radio" and around is not None:
+        rows.insert(0, _with_another(shown, around))
     if why:
         rows = [
             row._replace(said=why, looking=False, elsewhere=row.kind == "frequencies") if row.looking else row
             for row in rows
         ]
-    rows = [row._replace(title=row.title or TITLES[row.kind]) for row in rows]
-    return [_as_it_stands(row, shown, (picked or {}).get(row.kind)) for row in rows]
+    rows = [_as_it_stands(row, shown, (picked or {}).get(row.kind)) for row in rows if row]
+    rows.sort(key=lambda row: not _is_open(row))  # (else they keep their order)
+    if shown.beside:
+        names = [shown.name, *(image.name for image in shown.beside)]
+        unit = " " + names[-1].rpartition(" ")[2]
+        if all(name.endswith(unit) for name in names):  # ("110.74, 36.80 and 240.10 MHz")
+            names = [*(name.removesuffix(unit) for name in names[:-1]), names[-1]]
+        said = listed(names)
+        rows.insert(0, _as_it_stands(Choice("page", said, f"The {len(names)} images of this page"), shown, None))
+    return [row._replace(title=row.title or TITLES[row.kind]) for row in rows]
+
+
+def _is_open(row):
+    """Whether a ``row`` is of an image that is open."""
+    return row.looking and row.kind in ("euv", "corona", "radio") or bool(row.option and row.option.path)
 
 
 def _as_it_stands(row, shown, picked):
@@ -153,7 +172,8 @@ def _as_it_stands(row, shown, picked):
         return row._replace(chosen=picked[1]) if same else row
     can = [i for i, option in enumerate(row.options) if not option.why]
     last = next((i for i in can if picked in (i, row.options[i].name)), None)
-    return row._replace(chosen=(can[0] if last is None else last,))
+    first_is_open = bool(row.options[can[0]].path)  # (which is what is wanted now, whatever was the last time)
+    return row._replace(chosen=(can[0] if last is None or first_is_open else last,))
 
 
 def to_remember(choice):
@@ -198,6 +218,8 @@ def _contours(shown, around):
 def _ticks(around, most):
     """The frequencies there are ``around`` the image as options, up to ``most``
     of them chosen."""
+    from .composite import MOST_LINES
+
     found, own = around.spectrum(), around.itself
     chosen = spread(found, own, most)
     return dict(
@@ -205,23 +227,42 @@ def _ticks(around, most):
         chosen=tuple(i for i, one in enumerate(found) if one in chosen),
         always=(found.index(own),),
         most=most,
+        why_most=f"At most {most} {'colours' if most < MOST_LINES else 'contours'} can be told apart: untick another one first",
     )
 
 
+def counted(choice, count):
+    """The title of a ``choice`` of frequencies of which ``count`` are ticked: where
+    these are not all there are, it says how many."""
+    if not choice.most or count == len(choice.options):
+        return choice.title
+    said = {
+        "frequencies": "{} frequencies at this time", "contours": "Contours of {} frequencies",
+        "spectrum": "This time at {} frequencies",
+    }
+    return said.get(choice.kind, choice.title).format(count)
+
+
 def _euv(shown, around=None):
-    said = f"The one nearest {shown.clock}, {FROM_HELIOVIEWER}"
-    options = *_opened(shown, "euv"), *_from_helioviewer(shown, EUV, said), A_FILE
-    return Choice("euv", said, "An EUV image in its middle" if shown.kind == "corona" else "", options=options)
+    title = "An EUV image in its middle" if shown.kind == "corona" else ""
+    if _is_looked_for(shown, "euv"):
+        return Choice("euv", LOOKING, title, looking=True, possible=False)
+    said = f"Nearest {shown.clock}, {FROM_HELIOVIEWER}"
+    options = *of_open_images(shown, "euv"), *_from_helioviewer(shown, EUV, said), A_FILE
+    return Choice("euv", said, title, options=options)
 
 
 def _corona(shown, around=None):
-    said = f"The one nearest {shown.clock}, {FROM_HELIOVIEWER}"
+    title = "Another coronagraph round it" if shown.kind == "corona" else ""
+    if _is_looked_for(shown, "corona"):
+        return Choice("corona", LOOKING, title, looking=True, possible=False)
+    said = f"Nearest {shown.clock}, {FROM_HELIOVIEWER}"
     if shown.kind == "radio" and "euv" not in shown.under:
         middle = _in_the_middle(shown)
-        said = f"With {middle.name} in its middle, {FROM_HELIOVIEWER}" if middle else said
-    options = *_opened(shown, "corona"), *_from_helioviewer(shown, CORONAGRAPHS, said), A_FILE
+        said = f"{middle.name} in its middle, {FROM_HELIOVIEWER}" if middle else said
+    options = *of_open_images(shown, "corona"), *_from_helioviewer(shown, CORONAGRAPHS, said), A_FILE
     options = tuple(one for one in options if one.name != shown.name or one.path)
-    return Choice("corona", said, "Another coronagraph round it" if shown.kind == "corona" else "", options=options)
+    return Choice("corona", said, title, options=options)
 
 
 def _in_the_middle(shown):
@@ -231,25 +272,90 @@ def _in_the_middle(shown):
 
 
 def _radio(shown, around=None):
-    options = *_opened(shown, "radio"), A_FILE
+    if _is_looked_for(shown, "radio"):
+        return Choice("radio", LOOKING, looking=True, possible=False)
+    options = *of_open_images(shown, "radio"), A_FILE
     return Choice("radio", A_FILE.said, options=options)
 
 
-def _opened(shown, kind):
-    """The images of this ``kind`` that are open in other panes, the nearest in
-    time first."""
+def _with_another(shown, around):
+    """The row of the radio images that are open at another frequency, but for those
+    of the series ``around`` the image; None without any."""
+    there = [layer.frequency for layer in _alone(shown).layers]
+    others = [
+        image for image in shown.open if image.kind == "radio" and not around.holds(image.path)
+        and not any(_at_one(layer.frequency, own) for layer in image.layers for own in there)
+    ]
+    others = shown._replace(open=tuple(others))
+    if not others.open:
+        return None
+    if _is_looked_for(others, "radio"):
+        return Choice("with", LOOKING, looking=True, possible=False)
+    options = tuple(of_open_images(others, "radio"))
+    return Choice("with", "", f"With {options[0].name}" if len(options) == 1 else "", options=options)
 
-    def apart(image):
-        return abs((image.time - shown.time).total_seconds()) if image.time and shown.time else float("inf")
 
-    options = []
-    for image in sorted((image for image in shown.open if image.kind == kind), key=apart):
-        said = "Open in another tab"
-        if apart(image) < float("inf"):
-            said += f", {_from_it((image.time - shown.time).total_seconds())}"
-        listed = f"{image.name}, {image.time:%H:%M:%S}" if image.time else image.name
-        options.append(Option(image.name, said, path=image.path, listed=f"{listed}, open", layers=image.layers))
-    return options
+def _is_looked_for(shown, kind):
+    """Whether which images go with those of this ``kind`` that are open is not
+    known yet."""
+    return shown.near is None and any(image.kind == kind for image in shown.open)
+
+
+def of_open_images(shown, kind, own=False):
+    """The images of this ``kind`` that are open in other panes, as an Option each: of
+    the folder that one is from the image nearest in time, as at every step from
+    there on, the nearest first; then those that are open themselves, to be held.
+    Where the nearest is the image ``shown``, as they are of its own series, there is
+    none, or (``own``) only the open one."""
+    nearest, follow, held = dict(shown.near or ()), {}, {}  # path -> (how far away, the Option)
+
+    def option(image, path, time, layers, what, stays=False):
+        when = clock_of(shown, time)
+        said = ", ".join(filter(None, (when, from_it(shown, time))))
+        said = f"{said}, {what}" if said else what[:1].upper() + what[1:]
+        named = ", ".join(filter(None, (image.name, when, "open" if path == image.path else "nearest in time")))
+        found = Option(image.name, said, path=path, listed=named, layers=layers, stays=stays)
+        return abs(seconds_from(shown, time)), found
+
+    for image in shown.open:
+        if image.kind != kind or image.path == shown.path:
+            continue
+        path, time, layers = (nearest.get(image.path) or (image.path, image.time, image.layers))[:3]
+        if path == image.path or path == shown.path and own:
+            follow.setdefault(image.path, option(image, image.path, image.time, image.layers, "open in another tab"))
+        elif path != shown.path:
+            follow.setdefault(path, option(image, path, time, layers, "nearest in time"))
+            if image.time:
+                held[image.path] = option(image, image.path, image.time, image.layers, "the same at every step", stays=True)
+    return [found for of in (follow, held) for _away, found in sorted(of.values(), key=lambda one: one[0])]
+
+
+def seconds_from(shown, time):
+    """How long after the image ``shown`` another was taken, inf where one does not
+    say."""
+    return (time - shown.time).total_seconds() if time and shown.time else inf
+
+
+def clock_of(shown, time):
+    """When another image was taken: "13:29:44.7", with its day where that is
+    another."""
+    from .composite_words import _clock
+
+    if time is None:
+        return ""
+    return _clock(time) if shown.time is None or time.date() == shown.time.date() else f"{time:%Y-%m-%d} {_clock(time)}"
+
+
+def from_it(shown, time):
+    """How far an image is from the one ``shown``: "3 min 24 s later"; "" if one does
+    not say when it was taken."""
+    from .composite_words import offset_text
+
+    seconds = seconds_from(shown, time)
+    if abs(seconds) == inf:
+        return ""
+    offset = offset_text(seconds)
+    return f"{offset[1:]} {'later' if seconds > 0 else 'earlier'}" if offset else "at the same time"
 
 
 def _from_helioviewer(shown, names, said):
@@ -277,19 +383,38 @@ def _times(shown, around):
     if why:
         return row._replace(said=why, looking=False)
     options, product = {}, layers_of(shown.product)
+    for name, found in three_times(around):
+        times = [around.own.time + timedelta(seconds=one.seconds) for one in found]
+        said = ", ".join(f"{time:%H:%M:%S} {colour}" for time, colour in zip(times, ("red", "green", "blue")))
+        layers = [Layer(one.path, product, shown.plane, one.frequency, round(one.seconds, 3)) for one in found]
+        options[name] = Option(name, said, layers=tuple(layers))
+    return row._replace(
+        said="", title=order_of_three(around), looking=False, possible=True, options=tuple(options.values()),
+    )
+
+
+def three_times(around):
+    """(how far apart they are, "10 s apart"; the three images at the frequency of that
+    ``around`` which they are, as companions.Around.times has them) for each of STEPS
+    that there is."""
+    there = {}
     for step in STEPS:
         found = around.times(step)
         if found is None:
             break
-        times = [around.own.time + timedelta(seconds=one.seconds) for one in found]
-        said = ", ".join(f"{time:%H:%M:%S} {colour}" for time, colour in zip(times, ("red", "green", "blue")))
-        name = f"{_length((found[2].seconds - found[0].seconds) / 2)} apart"
-        layers = [Layer(one.path, product, shown.plane, one.frequency, round(one.seconds, 3)) for one in found]
-        options.setdefault(name, Option(name, said, layers=tuple(layers)))
-    return row._replace(said="", looking=False, possible=True, options=tuple(options.values()))
+        there.setdefault(f"{how_long((found[2].seconds - found[0].seconds) / 2)} apart", found)
+    return list(there.items())
 
 
-def _length(seconds):
+def order_of_three(around):
+    """What three times are to the image itself, which near an end of its series is not
+    the one in the middle."""
+    found = around.times(1)
+    place = next((n for n, one in enumerate(found or ()) if one.path == around.path), 1)
+    return ("Now and two after it", TITLES["times"], "Two before it and now")[place]
+
+
+def how_long(seconds):
     """A length of time in one unit: "5 s", "1.5 min", "2 h"."""
     size, unit = next(((size, unit) for size, unit in ((3600, "h"), (60, "min")) if seconds >= size), (1, "s"))
     return f"{round(seconds / size, 1 if seconds < 10 * size else 0):g} {unit}"
@@ -307,12 +432,14 @@ def _channels(shown, around):
         why = f"{other} has no EUV channels" if other else "The image does not say at which wavelength it was taken"
         return row._replace(said=why, looking=False)
     near = {wave: (abs(one.seconds), one.path) for wave, one in around.wavelengths().items()}
+    nearest = dict(shown.near or ())
     for image in shown.open:
         who, wave = instrument_of(image.name) if image.kind == "euv" else ("", None)
-        if who == instrument and wave != own and image.time and shown.time:
-            apart = abs((image.time - shown.time).total_seconds())
+        if who == instrument and wave != own:
+            path, time = (nearest.get(image.path) or (image.path, image.time))[:2]
+            apart = abs(seconds_from(shown, time))
             if apart <= NEAR and apart < near.get(wave, (inf,))[0]:
-                near[wave] = apart, image.path
+                near[wave] = apart, path
     options = []
     for waves in _threes(instrument, own):
         away = [wave for wave in waves if wave != own and wave not in near]
@@ -320,9 +447,9 @@ def _channels(shown, around):
         apart = max((near[wave][0] for wave in waves if wave in near), default=0)
         said = "As red, green and blue"
         if away:
-            said += f", {_listed([str(wave) for wave in away])} {FROM_HELIOVIEWER}"
+            said += f", {listed([str(wave) for wave in away])} {FROM_HELIOVIEWER}"
         else:
-            said += f", {_within(apart)}"
+            said += f", {within(apart)}"
         layers = [
             Layer(shown.path if wave == own else near[wave][1] if wave in near else "",
                   source=f"{instrument} {wave}" if wave in away else "")
@@ -352,7 +479,7 @@ def instrument_of(name):
 
 def _stokes(shown, around=None):
     if not {"I", "V"} <= set(shown.stokes):
-        why = f"This image has Stokes {_listed(shown.stokes)} only" if shown.stokes else "This image has no Stokes V"
+        why = f"This image has Stokes {listed(shown.stokes)} only" if shown.stokes else "This image has no Stokes V"
         return Choice("stokes", why, possible=False)
     return Choice("stokes", "Its polarization in red (+) and blue (−) over its brightness")
 
@@ -378,9 +505,9 @@ def made_of(choice, shown, found=(), before=None):
         return _of_stokes(shown, before)
     if choice.kind in ("times", "channels"):
         return _of_three(choice, shown, before)
-    if before is None or (choice.kind == "radio" and before.kind != "frequencies"):
+    if before is None or (choice.kind in ("radio", "with") and before.kind != "frequencies"):
         before = _alone(shown)
-    if choice.kind == "radio":
+    if choice.kind in ("radio", "with"):
         return _with_radio(before, choice.option)
     disks = [picture for picture in before.pictures if not picture.ring[0]]
     coronas = [picture for picture in before.pictures if picture.ring[0]]
@@ -437,6 +564,11 @@ def _of_three(choice, shown, before):
     return new_composite(choice.kind, choice.option.layers, pictures, contours=False)
 
 
+def _at_one(frequency, other):
+    """Whether two frequencies (Hz, or None) are as good as one."""
+    return None not in (frequency, other) and isclose(frequency, other, rel_tol=1e-3)
+
+
 def hertz_of(layer):
     """The frequency of a ``layer`` to tell it from others by, in whole Hz."""
     return layer.frequency and round(layer.frequency)
@@ -459,7 +591,7 @@ def _with_radio(composite, option):
     from .image_meta import image_header, plane_frequency
 
     layers = option.layers or (Layer(option.path, frequency=plane_frequency(image_header(option.path))),)
-    return _with_layers(composite, [layer._replace(like=layer.path) for layer in layers])
+    return _with_layers(composite, [layer._replace(like=layer.path, stays=option.stays) for layer in layers])
 
 
 def _with_layers(composite, layers):
@@ -492,9 +624,10 @@ def _picture(option):
     if not option.path:
         return picture_from(option.source)
     try:
-        return pictures_of([option.path])[0]
+        picture = pictures_of([option.path])[0]
     except Exception:
-        return Picture(option.path)
+        picture = Picture(option.path)
+    return picture._replace(stays=option.stays)
 
 
 def without_given_colours(composite):
@@ -534,23 +667,15 @@ def span_of(found):
 
 def _apart(found):
     """How far in time the images ``found`` are from the one on screen."""
-    return _within(max(abs(one.seconds) for one in found))
+    return within(max(abs(one.seconds) for one in found))
 
 
-def _within(seconds):
+def within(seconds):
     if seconds < 0.05:
         return "all at the same time"
     return f"within {seconds:.1f} s" if seconds < 60 else f"within {seconds / 60:.0f} min"
 
 
-def _from_it(seconds):
-    """How far an image is from the one on screen: "3 min 24 s later"."""
-    from .composite_words import offset_text
-
-    offset = offset_text(seconds)
-    return f"{offset[1:]} {'later' if seconds > 0 else 'earlier'}" if offset else "at the same time"
-
-
-def _listed(names):
+def listed(names):
     """"a, b and c"."""
     return " and ".join(filter(None, (", ".join(names[:-1]), *names[-1:])))

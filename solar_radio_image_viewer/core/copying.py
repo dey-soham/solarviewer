@@ -82,9 +82,9 @@ class CopyingMixin:
         except Cancelled:
             self.statusBar().showMessage("Cancelled", 8000)
         except CannotWrite as why:
-            show_warning(self, "Copy as Python", str(why))
+            show_warning(self, "This cannot be copied as Python", str(why))
         except OSError as e:
-            show_error(self, "Copy as Python", f"The file of the image could not be read: {reason(e)}")
+            show_error(self, "Could not copy it as Python", f"The file of the image could not be read: {reason(e)}")
         else:
             QApplication.clipboard().setText(script)
             toast(self, f"Python script copied, {len(script.splitlines())} lines", "Paste it into a file or a notebook: it draws this figure.")
