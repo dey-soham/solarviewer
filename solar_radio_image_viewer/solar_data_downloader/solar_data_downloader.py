@@ -51,12 +51,14 @@ import warnings
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from functools import partial
 from urllib.error import HTTPError
 
 import numpy as np
 from astropy.io import fits
 import astropy.units as u
 
+from ..utils import network
 from ..utils.network import NO_FOLDER_PAGE, folder_links, plain_reason
 from ..utils.whole_files import whole_file
 
@@ -117,52 +119,7 @@ class ArchiveError(RuntimeError):
 
 
 # ------------------------------------------------------------------ network
-_ipv4_preferred = None
-
-
-def prefer_ipv4():
-    """Prefer IPv4 for this process when IPv6 does not reach the internet.
-
-    Some networks hand out IPv6 addresses (often NAT64 ones) that do not
-    route. Python then waits for each IPv6 connection attempt to time out
-    before trying IPv4, which makes every search and download minutes slow.
-    This probes once; when IPv6 fails and IPv4 works, name lookups put the
-    IPv4 addresses first from then on. Returns True when IPv4 is preferred.
-    """
-    global _ipv4_preferred
-    if _ipv4_preferred is not None:
-        return _ipv4_preferred
-    _ipv4_preferred = False
-    try:
-        infos = socket.getaddrinfo("sdac.virtualsolar.org", 443, proto=socket.IPPROTO_TCP)
-    except OSError:
-        return False
-    v6 = [i for i in infos if i[0] == socket.AF_INET6]
-    v4 = [i for i in infos if i[0] == socket.AF_INET]
-    if not v6 or not v4:
-        return False
-
-    def reaches(info):
-        try:
-            with socket.socket(info[0], socket.SOCK_STREAM) as s:
-                s.settimeout(3)
-                s.connect(info[4])
-            return True
-        except OSError:
-            return False
-
-    if reaches(v6[0]) or not reaches(v4[0]):
-        return False
-    real = socket.getaddrinfo
-
-    def ipv4_first(*args, **kwargs):
-        found = real(*args, **kwargs)
-        return sorted(found, key=lambda i: i[0] != socket.AF_INET)
-
-    socket.getaddrinfo = ipv4_first
-    _ipv4_preferred = True
-    print("IPv6 does not reach the data centres from here; using IPv4.", flush=True)
-    return True
+prefer_ipv4 = partial(network.prefer_ipv4, "sdac.virtualsolar.org")
 
 
 def _downloader(max_conn, max_splits, timeout, progress):

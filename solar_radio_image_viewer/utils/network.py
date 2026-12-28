@@ -51,6 +51,52 @@ def once_more(ask, *args, **keys):
     return ask(*args, **keys)
 
 
+_tried = set()  # the hosts that prefer_ipv4 has tried
+_ipv4_first = False
+
+
+def _reaches(info):
+    """Whether the address ``info``, as getaddrinfo gives it, takes a connection."""
+    try:
+        with socket.socket(info[0], socket.SOCK_STREAM) as s:
+            s.settimeout(3)
+            s.connect(info[4])
+        return True
+    except OSError:
+        return False
+
+
+def prefer_ipv4(host):
+    """Whether name lookups put the IPv4 addresses first in this process: from
+    now on if ``host`` is reached by IPv4 and not by IPv6. Some networks hand out
+    IPv6 addresses (often NAT64 ones) that do not route, and Python waits for each
+    of them to time out before it tries IPv4, which makes every search and
+    download minutes slow. A host is tried once, but again if its name was not
+    found: there can be a network by then."""
+    global _ipv4_first
+    if _ipv4_first or host in _tried:
+        return _ipv4_first
+    _tried.add(host)
+    try:
+        infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+    except OSError:
+        _tried.discard(host)
+        return False
+    v6 = [i for i in infos if i[0] == socket.AF_INET6]
+    v4 = [i for i in infos if i[0] == socket.AF_INET]
+    if not v6 or not v4 or _reaches(v6[0]) or not _reaches(v4[0]):
+        return False
+    real = socket.getaddrinfo
+
+    def ipv4_first(*args, **kwargs):
+        return sorted(real(*args, **kwargs), key=lambda i: i[0] != socket.AF_INET)
+
+    socket.getaddrinfo = ipv4_first
+    _ipv4_first = True
+    print("IPv6 does not reach the data centres from here; using IPv4.", flush=True)
+    return True
+
+
 class FtpServer(ftplib.FTP):
     """The server ``host``, asked for files without an account."""
 
