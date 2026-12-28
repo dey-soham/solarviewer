@@ -1095,7 +1095,7 @@ class AnnotationsMixin:
 
 
 class AnnotationCommandsMixin:
-    """The main window's Image > Annotate commands, on the pane in use.
+    """The main window's commands on annotations, on the pane in use.
 
     Mixed into :class:`SolarRadioImageViewerApp`; relies on its attributes via ``self``.
 
