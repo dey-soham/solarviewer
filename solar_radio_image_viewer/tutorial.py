@@ -455,11 +455,11 @@ SECTIONS = (
         Para("Drag over the pictures to select some, click with `Ctrl` or `Shift`, or click a time or a "
              "frequency at the edge for all of it. In the bar that comes up:"),
         Bullets((
-            "**Compare** shows up to six side by side in the panes of a new tab ([[comparing]]).",
+            "**Side by side** shows up to six in the panes of a new tab ([[comparing]]).",
             "**Composite** puts the frequencies of one time, or three times, in one picture "
             "([[composites]]).",
             "**Figure…** makes a figure of up to 24 for a paper or a slide ([[exporting]]), and "
-            "**Create video…** a video of them ([[videos]]).",
+            "**Save video…** a video of them ([[videos]]).",
         )),
     )),
     Section("sessions", "Images", "Sessions", (
