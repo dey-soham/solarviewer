@@ -1,8 +1,8 @@
 """
 What one command on the server says of many files at once: the names in several
-folders, and the headers of many images. By SFTP each folder and each header is a
-handful of trips to the server, which on a slow connection makes minutes of the few
-hundred images of an observation.
+folders, how many there are in many, and the headers of many images. By SFTP each
+folder and each header is a handful of trips to the server, which on a slow connection
+makes minutes of the few hundred images of an observation.
 
 It takes a server that runs commands, with ``find`` for the names and ``python3``
 for the headers. What does not come this way is for the caller to ask by SFTP
@@ -44,6 +44,27 @@ _NAMES = (
     r"""find "$folder/" -mindepth 1 -maxdepth 1 -printf '%y%Y%T@ %s %f\0' || exit 1; done; printf '//\0'"""
 )
 _END = b"\0//\0"
+
+# For sh: a line for each of the folders given to it that can be read, with how many images,
+# folders and other files there are in it, those whose names begin with a dot left out; or
+# with how many bytes there are in all its files. The line ends in the number of the folder,
+# from 1. Nothing where find has no -printf, as BusyBox and macOS. (awk's own words have no
+# quote in them.)
+_ABLE = "find / -maxdepth 0 -printf x >/dev/null 2>&1"
+_EACH = r"""n=0; for folder do n=$((n + 1));
+ test -r "$folder" && test -x "$folder" && printf '= %s %s\n' "$n" "$folder"; done;"""
+_NUMBER = r"""/^= / { sub(/^= /, ""); n = $1; sub(/^[0-9]+ /, ""); number[$0] = n; next }"""
+_COUNTS = r"""find -H "$@" -mindepth 1 -maxdepth 1 -not -name '.*' -printf '%Y %H/%f\n' 2>/dev/null;"""
+_COUNTED = r"""
+ match($0, /\/[^\/]*$/) {
+ folder = substr($0, 3, RSTART - 3); name = tolower(substr($0, RSTART + 1));
+ if (name ~ (/^d/ ? "[.](image|im)$|[.]image[.]" : "[.](fits|fts|fit)([.](gz|fz))?$")) images[folder]++;
+ else if (/^d/) folders[folder]++; else files[folder]++ }
+ END { for (one in number) printf "= %d %d %d %d\n", images[one], folders[one], files[one], number[one] }"""
+_BYTES = r"""find -H "$@" -type f -printf '%s %H\n' 2>/dev/null;"""
+_ADDED = r"""
+ /^[0-9]+ / { size = $1; sub(/^[0-9]+ /, ""); bytes[$0] += size }
+ END { for (one in number) printf "= %.0f %d\n", bytes[one], number[one] }"""
 
 # For python3 (3.4 will do): after a word that no login says, packed, of each of the files
 # given to it when it was changed, how long it is and how long the blocks of its header
@@ -136,6 +157,43 @@ def names(connection, folders):
         except ValueError:
             pass  # (no text: SFTP has that alone, too)
     return listed
+
+
+def counts(connection, folders):
+    """{folder: (how many images there are in it, folders, other files)}, by their names,
+    of those of the ``folders`` of the server that can be read."""
+    return _said_of_each(connection, _COUNTS, _COUNTED, folders, 3)
+
+
+def sizes(connection, folders):
+    """{folder: how many bytes all that is in it has} of the ``folders`` of the server:
+    those of CASA images."""
+    return {folder: size for folder, (size,) in _said_of_each(connection, _BYTES, _ADDED, folders, 1).items()}
+
+
+def _said_of_each(connection, asked, added, folders, many):
+    """{folder: ``many`` numbers} as the lines say that the ``added``, awk, makes of what
+    the ``asked``, sh, says of the ``folders``. {} where the server does not say it."""
+    script = f"{_ABLE} && {{ {_EACH} {asked} }} | awk '{_NUMBER} {added}'; echo =".replace("\n", "")
+    said = {}
+    for part in _parts(folders) if not _is_silent(connection) else ():
+        try:
+            _, stdout, _ = connection.exec_command(_command(["sh", "-c", script, "sh"], part), timeout=SAID_WITHIN)
+            with closing(stdout.channel) as channel:
+                lines = bytearray()
+                while not (lines == b"=\n" or lines.endswith(b"\n=\n")):  # (as for the names)
+                    data = channel.recv(1 << 16)
+                    if not data:
+                        break
+                    lines += data
+        except FAILURES as e:  # (which is no word on how fast the rest is)
+            logger.debug(f"What is in the folders is not counted: {e}")
+            break
+        for line in lines.decode(errors="replace").split("\n"):
+            mark, *numbers = line.split(" ")
+            if mark == "=" and len(numbers) == many + 1 and all(number.isdigit() for number in numbers):
+                said[part[int(numbers[-1]) - 1]] = tuple(map(int, numbers[:-1]))
+    return said
 
 
 def headers(connection, paths, cancelled=None):

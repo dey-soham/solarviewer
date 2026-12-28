@@ -163,11 +163,11 @@ class Block(Section):
     """Settings under a heading, closed until somebody opens it, which ``says``
     beside its title what is set in it."""
 
-    def __init__(self, title, says, fold):
+    def __init__(self, title, says, fold, parent=None):
         said = ElidedLabel(says, role="Caption", mode=Qt.ElideRight)
         said.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         said.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
-        super().__init__(title, action=said, fold=fold)
+        super().__init__(title, action=said, fold=fold, parent=parent)
         self.body.setContentsMargins(REACH, 0, 0, 0)
         self.aside = said
         self._rows = None
@@ -586,6 +586,7 @@ class _WorkParts:
         with ``add_row()``, or its ``body``, a layout."""
         block = self.blocks[name] = Block(title, says, f"{self._remembers}/{name}")
         self._blocks.insertWidget(self._blocks.count() - 1, block)
+        self.settings.follow(block)
         return block
 
     def add_action(self, verb, slot):
