@@ -13,6 +13,7 @@ import numpy as np
 import numpy.ma as ma
 from matplotlib.colors import FuncNorm, LinearSegmentedColormap, Normalize, PowerNorm
 from matplotlib.image import AxesImage
+from matplotlib.textpath import TextPath
 from matplotlib.ticker import AutoLocator, FixedLocator, Formatter, FuncFormatter, Locator, NullFormatter
 from matplotlib.transforms import Bbox, TransformedBbox
 
@@ -319,6 +320,20 @@ class SpectrumPicture:
         return bar
 
 
+def _in_lines(name, room):
+    """The ``name`` of an axis in as many lines as it takes for none to be longer
+    than ``room`` (points): "Intensity above the background (Jy)" is longer than a
+    figure for one column of a paper is tall."""
+    lines = [""]
+    for word in name.get_text().split(" "):
+        line = f"{lines[-1]} {word}".strip()
+        if lines[-1] and TextPath((0, 0), line, prop=name.get_fontproperties()).get_extents().width > room:
+            lines.append(word)
+        else:
+            lines[-1] = line
+    name.set_text("\n".join(lines))
+
+
 def plain(axes, dark=False):
     """``axes``' titles, text, ticks and frames in black on white, or light in the
     ``dark`` look; so is the figure they are of."""
@@ -332,6 +347,8 @@ def plain(axes, dark=False):
         for axis in (ax.xaxis, ax.yaxis):
             axis.label.set(color=ink, fontsize=TEXT)
             axis.get_offset_text().set(color=ink, fontsize=TEXT - 1)
+        # (it stands at the middle of the axes, which have the names of the other axis below them)
+        _in_lines(ax.yaxis.label, 72 * ax.figure.get_figheight() - 4 * TEXT)
         for spine in ax.spines.values():
             spine.set(edgecolor=ink, linewidth=0.8)
 
