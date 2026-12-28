@@ -1391,7 +1391,7 @@ SECTIONS = (
             "opened again; {ds:Clean > Save masks…} and {ds:Clean > Load masks…} carry them to another file.",
         )),
     ), "other"),
-    Section("create-spectra", "Other windows", "Dynamic spectra from Measurement Sets", (
+    Section("create-spectra", "Other windows", "Making dynamic spectra", (
         Para("A Measurement Set holds radio data before images are made of it. {Tools > Dynamic spectra from "
              "Measurement Sets…} makes a dynamic spectrum of one or many, a FITS file with the brightness "
              "over time and frequency, on this computer or on a server that has the data. The computer "
