@@ -840,12 +840,12 @@ def describe_summary(summary, p=None):
     rows = [("Layout", layout)]
     if summary.get("failed"):
         n = len(summary["failed"])
-        rows.append(("Skipped", f"{n:,} of {count + n:,} cannot be used and "
-                                f"{'are left out, such as' if n > 1 else 'is left out:'} {summary['failed'][0]}"))
+        rows.append(("Skipped", f"{n:,} of {count_sets(count + n)} cannot be used and "
+                                f"{'are left out, such as' if n > 1 else 'is left out,'} {summary['failed'][0]}"))
     same = summary["overlapping"]
     if same:
-        rows.append(("Overlap", f"{len(same):,} of {count:,} cover the channels and times of another, and the spectrum "
-                                f"mixes them{', such as' if len(same) > 2 else ':'} {same[0]} and {same[1]}"))
+        rows.append(("Overlap", f"{len(same):,} of {count_sets(count)} cover the channels and times of another, "
+                                f"and the spectrum mixes them{', such as' if len(same) > 2 else ':'} {same[0]} and {same[1]}"))
     if summary["fmin"] is not None and summary["fmax"] is not None:
         rows.append(("Frequency", f"{summary['fmin']:.3f} to {summary['fmax']:.3f} MHz"))
     if summary["tmin"] is not None and summary["tmax"] is not None:
@@ -1904,7 +1904,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.freqres_combo.setToolTip(
             "The frequency channels of the spectrum. A subband is a piece of the band, most often one Measurement Set. "
             f"Auto makes one channel of each from {MANY_SUBBANDS} subbands on, else keeps the data's own (averaged, if "
-            f"there are more than {MAX_COLUMNS}).")
+            f"there are more than {MAX_COLUMNS:,}).")
         self.freq_bin_name = self.add_row("Frequency bin", self.freqres_combo)
 
         self.baselines_combo = QComboBox()
@@ -1968,6 +1968,7 @@ class DynamicSpectraDialog(WorkWindow):
             "Copies the FITS file and its plot once the job has ended; they stay on the server too. "
             "Without it they are only there.")
         self.download_edit, self.download_action = self._path_field("Folder for the copy", self._browse_download)
+        self.download_action.setToolTip("Pick the folder for the copies")
         self.download_edit.setPlaceholderText("Folder on this computer")
         self.download_edit.setToolTip("The folder for the copies. A file that is there already is kept: "
                                       "the new one gets a number.")
@@ -3008,7 +3009,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.chanavg_spin.setSpecialValueText("None" if channels == "channel" else "Auto")
         self.chanavg_spin.setToolTip({
             "auto": "How many neighbouring channels are averaged into one. Auto averages only "
-                    f"when there would be more than {MAX_COLUMNS}.",
+                    f"when there would be more than {MAX_COLUMNS:,}.",
             "channel": "How many neighbouring channels are averaged into one; None keeps each as it is.",
             "subband": "Nothing to set: all the channels of a subband are averaged into one.",
         }[channels])
@@ -4327,6 +4328,7 @@ class DynamicSpectraDialog(WorkWindow):
         if self._state == STARTING and self._submitting:
             self.run_page.note.setText(format_clock(time.monotonic() - self._started))
             self._say_run("Starting", self._start_text)
+        self.leave_btn.setVisible(self._state == REMOTE and not self._stopping)  # (closing ends a download)
         if self._state not in (LOCAL, REMOTE):
             return
         self._say_run(*self._run_status())
@@ -4334,7 +4336,6 @@ class DynamicSpectraDialog(WorkWindow):
         self._offer_ways()
         self._show_run_facts()
         log = self._runlog
-        self.leave_btn.setVisible(self._state == REMOTE and not self._stopping)
         warned = len(log.warnings)
         self.log_section.set_aside(f"{warned} warning{'s' if warned > 1 else ''}" if warned else "")
         if self._gave_up:

@@ -258,7 +258,7 @@ class SessionsMixin:
     def offer_sessions(self):
         """The commands of the File menu that have what they need."""
         any_image = any(pane.current_image_data is not None for pane in self.all_panes())
-        some_last = bool(self.kept_sessions.to_reopen())
+        some_last = self.kept_sessions.any_to_reopen()
         for action, offered, why in (
             (self.save_session_act, any_image, IMAGE_NEEDED),
             (self.reopen_session_act, some_last, NO_LAST_SESSION),

@@ -16,11 +16,11 @@ from ..ui.controls import Switch
 from ..ui.live_window import LiveWindow
 from ..ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_L, set_hand_cursor, theme_manager, themed
 from ..ui.widgets import DecimalSpinBox, segmented
-from ..ui.work_window import COLUMN, REACH
+from ..ui.work_window import COLUMN
 from .form import swatch_icon, width_spin
 
 SWATCH_SIZE = 14
-WIDE = SPACE_L + REACH + COLUMN + SPACE_L
+WIDE = SPACE_L + COLUMN + SPACE_L
 _CHOOSE = "choose"  # the item "Choose…" of a list of colours
 
 # The rows of each block: (name, the setting's key, ...)
@@ -73,7 +73,6 @@ class PlotCustomizationDialog(LiveWindow):
             parent, "Title, labels and fonts", "The picture", remembers="plot style", size=(WIDE, 620), live=live
         )
         self.result_area.hide()  # (that is the picture)
-        self.head.layout().setContentsMargins(SPACE_L + REACH, 0, SPACE_L, 0)  # (in line with the names)
         self.setFixedWidth(WIDE)
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, False)
         self.fields = {}  # the widget of each setting
