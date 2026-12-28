@@ -1132,6 +1132,14 @@ class TimelineStrip(QFrame):
         dated = self.over_days
         return f"{moment(self.track.times[index]):%Y-%m-%d} {self._time_of(index)}" if dated else self._time_of(index)
 
+    def when_in_short(self, index):
+        """That where there is one line for two of them: "10 Mar 06:20", or the day
+        alone where they go over years, "10 Mar 2023"."""
+        if not self.over_days:
+            return self.when_text(index)
+        first, when, last = (moment(self.track.times[place]) for place in (0, index, -1))
+        return f"{when.day} {when:%b} {when.year if first.year != last.year else f'{when:%H:%M}'}"
+
     def number_text(self, index):
         """``14 of 59``"""
         return f"{index + 1:,} of {self.track.count:,}"

@@ -12,7 +12,6 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QMenu,
     QPushButton,
-    QSizePolicy,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -210,9 +209,12 @@ class TimePageMixin:
         self._to_label, self._zone_label = QLabel("to"), QLabel("UTC")
         lines.addLayout(self._line(self._first_file_btn, self._to_label, self._last_file_btn, self._zone_label, apart=0))
         self._highest_label = FittingLabel(mode=Qt.ElideRight, least=12)
-        self._highest_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.highest_button = link_button("Go there", self._go_to_highest)
-        lines.addLayout(self._line(self._highest_label, self.highest_button, apart=0))
+        highest = QHBoxLayout()
+        highest.addStrut(LINE)
+        highest.addWidget(self._highest_label, 1)
+        highest.addWidget(self.highest_button)
+        lines.addLayout(highest)
         section.body.addLayout(lines)
 
         self._playlist_btn = QPushButton("Find an image…")
@@ -318,14 +320,14 @@ class TimePageMixin:
         )))))
 
         for button, place, word in ((self._first_file_btn, 0, "First"), (self._last_file_btn, count - 1, "Last")):
-            button.setText(strip.when_text(place) if named else f"{word} {kind}")
+            button.setText(strip.when_in_short(place) if named else f"{word} {kind}")
         self._to_label.setText("to" if named else "·")
         self._zone_label.setVisible(named and strip.timed)
 
         highest, word = track.highest, line.highest_word
         self.highest_button.setVisible(highest >= 0)
         if highest >= 0:
-            when = strip.when_text(highest) if named else strip.number_text(highest)
+            when = strip.when_in_short(highest) if named else strip.number_text(highest)
             value = f"{word} {when} · {readable_number(track.values[highest])}"
             self._highest_label.setTexts(f"{value} {line.unit}".strip(), value, f"{word} {when}")
         else:
