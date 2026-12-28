@@ -45,6 +45,7 @@ HELIOVIEWER, SOLAR_ACTIVITY, SPECTRUM, LIGHT_CURVES, OPEN, CONNECT, CALIBRATION,
 LARGE_PICTURE = "large picture"  # one of Solar activity in a window of its own
 GET_DATA = "get data"
 CONVERT = "convert files"
+MOVE_SUN = "move the sun"  # the window
 
 # ... and which of them those are, by the name of their class: F1 there shows its keys first
 WINDOWS = {
@@ -52,7 +53,7 @@ WINDOWS = {
     "TimeSeriesWindow": LIGHT_CURVES, "OpenWindow": OPEN, "RemoteFileBrowser": OPEN, "ConnectionDialog": CONNECT,
     "VisualizationApp": CALIBRATION,
     "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO, "GetData": GET_DATA,
-    "ConvertFiles": CONVERT,
+    "ConvertFiles": CONVERT, "PhaseShiftDialog": MOVE_SUN,
     "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
 }
 
@@ -277,6 +278,11 @@ GROUPS = (
         Row(("Double-click",), "Open a new file, on its row, in a new tab"),
         Row(("Ctrl+C",), "Copy the names of the files, of the selected rows or of all"),
     ), CONVERT),
+    Group("Move the Sun to its place", (
+        Row(("Enter",), "Move it, in all the images"),
+        Row(("Arrow keys",), "On the picture: move the image by a pixel, with Shift by ten"),
+        Row(("Double-click",), "Open a new file, on its row, in a new tab"),
+    ), MOVE_SUN),
 )
 
 # The few that are shown on the picture, for who begins

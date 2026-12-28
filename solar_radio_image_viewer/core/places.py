@@ -230,7 +230,7 @@ COMMANDS = {
     "calibration tables": Command("Tools > Calibration tables", (), "visualizer caltable gaintable gain bandpass selfcal"),
     "convert files": Command("Tools > Convert files…", (), "conversion transform batch folder many images"),
     "move the sun": Command("Tools > Move the Sun to its place…", ("Ctrl+P",),
-                            "solar phase centre center shift align offset wrong position"),
+                            "solar phase centre center shift align offset wrong position gaussian fit of mass"),
     "calculator": Command("Tools > Solar radio calculator…", (), "plasma frequency density height ephemeris drift speed"),
     "log files": Command("Tools > Log files", (), "log viewer pipeline casa simpl"),
     # ------------------------------------------------------------------ Help
