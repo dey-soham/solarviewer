@@ -503,6 +503,7 @@ class DisplayPageMixin:
             )
 
     def _on_levels_grabbed(self):
+        self.page.player.hold()  # (it is the range of the image on screen; a movie goes on once that is let go)
         self._levels_preview = self.begin_range_preview()
 
     def _on_levels_dragged(self, vmin, vmax):
