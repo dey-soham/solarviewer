@@ -124,6 +124,14 @@ class ChoiceRow(QFrame):
         else:
             self.asked.emit(self.choice)
 
+    def take_keys(self):
+        """The keys are for it: where something is to be typed, for that."""
+        if self._choice.typed and self.box is not None:
+            self.box.setFocus(Qt.OtherFocusReason)
+            self.box.lineEdit().selectAll()
+        else:
+            self.setFocus(Qt.TabFocusReason)
+
     def _draw(self):
         if self._choice is not None:
             self.picture.setPixmap(small_picture(self.kind, self.property("live"), self.devicePixelRatioF()))

@@ -17,6 +17,7 @@ from typing import NamedTuple, Optional
 from PyQt5.QtCore import QSettings, QTimer
 from PyQt5.QtWidgets import QAction, QActionGroup
 
+from ..processing.combine_choices import LESS
 from ..processing.differences import IS_BASE, WORDS, Against, Beside, Difference, NotAlike, in_words
 from ..processing.image_meta import file_signature
 from ..processing.image_parts import write_shown
@@ -40,7 +41,7 @@ from .picture_notes import Note
 # The kinds of look there are beside that of an image, as a range is kept by
 # them (range_key)
 DIFFERENCE, RATIO = "difference", "ratio"
-# What "Running over…" is among the entries of the menu, beside the kinds of
+# What "so many before it" is among the entries of the menu, beside the kinds of
 # Difference
 OVER = "running over"
 # The base where none is chosen
@@ -72,7 +73,8 @@ class DifferenceMixin:
     ``_file_filter_pattern``, ``_file_list``,
     ``imagename``, ``_is_remote_mode``, ``_load_remote_file``,
     ``_loaded_sun_limit``, ``_loaded_threshold``, ``_looks``,
-    ``on_visualization_changed``, ``own_preset``, ``place_in_list``,
+    ``_notes_shown``, ``on_visualization_changed``, ``open_combine_card``,
+    ``own_preset``, ``place_in_list``,
     ``_place_of``, ``plane``, ``plane_count``, ``planes``,
     ``_plane_read``, ``plot_from_controls``, ``_prefetch_neighbour_files``,
     ``radial_filter``, ``range_by_hand``, ``range_key``, ``range_locked``, ``range_rule``,
@@ -91,7 +93,7 @@ class DifferenceMixin:
     _compared_by = None  # what it was read against (an Against)
     base = "", 0  # the image chosen as the base, and of a cube its plane
     _base_folder = None  # ... for the images of which folder
-    running_over = Difference("running", steps=2)  # as "Running over…" was last asked for
+    running_over = None  # the running Difference as "the image some time before" was last asked for
     _difference_left = Difference("running")  # what the key D brings back
     _beside = None  # what is known of the images stepped through (a Beside)
     _look_kind = None  # whose look the controls have: None (the image's), DIFFERENCE or RATIO
@@ -111,6 +113,8 @@ class DifferenceMixin:
         if not shown:
             self.difference = before
             return shown
+        if difference is None and before is not None:
+            self._difference_left = before
         self.show_status_message(
             self.difference_title() or self.difference_note(f"Showing {self.shown_name()} itself")
         )
@@ -128,23 +132,14 @@ class DifferenceMixin:
         """The key D: the image itself, or the difference there was last (from
         the image before, if there was none)."""
         if self.difference is not None:
-            self._difference_left = self.difference
             return self.set_difference(None)
         last = self._difference_left
         return self.set_difference(last) if last.kind == "running" else self.show_difference(last.kind)
 
     def ask_running_over(self):
-        """Image > Difference > Running over…: ask over how many images or
-        seconds, and show that."""
-        from ..dialogs.running_difference import RunningDifferenceDialog
-
-        dialog = RunningDifferenceDialog(self, self.running_over)
-        asked = dialog.exec_() == RunningDifferenceDialog.Accepted
-        dialog.deleteLater()
-        if not asked:
-            return False
-        self.running_over = dialog.difference()
-        return self.set_difference(self.running_over)
+        """How many images, or how long, before the one on screen the other is to be:
+        the Combine card asks, where there are some lengths of time to choose from."""
+        self.open_combine_card(LESS, "over")
 
     def base_chosen(self):
         """The base the user chose for the images stepped through now, and of
@@ -360,13 +355,27 @@ class DifferenceMixin:
     def difference_on_picture(self):
         """What the picture says of the difference on screen, with the way back
         to the image itself (a Note); None of an image."""
-        of = self.compared_on_screen()
-        if of is None:
+        of, asked = self.compared_on_screen(), self.difference
+        if asked is None:  # (a file can be one itself)
+            return Note(in_words(of).short) if of is not None else None
+        if of is not None:
+            words, tip = in_words(of).short, "Take another image away, or divide by one…"
+            words = words, words.removesuffix(" UTC")
+        elif self.not_compared.startswith(IS_BASE):  # (else nothing would say what the next step does)
+            tip = "Step to another image to see the difference, or take another one away…"
+            words = f"The base: the others are shown {WORDS[asked.kind]} it", "The base"
+        elif self.not_compared:
+            words, tip = (f"No difference: {self.not_compared}", "No difference"), "Take another image away…"
+        else:
             return None
-        words = in_words(of).short
-        if self.difference is None:  # (a file that is one itself)
-            return Note(words)
-        return Note(words, words.removesuffix(" UTC"), end=self.leave_difference, end_tip="Show the image itself")
+        return Note(
+            *words, run=self._compare_otherwise, tip=tip,
+            end=self.leave_difference, end_tip="Show the image itself (D)",
+        )
+
+    def _compare_otherwise(self):
+        """The card with what can be taken away, at what the picture says of it."""
+        self.open_combine_card(LESS, at=self._notes_shown.get("difference"))
 
     def leave_difference(self):
         """Show the image itself (a movie goes on once that is read)."""
