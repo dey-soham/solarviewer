@@ -4327,6 +4327,7 @@ class DynamicSpectraDialog(WorkWindow):
         if self._state == STARTING and self._submitting:
             self.run_page.note.setText(format_clock(time.monotonic() - self._started))
             self._say_run("Starting", self._start_text)
+        self.leave_btn.setVisible(self._state == REMOTE and not self._stopping)  # (closing ends a download)
         if self._state not in (LOCAL, REMOTE):
             return
         self._say_run(*self._run_status())
@@ -4334,7 +4335,6 @@ class DynamicSpectraDialog(WorkWindow):
         self._offer_ways()
         self._show_run_facts()
         log = self._runlog
-        self.leave_btn.setVisible(self._state == REMOTE and not self._stopping)
         warned = len(log.warnings)
         self.log_section.set_aside(f"{warned} warning{'s' if warned > 1 else ''}" if warned else "")
         if self._gave_up:
