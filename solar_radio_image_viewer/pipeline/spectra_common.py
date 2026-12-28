@@ -204,11 +204,6 @@ def set_tip(control, tip):
         control.setProperty("own_tip", tip)
 
 
-def listed(parts):
-    """``parts`` in a sentence: "", "a", "a and b", "a, b and c"."""
-    return " and ".join(part for part in (", ".join(parts[:-1]), *parts[-1:]) if part)
-
-
 def file_stem(path):
     """The name of the FITS file ``path`` without its folder and extension
     (compressed or not): what files made from it are named after."""

@@ -86,7 +86,7 @@ from ..ui.styles import (
     text_font,
     theme_manager,
 )
-from ..ui.widgets import link_button, quiet_button, segmented
+from ..ui.widgets import link_button, more_button, quiet_button, segmented
 from ..utils.reasons import because, why_failed
 from ..utils.saved_settings import saved
 from ..utils.sizes import size_text
@@ -734,7 +734,6 @@ class LogTableModel:
         self.filter_level = "DEBUG"  # Show all by default
         self.tail = 0  # show only the last so many that pass the filters (0: all)
         self.filter_text = ""
-        self.use_regex = False  # Regex search mode
         self._regex_pattern = None  # Compiled regex pattern
         self._searched = None  # what is searched for, as a pattern to mark it with
         self._looked_at = 0  # how many of the lines went through the filters
@@ -880,7 +879,6 @@ class LogTableModel:
 
     def _set_text(self, text, use_regex):
         self.filter_text = text.lower()
-        self.use_regex = use_regex
         self._regex_pattern = None
         if use_regex and text:
             try:
@@ -1082,15 +1080,8 @@ class PipelineLoggerGUI(FileViewer):
         return field
 
     def _more(self):
-        button = QToolButton()
-        button.setObjectName("IconOnlyNBGButton")
-        set_icon(button, "ellipsis")
-        button.setAccessibleName("More")
-        button.setToolTip("More: read the log again, copy lines, keyboard shortcuts")
-        button.setPopupMode(QToolButton.InstantPopup)
-        menu = QMenu(button)
-        menu.aboutToShow.connect(lambda: self._fill_more(menu))
-        button.setMenu(menu)
+        button = more_button("read the log again, copy lines, keyboard shortcuts")
+        button.menu().aboutToShow.connect(lambda: self._fill_more(button.menu()))
         return button
 
     def _fill_more(self, menu):

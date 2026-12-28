@@ -4,14 +4,11 @@ video it would replace, and writing the new ones so that the earlier stay
 as they are until the new are complete.
 """
 
-import logging
 import os
 import shutil
 
 from ..processing.temp_files import folder_beside, remove_abandoned
 from .lightcurve import lightcurve_csv_path
-
-logger = logging.getLogger(__name__)
 
 # What a video's file name can end in: the formats offered, and the other
 # containers that take MP4's H.264

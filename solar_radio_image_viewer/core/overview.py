@@ -33,7 +33,6 @@ from PyQt5.QtWidgets import (
     QSizePolicy,
     QSlider,
     QStackedWidget,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -43,13 +42,12 @@ from ..processing.fits_io import image_stem
 from ..processing.image_meta import observation_time
 from ..ui.controls import Choice, Switch, show_state
 from ..ui.errors import IMAGE_NEEDED, NOT_ON_SERVER
-from ..ui.icons import set_icon
 from ..ui.messages import say
 from ..ui.picture_grid import CAPTIONED, Headings, Marks, PictureGrid
 from ..ui.popups import note
 from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, theme_manager
 from ..ui.timeline import EPOCH, Bubble, moment, time_text
-from ..ui.widgets import as_typed, empty_note, empty_page, link_button, quiet_button, segmented
+from ..ui.widgets import as_typed, empty_note, empty_page, link_button, more_button, quiet_button, segmented
 from ..utils.saved_settings import saved
 from ..utils.words import counted
 from .figure_toolbar import _CanvasBar
@@ -340,16 +338,11 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._clear.setToolTip("Select none of them")
         self._more.setTexts("Ctrl+click or drag to select several", "Ctrl+click for several", "")
         deeds = [deed.button for deed in self._make_deeds()]
-        self._rest = QToolButton()  # (a menu of the deeds that there is no room for)
-        self._rest.setObjectName("IconOnlyNBGButton")
-        set_icon(self._rest, "ellipsis")
-        self._rest.setAccessibleName("More")
+        self._rest = more_button("")  # (a menu of the deeds that there is no room for)
         self._rest.setToolTip("More that can be done with them")
         self._rest.setFocusPolicy(Qt.TabFocus)
-        self._rest.setPopupMode(QToolButton.InstantPopup)
-        menu = QMenu(self._rest)
+        menu = self._rest.menu()
         menu.aboutToShow.connect(lambda: self._fill_menu(menu, [part.lacks_room for part in self._deed_parts]))
-        self._rest.setMenu(menu)
         for widget in (self._range_said, self._use_log, self._count, *deeds, self._rest, self._clear, self._more):
             layout.addWidget(widget)
         layout.addStretch()

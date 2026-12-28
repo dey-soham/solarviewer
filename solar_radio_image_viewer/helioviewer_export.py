@@ -422,7 +422,7 @@ def write_gif(images, stamps, refs, file_path, duration_ms, progress, cancelled,
     try:
         from PIL import Image
     except ImportError:
-        raise Exception("Pillow is needed for a GIF: pip install Pillow gets it")
+        raise Exception("A GIF needs the Python package Pillow. To install it: pip install Pillow")
 
     total = len(images)
     rows = composed_frames(images, frames, stamps, refs, overlay)

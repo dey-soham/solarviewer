@@ -663,12 +663,6 @@ def start_indicator():
         _hub().start_indicator()
 
 
-def stop_indicator():
-    if _the_hub is not None:
-        _the_hub.pipe.stop()
-        _the_hub.heart.stop()
-
-
 def begin_activity(label=None, parent=None, blocking=True, over=None, stop=None):
     """Announce work until the returned :class:`Activity` is finished, or
     ``parent`` is gone.
@@ -807,6 +801,5 @@ __all__ = [
     "hint",
     "pills_held",
     "start_indicator",
-    "stop_indicator",
     "track_thread",
 ]

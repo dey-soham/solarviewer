@@ -11,15 +11,12 @@ appearance settings and can be saved as a CSV file.
 
 import copy
 import csv
-import logging
 import math
 
 import numpy as np
 
 from ..processing.maps import jansky_per_beam
 from ..processing.stokes import unit_name
-
-logger = logging.getLogger(__name__)
 
 MAX_CURVES = 4
 
