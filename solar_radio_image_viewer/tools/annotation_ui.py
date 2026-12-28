@@ -23,10 +23,9 @@ from PyQt5.QtWidgets import (
 )
 
 from ..core.tool_card import ToolPart, choice
-from ..dialogs.form import swatch_icon
 from ..processing.sun_artists import outline_of
 from ..shape_annotations import sun_has_a_place
-from ..ui.icons import set_icon
+from ..ui.icons import TILE, draw_tile, set_icon, tile_icon
 from ..ui.styles import RADIUS_S, SPACE_S, SPACE_XL, SPACE_XS, theme_manager, themed
 from .annotation_model import (
     ARROW,
@@ -202,7 +201,7 @@ class AnnotatePart(ToolPart):
 
         def swatches(palette):
             for color, action in self.color_actions.items():
-                action.setIcon(swatch_icon(color, palette["text_3"]))
+                action.setIcon(tile_icon(color, palette["text_3"]))
 
         themed(menu, swatches)
         return menu
@@ -260,10 +259,13 @@ class AnnotatePart(ToolPart):
         Qt leaves no room in one that has a menu."""
         if self._color is None:
             return
-        room = QPixmap(SPACE_S + ICON, ICON)
+        ratio = self.color_button.devicePixelRatioF()
+        room = QPixmap(round((SPACE_S + ICON) * ratio), round(ICON * ratio))
+        room.setDevicePixelRatio(ratio)
         room.fill(Qt.transparent)
         painter = QPainter(room)
-        swatch_icon(self._color, theme_manager.palette["text_3"], ICON).paint(painter, SPACE_S, 0, ICON, ICON)
+        inset = (ICON - TILE) / 2
+        draw_tile(painter, QRectF(SPACE_S + inset, inset, TILE, TILE), [self._color], theme_manager.palette["text_3"])
         painter.end()
         self.color_button.setIcon(QIcon(room))
 
