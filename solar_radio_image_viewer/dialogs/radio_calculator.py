@@ -47,7 +47,7 @@ from ..ui.icons import set_icon
 from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor, set_tone
 from ..ui.widgets import ElidedLabel, NumberEdit, button_bar, dialog_layout, inline_unit, segmented
 from .form import field_label, form_block, readable_number
-from .solar_disk_style import density_model_combo, density_times_spin
+from .overlay_cards import density_model_combo, density_times_spin
 
 LONGEST = "Brightness temperature"  # of the rows' names: their fields line up on all tabs
 COPY_WIDTH = 30  # of a copy button
