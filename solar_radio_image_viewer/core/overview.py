@@ -202,6 +202,7 @@ class Overview(QWidget):
         self._of_all = frozenset()  # those the range of all is found from
         self._to_know = deque()  # and which of them are still to be read
         self._look = self._rule = self._held = None  # the colours (see _take_colours)
+        self._own_rule = "minmax"  # and how a range is found where it is not to hold for all
         self._norms = {}  # what is drawn in one range -> its norm
         self._painted = OrderedDict()  # number -> its _Painted, the one used last at the end
         self._said = ""  # in the status bar
@@ -940,6 +941,7 @@ class Overview(QWidget):
                 rule = pane.about_the_middle(*rule)
         elif rule is None and not one:
             rule = pane.look(None).range
+        self._own_rule = rule or pane.look(None).range
         if one and rule in (None, "minmax"):
             rule = "p01_999"
         colours = Look(look.cmap, look.stretch, look.gamma, paper=look.paper)
@@ -988,9 +990,10 @@ class Overview(QWidget):
             self._tell_ranges()
             self.grid.refresh()
 
-    def _norm(self, found):
-        """The norm of the images ``found`` in one range."""
-        first, rule = found[0], self._rule
+    def _norm(self, found, rule=None):
+        """The norm of the images ``found`` in one range, which the ``rule``
+        finds (None: that of all)."""
+        first, rule = found[0], rule or self._rule
         if self._held is not None and self._held[0] == (first.stokes, self._pane.range_unit(first.unit)):
             rule = self._held[1:]
         return norm_of(found, self._look, rule)
@@ -1185,9 +1188,29 @@ class Overview(QWidget):
         return f"A tab has room for {MAX_PANES} images" if len(paths) > MAX_PANES else ""
 
     def _compare(self):
-        images = [(path, self.range_of(path)) for path in self.selection()]
-        rule = None if self._one_range.isChecked() else self._pane.range_rule
+        paths, one = self.selection(), self._one_range.isChecked()
+        ranges = self._ranges_among(paths) if one else {path: self.range_of(path) for path in paths}
+        # (one that is not read yet opens in the range it has by itself, or in the one the user has set)
+        unread, rule = None if self._held is not None else (None, None), None if one else self._pane.range_rule
+        images = [(path, ranges.get(path) or unread) for path in paths]
         self._pane.window().open_side_by_side(self._pane, images, rule)
+
+    def _ranges_among(self, paths):
+        """path -> the (vmin, vmax) in which each of the images at ``paths`` is
+        compared with the others of them: those that are in one range here are in
+        one that is found from them alone. (That of all is found from images
+        spread over the folders: perhaps from none of a burst, which would be
+        saturated in every pane.)"""
+        groups, ranges = {}, {}
+        for path in paths:
+            number = self._numbers[path]
+            known = self._known.get(number)
+            if known is not None and known.sample is not None:
+                groups.setdefault(self._group(number, known), {})[path] = known
+        for alike in groups.values():
+            norm = self._norm(list(alike.values()), self._own_rule)
+            ranges.update(dict.fromkeys(alike, (float(norm.vmin), float(norm.vmax))))
+        return ranges
 
     @staticmethod
     def _why_no_video(paths):
