@@ -23,6 +23,7 @@ EXPLAINED = {
         ("CME", "A coronal mass ejection: a cloud of the corona thrown out into space."),
         ("sfu", "Solar flux unit, 10⁻²² W/m²/Hz: how bright a burst is at one radio frequency."),
         ("<  >  ~", "Before, after, about: nobody saw the moment itself."),
+        ("Bar at the left", "It was on at the time marked, or when your image was taken."),
     )),
     "Flare lists": ("Flares that other instruments found, with many that are too faint for NOAA's list.", (
         ("EOVSA", "Flares in microwaves, 1 to 18 GHz, from the Owens Valley. Each opens its spectrum."),

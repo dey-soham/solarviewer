@@ -864,7 +864,7 @@ def _buttons(p):
     }}
     QPushButton#StatusButton {{
         padding: 0px {SPACE_S}px;
-        min-height: 20px;
+        min-height: 21px;  /* (in a line of 25: its words stand on that of the others) */
         border-radius: {RADIUS_S}px;
         font-size: {FONT_CAPTION}pt;
     }}
@@ -873,15 +873,12 @@ def _buttons(p):
     }}
     QPushButton#StatusButton[tone="success"] {{
         color: {p['success']};
-        background-color: transparent;
     }}
     QPushButton#StatusButton[tone="warning"] {{
         color: {p['warning']};
-        background-color: transparent;
     }}
     QPushButton#StatusButton[tone="error"] {{
         color: {p['error']};
-        background-color: transparent;
     }}
     /* (Qt makes a tool button 3 px larger than what is in it: 28 by 28 round an icon of 16) */
     QToolButton {{
@@ -2079,6 +2076,10 @@ def _qt_dialogs(p):
         background-color: {p['line']};
         border: none;
         max-height: 1px;
+    }}
+    /* (a name that is asked for, "Rename tab", is most often that of a file) */
+    QInputDialog > QLineEdit {{
+        min-width: 380px;
     }}
     QMessageBox {{
         messagebox-critical-icon: {icon('circle-alert', 'error', 32)};

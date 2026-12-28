@@ -1,6 +1,6 @@
 """
-The window Metadata: what an image file says of itself, in plain words and as its
-whole header, both to be searched and copied.
+The window Image information: what an image file says of itself, in plain words and
+as its whole header, both to be searched and copied.
 """
 
 import os
@@ -28,6 +28,7 @@ from ..ui.value_rows import ValueRows, names_width
 from ..ui.widgets import ScrollPage, as_typed, empty_note
 from ..ui.work_window import ViewWindow
 
+TITLE = "Image information"  # as the menu calls it
 COLUMN = 304  # pixels: what the file says in words, beside its header
 SEARCH = 240  # of the field to find something in either
 HISTORY = "History"  # what is no value, but a text
@@ -39,16 +40,16 @@ class ImageInfoDialog(ViewWindow):
     header, and one search over both. ``note`` is a line above the words."""
 
     def __init__(self, parent, metadata, imagename, note=""):
-        super().__init__("Metadata", "metadata", parent, size=(1080, 680))
+        super().__init__(TITLE, "metadata", parent, size=(1080, 680))
         name = os.path.basename(imagename.rstrip("/"))
         self.imagename = imagename
         self._text = format_metadata_text(metadata, imagename)
-        self.setWindowTitle(f"{name} — Metadata")
+        self.setWindowTitle(f"{name} — {TITLE}")
         self.set_subject(name)
         self.head.subject.setToolTip(as_typed(imagename))
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Find in the metadata")
-        self.search.setAccessibleName("Find in the metadata")
+        self.search.setPlaceholderText("Find a name or a value")
+        self.search.setAccessibleName("Find a name or a value")
         self.search.setToolTip("Only the lines with this text, in the words and in the header (Ctrl+F)")
         self.search.setFixedWidth(SEARCH)
         as_search_field(self.search)
@@ -151,4 +152,4 @@ class ImageInfoDialog(ViewWindow):
 
     def _copy(self):
         QApplication.clipboard().setText(self._text)
-        toast(self, "Metadata copied")
+        toast(self, f"{TITLE} copied")

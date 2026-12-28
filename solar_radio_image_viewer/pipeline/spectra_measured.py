@@ -60,7 +60,7 @@ class _Values(QWidget):
         grid.setVerticalSpacing(SPACE_XS)
         grid.setColumnMinimumWidth(0, NAMES)  # (in line with the fields over them and the pointer's values)
         grid.setColumnStretch(1, 1)
-        self.values = {}
+        self.names, self.values = {}, {}
         for row, (key, name, tip) in enumerate(rows):
             label, value = QLabel(name), QLabel()
             label.setObjectName("Label")
@@ -70,7 +70,7 @@ class _Values(QWidget):
             for column, part in enumerate((label, value)):
                 part.setToolTip(tip)
                 grid.addWidget(part, row, column)
-            self.values[key] = value
+            self.names[key], self.values[key] = label, value
 
 
 class SpectraMeasuredMixin:
