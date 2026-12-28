@@ -102,6 +102,7 @@ NOT_SHOWN = "Could not show {day}. The log has the details"
 NOTHING_HAD = "Nothing of {day} could be fetched"
 MARK_A_TIME = "Click a time in the day to see what was on"
 DAY_COMES = "Its flares, radio bursts, CMEs, regions, images and radio spectra, from the archives of NOAA, NASA and others"
+KEPT_DAYS = "Days that were fetched before are shown without a connection"
 QUIET_DAY = "No event is listed for this day, but its X-rays, protons and solar wind are"
 OFFLINE = "The archives cannot be reached. Check the connection to the internet."
 FETCHING_GOES = "Fetching the X-ray flux…"
@@ -841,7 +842,9 @@ class NOAAEventsViewer(
     def _facts_of_day(self):
         """What there is to say of the day with no time marked in it."""
         if self._day_text:
-            return self._ways_on() or ([Way(DAY_COMES, "", None)] if self.on_its_way() else [])
+            known = {FETCHING.format(day=self.shown_date): DAY_COMES, NOTHING_HAD.format(day=self.shown_date): KEPT_DAYS}
+            words = known.get(self._day_text)
+            return self._ways_on() or ([Way(words, "", None)] if words else [])
         if self.events_rows:
             return [Way("The day's largest", "", None), *map(self._way_to, day_events.largest(self.events_rows))]
         return [Way(self._no_list or QUIET_DAY, "", None)]

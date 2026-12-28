@@ -1101,15 +1101,13 @@ class ContactSheet(QWidget):
         columns = max(fits, key=lambda c: (fits[c][0] - (c - 1) * SHEET_GAP) / c)
         width, rows = fits[columns]
         y = 0
-        column = (width - (columns - 1) * SHEET_GAP) / columns
+        step = (width + SHEET_GAP) / columns  # from one column to the next
         for row in rows:
-            height = round(self._height(row, width, columns)) + CAPTION_HEIGHT
-            x = 0
+            height = int(self._height(row, width, columns)) + CAPTION_HEIGHT
+            at = 0
             for tile in row:
-                span = self._span(tile, columns)
-                tile_width = round(span * column + (span - 1) * SHEET_GAP)
-                tile.setGeometry(round(x), y, tile_width, height)
-                x += tile_width + SHEET_GAP
+                left, at = round(at * step), at + self._span(tile, columns)
+                tile.setGeometry(left, y, round(at * step) - SHEET_GAP - left, height)
             y += height + SHEET_GAP
 
     def resizeEvent(self, event):
