@@ -57,7 +57,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..utils.reasons import because, capital, ended, why_failed
+from ..utils.reasons import NO_ANSWER, because, capital, ended, why_failed
 from . import install_hint
 from .make_dynamic_spectra import (
     BYTES_PER_CELL,
@@ -892,9 +892,9 @@ def _casacore_missing(low):
     return False
 
 
-def _permission_text(text):
+def _permission_text(text, remote=False):
     path = _path_in(text)
-    where = f": {path}" if path else "."
+    where = f": {path if remote else told_path(path)}" if path else "."
     if _is_write_error(text.lower()):
         return f"Files cannot be written there{where}"
     return f"You have no permission to read it{where}"
@@ -911,15 +911,15 @@ def friendly_scan_error(text, remote=False):
             "or switch to Server above to read them there."
         )
     if "permission denied" in low:
-        return _permission_text(text)
+        return _permission_text(text, remote)
     if "no ms" in low or "no measurement" in low or "no readable" in low:
         return (
             "No Measurement Sets found there. Choose the folder that holds them "
             "(their names end in .ms) or one of them."
         )
     if re.search("path does not exist|path not found|^no such file", low):  # (not a file missing in a table)
-        path = _path_in(text)
-        return f"That path does not exist{' on the server' if remote else ''}" + (f": {path}" if path else ".")
+        path = _path_in(text) or "such file or folder"
+        return f"There is no {path} on the server" if remote else f"There is no {told_path(path)}"
     return _dedupe_error(text)
 
 
@@ -936,7 +936,7 @@ NO_FITS_NAME = "The name does not end in .fits, so the viewer may not list the f
 
 # The mistakes in a path, as friendly_scan_error and the window word them: told at
 # the field (all else that keeps the data from being read in the large part)
-_PATH_MISTAKES = ("That path", "No Measurement Sets found", "You have no permission", "On the server, give")
+_PATH_MISTAKES = ("There is no ", "No Measurement Sets found", "You have no permission", "On the server, give")
 _NO_SOFTWARE = "No software that can read Measurement Sets was found on the server."
 
 # What the engine says for its command line, as the window says it: where the
@@ -1303,7 +1303,7 @@ def local_scan(paths, python=None, script=None, timeout=180, on_start=None, on_p
     no longer wanted; ``on_progress(done, total)`` follows the MS read."""
     for path in paths:
         if not os.path.exists(path):
-            raise RuntimeError(f"That path does not exist: {path}")
+            raise RuntimeError(f"path does not exist: {path}")
         if not os.access(path, os.R_OK):
             raise RuntimeError(f"Permission denied: {path}")
     args = ["--indir", paths[0]] if len(paths) == 1 else ["--ms"] + list(paths)
@@ -3864,10 +3864,11 @@ class DynamicSpectraDialog(WorkWindow):
             return
         if self._offline_since is None:
             self._offline_since = time.monotonic()
-        self._offline_why = why_failed(error)
+        why = why_failed(error)
+        self._offline_why = f" ({why})" if why != NO_ANSWER else ""
         if self._silent_for() >= self.GIVE_UP_S and self._poll_timer.interval() != self.SILENT_POLL_MS:
             self._poll_timer.setInterval(self.SILENT_POLL_MS)
-            self._log(f"No answer from the server for {format_duration(self._silent_for())} ({self._offline_why}). "
+            self._log(f"No answer from the server for {format_duration(self._silent_for())}{self._offline_why}. "
                       f"It is asked again every {self.SILENT_POLL_MS // 1000} s.")
             QApplication.alert(self)  # (it may want a password or a code)
         self._tick()
@@ -4272,8 +4273,8 @@ class DynamicSpectraDialog(WorkWindow):
         if silent:
             gone = self._silent_for()
             again = f"asked again every {self.SILENT_POLL_MS // 1000} s" if gone >= self.GIVE_UP_S else "still trying"
-            lines.append(f"No answer from the server{f' for {format_duration(gone)}' if gone >= 10 else ''} "
-                         f"({self._offline_why}); {again}."
+            lines.append(f"No answer from the server{f' for {format_duration(gone)}' if gone >= 10 else ''}"
+                         f"{self._offline_why}; {again}."
                          + (" The job does not need this connection: it "
                             f"{'stays in the queue' if pending else 'goes on'}." if known and not self._stopping else ""))
             tone = "warning"

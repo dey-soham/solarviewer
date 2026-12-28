@@ -156,6 +156,12 @@ def _in_use(conn):
     return getattr(conn, "_dynspec_users", 0) > 0
 
 
+def _clause(text):
+    """``text``, a sentence, as the end of one: with no capital (but that of "SSH"), nor full stop."""
+    text = text.rstrip(".")
+    return text[:1].lower() + text[1:] if text[1:2].islower() else text
+
+
 def _is_connection_error(e):
     """Whether ``e`` (from running a command) says the connection is bad: a
     socket / EOF error, or an SSH library error (paramiko's, or our
@@ -240,7 +246,7 @@ def _run(conn, script, timeout=60, stdin_data=None, retry=True):
             if attempt == 0 and retry and usable:
                 continue
             break
-        why = "" if usable else getattr(conn, "last_error", "")
+        why = "" if usable else _clause(getattr(conn, "last_error", "") or "")
         raise (RemoteError if usable else ConnectionLost)("the connection was lost%s" % (
             ", and could not be made again: %s" % why if why else "")) from last
     finally:

@@ -256,11 +256,10 @@ def _kind(error, params):
     by somebody who connected with ``params``: a key of _IN_SHORT and _AT_LENGTH,
     "said" if it says itself what to do, or ""."""
     text = str(error).lower()
+    refused = re.match("the server refused the login|authentication failed", text)  # (as here, as paramiko)
     if isinstance(error, HostKeyChanged):
         return "changed"
-    if text.startswith("the gateway") or getattr(error, "gateway", "") or (
-        isinstance(error, LoginRefused) and not text.startswith("authentication failed")
-    ):
+    if text.startswith("the gateway") or getattr(error, "gateway", "") or isinstance(error, LoginRefused) and not refused:
         return "said"  # (it names the gateway, or what only the user can put right)
     if "timed out" in text or "timeout" in text:
         return "silent"
@@ -272,7 +271,7 @@ def _kind(error, params):
     tried = getattr(getattr(error, "__cause__", None), "errors", None) or {}
     if "no route to host" in text or any("no route" in str(e).lower() for e in tried.values()):
         return "no way"
-    if "refused" in text or "unable to connect" in text:
+    if not refused and ("refused" in text or "unable to connect" in text):
         return "refused"
     if "protocol banner" in text:
         return "no ssh"
@@ -283,7 +282,7 @@ def _kind(error, params):
             return "no passwords"
         if not params.get("password") and "publickey" not in ways[1]:
             return "no keys"
-    if "auth" in text:
+    if refused or "auth" in text:
         return "password" if params.get("password") else "key" if params.get("key_path") else "keys"
     return ""
 
@@ -291,7 +290,7 @@ def _kind(error, params):
 _IN_SHORT = {
     "changed": "The key of the server has changed",
     "silent": "No answer within {seconds:.0f} s",
-    "offline": "This computer is offline",
+    "offline": "This computer seems to be offline",
     "unknown": "No computer has this name",
     "no way": "The server cannot be reached from this network",
     "refused": "The server takes no SSH connections",

@@ -353,7 +353,8 @@ def trust_host_key(hostname, key):
 def _login_refused(error):
     """Whether ``error`` (of a connect()) is one only the user can put
     right: a refused login, or a host key that is not the trusted one."""
-    return isinstance(error, LoginRefused) or "authentication" in str(error).lower()
+    said = str(error).lower()
+    return isinstance(error, LoginRefused) or "refused the login" in said or "authentication" in said
 
 
 def _as_connection_error(error, gateway=""):
@@ -378,7 +379,7 @@ def _as_connection_error(error, gateway=""):
         # ("Authentication failed." is all it says of a plain refusal)
         why = "." if str(error).lower().startswith("authentication failed") else f": {error}"
         plain = LoginRefused(
-            f"The gateway {gateway} refused the login{why}" if gateway else f"Authentication failed{why}"
+            f"The gateway {gateway} refused the login{why}" if gateway else f"The server refused the login{why}"
         )
     elif gateway:
         found = next(iter((getattr(error, "errors", None) or {}).values()), error)  # (paramiko's, one for each address)

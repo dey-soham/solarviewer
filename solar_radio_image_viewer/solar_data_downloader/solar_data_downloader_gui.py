@@ -556,7 +556,7 @@ class DownloadWorker(QThread):
                 elif kind == "failure":
                     failure = said
                 elif "NO DATA FOUND" in line:
-                    self.progress.emit("No data found for this query")
+                    self.progress.emit("The archive has none for this time")
                 elif line and not set(line) <= set("=-") and "`.errors`" not in line:  # (parfive's count: ours follows)
                     self.progress.emit(line)
 
