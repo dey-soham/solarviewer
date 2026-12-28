@@ -79,7 +79,7 @@ class StartPageMixin:
                   window.show_remote_connection_dialog, "Ctrl+Shift+R"),
             Start("cloud-download", "Get data…", "Images and spectra from public archives",
                   self._choose_data),
-            Start("sun", "Try an example", "Images of a made-up burst, and its spectrum",
+            Start("images", "Try an example", "Images of a made-up burst, and its spectrum",
                   self.open_example),
         ]
 
