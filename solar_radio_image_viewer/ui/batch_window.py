@@ -125,8 +125,8 @@ class FilesPage(QWidget):
 
     ROWS = "Folder", "There already", "Left out"
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, parent=None):
+        super().__init__(parent)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, SPACE_XL, 0, SPACE_S)
         column.setSpacing(SPACE_L)
@@ -162,7 +162,7 @@ class FilesPage(QWidget):
             self.values[name] = label, value
         words.addLayout(grid)
         column.addLayout(words)
-        self.table = FilesTable()
+        self.table = FilesTable(self)
         table = QVBoxLayout()
         table.setContentsMargins(SPACE_L, 0, SPACE_L, 0)  # (its own words are SPACE_S further in: under those above)
         table.addWidget(self.table)
@@ -236,17 +236,17 @@ class BatchWindow(WorkWindow):
         self.images = ImagesChoice(self, image)
         self.images.changed.connect(self.refresh)
 
-        self.files_page = FilesPage()
+        self.pages = QStackedWidget()  # (in its place before it is filled: what changes its parents is styled anew)
+        self.set_result(self.pages)
+        self.files_page = FilesPage(self.pages)
         self.table = self.files_page.table
         self.table.opened.connect(self.open_in_viewer)
-        self.pages = QStackedWidget()
         self.start_page = StartPage(
-            self.WHAT_FOR, self.images.choose_folder, self.images.choose_files, self.images.take_folder)
+            self.WHAT_FOR, self.images.choose_folder, self.images.choose_files, self.images.take_folder, self.pages)
         self.pages.addWidget(self.start_page)
         self.ready_page = self.make_ready_page()
         for page in dict.fromkeys((self.ready_page, self.files_page)):
             self.pages.addWidget(page)
-        self.set_result(self.pages)
         self._settle = QTimer(self, singleShot=True, interval=SETTLE_MS, timeout=self.refresh)
 
     def make_ready_page(self):

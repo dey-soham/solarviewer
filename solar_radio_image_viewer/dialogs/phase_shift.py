@@ -75,8 +75,8 @@ class SunPage(QWidget):
     """The Sun of one image and its place, in a picture and in words, and in a line what a
     run makes (it is a page of a BatchWindow: see FilesPage)."""
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, parent=None):
+        super().__init__(parent)
         self._column = column = QVBoxLayout(self)
         column.setSpacing(SPACE_M)
         head = QHBoxLayout()
@@ -339,7 +339,7 @@ class PhaseShiftDialog(BatchWindow):
         return box
 
     def make_ready_page(self):
-        self.sun_page = SunPage()
+        self.sun_page = SunPage(self.pages)
         return self.sun_page
 
     def page_of_run(self, lines):
