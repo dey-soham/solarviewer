@@ -511,7 +511,7 @@ class CombineMixin:
         """Side by side with the image, or room for more."""
         window, option, page = self.window(), choice.option, self.page
         if choice.kind == "places":
-            page.set_layout(int(option.name))
+            page.choose_layout(int(option.name))
         elif choice.kind == "pick":
             if not self.overview_open():
                 self.toggle_overview()

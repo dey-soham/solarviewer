@@ -67,6 +67,7 @@ class _Picture(QWidget):
         else:
             painter.setPen(QPen(QColor(palette["accent_text"]), 2))
             painter.drawRoundedRect(self._row.adjusted(1, 1, -1, -1), RADIUS_S, RADIUS_S)
+        painter.end()
 
     def mousePressEvent(self, _event):
         self.pressed.emit()

@@ -27,7 +27,7 @@ from ..processing.series_pool import series_pool
 from ..processing.sun_shift import shift_by_itself, shift_image, way_of
 from ..processing.temp_files import session_folder
 from ..ui.activity import Spinner
-from ..ui.batch import processes_at_once
+from ..ui.batch import in_words, processes_at_once
 from ..ui.batch_window import APART, TOGETHER, BatchWindow, Waits, hint, with_asides
 from ..ui.download_parts import LinkText, _escape, _label, ask_in_background
 from ..ui.icons import set_icon
@@ -49,6 +49,8 @@ SMALL = 420, 360  # px: a page narrower or lower than this has less in it
 
 def far(arcsec):
     """"1.2°", "5.2′", "38″"."""
+    if not math.isfinite(arcsec):  # (what was found is beside the sky: in a corner of an image that has all of it)
+        return "a long way"
     if arcsec >= 60:
         return f"{arcsec / 3600:.1f}°" if arcsec >= 7200 else f"{arcsec / 60:.1f}′"
     return f"{arcsec:.0f}″" if arcsec >= 10 else f"{arcsec:.1f}″"
@@ -57,6 +59,8 @@ def far(arcsec):
 def along(way, is_solar):
     """The ``way`` of the Sun (arcsec to the east and to the north, or along Solar X
     and Solar Y) in words."""
+    if not np.isfinite(way).all():
+        return far(math.nan)
     if is_solar:
         return " and ".join(f"{size:.0f}″ in {axis}".replace("-", "−") for size, axis in zip(way, ("Solar X", "Solar Y")))
     sides = ("west", "east"), ("south", "north")
@@ -75,8 +79,8 @@ class SunPage(QWidget):
     """The Sun of one image and its place, in a picture and in words, and in a line what a
     run makes (it is a page of a BatchWindow: see FilesPage)."""
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, parent=None):
+        super().__init__(parent)
         self._column = column = QVBoxLayout(self)
         column.setSpacing(SPACE_M)
         head = QHBoxLayout()
@@ -339,7 +343,7 @@ class PhaseShiftDialog(BatchWindow):
         return box
 
     def make_ready_page(self):
-        self.sun_page = SunPage()
+        self.sun_page = SunPage(self.pages)
         return self.sun_page
 
     def page_of_run(self, lines):
@@ -421,12 +425,18 @@ class PhaseShiftDialog(BatchWindow):
         if asked != self._asked:
             return  # (another image is shown by now, or it is looked for in another way)
         self._seen = seen
-        at = (seen.place or seen.found) if isinstance(seen, sun_shift.Seen) else None
-        self.sun_page.show_sun(seen if at else None)  # (without the Sun and without its place there is nothing to show)
-        if at:
-            self.sun_page.preview.go_to(at, slide=False)  # as the image is...
+        if self._nothing_to_show():
+            self.sun_page.show_sun(None)
+        else:
+            self.sun_page.show_sun(seen)
+            self.sun_page.preview.go_to(seen.place or seen.found, slide=False)  # as the image is...
         if self._runner is None and not self._ran:
             self.refresh()  # ...from where it slides to its place
+
+    def _nothing_to_show(self):
+        """The image could not be read, or neither the Sun nor its place is in it."""
+        seen = self._seen
+        return isinstance(seen, Exception) or seen is not None and not (seen.place or seen.found)
 
     def _centre(self):
         """The pixel at which the Sun is seen, None if it was not found."""
@@ -443,7 +453,7 @@ class PhaseShiftDialog(BatchWindow):
 
     def _slide(self):
         """The image slides to where it is, or to where it will be."""
-        if isinstance(self._seen, sun_shift.Seen) and (self._seen.place or self._seen.found):
+        if self._seen is not None and not self._nothing_to_show():
             centre, place = self._centre(), self._seen.place
             self.sun_page.preview.leave_room(self._seen.found)
             at = place if self.sun_page.sides.index() == BEFORE or centre is None else centre
@@ -493,17 +503,17 @@ class PhaseShiftDialog(BatchWindow):
         if self._seen is None:
             return Waits("Finding the Sun…", busy=True)
         if isinstance(self._seen, Exception):
-            return Waits("The Sun cannot be found", f"{self._seen}", "Choose another image")
+            return Waits("The Sun cannot be found", in_words(f"{self._seen}"), "Choose another image")
         if self._centre() is None:
-            why = self._seen.shift["not_found"] or "nothing in the image is bright enough"
+            why = sun_shift.why_not_found(self._seen.shift)
             why = f"{why[:1].upper()}{why[1:]}"
-            if self._seen.place is None:  # (its place is nowhere in the image: there is no ring to put it into)
-                return Waits("The Sun was not found", why, "Choose another image")
+            if self._nothing_to_show():  # (there is no ring to put it into)
+                return Waits("The Sun was not found", f"{why}, and its place is not in this image", "Choose another image")
             return Waits("The Sun was not found", f"{why}. Drag it into the ring", "Show where the Sun is")
         return None
 
     def _say_ready(self, files, tasks, kinds, waits):
-        known = self._only_the_sun and not isinstance(self._seen, Exception)  # which new files there will be
+        known = self._only_the_sun and not self._nothing_to_show()  # which new files there will be
         super()._say_ready(files, tasks, kinds, None if known else waits)
         if known and waits is not None:
             self.sun_page.say_sun(waits.count, waits.said, waits.tone, waits.busy)
@@ -519,6 +529,9 @@ class PhaseShiftDialog(BatchWindow):
         page.say_image("" if self.images.which == ONE else base(shown), steps, several and not self.each())
         known = isinstance(seen, sun_shift.Seen)
         page.sides.setEnabled(known and self._centre() is not None and seen.place is not None)
+        by_hand, no_ring = self.method.layout().itemAt(HAND).widget(), known and seen.place is None
+        by_hand.setEnabled(not no_ring)
+        by_hand.setToolTip("The Sun's place is not in this image: there is no ring to drag it into" if no_ring else "")
         self._warn(seen if known else None)
         if not known:
             waits = self._sun_waits()
@@ -553,12 +566,14 @@ class PhaseShiftDialog(BatchWindow):
         shift, fitted = seen.shift if seen else {"assumed": None}, seen and self.method.index() == FIT
         if shift["assumed"]:
             why = re.sub("^it ", "the image ", shift["assumed"])
+            if "Input values did not match" in why:  # (astropy of a date that is none, and then two lines for programmers)
+                why = "the image's date cannot be read"
             text = f"Where the Sun was is not known: {why}. The middle of its coordinates is taken for the Sun's place."
-        elif fitted and shift["gaussian_failed"]:
+        elif fitted and shift["gaussian_failed"] and seen.found:
             text = "The Gaussian fit failed: the centre of mass is taken."
         elif fitted and not seen.stands_out:
             text = "Nothing in this image stands out from the noise. What was found may be the noise and not the Sun."
-            link = "Show it by hand", partial(self.find_by, HAND)
+            link = ("Show it by hand", partial(self.find_by, HAND)) if seen.place else None
         elif fitted and shift["warning"]:
             text, link = shift["warning"], ("Take the centre of mass", partial(self.find_by, MASS))
         if text != self._warning:
@@ -605,7 +620,7 @@ class PhaseShiftDialog(BatchWindow):
 
     def _done(self):
         if self._ways:
-            sizes = sorted(self._ways.values())
+            sizes = sorted(filter(math.isfinite, self._ways.values())) or [math.nan]
             self._facts = f"Moved by {far(sizes[0])}" + (f" to {far(sizes[-1])}" if far(sizes[0]) != far(sizes[-1]) else "")
         else:
             seen = self._seen

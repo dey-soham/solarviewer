@@ -7,10 +7,11 @@ import calendar
 from datetime import date, datetime, time, timedelta
 
 from PyQt5.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QSize, QSizeF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon, QPainter, QPen
+from PyQt5.QtGui import QIcon, QPainter, QPen
 from PyQt5.QtWidgets import QAction, QHBoxLayout, QLabel, QLineEdit, QPushButton, QToolButton, QVBoxLayout, QWidget
 
 from .card import Popover
+from .controls import theme_colour
 from .icons import set_icon
 from .item_delegates import small_ink
 from .styles import (
@@ -22,7 +23,6 @@ from .styles import (
     SPACE_XS,
     set_tone,
     text_font,
-    theme_manager,
 )
 from .widgets import quiet_button
 
@@ -39,18 +39,14 @@ def _today():
     return datetime.utcnow().date()
 
 
-def _color(name):
-    return QColor(theme_manager.palette[name])
-
-
 def _chosen():
     """The fill and text of the chosen day, month or year."""
-    return _color("accent"), _color("on_accent")
+    return theme_colour("accent"), theme_colour("on_accent")
 
 
 def _band():
-    """The shading of the days in the window."""
-    return _color("accent_soft")
+    """The shading of the days in the window, while it is shown (see ``_paint_days``)."""
+    return theme_colour("accent_soft")
 
 
 class _Wheel:
@@ -70,8 +66,8 @@ class _Wheel:
 class CalendarGrid(QWidget):
     """The painted grid: the days of a month, the months of a year or a
     page of years. Days after ``latest`` cannot be picked (no data yet; one
-    that the field holds is outlined); the days from ``band`` to the chosen
-    one are shaded (the window)."""
+    that the field holds is outlined). ``band`` is the other end of a window
+    of time, which is not shown for now (see ``_paint_days``)."""
 
     picked = pyqtSignal(object)  # a date, in the days view
     title_changed = pyqtSignal()
@@ -285,7 +281,7 @@ class CalendarGrid(QWidget):
     def _paint_days(self, painter):
         w, h = CELL.width(), CELL.height()
         painter.setFont(text_font(FONT_CAPTION))
-        painter.setPen(_color("text_3"))
+        painter.setPen(theme_colour("text_3"))
         for i in range(7):
             name = calendar.day_abbr[(self.first_weekday + i) % 7][:2]
             painter.drawText(QRect(i * w, 0, w, h), Qt.AlignCenter, name)
@@ -314,27 +310,27 @@ class CalendarGrid(QWidget):
                 painter.drawRoundedRect(inner, RADIUS, RADIUS)
             elif selected:  # typed, and in the future
                 painter.setBrush(Qt.NoBrush)
-                painter.setPen(QPen(_color("text_off"), 1))
+                painter.setPen(QPen(theme_colour("text_off"), 1))
                 painter.drawRoundedRect(inner.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
             elif day == self._hover:
-                painter.setBrush(_color("fill_hover"))
+                painter.setBrush(theme_colour("fill_hover"))
                 painter.drawRoundedRect(inner, RADIUS, RADIUS)
             # if end and not selected:
                 # painter.setBrush(Qt.NoBrush)
-                # painter.setPen(QPen(_color("accent_text"), 1))
+                # painter.setPen(QPen(theme_colour("accent_text"), 1))
                 # painter.drawRoundedRect(inner.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
             if day == today and not selected:
                 painter.setPen(Qt.NoPen)
-                painter.setBrush(_color("accent_text"))
+                painter.setBrush(theme_colour("accent_text"))
                 painter.drawEllipse(QRectF(inner.center().x() - 1.5, inner.bottom() - 5, 3, 3))
             if not usable:
-                color = _color("text_off")
+                color = theme_colour("text_off")
             elif selected:
                 color = _chosen()[1]
             elif not in_month:
-                color = _color(small_ink(True, day == self._hover))
+                color = theme_colour(small_ink(True, day == self._hover))
             else:
-                color = _color("text")
+                color = theme_colour("text")
             painter.setPen(color)
             painter.drawText(rect, Qt.AlignCenter, str(day.day))
 
@@ -350,13 +346,13 @@ class CalendarGrid(QWidget):
                 painter.setBrush(_chosen()[0])
                 painter.drawRoundedRect(inner, RADIUS, RADIUS)
             elif value == self._hover:
-                painter.setBrush(_color("fill_hover"))
+                painter.setBrush(theme_colour("fill_hover"))
                 painter.drawRoundedRect(inner, RADIUS, RADIUS)
             text = calendar.month_abbr[value] if self.mode == self.MONTHS else str(value)
             if chosen:
                 painter.setPen(_chosen()[1])
             else:
-                painter.setPen(_color("text" if self._enabled(value) else "text_off"))
+                painter.setPen(theme_colour("text" if self._enabled(value) else "text_off"))
             painter.drawText(rect, Qt.AlignCenter, text)
 
 
@@ -602,7 +598,7 @@ def attach_date_picker(field, on_change, band=None, fmt=TIME_FORMAT, now=None, r
     button.
     Each pick sets its text and calls ``on_change(text)``, as typing calls
     a textEdited slot. ``band()`` returns the other end of the window (a
-    datetime or None), shaded in the calendar; ``now`` replaces the button
+    datetime or None), which is not shown for now; ``now`` replaces the button
     Now (see DateTimePopup). ``read(text)`` is the datetime that a field which
     takes more than its form understands, or None."""
     return _Picker(field, on_change, band, fmt, now, read)

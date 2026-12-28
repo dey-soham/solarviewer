@@ -456,9 +456,23 @@ def why_not_turned(image, header, when, to_solar):
         return str(e)
     if when is None:
         return "The image does not say when it was taken"
-    if to_solar and _sun_for(image, header, when)[1] is None:
+    if to_solar and not _says_where_it_was(image, header or {}):
         return NO_SITE
     return ""
+
+
+def _says_where_it_was(image, header):
+    """Whether the image says where its telescope, or its observer, was: known
+    without the Sun's place, which takes a tenth of a second at the first
+    image."""
+    if names_its_observer(header) or site_in_header(header) is not None:
+        return True
+    try:
+        _telescope_of(image, header)
+    except Exception as e:
+        logger.info("Where the telescope of %s was is not known: %s", image, e)
+        return False
+    return True
 
 
 def _axes_seen(image, header, obstime):
