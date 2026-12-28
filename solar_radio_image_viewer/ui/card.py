@@ -105,7 +105,8 @@ class Popover(QFrame):
         # stays over the window: on what lies beyond there is no shadow of it
         window = geometry.window_under(widget).geometry()
         level = at.y() + (min(widget.height(), CONTROL_HEIGHT) - CONTROL_SMALL) // 2 - SPACE_M
-        level = max(min(level, window.bottom() + 1 - SPACE_S - height), window.top())
+        tallest = self._may_need()
+        level = max(min(level, window.bottom() + 1 - SPACE_S - tallest), window.top())
         places = {
             "left": QPoint(at.x() - width - apart, level),
             "right": QPoint(at.x() + widget.width() + apart, level),
@@ -118,10 +119,16 @@ class Popover(QFrame):
             place = places[side]
             if side in ("left", "right"):
                 return room.left() <= place.x() and place.x() + width <= room.right() + 1
-            return room.top() <= place.y() and place.y() + height <= room.bottom() + 1
+            return room.top() <= place.y() and place.y() + (height if side == "above" else tallest) <= room.bottom() + 1
 
         other = {"left": "right", "right": "left", "below": "above", "above": "below"}[side]
-        self._move_to(places[side if fits(side) or not fits(other) else other], height)
+        side = side if fits(side) or not fits(other) else other
+        self._move_to(places[side], height if side == "above" else tallest)
+
+    def _may_need(self):
+        """How high it may get while it is open, as far as that has to be known
+        before: Wayland gives a popup its place as it comes up, and no other."""
+        return self.height()
 
     def _room(self):
         """The screen that what it belongs to is on, but for its very edge."""
@@ -130,6 +137,8 @@ class Popover(QFrame):
 
     def _move_to(self, place, height):
         """To ``place``, or as near as it is wholly on the screen."""
+        if self.isVisible() and geometry.on_wayland():
+            return
         room = self._room()
         self.move(
             max(min(place.x(), room.right() + 1 - self.width()), room.left()),
@@ -316,9 +325,24 @@ class Card(Popover):
 
     def _fit(self):
         """As high as what is on it."""
+        self.setFixedHeight(self._needs())
+
+    def _needs(self):
         layout = self.layout()
         layout.activate()
-        self.setFixedHeight(layout.heightForWidth(self.width()) if layout.hasHeightForWidth() else layout.sizeHint().height())
+        return layout.heightForWidth(self.width()) if layout.hasHeightForWidth() else layout.sizeHint().height()
+
+    def _may_need(self):
+        """(With the rows that are not there yet.)"""
+        if self.isVisible() or not geometry.on_wayland():
+            return self.height()
+        rows = [row for row in self.findChildren(QWidget, options=Qt.FindDirectChildrenOnly) if row.isHidden() and not row.isWindow()]
+        for row in rows:
+            row.show()
+        tallest = self._needs()
+        for row in rows:
+            row.hide()
+        return max(tallest, self.height())
 
     def event(self, event):
         done = super().event(event)
