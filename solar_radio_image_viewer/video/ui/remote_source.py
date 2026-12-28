@@ -7,19 +7,15 @@ server needs only SSH; the video is made on this computer.
 import posixpath
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (
-    QComboBox,
-    QMessageBox,
-    QPushButton,
-)
+from PyQt5.QtWidgets import QComboBox
 
 from ...core.file_navigation import _own_pattern
 from ...ui.background import Cancelled, run_in_thread
-from .helpers import controls_row
+from ...ui.widgets import link_button
+from .helpers import beside
 from .progress import run_with_dialog
 
-# A server's name fits beside Use current view, also in the smallest window
-SERVER_NAME_WIDTH = 260
+SERVER_NAME_WIDTH = 200  # pixels: beside "Connect…" on the card
 
 
 def _open_server(connection, cache, remote, folder):
@@ -45,29 +41,27 @@ def _cached_copies(remote, paths):
 
 
 class RemoteSourceMixin:
-    """Images on a server: "Images on" in the Input tab, the server's
-    folders and headers, pickers and fetching. Mixed into VideoCreationDialog."""
+    """Images on a server: on which computer they are, the server's folders
+    and headers, pickers and fetching. Mixed into VideoCreationDialog."""
 
-    def _create_images_on_row(self):
+    def _make_images_on_row(self):
         self.images_on_combo = QComboBox()
         self.images_on_combo.addItem("This computer", "local")
         self.images_on_combo.addItem("Server", "server")
         self.images_on_combo.setAccessibleName("Images on")
-        self.images_on_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.images_on_combo.setToolTip(
             "Images on an SSH server (the main window's connection; the server\n"
             "needs nothing but SSH): folders and headers are read there, the\n"
             "images fetched when needed, and the video made on this computer"
         )
-        self.connect_server_btn = QPushButton("Connect…")
+        self.connect_server_btn = link_button("Connect…", self._connect_server)
         self.connect_server_btn.setToolTip("Connect to a server (as in the main window)")
-        self.connect_server_btn.clicked.connect(self._connect_server)
 
         self.remote = None  # RemoteFiles while the images are on a server
         self.remote_connection = self.remote_cache = None  # for the contour dialog
         self._folder_here = ""  # the folder on this computer, to come back to
         self.images_on_combo.currentIndexChanged.connect(self._on_images_on_changed)
-        row = controls_row(self.images_on_combo, self.connect_server_btn, stretch=True)
+        row = beside((self.images_on_combo, 1), self.connect_server_btn)
         self._update_images_on()  # (with the button in its row: by itself it would come up as a window)
         return row
 
@@ -91,10 +85,11 @@ class RemoteSourceMixin:
         self.images_on_combo.setCurrentIndex(1 if self.remote else 0)
         self.images_on_combo.blockSignals(False)
 
-    def _connect_server(self):
+    def _connect_server(self, *_):
         """Connect as the main window does, and use the connection."""
         from ...remote import ConnectionDialog
 
+        self.images_card.hide()
         dialog = ConnectionDialog(self)
 
         def connected(connection):
@@ -113,12 +108,7 @@ class RemoteSourceMixin:
             self.images_on_combo.blockSignals(True)
             self.images_on_combo.setCurrentIndex(0)
             self.images_on_combo.blockSignals(False)
-            if self._main_window is not None:
-                self._connect_server()
-            else:
-                QMessageBox.information(
-                    self, "Not connected", "Open this window from the main window to use a server."
-                )
+            self._connect_server()
             return
         self._use_server(connection)
 
@@ -135,7 +125,6 @@ class RemoteSourceMixin:
             try:
                 remote, cache, folder = self._open_connection(connection, folder)
             except Cancelled:
-                self.preview_panel.show_idle("Cancelled")
                 self._update_images_on()
                 return False
             if self.remote is None:
@@ -146,7 +135,6 @@ class RemoteSourceMixin:
             self.remote_connection, self.remote_cache = connection, cache
         if folder is not None:
             self.input_directory_edit.setText(folder)
-            self._suggest_output(folder)
         self._planner.forget()
         self._preview_renderer.remote = self.remote
         self._end_render_all()
@@ -216,9 +204,7 @@ class RemoteSourceMixin:
 
         def ended(why=""):
             if why:
-                QMessageBox.warning(self, "Could not fetch", why)
-            else:
-                self.preview_panel.show_idle("Cancelled")
+                self.banner.say(f"Could not fetch {what}. {why}", "error")
             if not needed:
                 raise Cancelled()
 
