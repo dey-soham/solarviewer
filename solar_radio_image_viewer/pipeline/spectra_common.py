@@ -60,6 +60,41 @@ def time_axis_name(first, last):
     return f"Time from {first:%Y-%m-%d} to {last:%Y-%m-%d} (UTC)"
 
 
+# Seconds between the times along an axis, from which the first with room is taken
+TIME_STEPS = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
+
+
+def time_step(first, last, room, room_of_minutes):
+    """Seconds between the round times that name an axis from ``first`` to ``last``
+    (MJD seconds), which has ``room`` for so many of them, and for so many
+    (``room_of_minutes``) where they are as short as "13:05"."""
+    least = (last - first) / room
+    if TIME_STEPS[0] <= least <= TIME_STEPS[-1]:
+        if first // 86400 == last // 86400:  # (else the day stands before them)
+            least = min(least, max((last - first) / room_of_minutes, 60))
+        return next(step for step in TIME_STEPS if step >= least)
+    unit = TIME_STEPS[-1] if least > TIME_STEPS[-1] else 1.0  # (days, or parts of a second)
+    power = 10.0 ** np.floor(np.log10(least / unit))
+    return unit * next(m * power for m in (1, 2, 5, 10) if m * power * unit >= least)
+
+
+def time_texts(times, step):
+    """``times`` (MJD seconds) that name an axis every ``step`` seconds, as short as
+    that allows, with the day before them where they run into another."""
+    # (parts of a second with as many digits as they need)
+    digits = 0 if step >= 1 else min(6, int(np.ceil(-np.log10(step) - 1e-9)))
+    try:
+        times = [utc(t, digits) for t in times]
+    except (OverflowError, ValueError):
+        return [f"{t:.0f}" for t in times]
+    if step >= 86400:
+        return [f"{t:%Y-%m-%d}" for t in times]
+    day = "%m-%d " if len({t.date() for t in times}) > 1 else ""
+    if step >= 1:
+        return [t.strftime(day + ("%H:%M" if step >= 60 else "%H:%M:%S")) for t in times]
+    return [t.strftime(day + "%H:%M:%S.%f")[: digits - 6 or None] for t in times]
+
+
 def digits_apart(values, least=2, most=6):
     """How many digits after the point (``least`` to ``most``) tell the first
     thousand of ``values``, in seconds or in MHz, apart as they are written."""

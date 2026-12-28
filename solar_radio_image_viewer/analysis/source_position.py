@@ -12,6 +12,7 @@ from ..core.exports import FileKind
 from ..processing.plasma import R_SUN_KM
 from ..processing.series import BEYOND, SOURCE_QUANTITIES, UNPLACED
 from ..ui.controls import Switch
+from ..ui.value_rows import true_minus
 from ..utils.saved_settings import saved
 from .along import FrequencyAxis, TimeAxis
 from .curves import CurvesPage, whole_image_grey
@@ -26,6 +27,7 @@ from .page import (
     frame_time,
     frequency_colours,
     hint,
+    in_short,
     iso_time,
     key_of,
     length_choice,
@@ -179,7 +181,7 @@ class SourcePositionPage(CurvesPage):
             return f"The sources in {len(self.regions)} regions"
         else:
             region = self.regions[0]
-        return f"The source in {region.name}" if region is not None else "The brightest source"
+        return f"The source in {in_short(region.name)}" if region is not None else "The brightest source"
 
     def how_to(self):
         return super().how_to() if self.against_time else "Click to go to the image of a frequency"
@@ -479,7 +481,7 @@ class SourcePositionPage(CurvesPage):
 
     def texts_of(self, points):
         return [
-            "—" if at is None or not np.isfinite(curve.values[at]) else measured(curve.values[at], curve.errors[at])
+            "—" if at is None or not np.isfinite(curve.values[at]) else true_minus(measured(curve.values[at], curve.errors[at]))
             for curve, at in points
         ]
 
