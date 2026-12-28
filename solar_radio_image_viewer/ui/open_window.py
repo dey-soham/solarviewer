@@ -71,6 +71,7 @@ from ..processing.fits_io import (
     named_as_fits,
     named_as_spectrum,
 )
+from ..processing.temp_files import size_of
 from ..remote.browser_parts import (
     ColumnSplitter,
     HeaderDialog,
@@ -131,7 +132,7 @@ ROW, HEAD, FOOT = 30, 48, 52
 RECENT_FOLDERS = 8
 FILE = Qt.UserRole + 1
 READ_AT_ONCE = 8  # headers: they come to the list so many at a time
-COUNTED = 400  # folders: in so many of a list it is counted what they hold
+COUNTED = 400  # folders, and CASA images: of so many of a list it is counted what they hold
 REST_MS = 60  # a file chosen for so long is looked into: going along the list asks nothing
 SLOW_MS = 300  # what takes longer is said to be going on
 BESIDE = "The other"  # how the line about an image's neighbours begins
@@ -213,7 +214,7 @@ class Disk:
     key = "local"  # what is kept of it in the settings is kept under this
     paths = os.path
     read_at_once = READ_AT_ONCE
-    counted = (FOLDER,)  # what it is asked how much there is in
+    counted = FOLDER, CASA  # what it is asked how much there is in
     steps_to_hidden = True  # whether an image whose name begins with a dot is one of those stepped through
 
     # (at once)
@@ -261,8 +262,8 @@ class Disk:
             return [entry.name for entry in found if is_folder(entry)]
 
     def what_they_hold(self, files):
-        """What is in each of these folders, in two words."""
-        return [what_it_holds(file.path) for file in files]
+        """What is in each of these folders, in two words; of a CASA image how large it is."""
+        return [how_large(file) if file.kind == CASA else what_it_holds(file.path) for file in files]
 
     def facts_of(self, files):
         """The Facts of each of ``files``, by its header."""
@@ -361,6 +362,21 @@ def what_it_holds(folder):
     return in_two_words(images, folders, files)
 
 
+def how_large(image):
+    """The size of the CASA ``image`` in words: that of all there is in it, which is its size from now on."""
+    try:
+        image.size = size_of(image.path)
+    except OSError:  # (it is being written, or deleted)
+        return ""
+    return size_text(image.size)
+
+
+def bytes_of(file):
+    """How many bytes ``file`` has, None where that is not known: of a folder, and of a CASA
+    image until they were counted."""
+    return None if file.kind == FOLDER or (file.kind == CASA and not file.holds) else file.size
+
+
 def in_two_words(images, folders, files):
     """What there is in a folder: "208 images", "48 folders", "empty"."""
     for count, one in ((images, "image"), (folders, "folder"), (files, "file")):
@@ -419,12 +435,12 @@ def times_text(facts):
 
 def say_of_files(files):
     """The :class:`Said` of several ``files``, by what is known of them."""
-    sources = {file.said().source for file in files}
+    sources, sizes = {file.said().source for file in files}, list(map(bytes_of, files))
     return Said(
         count_text(len(files), one_of(files)), sources.pop() if len(sources) == 1 else "", "",
         _known((
             ("Time (UTC)", times_text([file.said() for file in files])),
-            ("Together", size_text(sum(file.size for file in files if file.kind != CASA))),
+            ("Together", "" if None in sizes else size_text(sum(sizes))),
         )), "", "images")
 
 
@@ -665,12 +681,12 @@ class FileList(QAbstractTableModel):
 
     def _sort(self):
         column, backwards = self.order
-        # (what has no time, or no frequency, stands last whichever way they go)
+        # (what has no time, no frequency or no size stands last whichever way they go)
         known = {
             NAME: lambda file: (0, ()),
             TIME: lambda file: self._time(file),
             FREQUENCY: lambda file: _place_of(file.said().source),
-            SIZE: lambda file: (0, (0 if file.kind == FOLDER else file.size,)),
+            SIZE: lambda file: (1, ()) if bytes_of(file) is None else (0, (bytes_of(file),)),
             CHANGED: lambda file: (0, (file.changed,)),
         }[column]
         self.rows.sort(key=lambda file: file.name.lower(), reverse=backwards and column == NAME)
@@ -705,6 +721,7 @@ class FileList(QAbstractTableModel):
         """What is in some folders is known: ``answers`` has (File, what it holds)."""
         for file, holds in answers:
             file.holds = holds
+        self.in_order = self.in_order and self.order[0] != SIZE
         self._widest = None
         self.tell(SIZE, SIZE)
 
@@ -1454,6 +1471,7 @@ class OpenWindow(QDialog):
         if not isinstance(counts, Exception):
             self.model.count(zip(files, counts))
             self.view.fit_columns()
+            self._put_in_order()
 
     def go_back(self):
         if self._back:
