@@ -42,7 +42,7 @@ from ..ui.errors import say_image_needed
 from ..ui.open_image import choose_image, choose_images
 from ..utils.saved_settings import saved
 from .compare import MAX_PANES
-from .header import without_spacecraft
+from .header import of_cube, without_spacecraft
 from .session import Files
 
 logger = logging.getLogger(__name__)
@@ -299,7 +299,8 @@ class CombineMixin:
         it is looked for, or if it was not found and ``why``. Returns the Offer of each
         part."""
         shown = self._shown_image()
-        subject = " · ".join(filter(None, (shown.clock, without_spacecraft(self.own_name()))))
+        name = " · ".join(of_cube(part) or part for part in without_spacecraft(self.own_name()).split(" · "))
+        subject = " · ".join(filter(None, (shown.clock, name)))
         timeline, one_by_one = self.timeline, not (self._is_remote_mode or self.why_no_overview())
         peak = timeline.strip.track.highest if not timeline.along_planes else -1
         composite = self.composite
@@ -561,8 +562,8 @@ class CombineCommandsMixin:
 
     Host attributes/methods used:
 
-    ``_before``, ``_open_pane``, ``_pane_state``, ``_renew_region_keys``, ``_restoring``, ``session_state``,
-    ``show_side_by_side``, ``statusBar``
+    ``_before``, ``_open_pane``, ``_pane_state``, ``_renew_region_keys``, ``_restoring``, ``say_unopened``,
+    ``session_state``, ``show_side_by_side``, ``statusBar``
     """
 
     def open_beside(self, pane, images, one_range=False, anew=False):
@@ -587,7 +588,7 @@ class CombineCommandsMixin:
             others = [(images[slot], panes[slot]) for slot in slots[1:]]
         else:
             others = [(image, None) for image in images[:room]]
-        there, note = self._open_each(pane, others)
+        there, note, refused = self._open_each(pane, others)
         if there and one_range:
             pane.keep_range_switch.setChecked(True)  # (of this page: the user's setting stays as it is)
         elif together and not there:
@@ -596,17 +597,21 @@ class CombineCommandsMixin:
         if there:
             said = f"{count} images side by side" + (f", {note[:1].lower()}{note[1:]}" if note else "")
             self.statusBar().showMessage(said + (f", {left} left out: a tab has room for {MAX_PANES}" if left > 0 else ""))
+        if refused:
+            which = f"{len(refused)} of {len(others)} images" if len(others) > 1 else "the image"
+            self.say_unopened(refused, len(others), f"Could not open {which}")
         return count if there else 0
 
     def _open_each(self, pane, others):
         """Open each image of ``others``, [(its Placed, the empty pane it is for, or None
-        for a new one)], beside that of ``pane``. Returns how many opened, and what there
-        is to say of how they are shown. The user can cancel; panes without an image go
-        again."""
+        for a new one)], beside that of ``pane``. Returns how many opened, what there is
+        to say of how they are shown, and why some did not open (as say_unopened takes
+        it). The user can cancel; panes without an image go again."""
         from ..ui.background import one_wait
         from ..ui.busy import busy
 
-        page, files, refused, opened, strange, note = pane.page, Files(), [], 0, [], ""
+        page, files, refused, note = pane.page, Files(), [], ""
+        came, strange = [], []
         state = self._pane_state(pane, files)
         self._restoring, self._before = True, self.session_state(Files())  # (a session kept now is of what was there)
         try:
@@ -616,9 +621,9 @@ class CombineCommandsMixin:
                     if new is None:
                         break
                     new.linked = False  # (until it is there it follows nobody)
+                    came.append(new)
                     if not self._open_pane(page, new, state_of(image, state, files), files, refused, work, (number, len(others))):
                         break
-                    opened += new.current_image_data is not None
                     if not image.like:
                         strange.append(new)
         finally:
@@ -629,7 +634,7 @@ class CombineCommandsMixin:
             for new in list(page.panes):
                 if new is not pane and new.current_image_data is None and new.session_waiting is None:
                     page.remove_pane(new)
-                elif not new.linked:
+                elif new in came:  # (those that were there go on as the user has them)
                     new.linked = True
                     note = (page.sync.joined(new) if new in strange else page.sync.linked(new)) or note
             if len(page.panes) == 1:
@@ -637,10 +642,8 @@ class CombineCommandsMixin:
         page.set_active_pane(pane)
         self._renew_region_keys(page)
         page.refresh_sync()
-        self.open_waiting_images()
-        if refused:
-            self.statusBar().showMessage(refused[0][0])
-        return opened, note
+        self.open_waiting_images()  # (those of a server come only now)
+        return sum(new in page.panes for new in came), note, refused
 
     def _open_in_new_tab(self, pane, images, one_range):
         files = Files()

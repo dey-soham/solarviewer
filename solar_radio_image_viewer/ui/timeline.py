@@ -224,6 +224,7 @@ class Track(QWidget):
         self.note = ""  # what is to say of the images, at the right end of the name's line
         self.named = 0  # px of that line which the name takes
         self.current = -1  # the image on screen
+        self.alone = ""  # what is said in the place of all this where there is one image only
         self.part = None
         self._gaps = ()
         self._scale, self._heights = None, np.empty(0)
@@ -327,6 +328,13 @@ class Track(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         palette = theme_manager.palette
+        if self.alone:
+            painter.setFont(text_font(FONT_CAPTION))
+            painter.setPen(QColor(palette["text_3"]))
+            text = QFontMetricsF(painter.font()).elidedText(self.alone, Qt.ElideRight, self.width() - 2 * self.INSET)
+            painter.drawText(self.rect().adjusted(self.INSET, 0, -self.INSET, 0), Qt.AlignLeft | Qt.AlignVCenter, text)
+            painter.end()
+            return
         self._paint_part(painter, palette)
         painter.drawPixmap(0, 0, self._standing(palette))
         shown = self._drag if self._drag >= 0 else self.current
@@ -1091,12 +1099,14 @@ class TimelineStrip(QFrame):
         frequency."""
         return self.timed or self._name is not None
 
-    def set_series(self, count, times=None, gaps=(), timeless="", exact=True, name=None):
+    def set_series(self, count, times=None, gaps=(), timeless="", exact=True, name=None, alone=""):
         """``count`` images, taken at ``times`` (see Scale). Without them, or
         while they are not ``exact`` (the ruler has them, no image is said to be
         of one), ``timeless`` says why, under the number; or it is what one is
-        called ("channel"), and ``name(index)`` which it is ("110.00 MHz")."""
+        called ("channel"), and ``name(index)`` which it is ("110.00 MHz").
+        ``alone`` is said of a single one, of which no curve can be drawn."""
         self._timeless, self._exact, self._name = timeless, exact, name
+        self.track.alone = alone if count == 1 else ""
         self.track.set_series(count, times, gaps)
         self.hide_bubble()
         self.set_place_width()
@@ -1112,7 +1122,7 @@ class TimelineStrip(QFrame):
     def set_caption(self, words, tip=""):
         """What the curve is of, at its beginning; ``tip`` says it in full."""
         self.curve_label.setToolTip(tip)
-        self.curve_label.setVisible(bool(words))
+        self.curve_label.setVisible(bool(words) and not self.track.alone)
         self.curve_label.setText(words)
 
     def set_curve(self, values, measured=1.0, apart=()):

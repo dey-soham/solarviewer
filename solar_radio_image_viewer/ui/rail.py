@@ -39,6 +39,7 @@ class SmallTool(ToolButton):
         ink = "text_off" if not offered else "text" if self.underMouse() else "text_2"
         at = QRectF((self.width() - 16) / 2, (self.height() - 16) / 2, 16, 16)
         draw_icon(painter, self._icon, at, theme_manager.palette[ink])
+        painter.end()
 
 
 class Rail(QFrame):

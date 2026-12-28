@@ -62,6 +62,7 @@ class _Picture(QWidget):
         painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
         painter.setOpacity(self.seen)
         painter.drawPixmap(QPointF(0, RISE * (1 - self.seen)), self._picture)
+        painter.end()
 
 
 class Popover(QFrame):

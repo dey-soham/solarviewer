@@ -774,6 +774,7 @@ class _Head(QHeaderView):
         super().paintEvent(event)
         painter = QPainter(self.viewport())
         painter.fillRect(0, self.height() - 1, self.width(), 1, QColor(theme_manager.palette["line"]))
+        painter.end()
 
 
 def _inside(rect, column):
@@ -1317,8 +1318,9 @@ class OpenWindow(QDialog):
         return foot
 
     # -------------------------------------------------------------- where it is
-    def go_to(self, folder, stand_on="", back=True):
-        """Show ``folder``. ``stand_on``: the path in it that the arrows go on from."""
+    def go_to(self, folder, stand_on="", back=True, chosen=()):
+        """Show ``folder``. ``stand_on``: the path in it that the arrows go on from;
+        ``chosen``: those that are chosen there."""
         folder = self.disk.whole(folder)
         if back and self.folder and folder != self.folder:
             self._back.append(self.folder)
@@ -1328,7 +1330,7 @@ class OpenWindow(QDialog):
         self.filter_edit.blockSignals(False)
         self.model.letters = ""
         self.model.show([])
-        self._list(stand_on)
+        self._list(stand_on, chosen)
         self.view.setFocus(Qt.OtherFocusReason)
 
     def _be_in(self, folder):
@@ -1511,10 +1513,11 @@ class OpenWindow(QDialog):
             event.acceptProposedAction()
 
     def dropEvent(self, event):
-        """What is dropped here is shown where it is."""
-        path = next(url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile())
+        """What is dropped here is shown where it is, and chosen there."""
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
         event.acceptProposedAction()
-        self.go_to(path)
+        several = self.view.selectionMode() == self.view.ExtendedSelection
+        self.go_to(paths[0], chosen=paths if several else paths[:1])
 
     # --------------------------------------------------------- what is listed
     def _filter(self, letters):

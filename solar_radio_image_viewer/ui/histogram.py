@@ -226,6 +226,7 @@ class LevelsHistogram(QWidget):
         self._paint_strip(painter, colours)
         if self.limits_shown():
             self._paint_handles(painter, colours)
+        painter.end()
 
     def _paint_bars(self, painter, colours):
         first, pitch, bars = self._places()
