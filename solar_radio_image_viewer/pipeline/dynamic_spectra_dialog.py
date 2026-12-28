@@ -31,7 +31,7 @@ from functools import lru_cache
 
 import numpy as np
 from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt, QThread, QTimer, QUrl, pyqtSignal
-from PyQt5.QtGui import QImage
+from PyQt5.QtGui import QImage, QKeySequence
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -48,6 +48,7 @@ from PyQt5.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QShortcut,
     QSizePolicy,
     QSpinBox,
     QStackedWidget,
@@ -1641,6 +1642,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._start_text = ""  # what the start under way is at, for the clock
         self._link = ViewerLink("create_dynamic_spectra", self)
         self._link.message.connect(self._on_link_message)
+        self._link.lost.connect(lambda: self._update_state())  # (what is offered may need it)
         self._viewer_opening = None  # the Activity of a viewer on its way
         self._viewer_timer = QTimer(self)
         self._viewer_timer.setSingleShot(True)
@@ -2000,6 +2002,8 @@ class DynamicSpectraDialog(WorkWindow):
         self.now_btn.clicked.connect(lambda: self._mode_chosen("direct"))
         self.slurm_btn.clicked.connect(lambda: self._mode_chosen("slurm"))
         self.container_edit.editingFinished.connect(self._container_changed)
+        for key, does in (("Ctrl+O", self._choose_data), ("F5", self._scan_soon)):
+            QShortcut(QKeySequence(key), self, lambda does=does: self._state == IDLE and does())
         # What was wrong, and how the last run ended, is over as soon as any setting
         # is changed (typing in a spin box or the partition's field is typing in the
         # line edit inside it, which does not tell of the steps of the arrows)
