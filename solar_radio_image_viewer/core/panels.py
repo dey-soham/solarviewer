@@ -32,7 +32,7 @@ class PanelsMixin:
     Host attributes/methods used:
 
     ``_apply_gamma_change``, ``_on_threshold_edited``,
-    ``_show_roi_histogram``, ``_toggle_tb_mode``, ``apply_auto_range``,
+    ``_toggle_tb_mode``, ``apply_auto_range``,
     ``_on_colormap_chosen``, ``contour_note``, ``current_image_data``, ``imagename``,
     ``invalidate_contours``, ``launch_helioprojective_viewer``, ``_note_view``,
     ``offer_tools``, ``on_checkbox_changed``, ``on_contours_switched``,
