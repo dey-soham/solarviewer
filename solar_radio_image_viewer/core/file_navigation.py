@@ -220,7 +220,7 @@ class ServerImage(NamedTuple):
 
 
 class FileNavigationMixin:
-    """File selection, directory scanning, prev/next/first/last, filter and playlist.
+    """Opening an image and its folder, the steps through that, and which of its files they go through.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
 
@@ -744,8 +744,8 @@ class FileNavigationMixin:
         return after - 1, after
 
     def _update_nav_buttons(self):
-        """The buttons, the position label and the File list window follow
-        the file list and the place in it of the image shown."""
+        """The buttons and the position label follow the file list and the
+        place in it of the image shown."""
         if not hasattr(self, "_prev_file_btn"):
             return
         total, line = len(self._file_list), self.timeline
@@ -1439,8 +1439,8 @@ class FileNavigationMixin:
             self._file_base_dir = folder
         if not self._load_file_index(index):
             self._file_filter_pattern = pattern
-        # The pane's own listing (for its filter and playlist) of the folder of
-        # the image it shows now
+        # The pane's own listing (by its filter) of the folder of the image it
+        # shows now
         if self._is_remote_mode:
             self._remote_base_dir = posixpath.dirname(self._server_image.path)
             self._populate_remote_file_list()
