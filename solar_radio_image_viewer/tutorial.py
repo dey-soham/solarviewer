@@ -528,7 +528,7 @@ SECTIONS = (
             "outlined is the one that set the range, and it does so again when other pixels are "
             "shown, after a new **Threshold** say.",
             "{Image > Range} has these too, and **5–95%** and **Median ± 3 × noise**: the "
-            "median, three times the noise in the RMS box either side.",
+            "median, three times the noise in the noise box either side.",
             "**Same range for all images** shows the next images (`[`, `]`) with the same range, stretch, "
             "gamma, colormap and radial filter, for a time series; without it each new image starts "
             "from its minimum and maximum, or its instrument's preset. An image in another unit or "
@@ -575,8 +575,8 @@ SECTIONS = (
             "that fits the zoom, and a compass: north and east, and in RA/Dec the Sun's north (☉).",
         )),
         Heading("Image"),
-        Para("This block gives the image's size, its Max, the noise in the RMS box (**Box RMS**) and "
-             "the positive dynamic range (**Pos. DR**). The **Statistics** tab has more ([[regions]])."),
+        Para("What the image is worth is on the page **Measure** ([[regions]]): its peak, the noise, "
+             "and the dynamic range, the one over the other."),
         Bullets((
             "**Fast load** reads large images at a reduced resolution, for quick browsing; **preview** "
             "beside it says that the image shown was read so. Turn it off before you measure.",
@@ -614,8 +614,8 @@ SECTIONS = (
             "**Within** (in arcminutes, 55 at first): all six are left blank further than this from "
             "the Sun's centre; 0 shows them over the whole image.",
             "Both are greyed for I, Q, U, V, L and the correlations, which are shown as they are.",
-            "The RMS is measured in the RMS box: **RMS box…** in the **Image** block of the "
-            "**Display** tab ([[display]]).",
+            "The RMS is measured in the noise box: {Measure > Where the noise is measured…} "
+            "([[display]]).",
         )),
         Tip("A ratio that is blank all over: lower the **Threshold** and press `Enter`, or widen "
             "**Within**."),
@@ -837,10 +837,9 @@ SECTIONS = (
              "the new image, or behind the Sun there, has no numbers, and has them again on the next image "
              "that reaches it. The [[time-series|Time series window]] measures all the images at once."),
         Heading("The whole image"),
-        Para("Under **Image**, the **Statistics** tab gives the same of the whole image, then the RMS "
-             "and the mean in the RMS box (**Box RMS**, **Box mean**) and the positive and negative "
-             "dynamic range (**Pos. DR**, **Neg. DR**), which are over the **Box RMS**. **RMS box…**, "
-             "in the **Display** tab, sets the box ([[display]])."),
+        Para("Under **Whole image**, the page **Measure** gives the same of the whole image, then the "
+             "**Noise**, which is the RMS in the noise box, and the **Dynamic range**: the peak over that "
+             "noise. {Measure > Where the noise is measured…} moves the box ([[display]])."),
         Tip("An exported figure is without the regions, unless you turn on **Regions** under **Shown** "
             "in {File > Save figure…}. For a box of another colour or with a label, use the "
             "**Annotate** tool ([[annotations]])."),
@@ -1009,7 +1008,7 @@ SECTIONS = (
             "screen: how far out a burst is at each.",
             "A size is **without the beam**, where the images say theirs; 0 is a source no wider than "
             "the beam.",
-            "Where nothing is 5 times as bright as the noise in the RMS box there is no point.",
+            "Where nothing is 5 times as bright as the noise in the noise box there is no point.",
             "The errors are those of the noise alone. The ionosphere, which can displace the Sun by far "
             "more in a low-frequency image, is not in them: {Tools > Move the Sun to its place…|Ctrl+P} "
             "puts it back ([[tools-menu]]).",
@@ -1445,23 +1444,25 @@ SECTIONS = (
              "context images and radio spectra, from NOAA's and other archives. It needs the "
              "network; a day fetched once opens again from the disk, offline too."),
         Bullets((
-            Item("{File > Get data > Solar activity}, or the activity button in the inspector header, "
-                 "opens it at the date and time of the image shown (without one, on yesterday). A day "
-                 "not fetched before is fetched at once, but the **Radio spectra** tab waits for a "
-                 "press of **Fetch**.", "File > Get data > Solar activity"),
-            "At the top, the arrows (`Alt+Left`, `Alt+Right`) and the date change the day, **Fetch** "
-            "downloads it, and **From image** goes to the date and time of the image open in the "
-            "main window.",
-            "The band under them lays the whole day on one time axis: the GOES X-ray curve and lanes "
-            "of events. Click it to set the cursor, drag across it to zoom, double-click it for the "
-            "whole day; `[` and `]` go to the previous or next event.",
+            Item("{File > Get data > Solar activity}, or **Solar activity…** on the page **Info**, opens "
+                 "it at the time of the image shown (without one, on yesterday). A day not fetched before "
+                 "is fetched at once, its radio spectra when their page is opened.",
+                 "File > Get data > Solar activity"),
+            "At the top, the arrows (`Alt+Left`, `Alt+Right`) and the date change the day; `F5` asks the "
+            "archives for it once more.",
+            "The line under them says what was on at the time marked, or what is known of an event, and "
+            "leads on from there: to your own image nearest to it, to [[helioviewer|Images of the Sun]], "
+            "to the data.",
+            "The band lays the whole day on one time axis: the GOES X-ray curve and lanes of events. "
+            "Click it to mark a time, drag across it to zoom, double-click it for the whole day; `[` and "
+            "`]` go to the previous or next event.",
             "The time marked is that of all pages: the tables scroll to the nearest event, and **Images** "
             "has the images nearest to it.",
             "The pages: **Events**, **Radio spectra** (the day's spectra from many observatories, on "
             "the same time axis), **Images**, **CMEs**, **Regions** and others.",
-            "A click on a row of **Events** or **CMEs** moves the cursor to it, and **Open**, at the end "
-            "of a CME's row, or `Enter` shows its page in the browser. In **Radio spectra**, "
-            "**Sources…** chooses the lanes, and a double-click opens one large.",
+            "A click on a row of **Events** or **CMEs** says all about it and marks it on the band, and "
+            "**Open**, at the end of a CME's row, or `Enter` shows its page in the browser. In **Radio "
+            "spectra**, **Observatories…** chooses the lanes, and a double-click opens one large.",
             "{Edit > Preferences…} in the main window, **Storage**, clears what was fetched.",
         )),
     ), "other"),
@@ -1495,9 +1496,9 @@ SECTIONS = (
         Tip("The window stays open when the tab of the image it was opened from is closed."),
     ), "other"),
     Section("downloads", "Other windows", "Downloading data", (
-        "**Get data** is one window with two sides, **Images of the Sun** and **Radio spectra** (at its "
-        "top left, or `Ctrl+Tab`). At the right it asks what, when and where to; at the left it says "
-        "what you will get for that, before anything is downloaded.",
+        Para("**Get data** is one window with two sides, **Images of the Sun** and **Radio spectra** (at its "
+             "top left, or `Ctrl+Tab`). At the right it asks what, when and where to; at the left it says "
+             "what you will get for that, before anything is downloaded."),
         Heading("Images of the Sun"),
         Steps((
             Item("{File > Get data > Download solar images…} opens it. With an image showing it asks for one "
