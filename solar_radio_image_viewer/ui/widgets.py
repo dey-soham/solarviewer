@@ -19,6 +19,7 @@ Pieces every window is built from, so they all read the same way.
 - ``vrule``: a short vertical line between groups in a bar
 - ``empty_note``: what an area without content says, in the middle of it
 - ``ElidedLabel``: a label that shortens its text with "…" to fit, never cut
+- ``NameLabel``: the name of a field beside it, with the field's tooltip
 - ``as_typed``: a file's name, or other words that are not ours, for a tooltip
   or a message
 - ``PathEdit``: a line edit for a path, which shows a long one whole at both
@@ -256,8 +257,7 @@ def field_row(name, *fields):
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(SPACE_S)
-    label = QLabel(name)
-    label.setObjectName("Label")
+    label = NameLabel(name, fields[0])
     label.setFixedWidth(FIELDS_AT - SPACE_S)
     layout.addWidget(label)
     for index, field in enumerate(fields):
@@ -441,6 +441,23 @@ class ElidedLabel(QLabel):
         self.setText(shown)
         if self._own_tip:  # (the whole text, only while some of it is hidden)
             super().setToolTip(as_typed(self._full) if shown != self._full else "")
+
+
+class NameLabel(QLabel):
+    """What a field beside it is called, its buddy. Who does not know the word
+    points at the word, not at the field: it has the field's tooltip."""
+
+    def __init__(self, name, field=None, parent=None):
+        super().__init__(name, parent)
+        self.setObjectName("Label")
+        if field is not None:
+            self.setBuddy(field)
+
+    def event(self, event):
+        if event.type() == QEvent.ToolTip and not self.toolTip() and self.buddy() is not None:
+            QToolTip.showText(event.globalPos(), self.buddy().toolTip(), self)
+            return True
+        return super().event(event)
 
 
 class PathEdit(QLineEdit):
@@ -949,7 +966,7 @@ def key_caps(keys):
             for i, part in enumerate(key_parts(key))
             for pair in ([("+", "Caption")] if i else []) + [(part, "Key")]
         ]:
-            label = QLabel(word)
+            label = QLabel("−" if word == "-" else word)  # (as wide as the "+" of the key beside it)
             label.setObjectName(role)
             line.addWidget(label)
     for i in range(lines.count()):

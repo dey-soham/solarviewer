@@ -80,6 +80,7 @@ from .compare_sync import (
     has_steps,
 )
 from .header import PageHeader, clock_text, without_spacecraft
+from .image_range import share_anew
 from .playback import Player
 from .region_commands import is_region_file
 from .start_page import images_elsewhere
@@ -824,6 +825,7 @@ class ImagePage(QWidget):
             self._place_strip(alone)
         finally:
             self.layout().setEnabled(True)
+        self.cursor_values.refresh()
         if framed:
             self.header.refresh()
             self.lay_out()
@@ -1111,6 +1113,7 @@ class ImagePage(QWidget):
             self._active.canvas.setFocus()
         self._place_panes()
         self.refresh_timelines()
+        share_anew(self)
 
     def close_pane(self, pane):
         """The user closes ``pane``: the last one that is left has the page alone."""
@@ -1303,6 +1306,7 @@ class ImagePage(QWidget):
         if on:
             pane.take_range_switch()
             self.sync.linked(pane)
+        share_anew(self)
         self.refresh_sync()
 
     def sync_all(self):
@@ -1313,6 +1317,7 @@ class ImagePage(QWidget):
         for pane in self.panes:
             if pane is not self._active:
                 self.sync.linked(pane)
+        share_anew(self)
         self.refresh_sync()
 
     def refresh_sync(self):
