@@ -297,7 +297,7 @@ class SourcePositionPage(CurvesPage):
                 "Show X on the image", lambda: self.choose_quantity("x"),
             )
         if self._method == CENTROID:
-            return Missing("No source here", "Nothing is 5 times as bright as the noise in the RMS box.")
+            return Missing("No source here", "Nothing is 5 times as bright as the noise in the noise box.")
         title, note = "No size known", "No Gaussian could be fitted to a source in these images."
         if self.quantity in SIZES:
             return Missing(title, note)

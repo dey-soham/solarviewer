@@ -12,7 +12,7 @@ from bisect import bisect_left
 from datetime import timedelta
 from functools import partial
 
-from PyQt5.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal, pyqtSlot
+from PyQt5.QtCore import QEvent, QMimeData, QObject, QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication,
@@ -153,6 +153,8 @@ def _label(text="", role=None):
 def _size_text(mb):
     if mb is None:
         return "size varies"
+    if mb >= 1024 ** 2:
+        return f"{mb / 1024 ** 2:.1f} TB"
     if mb >= 1024:
         return f"{mb / 1024:.1f} GB"
     if mb >= 1:
@@ -166,7 +168,8 @@ def _duration_text(seconds):
     minutes = seconds / 60.0
     if minutes < 90:
         return f"{int(round(minutes))} min"
-    return f"{minutes / 60.0:.1f} h"
+    hours = minutes / 60.0
+    return f"{hours:.1f} h" if hours < 48 else f"{round(hours / 24)} days"
 
 
 def _short_home(path):
@@ -335,13 +338,14 @@ class Timeline(QWidget):
         self.taken = None
         self.mark = None  # (when, name)
         self._under = None  # the one the pointer is on
+        self._drawn = None  # (what _ticks says, for this width)
         self.setMouseTracking(True)
         self.setFixedHeight(self.WORDS + self.TICKS + self.HOURS)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setAccessibleName("The images across the time")
 
     def set_range(self, start, end):
-        self.start, self.end = start, end
+        self.start, self.end, self._drawn = start, end, None
         self.update()
 
     def set_times(self, times, taken=None):
@@ -351,7 +355,7 @@ class Timeline(QWidget):
         self._show(None, None, step)
 
     def _show(self, times, taken, step):
-        self.times, self.taken, self.step, self._under = times, taken, step, None
+        self.times, self.taken, self.step, self._under, self._drawn = times, taken, step, None, None
         self.setFocusPolicy(Qt.StrongFocus if taken is not None else Qt.NoFocus)
         said = f"{len(times)}, from {self._text(times[0])} to {self._text(times[-1])}" if times else ""
         self.setAccessibleDescription(said if taken is None else f"{self._text(times[taken])} is taken, of {said}")
@@ -431,6 +435,10 @@ class Timeline(QWidget):
         ends = [int(self.x_of(self.times[number])) for number in (0, *(each for gap in gaps for each in (gap, gap + 1)), -1)]
         return [(left, right + 1 - left) for left, right in zip(ends[::2], ends[1::2])], True
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._drawn = None
+
     def paintEvent(self, _event):
         if self.start is None:
             return
@@ -440,7 +448,9 @@ class Timeline(QWidget):
         painter.setFont(text_font(FONT_CAPTION))
         foot = self.WORDS + self.TICKS
         self._paint_hours(painter, palette, foot + SPACE_XS)
-        ticks, band = self._ticks()
+        if self._drawn is None:
+            self._drawn = self._ticks()  # (kept: it is painted at every step of the pointer)
+        ticks, band = self._drawn
         colour = QColor(palette["line" if self.times is None else "text_3" if self.taken is not None else "accent_text"])
         if band and self.times is not None:
             colour.setAlphaF(0.5)  # (as ticks beside one another look, without their shimmer)
@@ -519,6 +529,13 @@ class QuietText(QTextEdit):
         return QSize(100, int((self._lines + 0.5) * self.fontMetrics().lineSpacing()))
 
     minimumSizeHint = sizeHint
+
+    def createMimeDataFromSelection(self):
+        """A file's name that is copied is that of the file, without the marks
+        where a line may break (_write_log_line)."""
+        copied = QMimeData()
+        copied.setText(self.textCursor().selection().toPlainText().replace("\u200b", ""))
+        return copied
 
 
 def render_log(view, lines):

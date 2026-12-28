@@ -7,6 +7,7 @@ They show what they are given and say what was clicked; the window does the list
 reading and fetching.
 """
 
+import logging
 import os
 import posixpath
 import re
@@ -15,8 +16,9 @@ import time
 from PyQt5.QtCore import (
     QEvent, QPoint, QRect, QSize, Qt, pyqtSignal,
 )
-from PyQt5.QtGui import QColor, QFont, QFontMetrics, QIcon
+from PyQt5.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence
 from PyQt5.QtWidgets import (
+    QApplication,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -26,10 +28,12 @@ from PyQt5.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QShortcut,
     QSizePolicy,
     QSplitter,
     QSplitterHandle,
     QStackedLayout,
+    QStackedWidget,
     QStyle,
     QStyleOptionButton,
     QStylePainter,
@@ -39,9 +43,12 @@ from PyQt5.QtWidgets import (
 
 from ..processing.fits_io import named_as_casa_image, named_as_fits, named_as_spectrum
 from ..processing.image_meta import header_time
-from ..ui.icons import draw_icon
-from ..ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_S, SPACE_XS, theme_manager
-from ..ui.widgets import as_typed
+from ..ui.icons import as_search_field, draw_icon
+from ..ui.messages import toast
+from ..ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, theme_manager
+from ..ui.widgets import as_typed, empty_note
+
+logger = logging.getLogger(__name__)
 
 
 def breakable(text, at="/_.-", longest=0):
@@ -949,23 +956,76 @@ class ColumnSplitter(QSplitter):
 
 
 class HeaderDialog(QDialog):
-    """A file's whole FITS header, one card a line, in monospace."""
+    """The whole FITS header ``text`` of the file ``name``, as the window Image
+    information has it: a table, a field to find lines in it, and all of it to copy.
+    One that is no header to astropy is shown as it is."""
 
     def __init__(self, name, text, parent=None):
         super().__init__(parent)
         from ..ui.geometry import fit_to_screen
-        from ..ui.widgets import button_bar
+        from ..ui.work_window import WindowHead, closes_with_its_key
 
-        self.setWindowTitle(f"Header of {name}")
+        self.setWindowTitle(f"{name} — Header")
+        self._lines = header_lines(text)
+        self.head = WindowHead()
+        self.head.setProperty("bar", "true")
+        self.head.set_subject(name)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Find a name or a value")
+        self.search.setAccessibleName("Find a name or a value")
+        self.search.setToolTip("Only the lines with this text (Ctrl+F)")
+        self.search.setFixedWidth(240)
+        as_search_field(self.search)
+        self.search.textChanged.connect(self._show_matching)
+        self.head.add_step(self.search)
+        self.head.add_step("Copy all", self._copy).setToolTip("Copy the header as the file has it")
+        self.table = self._as_table()
+        self.nothing = empty_note("")
+        self._pages = QStackedWidget()
+        self._pages.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
+        self._pages.addWidget(self.table)
+        self._pages.addWidget(self.nothing)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
-        view = QPlainTextEdit()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.head)
+        layout.addWidget(self._pages, 1)
+        QShortcut(QKeySequence.Find, self, self._to_the_search)
+        closes_with_its_key(self)
+        fit_to_screen(self, 760, 560)
+        self.search.setFocus()
+
+    def _as_table(self):
+        from astropy.io import fits
+
+        from ..ui.header_table import HeaderTable
+
+        try:
+            return HeaderTable(fits.Header.fromstring(self._lines, sep="\n"))
+        except Exception as e:  # (astropy reads the value of a line when it is asked for it)
+            logger.debug(f"A header is shown as it is: {e}")
+        self.search.hide()
+        view = QPlainTextEdit(self._lines)
         view.setObjectName("Console")
         view.setReadOnly(True)
         view.setLineWrapMode(QPlainTextEdit.NoWrap)
-        view.setPlainText(header_lines(text))
-        layout.addWidget(view, 1)
-        box, _buttons = button_bar(secondary=("Close", self.reject))
-        layout.addWidget(box)
-        fit_to_screen(self, 720, 560)
+        return view
+
+    def _show_matching(self, text):
+        self.nothing.setText(f"No line has “{text.strip()}” in it.")
+        self._pages.setCurrentIndex(0 if self.table.show_matching(text.strip()) else 1)
+
+    def _to_the_search(self):
+        self.search.setFocus()
+        self.search.selectAll()
+
+    def _copy(self):
+        QApplication.clipboard().setText(self._lines + "\n")
+        toast(self, "Header copied")
+
+    def reject(self):
+        """Esc ends the search first."""
+        if self.search.text():
+            self.search.clear()
+        else:
+            super().reject()

@@ -93,8 +93,12 @@ def link(target, text):
 
 def facts(text):
     """``text``, facts with "·" between them, for a label that wraps: a line
-    never begins with the "·", nor breaks within a short fact."""
-    parts = [part.replace(" ", "\u00a0") if len(part) <= 20 else part for part in text.split(" · ")]
+    never begins with the "·", nor breaks within a short fact, nor before a year
+    or a unit."""
+    parts = [
+        part.replace(" ", "\u00a0") if len(part) <= 20 else re.sub(r"(?<=since) (?=\d)|(?<=\d) (?=UTC|[kM]Hz|m?s\b)", "\u00a0", part)
+        for part in text.split(" · ")
+    ]
     return "\u00a0· ".join(parts)
 
 

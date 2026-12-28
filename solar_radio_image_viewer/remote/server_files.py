@@ -350,6 +350,7 @@ class ServerDisk(Disk):
     paths = posixpath
     read_at_once = 50
     counted = FOLDER, CASA
+    steps_to_hidden = False
     RECENT = 6  # folders kept
 
     def __init__(self, connection, cache):

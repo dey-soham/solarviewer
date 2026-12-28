@@ -424,7 +424,7 @@ SECTIONS = (
             "and their numbers, see [[time-series]].",
             "Files that cannot be read are left out: rest the pointer on the position at the right "
             "(\"14 of 59\") to see which.",
-            "To see all images at once instead of one after another, open the [[overview|overview]].",
+            "To see all images at once instead of one after another, open [[overview|All images]].",
         )),
         Heading("Several frequencies"),
         Para("In a folder with images at several frequencies the timeline has those at the frequency "
@@ -442,27 +442,36 @@ SECTIONS = (
         Tip("{View > Strip under the picture} hides it, or brings it back. With **Frame stepping** on, the "
             "panes of a tab play together, each showing its image nearest in time ([[comparing]])."),
     )),
-    Section("overview", "Images", "The overview", (
-        Para("{View > All images} shows all images of the folder at a glance in the place of the image: "
-             "small, each as the image itself would be shown, with its time. A double-click, or "
-             "`Enter`, goes to an image; `Esc` goes back to the one there was."),
+    Section("overview", "Images", "All images at a glance", (
+        Para("{View > All images} shows the images of the folder in the place of the image: small, each as "
+             "the image itself would be shown, with its time, and all of them in sight if they can be. A "
+             "double-click, or `Enter`, goes to an image; `Esc` goes back to the one there was. Type a time "
+             "to find the image taken then."),
         Bullets((
-            "With images at several frequencies there is a row for each and a column for each time, so "
-            "that a burst that drifts down in frequency is a diagonal. **Times** has them one after "
-            "another, by time, or the brightest first, or those that changed most.",
-            "With **Same range for all images** those of a frequency are shown in one range of values, "
-            "so that their brightness can be compared. Without it each has its own.",
+            "**By time** has the images at the frequency on screen one after another, or the brightest "
+            "first, or those that changed most. With images at several frequencies, **By time and "
+            "frequency** has a row for each and a column for each time, so that a burst that drifts down "
+            "in frequency is a diagonal.",
+            "The brightest is marked, and an image that seems broken: one with a peak of more than ten "
+            "times that of the images before and after it.",
+            "With **Same range for all images** they are shown in one range of values, by time and "
+            "frequency those of each frequency, so that their brightness can be compared. Without it each "
+            "has its own. The line under the pictures says which range that is.",
         )),
         Heading("Go on with several"),
         Para("Drag over the pictures to select some, click with `Ctrl` or `Shift`, or click a time or a "
-             "frequency at the edge for all of it. In the bar that comes up:"),
+             "frequency at the edge for all of it. What can be done with them is under the pictures:"),
         Bullets((
             "**Side by side** shows up to six in the panes of a new tab ([[comparing]]).",
             "**Composite** puts the frequencies of one time, or three times, in one picture "
             "([[composites]]).",
-            "**Figure…** makes a figure of up to 24 for a paper or a slide ([[exporting]]), and "
+            "**Save figure…** makes a figure of up to 24 for a paper or a slide ([[exporting]]), and "
             "**Save video…** a video of them ([[videos]]).",
+            "**Step only through these** leaves the others out: the strip, its keys and Play go through "
+            "these alone, until you choose **All files**.",
         )),
+        Para("What you make of them is in one range that is found from the images you chose, and one that "
+             "seems broken does not count."),
     )),
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
@@ -476,8 +485,8 @@ SECTIONS = (
             Item("{File > Open session…} opens it as it was. So do {File > Open recent}, the file dropped "
                  "on the window, and %%solarviewer burst.svsession%%.",
                  "File > Open session…"),
-            "With images open, SolarViewer asks first: **Open here** closes the tabs that are open, "
-            "**Add to the open tabs** keeps them. The tab that was in front comes first; **Cancel** "
+            "With images open, SolarViewer asks first: **Open in new tabs** keeps them, **Replace what "
+            "is open** closes their tabs. The tab that was in front comes first; **Cancel** "
             "keeps the tabs that have opened so far, or, before the first has, what was open.",
         )),
         Bullets((
@@ -1213,16 +1222,13 @@ SECTIONS = (
         )),
     )),
     Section("tools-menu", "Save and convert", "The Tools menu", (
-        Para("The **Tools** menu makes new image files from others, and has a calculator. **Solar "
-             "phase centre shift** "
-             "works on one image or a folder of them; **Transform coordinates**, **Convert units** "
-             "and **Convert image format** work on a folder of images (for one image, use "
-             "{File > Save image data}: see [[exporting]]). Each of these opens a window with the "
-             "settings at the left, the folder of the open image among them, and at the right "
-             "**You'll get**: how many images, where they go and the first names. The main button "
-             "says what will happen (**Shift 59 images**, say); while it is greyed, **You'll get** "
-             "says what is missing."),
+        Para("The **Tools** menu makes new image files from others, and has a calculator. The images "
+             "themselves stay as they are: what you get are new files."),
         Bullets((
+            Item("{Tools > Convert files…} makes them of the image shown, of the images of its folder, or of "
+                 "files that you choose: in **K** (brightness temperature) or **Jy/beam**, in **Solar XY** or "
+                 "**RA/Dec**, with each Stokes plane in a file of its own, as FITS files or as CASA images. "
+                 "Several of these can be done in one go. CASA images are always in RA/Dec.", "Tools > Convert files…"),
             Item("{Tools > Move the Sun to its place…|Ctrl+P} moves an image's coordinates so that the "
                  "Sun is where it really was (the ionosphere displaces low-frequency images). "
                  "**Find the Sun by**: **Gaussian fit** or **Centre of mass**. **Move the Sun to the "
@@ -1232,12 +1238,6 @@ SECTIONS = (
             "centered_<name>.fits beside the image if left empty) or **A folder**: the shift is then "
             "worked out from the **Reference** image and applied to every matching image, which must "
             "have its size and pixels.",
-            "{Tools > Convert files > Coordinates…} converts the images of a folder to helioprojective "
-            "coordinates or to RA/Dec.",
-            "{Tools > Convert files > Units…} converts them to brightness temperature (K) or to flux density "
-            "(Jy/beam).",
-            "{Tools > Convert files > Format…} converts between FITS files and CASA images. The CASA "
-            "image of a helioprojective (Solar XY) FITS file is in RA/Dec.",
             "{File > Save video…} makes a video of a series of images: see [[videos]].",
         )),
         Heading("Solar radio calculator"),
@@ -1255,18 +1255,19 @@ SECTIONS = (
         )),
         Heading("In the windows for a folder"),
         Bullets((
-            "**Folder** and **Matching** choose the images (*.fits, say); **Save to** gives the folder "
-            "and the **Names** of the new files (* stands for the image's name). Images already in "
-            "the chosen system, unit or format are copied, and new files saved among the images are "
-            "not taken for images the next time.",
-            "**Stokes**, in **Solar phase centre shift** and **Transform coordinates**: **All** writes "
-            "every plane of an image in one file, **I**, **Q**, **U** or **V** that plane alone, and "
-            "**Split** a file for each plane.",
+            "At the top of **Convert files** stands what it works on: **This image**, **This folder** or "
+            "**Chosen files**. **Change…** has another folder, or only some of its files (*.fits, say).",
+            "Under **You will get** are the names of the new files before anything is written, about how "
+            "large they are together, and how long it takes. **Save in** is their folder, and in **Names** "
+            "* stands for the name of each image. Images that an earlier run made are left out.",
+            "**Stokes** is there for images that have more than Stokes I: all planes in one file, one file "
+            "for each of them, or only one.",
             "If some of the new files are there already, you are asked once whether to replace or to "
             "skip them. Skip them to go on with a run that was stopped.",
-            "While it runs, the window shows the progress and a log, and **Cancel** becomes **Stop**. "
-            "Then **Show folder** shows the folder with the new files, and **Open in new tab** the "
-            "first of them in the main window.",
+            "During a run the list says what has become of each image, and **Stop** keeps those that are "
+            "done. Then **Show in folder** shows them, and **Open in a new tab** opens the first of them. "
+            "If an image could not be converted, the reason stands beside it, and **Try again** works on "
+            "those alone.",
         )),
     )),
     Section("videos", "Save and convert", "Videos", (
@@ -1346,7 +1347,7 @@ SECTIONS = (
             "`Delete` (the viewer's {ds:Edit > Remove the selected box}); `Esc` deselects it.",
             "**Profile** (`P`): click for the light curve at that frequency and the spectrum at that "
             "time. Their window follows the next clicks, and what cleaning changes, until **Follow "
-            "the clicks** is switched off; **Save CSV…** saves the values, **Save figure…** a picture.",
+            "the clicks** is switched off; **Save CSV…** saves the values, **Save figure…** the curve as a figure.",
             "**Drift** (`D`): click where a burst begins, then where it ends, for its drift rate, the "
             "heights it began and ended at and the speed of its source, in Newkirk's model of the "
             "corona. The panel's **Measured** keeps it: **Copy** takes it as text, **Save…** as a table.",
@@ -1368,7 +1369,8 @@ SECTIONS = (
             "transmitters on the ground add and the steady background of each channel, from "
             "**Gentle** to **Strong**. Its **Steps** switch each of the two alone, choose whether the "
             "background is divided out or subtracted, and say what is masked; **Settings…** has what "
-            "counts as interference and what comes in its place.",
+            "counts as interference and what comes in its place. A strong burst can begin as steeply as "
+            "interference does: if the panel says so, **Leave sharp edges in** puts its front back.",
             "**Colours** and **Range** set the colormap, the stretch and the values it runs between. "
             "A file opens on **Auto**: channels with interference do not count, so that bursts show.",
             "The viewer's {ds:Clean > Compare with the original|Ctrl+Shift+C} shows both side by "
@@ -1376,9 +1378,9 @@ SECTIONS = (
             "({ds:Edit > Redo|Ctrl+Y} does it again). {ds:Clean > Revert to the original} takes all "
             "the cleaning off, until {ds:Edit > Undo}.",
             "The viewer's {ds:File > Save cleaned FITS…|Ctrl+S} saves the cleaned spectrum, and its "
-            "{ds:File > Save figure…|Ctrl+E} the part in view as a figure. The masks and Keep boxes "
-            "are kept for each file, and come back when it is opened again; {ds:Clean > Save masks…} "
-            "and {ds:Clean > Load masks…} carry them to another file.",
+            "{ds:File > Save figure…|Ctrl+E} the part in view, as a figure for a paper or a slide "
+            "([[exporting]]). The masks and Keep boxes are kept for each file, and come back when it is "
+            "opened again; {ds:Clean > Save masks…} and {ds:Clean > Load masks…} carry them to another file.",
         )),
     ), "other"),
     Section("create-spectra", "Other windows", "Create dynamic spectra", (
@@ -1475,7 +1477,7 @@ SECTIONS = (
             "more, and **What is this?** says what the words on a page mean.",
             "The line under them says what was on at the time marked, or what is known of an event, and "
             "leads on from there: to your own image nearest to it, to [[helioviewer|Images of the Sun]], "
-            "to the data.",
+            "to the data, and from a radio burst to **Its spectrum**, as a station of e-CALLISTO saw it.",
             "The band lays the whole day on one time axis: the GOES X-ray curve and lanes of events. "
             "Click it to mark a time, drag across it to zoom, double-click it for the whole day; `[` and "
             "`]` go to the previous or next event.",
@@ -1549,7 +1551,8 @@ SECTIONS = (
             Item("{File > Get data > Download dynamic spectra…} opens it on this side.", "File > Get data > Download dynamic spectra…"),
             "Choose the source, on the ground (RSTN, e-CALLISTO, OVRO-LWA) or in space (Wind/WAVES, "
             "STEREO/WAVES, Parker Solar Probe/FIELDS, Solar Orbiter/RPW), and under it a station, a "
-            "receiver or a spacecraft.",
+            "receiver or a spacecraft. Most archives get their spectra weeks later; e-CALLISTO has "
+            "those of the last days.",
             "Choose **Around my image**, **Whole day** or **Range**. Under what you will get are the bursts "
             "that were reported on the day, with their types: press one to have its time.",
             "Press **Download**: the spectra are written as FITS files, and the first one opens in the "

@@ -17,12 +17,12 @@ from ..ui.command_palette import CommandPalette, Entry, FindField
 from ..ui.errors import show_error
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.stretch_combo import STRETCHES
-from ..ui.styles import SPACE_M
-from ..ui.widgets import DecimalSpinBox, as_typed
+from ..ui.styles import SPACE_XS
+from ..ui.widgets import as_typed
 from ..utils.own_process import own_environment
 from ..utils.saved_settings import saved
 from .spectra_colours import COLORMAPS, MODES, OTHER_RULES, RULES
-from .spectra_common import clock, folder_apart
+from .spectra_common import ShortSpinBox, clock, folder_apart
 
 BETWEEN = " > "  # in the place of a command
 REMEMBERED = 20  # commands that were chosen in the finder last
@@ -65,14 +65,11 @@ class _TypedTime:
         )
 
 
-class _Percentile(DecimalSpinBox):
-    def __init__(self):
-        super().__init__()
-        self.setRange(0, 100)
-        self.setSuffix("%")
-
-    def textFromValue(self, value):
-        return f"{value:g}"  # (99, not 99.00)
+def _percentile():
+    field = ShortSpinBox()
+    field.setRange(0, 100)
+    field.setSuffix("%")
+    return field
 
 
 class StripCard(Card):
@@ -83,7 +80,7 @@ class StripCard(Card):
         super().__init__("Strip of the whole file", viewer, reset=self._as_the_spectrum)
         self.reset_button.setToolTip("Draw it as the spectrum over it")
         self._viewer = viewer
-        self.lowest, self.highest = _Percentile(), _Percentile()
+        self.lowest, self.highest = _percentile(), _percentile()
         for name, field, value, tip in (
             ("Lowest", self.lowest, percentiles[0], "What is below this percentile has the first colour"),
             ("Highest", self.highest, percentiles[1], "What is above this percentile has the last colour"),
@@ -166,7 +163,7 @@ class SpectraMenusMixin:
         )
         self.exportAct = action(
             "Save figure…", self.exportFigure,
-            "The part in view with its axes and colorbar, as PNG, PDF or SVG", "Ctrl+E",
+            "The part in view, for a paper, a slide or the web", "Ctrl+E",
         )
         self.exitAct = action("Exit", self.close, "Close this window and those opened from it", "Ctrl+Q")
 
@@ -316,7 +313,7 @@ class SpectraMenusMixin:
         corner = QWidget()  # (which the bar puts at its upper edge, as small as it can be)
         corner.setFixedHeight(29)
         beside = QHBoxLayout(corner)
-        beside.setContentsMargins(0, 3, SPACE_M, 4)
+        beside.setContentsMargins(0, 3, SPACE_XS, 4)  # (and the 8 of the bar itself, as in the main window)
         beside.addWidget(self.findField)
         menubar.setCornerWidget(corner, Qt.TopRightCorner)
 
