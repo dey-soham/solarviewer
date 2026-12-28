@@ -114,7 +114,6 @@ DRAWINGS = {
     "scale-bar": "Scale bar",
     # several images
     "combine": "Combine: header",
-    "blend": "a composite: menus",
     "square": "one image on the page",
     "columns-2": "two images side by side",
     "grid-2x2": "four images on the page",
@@ -416,95 +415,3 @@ def _as_resource(name, content):
     data = struct.pack(">I", len(content)) + content
     qRegisterResourceData(1, tree, names, data)
     return tree, names, data
-
-
-# ---------------------------------------------------------------------------
-# The names of 1.4's pictures, for as long as somebody asks for one
-# ---------------------------------------------------------------------------
-
-_OLD_NAMES = {
-    "add_tab_default": "plus",
-    "composite": "blend",
-    "ellipse_selection": "region-ellipse",
-    "eye_off": "eye-off",
-    "fd_back": "chevron-left",
-    "fd_folder": "folder-open",
-    "fd_forward": "chevron-right",
-    "fd_list": "list",
-    "gear_off": "settings-2",
-    "gear_on": "settings-2",
-    "icons8-info-90": "info",
-    "layout_grid": "grid-2x2",
-    "layout_single": "square",
-    "layout_six": "grid-3x2",
-    "layout_two": "columns-2",
-    "link": "link-2",
-    "link_off": "link-2-off",
-    "overview": "layout-grid",
-    "pan": "hand",
-    "pane_close": "x",
-    "rectangle_selection": "region",
-    "reset": "maximize",
-    "sliders": "sliders-horizontal",
-    "spinbox_down": "chevron-down",
-    "spinbox_up": "chevron-up",
-    "start_download": "download",
-    "start_image": "image",
-    "start_last": "history",
-    "start_new": "sparkles",
-    "start_server": "server",
-    "start_session": "app-window",
-    "start_spectrum": "spectrum",
-    "sun": "telescope",
-    "tab_list": "chevron-down",
-    "tick": "check",
-    "zoom_60arcmin": "sun",
-    "zoom_in": "zoom-in",
-    "zoom_out": "zoom-out",
-}
-# (those that say something by being brighter or in the accent)
-_OLD_INKS = {"gear_on": "text", "gear_off": "text_3", "tick": "accent_text"}
-
-
-def launcher_icon(icon_name, size=16):
-    """The icon that a picture of 1.4 ("zoom_in.png") has become."""
-    stem = icon_name.rsplit(".", 1)[0]
-    return icon(_OLD_NAMES.get(stem, stem), size, _OLD_INKS.get(stem, "text_2"))
-
-
-themed_icon = launcher_icon  # (``QIcon(themed_icon(name))`` is a copy of it)
-
-
-def painted_icon(pixmap):
-    """A QIcon of a ``pixmap`` the application painted itself (a colour, a
-    calendar), which fades when its control is disabled: Qt's own idea of it
-    stands out of the greyed words beside it."""
-    drawn = QIcon(pixmap)
-    drawn.addPixmap(_greyed(pixmap), QIcon.Disabled)
-    return drawn
-
-
-def _greyed(pixmap):
-    """``pixmap``, fainter."""
-    greyed = QPixmap(pixmap.size())
-    # (on a scaled screen the picture has more pixels than its size says: a
-    # copy that did not know would have it small, in its corner)
-    greyed.setDevicePixelRatio(pixmap.devicePixelRatio())
-    greyed.fill(Qt.transparent)
-    painter = QPainter(greyed)
-    painter.setOpacity(0.4)
-    painter.drawPixmap(0, 0, pixmap)
-    painter.end()
-    return greyed
-
-
-_TRANSPORT = {
-    "first": "chevron-first", "previous": "chevron-left", "next": "chevron-right", "last": "chevron-last",
-}
-
-
-def transport_icon(kind, palette, ink="text"):
-    """The icon of a playback button (``first``, ``previous``, ``play``,
-    ``pause``, ``next``, ``last``)."""
-    names = {"text_strong": "text", "highlight_text": "on_accent"}
-    return icon(_TRANSPORT.get(kind, kind), 16, names.get(ink, ink))
