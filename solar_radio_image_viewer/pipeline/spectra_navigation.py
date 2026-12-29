@@ -406,13 +406,23 @@ class SpectraNavigationMixin:
             end = end.split()[1]
         return f"{start} – {end}"
 
+    def _typed_time(self, text):
+        """What ``text`` says (typed_times.Typed, or None), a day without its year being
+        that of the file: over New Year's Eve the one of the next year, if that is in it."""
+        first, last = (utc(self._full_time_axis[at]) for at in (0, -1))
+        for year in sorted({first.year, last.year}, reverse=True):
+            typed = typed_time(_NO_YEAR.sub(rf"{year}\2\1\2", text, count=1))
+            if typed is None or typed.day is None or typed.day <= last.date():
+                break
+        return typed
+
     def _parse_time(self, text, near=None):
         """MJD seconds of ``text``, a time in UTC with or without a date. A
         time alone is taken on the day of the data it falls on, that nearest
         ``near`` (the middle of the view) in a file of several. ValueError,
         for the user, when it is no time."""
         start, end = float(self._full_time_axis[0]), float(self._full_time_axis[-1])
-        typed = typed_time(_NO_YEAR.sub(rf"{utc(start).year}\2\1\2", text, count=1))
+        typed = self._typed_time(text)
         if typed is None:
             raise ValueError(TYPE_A_TIME)
         if typed.day is not None:
@@ -457,7 +467,7 @@ class SpectraNavigationMixin:
         except ValueError as e:
             self._refuse_times(str(e), field)
             return
-        if t1 < t0 and t1 + 86400 <= times[-1] and typed_time(self.rangeToEdit.text()).day is None:
+        if t1 < t0 and t1 + 86400 <= times[-1] and self._typed_time(self.rangeToEdit.text()).day is None:
             t1 += 86400  # (from 23:00 to 01:00: of the next day)
         t0, t1 = sorted((t0, t1))
         slack = 0.1 * self._sample_dt()  # (the boxes' times are rounded)
