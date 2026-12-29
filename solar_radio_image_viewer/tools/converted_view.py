@@ -9,6 +9,7 @@ temporary copy, always converted from the file: ``imagename`` names it while
 it is shown, for all that reads the pixels.
 """
 
+import errno
 import logging
 import os
 import traceback
@@ -30,8 +31,7 @@ from ..ui.background import Cancelled, load_ahead, run_in_background
 from ..ui.busy import busy
 from ..ui.messages import AS_BEFORE, THE_PICTURE, clear_fault, fault
 from ..ui.recent_files import in_own_cache, last_image_folder
-from ..utils.reasons import because, clause, ended, lost
-from ..utils.words import told_path
+from ..utils.reasons import GONE, because, clause, ended
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +192,7 @@ class ConvertedViewMixin:
             try:
                 path = source if back else self._copy_in(view, source)
                 if not os.path.exists(path):
-                    raise FileNotFoundError(f"{told_path(path)} is not there any more")
+                    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), path)
             except Exception as e:
                 error = e
             else:
@@ -237,7 +237,7 @@ class ConvertedViewMixin:
             except Cancelled:
                 return None
             except Exception as e:
-                self._conversion_failed(FAILED[to].replace("The image", self.shown_name(path)), e, quiet=False)
+                self._conversion_failed(FAILED[to].replace("The image", self.shown_name(path)), e, quiet=False, path=path)
                 return False
             finally:
                 self._arriving = None
@@ -273,7 +273,7 @@ class ConvertedViewMixin:
                 if isinstance(e, Cancelled) or self.closed:
                     raise
                 logger.error(FAILED[to], exc_info=e)
-                self.not_converted = because(FAILED[to], clause(reason(e)))
+                self.not_converted = because(FAILED[to], _why(e, path))
                 return None
 
     def _said_of(self, to):
@@ -442,13 +442,12 @@ class ConvertedViewMixin:
         while self._copies_before:
             _remove_copy(self._copies_before.pop())
 
-    def _conversion_failed(self, text, error, quiet, again=None):
-        """Say that a conversion failed (``text``), and why; with a link to have it done
-        once more, by ``again``, if the file is still being written."""
+    def _conversion_failed(self, text, error, quiet, again=None, path=None):
+        """Say that a conversion of ``path`` (or the image shown) failed (``text``), and why;
+        with a link to have it done once more, by ``again``, if the file is still being written."""
         logger.error(text, exc_info=error)
-        source = self.source_path()
-        why = (source and lost(source, self.shown_name())) or reason(error, source or None)
-        self._say_it_cannot(text, why, quiet, "".join(traceback.format_exception(error)), again if COMING in why else None)
+        why = _why(error, path or self.source_path() or None)
+        self._say_it_cannot(text, why, quiet, "".join(traceback.format_exception(error)), again if clause(COMING) in why else None)
 
     def _say_it_cannot(self, text, why, quiet, detail="", again=None):
         if quiet:
@@ -503,6 +502,13 @@ def what_it_lacks(path, shown, csys):
     if unit is not None and shown[1] == unit:
         made = why_not_in(path, header, "Jy/beam" if unit == "k" else "K")
     return turned, made
+
+
+def _why(error, source=None):
+    """Why the image of the file ``source`` cannot be converted, as the end of a sentence.
+    (The image is there, on screen: it is its file that is gone.)"""
+    why = clause(reason(error, source))
+    return "its file is not there any more" if why == GONE else why
 
 
 def _as_it_is(path):

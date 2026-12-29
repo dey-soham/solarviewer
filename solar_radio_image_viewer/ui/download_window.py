@@ -624,7 +624,10 @@ class DownloadSide(WorkSide):
     def _not_answered(self, key, archive, why):
         """The ``archive`` cannot be reached, and ``why``, if that is known: said once,
         over all."""
-        said = because(f"{first_up(archive)} could not be reached", clause(why))
+        if " could not be " in why.partition(": ")[0]:  # (a downloader's own: "NSO's archive could not be searched for ...")
+            said = why
+        else:
+            said = because(f"{first_up(archive)} could not be reached", clause(why))
         self._failed = (key, said)
         self._offline = True
         self.banner.say(ended(said), "warning", ("Try again", self.ask_again))
