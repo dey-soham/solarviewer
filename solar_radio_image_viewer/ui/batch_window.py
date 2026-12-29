@@ -54,6 +54,7 @@ from .work_window import NAMES, WorkWindow
 
 SETTLE_MS = 300  # after the last keystroke in the folder or the names of the new files
 FILES = "file", "files"
+READING = "Reading the images…"  # till it is known what they are
 START, READY = range(2)  # the pages at the left
 TOGETHER, APART = "All", "Apart"  # how the Stokes planes of an image are written; or it is one plane alone
 
@@ -558,9 +559,10 @@ class BatchWindow(WorkWindow):
         if not files:
             left = "An earlier run made all of them" if found else images.trouble()
             return Waits("No images", left, "Choose other images")
-        if not kinds:
-            return Waits("Reading the images…", busy=True)
-        if all(kind.trouble for kind in kinds):
+        nothing_known = all(kind.trouble for kind in kinds)
+        if nothing_known and (not kinds or images.reading()):
+            return Waits(READING, busy=True)
+        if nothing_known:
             unread = f"{base(files[0])}: {kinds[0].trouble}" if len(files) == 1 else f"None of them can be read. {base(files[0])}: {kinds[0].trouble}"
             return Waits("No images", unread, "Choose other images")
         if self.idle():

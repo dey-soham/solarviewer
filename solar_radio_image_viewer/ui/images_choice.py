@@ -5,7 +5,8 @@ line that says how many they are and where.
 
 A folder is listed on a thread, as one on the network can take any time, and what its
 images are is read in the processes of ``series_pool``: only of some of them, spread
-over the folder, for they are nearly always of one kind.
+over the folder, for they are nearly always of one kind. Where those lack something, it
+is read of all (``look_at_all``).
 """
 
 import glob
@@ -120,7 +121,9 @@ class ImagesChoice(QObject):
         self._listing = None  # the Future of it, while it is under way
         self._known = {}  # path -> its Kind
         self._before = {}  # the same, until the files have been looked at once more
-        self._asked = None  # the paths whose kinds are being read, and the question's handle
+        self._asked = None  # the paths whose kinds are being read
+        self._reading = False  # whether some of them are not known
+        self._all_of = None  # of which images each is looked at, not some of them
         self._card = None
 
         self.choice: Segments = segmented(("This image", "This folder", "Chosen files"))
@@ -207,7 +210,7 @@ class ImagesChoice(QObject):
         """The Kinds of those that were looked at so far, by path. Nothing is known
         yet of CASA images that were not opened, till they have been read."""
         files = self.files()
-        looked_at = _spread(files, LOOKED_AT)
+        looked_at = files if self._all_of == self._chosen_as() else _spread(files, LOOKED_AT)
         if files:  # (one at once: the one on screen, or the first)
             first = self.image if self.image in files else files[0]
             if first not in self._known and (first == self.image or not is_casa_image(first)):
@@ -218,7 +221,22 @@ class ImagesChoice(QObject):
             self._asked = unknown
             ask_in_background(unknown, lambda: _kinds(unknown, lambda: self._asked is not unknown), self._take_kinds)
         known, there = {**self._before, **self._known}, set(files)
+        self._reading = any(path not in known for path in looked_at)
         return {path: known[path] for path in (*looked_at, *known) if path in there and path in known}
+
+    def reading(self):
+        """Whether some of those that are looked at are still to be read: at first
+        ``kinds()`` knows of one alone."""
+        return self._reading
+
+    def look_at_all(self):
+        """Look at each of them, not at some alone: these lack something that one of the
+        others may have."""
+        self._all_of = self._chosen_as()
+        self.kinds()
+
+    def _chosen_as(self):
+        return self.which, self._listed_of, tuple(self.chosen)
 
     def _take_kinds(self, asked, kinds):
         if self._asked is not asked:
