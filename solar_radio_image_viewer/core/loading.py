@@ -40,10 +40,10 @@ from ..processing.image_data import (
 )
 from ..processing.stokes import StokesUnavailable, missing_planes, uses_rms
 from ..tools.converted_view import what_it_lacks
-from ..ui.messages import THE_IMAGE, fault, toast
+from ..ui.messages import THE_PICTURE, clear_fault, fault, toast
 from ..ui.product_names import product_words
 from ..ui.stokes_picker import offer_products
-from ..utils.reasons import because, ended, why_failed
+from ..utils.reasons import because, clause, ended, why_failed
 from .places import menu_path
 
 logger = logging.getLogger(__name__)
@@ -69,7 +69,7 @@ def why_not_shown(name, error):
     """(what to say of ``name``, an image or a Stokes of one, that ``error``
     kept from the screen, what to do about it), in sentences."""
     if isinstance(error, ImageNotShown):
-        return f"{name} cannot be shown. {error}", error.advice
+        return ended(because(f"{name} cannot be shown", clause(str(error)))), error.advice
     if isinstance(error, ImageUnreadable):
         return f"{name} could not be read.", (
             "Check that it is a FITS file or a CASA image, and that it is "
@@ -77,7 +77,8 @@ def why_not_shown(name, error):
         )
     if isinstance(error, CasaMissing):
         return f"{name} could not be read. {error}", ""
-    return f"{ended(because(f'{name} could not be shown', why_failed(error)))}", f"The log says more: {menu_path('messages')}."
+    logger.error("%s could not be shown", name, exc_info=error)
+    return ended(because(f"{name} could not be shown", why_failed(error))), f"The log says more: {menu_path('messages')}."
 
 
 def why_in_short(name, error):
@@ -495,10 +496,11 @@ class LoadingMixin:
                 self.show_status_message(f"Stopped: {what} was not read")
             if isinstance(e, StokesUnavailable):
                 # e.g. "The image has no Stokes Q plane (only I, V)."
-                toast(self, f"Cannot show {what}", str(e), tone="warning")
+                toast(self, f"{product_words(stokes, first=True)} cannot be shown", str(e), tone="warning")
             elif not cancelled:
                 why, advice = why_not_shown(f"{product_words(stokes, first=True)} of {self.shown_name()}", e)
-                fault(self, why, advice=advice, detail=traceback.format_exc(), about=THE_IMAGE)
+                more = "" if isinstance(e, ImageNotShown) else traceback.format_exc()
+                fault(self, why, advice=advice, detail=more, about=THE_PICTURE)
             # Back to the product still on screen
             shown = getattr(self, "_range_stokes", "I")
             if self.stokes_combo.currentText() != shown:
@@ -507,6 +509,7 @@ class LoadingMixin:
                 self.stokes_combo.blockSignals(False)
             return
 
+        clear_fault(self, THE_PICTURE)
         if self.current_image_data is not None:
             self.go_over_to_look(None)  # (the other image may lack the product)
             dropped = self.keep_display_filters()

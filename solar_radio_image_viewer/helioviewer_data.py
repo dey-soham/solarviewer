@@ -67,7 +67,9 @@ class Frame:
     is not downloaded again. ``image_id`` is looked up only when needed.
     ``origin`` is ``HELIOVIEWER`` unless the frame is another archive's
     (OVRO-LWA's movie), whose geometry is not known: then there is no
-    request URL, no Helioviewer link and no archive image behind it."""
+    request URL, no Helioviewer link and no archive image behind it. One found
+    in the cache, without a list of the archive's (``from_cache``), gets its
+    ``scale_correction`` when its file is read."""
 
     index: int
     wanted: datetime
@@ -87,6 +89,7 @@ class Frame:
     path: Optional[str] = None  # the PNG on disk, once downloaded
     pixmap: Any = None  # a QPixmap, made on the GUI thread, once ready
     origin: str = HELIOVIEWER
+    from_cache: bool = False
 
     @property
     def from_helioviewer(self) -> bool:

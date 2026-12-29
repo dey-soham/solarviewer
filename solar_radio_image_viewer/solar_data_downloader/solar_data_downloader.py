@@ -58,7 +58,7 @@ import numpy as np
 from astropy.io import fits
 import astropy.units as u
 
-from ..utils import network
+from ..utils import left_files, network
 from ..utils.network import NO_FOLDER_PAGE, folder_links, noted_reason, plain_reason
 from ..utils.whole_files import whole_file
 
@@ -173,6 +173,12 @@ def _transfer(download):
     return results
 
 
+def _count_of(number, one="file"):
+    """"1 file", "1200 HMI files": without a comma, as the window reads its figures
+    from these lines."""
+    return f"{number} {one}{'' if number == 1 else 's'}"
+
+
 def _worth_another_try(error):
     """Whether a file that failed may arrive the next time: not one that the
     archive gave no address for, nor one that the disk has no room for."""
@@ -189,7 +195,8 @@ def _fetch(download, again, max_retries=DEFAULT_MAX_RETRIES):
         results.errors[:] = [error for error in results.errors if _worth_another_try(error)]
         if not results.errors:
             break
-        print(f"\nRetrying {len(results.errors)} failed downloads (attempt {retry}/{max_retries}); {len(results)} files are here", flush=True)
+        here = f"{_count_of(len(results))} {'is' if len(results) == 1 else 'are'} here"
+        print(f"\nRetrying {_count_of(len(results.errors), 'failed download')} (attempt {retry}/{max_retries}); {here}", flush=True)
         time.sleep(2)
         results = _transfer(lambda: again(results))
     results.errors.extend(given_up)
@@ -242,7 +249,7 @@ def _report_errors(downloaded):
     ArchiveError when none did."""
     failed = len(downloaded.errors)
     if not failed:
-        print(f"\nSuccessfully downloaded {len(downloaded)} files.", flush=True)
+        print(f"\nSuccessfully downloaded {_count_of(len(downloaded))}.", flush=True)
         return
     reasons = Counter(
         plain_reason(error.exception) if error.url else "the archive gave no address for it" for error in downloaded.errors
@@ -250,7 +257,7 @@ def _report_errors(downloaded):
     if not len(downloaded):
         none = "The file did not arrive" if failed == 1 else f"None of the {failed} files arrived"
         raise ArchiveError(f"{none}: {'; '.join(reason for reason, _ in reasons)}")
-    print("\n" + "=" * 60 + f"\nWARNING: {failed} files failed to download\n" + "=" * 60)
+    print("\n" + "=" * 60 + f"\nWARNING: {_count_of(failed)} failed to download\n" + "=" * 60)
     for reason, n in reasons:
         print(f"  - {reason}" + (f" ({n} files)" if n > 1 else ""))
     print("\nThe provider may be slow or down: try again later, or with a coarser cadence.", flush=True)
@@ -846,12 +853,17 @@ def prepare_files(kind, items, output_dir, options=None, keep_originals=False, w
     items = list(items)
     if not items:
         return []
+    originals = [item if isinstance(item, list) else [item] for item in items]
+
+    def makes_way(path):  # (once it has been prepared)
+        return keep_originals is not True and os.path.basename(path) not in (keep_originals or ())
+
     wanted = options.pop("workers", None) or 4
     if workers is None:
         workers = max(1, min(len(items), wanted, (os.cpu_count() or 2) // 2))
     results = [None] * len(items)
     many = f" ({workers} at a time)" if workers > 1 else ""
-    print(f"Processing {len(items)} files for SolarViewer{many}...", flush=True)
+    print(f"Processing {_count_of(len(items))} for SolarViewer{many}...", flush=True)
     done = 0
 
     def finish(i, result):
@@ -881,36 +893,43 @@ def prepare_files(kind, items, output_dir, options=None, keep_originals=False, w
         for i, item in enumerate(items):
             finish(i, _prepare_one(kind, item, output_dir, options))
 
-    final = []
-    for item, outputs in zip(items, results):
-        originals = item if isinstance(item, list) else [item]
-        if outputs is None:
-            final.extend(originals)
-            continue
-        final.extend(outputs)
-        if keep_originals is not True:
-            for p in originals:
-                if p not in outputs and os.path.basename(p) not in (keep_originals or ()) and os.path.exists(p):
-                    try:
-                        os.remove(p)
-                    except OSError:
-                        pass
-    print(f"Successfully processed {sum(o is not None for o in results)} of {len(items)} files.", flush=True)
+    final, used = [], []
+    for paths, outputs in zip(originals, results):
+        final.extend(paths if outputs is None else outputs)
+        for path in filter(makes_way, paths):
+            if outputs is None or path in outputs:
+                left_files.stays(path)  # (it is what the download gives)
+            else:
+                used.append(path)
+    left_files.make_way(used)
+    print(f"Successfully processed {sum(o is not None for o in results)} of {_count_of(len(items))}.", flush=True)
     return final
 
 
+@contextmanager
 def _originals_to_keep(keep_originals, output_dir):
-    """What prepare_files is to keep: everything, or with ``keep_originals``
-    off what is in the folder before the download, which the user chose to
-    keep then."""
+    """Around the transfer of the files: what prepare_files is to keep of them.
+    That is everything, or with ``keep_originals`` off what was in the folder
+    before, which the user chose to keep then. (What a download that was stopped
+    has left is no such file.)"""
+    from .transfers import Downloader
+
     if keep_originals:
-        return True
-    return frozenset(os.listdir(output_dir)) if os.path.isdir(output_dir) else frozenset()
+        yield True
+        return
+    there = os.listdir(output_dir) if os.path.isdir(output_dir) else ()
+    Downloader.to_stay = frozenset(name for name in there if not left_files.is_left(os.path.join(output_dir, name)))
+    try:
+        yield Downloader.to_stay
+    finally:
+        Downloader.to_stay = True
 
 
 def _unpack_archives(paths, output_dir):
     """FITS files inside any tar archives among ``paths`` (MDI arrives that
     way) moved next to the others; the archives are removed."""
+    from .transfers import Downloader
+
     out = []
     for p in paths:
         if not re.search(r"\.(tar|tar\.gz|tgz)$", p, re.I):
@@ -924,6 +943,7 @@ def _unpack_archives(paths, output_dir):
                     target = os.path.join(output_dir, os.path.basename(member.name))
                     with whole_file(target) as unfinished, tar.extractfile(member) as src, open(unfinished, "wb") as dst:
                         shutil.copyfileobj(src, dst)
+                    Downloader.brought(target)
                     out.append(target)
             os.remove(p)
         except Exception as e:
@@ -935,6 +955,8 @@ def _unpack_archives(paths, output_dir):
 def _fits_extension(paths):
     """Downloaded files renamed to end in .fits when they are FITS files
     without an extension (SDAC's EIT level 0 files)."""
+    from .transfers import Downloader
+
     out = []
     for p in paths:
         if re.search(r"\.(fits|fts|fit|fz|gz|tar|tgz)$", p, re.I):
@@ -944,6 +966,7 @@ def _fits_extension(paths):
             with fits.open(p):
                 pass
             os.rename(p, p + ".fits")
+            Downloader.brought(p + ".fits")
             out.append(p + ".fits")
         except Exception:
             out.append(p)
@@ -1036,7 +1059,7 @@ def _found(result):
     """Print and return how many files a Fido result (or one of its tables, or a count) lists."""
     total = result if isinstance(result, int) else result.file_num if hasattr(result, "file_num") else len(result)
     if total:
-        print(f"Found {total} files.", flush=True)
+        print(f"Found {_count_of(total)}.", flush=True)
     return total
 
 
@@ -1146,7 +1169,7 @@ def _finish_aia(files, output_dir, start_dt, end_dt, skip_calibration, apply_psf
     files = [str(p) for p in files]
     if skip_calibration or not files:
         if files:
-            print(f"Successfully downloaded {len(files)} AIA level 1 files.", flush=True)
+            print(f"Successfully downloaded {_count_of(len(files), 'AIA level 1 file')}.", flush=True)
         return files
     if not HAS_AIAPY:
         print("  Calibration: DISABLED (aiapy not installed; pip install aiapy)")
@@ -1202,8 +1225,8 @@ def download_aia_with_fido(
         return []
     if dry_run:
         return _listed(result)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    downloaded = _fetch_sdo(result, output_dir)
+    with _originals_to_keep(keep_originals or skip_calibration or not HAS_AIAPY, output_dir) as keep_originals:
+        downloaded = _fetch_sdo(result, output_dir)
     return _finish_aia(downloaded, output_dir, start_dt, end_dt, skip_calibration, apply_psf, apply_degradation, apply_exposure_norm, keep_originals)
 
 
@@ -1244,7 +1267,7 @@ def _jsoc_export(record, email, output_dir, segment=None):
     if segment:
         table = table[table["filename"].str.contains(segment)]
     urls, names = list(table["url"]), list(table["filename"])
-    print(f"Found {len(urls)} files. Downloading...", flush=True)
+    print(f"Found {_count_of(len(urls))}. Downloading...", flush=True)
     return _fetch_urls(urls, output_dir, names)
 
 
@@ -1277,8 +1300,8 @@ def download_aia(
         return []
     if dry_run:
         return _jsoc_times(record)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    files = _jsoc_export(record, email, output_dir, segment="image")
+    with _originals_to_keep(keep_originals or skip_calibration or not HAS_AIAPY, output_dir) as keep_originals:
+        files = _jsoc_export(record, email, output_dir, segment="image")
     start_dt, end_dt = _parse_time(start_time), _parse_time(end_time)
     return _finish_aia(files, output_dir, start_dt, end_dt, skip_calibration, apply_psf, apply_degradation, apply_exposure_norm, keep_originals)
 
@@ -1288,7 +1311,7 @@ def _finish_hmi(files, output_dir, skip_calibration, keep_originals):
     files = [str(p) for p in files]
     if skip_calibration or not files:
         if files:
-            print(f"Successfully downloaded {len(files)} HMI files.", flush=True)
+            print(f"Successfully downloaded {_count_of(len(files), 'HMI file')}.", flush=True)
         return files
     print("  Processing: north up, Sun centred, native 0.504 arcsec/pixel", flush=True)
     return prepare_files("hmi", files, output_dir, {"workers": 2}, keep_originals)
@@ -1315,8 +1338,8 @@ def download_hmi_with_fido(series, start_time, end_time, output_dir, skip_calibr
         return []
     if dry_run:
         return _listed(result)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    downloaded = _fetch_sdo(result, output_dir)
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        downloaded = _fetch_sdo(result, output_dir)
     return _finish_hmi(downloaded, output_dir, skip_calibration, keep_originals)
 
 
@@ -1331,8 +1354,8 @@ def download_hmi(series, start_time, end_time, output_dir, email=None, interval_
         return []
     if dry_run:
         return _jsoc_times(record)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    files = _jsoc_export(record, email, output_dir)
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        files = _jsoc_export(record, email, output_dir)
     return _finish_hmi(files, output_dir, skip_calibration, keep_originals)
 
 
@@ -1349,11 +1372,11 @@ def download_mdi(series, start_time, end_time, output_dir, email=None, skip_cali
         return []
     if dry_run:
         return _jsoc_times(record)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    files = [str(p) for p in _jsoc_export(record, email, output_dir)]
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        files = [str(p) for p in _jsoc_export(record, email, output_dir)]
     if skip_calibration or not files:
         if files:
-            print(f"Successfully downloaded {len(files)} MDI files.", flush=True)
+            print(f"Successfully downloaded {_count_of(len(files), 'MDI file')}.", flush=True)
         return files
     print("  Processing: north up, Sun centred", flush=True)
     return prepare_files("mdi", files, output_dir, {}, keep_originals)
@@ -1404,13 +1427,13 @@ def download_iris(start_time, end_time, output_dir, obs_type="SJI", wavelength=N
         return []
     if dry_run:  # one time per observation (a cube of exposures)
         return _listed(table[rows])
-    print(f"Found {len(rows)} files. Downloading...", flush=True)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    downloaded = robust_fido_fetch(result[0, rows], output_dir)
+    print(f"Found {_count_of(len(rows))}. Downloading...", flush=True)
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        downloaded = robust_fido_fetch(result[0, rows], output_dir)
     files = [str(p) for p in downloaded]
     if skip_calibration or not files:
         if files:
-            print(f"Successfully downloaded {len(files)} IRIS files.", flush=True)
+            print(f"Successfully downloaded {_count_of(len(files), 'IRIS file')}.", flush=True)
         return files
     print("  Processing: one file per exposure, counts per second, north up", flush=True)
     return prepare_files("iris_sji", files, output_dir, {"sample": sample, "window": (start_dt, end_dt), "workers": 2}, keep_originals)
@@ -1481,12 +1504,12 @@ def download_soho(instrument, start_time, end_time, output_dir, wavelength=None,
         return []
     if dry_run:
         return _listed([when for result in results for when in _row_times(result)])
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    downloaded = robust_fido_fetch(results, output_dir)
-    files = _unpack_archives(_fits_extension([str(p) for p in downloaded]), output_dir)
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        downloaded = robust_fido_fetch(results, output_dir)
+        files = _unpack_archives(_fits_extension([str(p) for p in downloaded]), output_dir)
     if skip_calibration or not files:
         if files:
-            print(f"Successfully downloaded {len(files)} SOHO/{instrument} files.", flush=True)
+            print(f"Successfully downloaded {_count_of(len(files), f'SOHO/{instrument} file')}.", flush=True)
         return files
     kind = instrument.lower()
     if kind == "lasco":
@@ -1593,12 +1616,12 @@ def download_goes_suvi(start_time, end_time, output_dir, wavelength=None, level=
         return []
     if dry_run:
         return _listed([row[0] for row in found])
-    print(f"Found {len(found)} files from GOES-{found[0][2]}. Downloading...", flush=True)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    files = _fetch_urls([row[3] for row in found], output_dir)
+    print(f"Found {_count_of(len(found))} from GOES-{found[0][2]}. Downloading...", flush=True)
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        files = _fetch_urls([row[3] for row in found], output_dir)
     if skip_calibration or not files:
         if files:
-            print(f"Successfully downloaded {len(files)} GOES SUVI files.", flush=True)
+            print(f"Successfully downloaded {_count_of(len(files), 'GOES SUVI file')}.", flush=True)
         return files
     print("  Processing: image into the primary HDU" + (", north up" if str(level) != "2" else ""), flush=True)
     return prepare_files("suvi", files, output_dir, {}, keep_originals)
@@ -1635,12 +1658,12 @@ def download_stereo(start_time, end_time, output_dir, spacecraft="A", instrument
         return []
     if dry_run:  # one time per COR sequence
         return _listed(result, hold=0 if instrument == "EUVI" else 180)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    downloaded = robust_fido_fetch(result, output_dir)
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        downloaded = robust_fido_fetch(result, output_dir)
     files = [str(p) for p in downloaded]
     if skip_calibration or not files:
         if files:
-            print(f"Successfully downloaded {len(files)} {source}/{instrument} files.", flush=True)
+            print(f"Successfully downloaded {_count_of(len(files), f'{source}/{instrument} file')}.", flush=True)
         return files
     if instrument == "EUVI":
         print("  Processing: on-board processing undone, bias, filter and flat corrected, counts per second, north up", flush=True)
@@ -1687,7 +1710,7 @@ def download_gong(start_time, end_time, output_dir, sample=None, skip_calibratio
         return _listed(result)
     downloaded = robust_fido_fetch(result, output_dir)
     files = [str(p) for p in downloaded]
-    print(f"Successfully downloaded {len(files)} GONG synoptic magnetogram files (Gauss, as the archive sends them).", flush=True)
+    print(f"Successfully downloaded {_count_of(len(files), 'GONG synoptic magnetogram file')} (Gauss, as the archive sends them).", flush=True)
     return files
 
 
@@ -1829,7 +1852,7 @@ def main():
     except Exception as e:
         print(f"Error: {e}")
         return 1
-    print(f"\n{len(files)} files in {args.output}" if files else "\nNothing was downloaded.")
+    print(f"\n{_count_of(len(files))} in {args.output}" if files else "\nNothing was downloaded.")
     for f in files:
         print("  " + f)
     return 0 if files else 1

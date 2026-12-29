@@ -28,6 +28,7 @@ from ..ui.open_window import (
 )
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
 from ..ui.widgets import WrappedLabel, kicker, link_button, rule, segmented
+from ..utils.reasons import because, why_failed
 from ..utils.sizes import size_text
 from ..utils.words import counted
 from .browser_parts import waited
@@ -607,7 +608,9 @@ class RemoteFileBrowser(OpenWindow):
             file.here = file.here and self.server.copy_of(file)
         self.view.viewport().update()
         if isinstance(answer, Exception):
-            self.banner.say(f"The copies could not be cleared: {answer}", "error")
+            closed = isinstance(answer, PermissionError)
+            why = "you have no permission to delete them" if closed else why_failed(answer)
+            self.banner.say(because("Not all of the copies could be cleared", why), "error")
         self._measure_copies()
 
     # ------------------------------------------------------------------- threads

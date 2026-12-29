@@ -104,24 +104,8 @@ class HelioAxis(DayAxis):
     def zoomed(self):
         return self.end - self.start < self.last - self.first - 1e-9
 
-    def set_cursor(self, hours):
-        """``None`` clears it; otherwise it is kept in the range and brought
-        into view."""
-        self.cursor_set.emit()
-        if hours is not None:
-            hours = max(self.first, min(self.last, float(hours)))
-            self._reveal(hours)
-        if hours != self.cursor:
-            self.cursor = hours
-            self.cursor_changed.emit()
-
-    def move_cursor(self, hours):
-        """The cursor on its way somewhere (a glide): not a choice of its own."""
-        hours = max(self.first, min(self.last, float(hours)))
-        self._reveal(hours)
-        if hours != self.cursor:
-            self.cursor = hours
-            self.cursor_changed.emit()
+    def _can_be_marked(self, hours):
+        return max(self.first, min(self.last, hours))
 
     def cursor_text(self):
         return "" if self.cursor is None else clock(self.cursor)
@@ -205,7 +189,7 @@ class FrameBand(Band):
         self._events_note = ""  # what the flare lane says of them, or in their place
         self._peak_step = None  # (frame index, peak hours): the last flare stepped to
         self._glide = QVariantAnimation(self)
-        self._glide.valueChanged.connect(lambda value: self.axis.move_cursor(value))
+        self._glide.valueChanged.connect(lambda hours: self.axis.set_cursor(hours, by_reader=False))
         self.setAccessibleName("Images through time")
         self.whole_range_button = link_button(HelioAxis.ALL, self.axis.whole_day, self)
         self.whole_range_button.setToolTip("Back to the whole range (Esc)")

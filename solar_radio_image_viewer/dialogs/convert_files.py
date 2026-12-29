@@ -16,7 +16,7 @@ from ..processing.conversions import SOLAR_GROWS, Wanted, convert_image, seconds
 from ..processing.maps import in_unit
 from ..processing.stokes import unit_name
 from ..ui.batch import processes_at_once
-from ..ui.batch_window import APART, TOGETHER, BatchWindow
+from ..ui.batch_window import APART, READING, TOGETHER, BatchWindow
 from ..ui.styles import CONTROL_HEIGHT
 from ..ui.widgets import discard, hint, segmented
 from ..utils.words import listed
@@ -178,9 +178,13 @@ class ConvertFiles(BatchWindow):
 
     # ------------------------------------------------------------- the images decide
     def follow(self, kinds):
-        known = kinds if len(kinds) == len(self.images.files()) else ()  # (else one of the rest may have what these lack)
-        no_unit = _cannot(known, {"Jy/beam": "jy", "K": "k"}, attrgetter("scale"), attrgetter("no_unit"))
-        no_frame = _cannot(known, {frame: frame for frame in FRAMES}, attrgetter("frame"), attrgetter("no_turn"))
+        no_unit = _cannot(kinds, {"Jy/beam": "jy", "K": "k"}, attrgetter("scale"), attrgetter("no_unit"))
+        no_frame = _cannot(kinds, {frame: frame for frame in FRAMES}, attrgetter("frame"), attrgetter("no_turn"))
+        if len(kinds) < len(self.images.files()):  # (one of the rest may have what these lack)
+            lacking = no_unit or no_frame or not any(kind.scale for kind in kinds) or not any(kind.frame for kind in kinds)
+            if lacking and not self.images.reading():
+                self.images.look_at_all()
+            no_unit, no_frame = {}, {}
         kinds = [kind for kind in kinds if not kind.trouble] or kinds
         self._follow_format(kinds, no_frame.get("radec"))
         self._follow_unit(kinds, no_unit)
@@ -200,8 +204,8 @@ class ConvertFiles(BatchWindow):
         if scales == {None}:
             unit = units[0] if len(units) == 1 else "Several"
             self.unit.say(unit or "Not said")
-            self.unit_note.setText(
-                "Only Jy/beam and K can be converted" if any(units) else "The images do not say what their unit is")
+            why = "Only Jy/beam and K can be converted" if any(units) else "The images do not say what their unit is"
+            self.unit_note.setText(READING if self.images.reading() else why)
             return
         now = [unit for unit in UNITS if all(in_unit(kind.unit, unit) for kind in kinds)]
         self.unit.offer(now[0] if now else None, but=cannot)
@@ -213,7 +217,7 @@ class ConvertFiles(BatchWindow):
         frames = {kind.frame for kind in kinds}
         if frames == {None}:
             self.frame.say("None")
-            self.frame_note.setText("The images do not say where on the sky they are")
+            self.frame_note.setText(READING if self.images.reading() else "The images do not say where on the sky they are")
             return
         now = frames.pop() if len(frames) == 1 else None
         said = "In Solar XY the north of the Sun is up" if now else "Now in RA/Dec or in Solar XY"
@@ -263,6 +267,8 @@ class ConvertFiles(BatchWindow):
         ways += ["other coordinates"] if self.frame.can_change() else []
         ways += ["single Stokes planes"] if not self.stokes_label.isHidden() else []
         ways += ["another file format"] if self.format.can_change() else []
+        if not ways and self.images.reading():
+            return READING
         return f"Choose {listed(ways or ['other images'], 'or')}"
 
     def suggested(self):

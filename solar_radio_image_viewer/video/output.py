@@ -101,9 +101,10 @@ def replace_question(files):
         names = [f"{frames[0]} to {frames[-1]} ({len(frames):,} frames)", *names[len(frames):]]
     folder = told_path(os.path.dirname(files[0]))
     if len(files) == 1:
-        return "Replace the file?", f"{names[0]} is already in {folder}. It stays as it is until the new video is complete."
+        return f"Replace {names[0]}?", f"It is in {folder} already, and stays as it is until the new video is complete."
     listed = "\n".join(names)
-    return "Replace the files?", f"Already in {folder}:\n\n{listed}\n\nThey stay as they are until the new video is complete."
+    text = f"In {folder} already:\n\n{listed}\n\nThey stay as they are until the new video is complete."
+    return f"Replace {len(files):,} files?", text
 
 
 class StagedFiles:

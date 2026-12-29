@@ -21,7 +21,7 @@ STATISTICS = ("Min", "Max", "Mean", "Std dev", "Sum", "RMS")
 def _between(low, high, size):
     """The pixels of an axis of ``size`` whose middles are from ``low`` to
     ``high``: the first and the end (excluded), the same when there is none."""
-    first = max(0, math.ceil(low - HAIR))
+    first = min(size, max(0, math.ceil(low - HAIR)))
     return first, max(first, min(size, math.floor(high + HAIR) + 1))
 
 

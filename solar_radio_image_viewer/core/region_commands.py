@@ -19,11 +19,11 @@ from ..processing.region_files import CASA, DS9, FRAMES, Image, program_of, read
 from ..processing.regions import STATISTICS
 from ..processing.series import RegionSpec
 from ..processing.workers import reason
-from ..tools.image_stats import FLUX, IN_A_REGION
+from ..tools.image_stats import FLUX, IN_A_REGION, NUMBERS, PIXELS
 from ..tools.roi_stats import go_by_name, pixel_count
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import REGIONS_NEEDED, SELECTION_NEEDED, say_image_needed
-from ..ui.messages import THE_IMAGE, fault, toast
+from ..ui.messages import A_REGIONS_FILE, clear_fault, fault, toast
 from ..ui.product_names import product_words
 from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
@@ -43,6 +43,11 @@ KINDS = {
 }
 TABLE = "table"  # beside them, where all the regions are saved: their numbers
 CSV = FileKind("Table of their numbers (CSV)", (".csv",))
+# What the numbers of a region are called there, and in which order they are: scripts know them so
+IN_A_FILE = {
+    PIXELS: "pixels", "Max": "peak", "Min": "min", "Mean": "mean", "Std dev": "std_dev", "Sum": "sum", "RMS": "rms",
+    FLUX: "flux_density",
+}
 # The settings' names of the kind all regions were saved as last, and of
 # whether the regions have their names on the image
 LAST_KIND = "regions/file"
@@ -80,9 +85,10 @@ def _image_words(pane):
     return f"{pane.shown_title()}, {product_words(pane.stokes_combo.currentText())}"
 
 
-def regions_sheet(pane):
+def regions_sheet(pane, for_file=True):
     """All the regions of ``pane`` with where they are and what is in them:
-    an analysis.output.Sheet, a row each."""
+    an analysis.output.Sheet, a row each. The numbers are in the order of a file,
+    or in that of the page Measure."""
     from ..analysis.output import Column, Sheet
 
     image, unit = region_image(pane), pane.value_unit()
@@ -101,21 +107,23 @@ def regions_sheet(pane):
     turn = np.radians([region.angle for region in pane.regions])
     width = (x2 - x1) * np.hypot(*(steps @ [np.cos(turn), np.sin(turn)]))
     height = (y2 - y1) * np.hypot(*(steps @ [-np.sin(turn), np.cos(turn)]))
-    titles = {"ra": "RA", "dec": "Dec", "solar_x": "Solar X", "solar_y": "Solar Y", "rms": "RMS"}
+    titles = {"ra": "RA", "dec": "Dec", "solar_x": "Solar X", "solar_y": "Solar Y"}
 
-    def column(name, values, unit=""):
-        title = titles.get(name) or name.replace("_", " ").capitalize()
+    def column(name, values, unit="", title=""):
+        title = title or titles.get(name) or name.capitalize()
         return Column(name, f"{title} ({unit})" if unit else title, np.asarray(values, dtype=float)), unit
 
+    numbers = {
+        PIXELS: ([one.pixels for one in found], ""), FLUX: ([one.flux for one in found], "Jy"),
+        **{key: ([one.statistics[key] for one in found], unit) for key in STATISTICS},
+    }
     columns = [
         *(column(name, v, "deg" if name in ("ra", "dec") else size) for name, v in zip(names, (x, y))),
         column("width", width, size), column("height", height, size), column("angle", np.degrees(turn), "deg"),
-        column("pixels", [one.pixels for one in found]),
         *(
-            column({"Max": "peak"}.get(name, name.lower().replace(" ", "_")), [one.statistics[name] for one in found], unit)
-            for name in ("Max", *(name for name in STATISTICS if name != "Max"))
+            column(IN_A_FILE[key], *numbers[key], title=NUMBERS[key][0])
+            for key in (IN_A_FILE if for_file else IN_A_REGION) if key in IN_A_FILE
         ),
-        column("flux_density", [one.flux for one in found], "Jy"),
     ]
     when, frequency = pane.observation_time, pane.image_frequency()
     head = [
@@ -243,7 +251,7 @@ class RegionCommandsMixin:
         specs = [spec_of(region) for region in these]
         with self._saving(pane, path, again):
             text = run_in_thread(
-                self, f"Writing {os.path.basename(path)}…", region_text, program, frame, specs, image
+                self, f"Saving {os.path.basename(path)}…", region_text, program, frame, specs, image
             )
             with whole_file(path) as partial, open(partial, "w", encoding="utf-8") as file:
                 file.write(text)
@@ -261,15 +269,14 @@ class RegionCommandsMixin:
     # -------------------------------------------------------- out of a file
     def choose_regions(self):
         """Measure > Regions from a file…: choose a file, and put what is in it on
-        the image."""
+        the image. Whether there was any."""
         pane = self._tab_to_export()
         if pane is None:
-            return
+            return False
         path, _filter = QFileDialog.getOpenFileName(
             self, "Regions from a file", pane.source_folder(), "Region files (*.crtf *.reg);;All files (*)"
         )
-        if path:
-            self.import_regions(path, pane)
+        return bool(path and self.import_regions(path, pane))
 
     def import_regions(self, path, pane=None, refused=None):
         """Put the regions of the file ``path`` on the image of ``pane`` (the
@@ -289,10 +296,11 @@ class RegionCommandsMixin:
         except (OSError, ValueError) as e:
             what, why = f"{name} could not be read", reason(e)
             if refused is None:
-                fault(self, what, why, ("Open another…", self.choose_regions), about=THE_IMAGE)
+                fault(self, what, why, ("Open another…", self.choose_regions), about=A_REGIONS_FILE)
             else:
                 refused.append((f"{what}: {why}", None))
             return False
+        clear_fault(self, A_REGIONS_FILE)
         pane.add_regions(found.regions)
         count = len(found.regions)
         left_out = (
@@ -327,13 +335,14 @@ class RegionCommandsMixin:
         toast(self, f"Numbers of {region.name} copied")
 
     def copy_regions_table(self):
-        """Copy, over the table of the regions: all of them, for a spreadsheet."""
+        """Copy, over the table of the regions: all of them, for a spreadsheet, with
+        the names and in the order that Copy of one region has."""
         pane = self._pane_with_regions()
         if pane is None:
             return
         from ..analysis.output import as_text
 
-        QApplication.clipboard().setText(as_text(regions_sheet(pane)))
+        QApplication.clipboard().setText(as_text(regions_sheet(pane, for_file=False)))
         toast(self, f"Table of {counted(len(pane.regions), 'region')} copied")
 
     def _save_table(self, pane, path, again):

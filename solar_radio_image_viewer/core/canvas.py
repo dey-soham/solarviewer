@@ -924,8 +924,11 @@ class CanvasMixin(PictureNotesMixin, PictureNamesMixin):
             label.setText(f"{round(100 * width / shown):d}%")
 
     def _animate_view(self, ax, xlim, ylim):
-        """Glide to ``xlim``/``ylim`` over GLIDE_SECONDS, easing out."""
+        """Glide to ``xlim``/``ylim`` over GLIDE_SECONDS, easing out. Not to a
+        place that this image's sky does not have: its pixels are no numbers."""
         xlim, ylim = self._keep_image_in_view(xlim, ylim)
+        if not np.isfinite([*xlim, *ylim]).all():
+            return
         self._view_anim = {
             "ax": ax,
             "from": (ax.get_xlim(), ax.get_ylim()),

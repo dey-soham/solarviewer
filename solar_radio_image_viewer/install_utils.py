@@ -1,3 +1,9 @@
+"""
+SolarViewer among the applications of the desktop (``solarviewer --install``, ``--uninstall``):
+the entry with its icons on Linux, the application bundle on a Mac, and links to the commands
+in ``~/.local/bin``.
+"""
+
 import sys
 import os
 import re

@@ -24,6 +24,7 @@ from typing import NamedTuple, Optional, Union
 import numpy as np
 
 from ..coordinates.sun_globe import globe_seen, meridian_zero, no_frame, sun_radius
+from ..utils.reasons import cannot_be_read
 from .display_resolution import draw_at_screen_resolution
 from .fits_io import SPECTRUM, fits_kind, still_being_written
 from .image_data import read_background, read_new_image
@@ -183,8 +184,8 @@ def picture_by(draw, path, reading, *how):
 def unreadable(path):
     """Why the file ``path`` has no picture, as the fields of a Picture that
     say so; {} if it can have one."""
-    if not os.path.exists(path):
-        return {"error": "the file is not there any more"}
+    if lost := cannot_be_read(path):
+        return {"error": lost}
     if still_being_written(path):
         return {"error": "it is still being written", "coming": True}
     if fits_kind(path) == SPECTRUM:

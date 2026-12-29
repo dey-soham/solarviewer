@@ -21,6 +21,7 @@ from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 from ..core.places import menu_path
 from ..dialogs.form import readable_number
 from ..processing.casa_tasks import CasaMissing, CasaTask
+from ..processing.dependencies import NO_SKY
 from ..processing.regions import region_pixels
 from ..processing.stokes import CORRELATIONS, STANDARD_STOKES
 from ..ui.busy import is_busy
@@ -38,6 +39,9 @@ MOST_PIXELS = 400
 # What a source that was found has, of the numbers of processing/imfit.py
 SOURCE = {"ra_rad", "dec_rad", "peak_flux", "major_arcsec", "minor_arcsec", "pa_deg"}
 
+# Why there is none to look for, which is known without CASA
+BLANK = "There is nothing to fit: every pixel in the region is blank"
+ALL_THE_SAME = "There is no source in the region: all its values are the same"
 TOO_SMALL = "The region is too small to fit a source in. Draw it around the source, a little larger than it."
 NOT_SETTLED = "Did not settle: draw the region closer around the source."
 NOTHING_FOUND = "Did not settle: draw the region closer around the source, or set the background to zero."
@@ -203,6 +207,29 @@ class SourceFits(QObject):
         self._stop()
         self._fits.clear()  # (they have the image, too)
 
+    def why_not(self, region):
+        """Why there is no source to look for in ``region`` of the image shown,
+        "" if there can be one. (CASA would say something else, ten seconds
+        later, or find a source of nothing.)"""
+        if self._pane.current_wcs is None:  # (it is looked for on the sky)
+            return NO_SKY
+        if self._product()[1]:
+            return ""  # (the values shown are of something else)
+        found = self._pane.measured(region)
+        if not found.values:
+            return BLANK
+        return ALL_THE_SAME if found.statistics["Min"] == found.statistics["Max"] else ""
+
+    def _product(self):
+        """(the Stokes product that CASA is to fit; the same, if it is another than
+        the one shown, else ""). It fits only the planes an image has: of L, V/I and
+        the like that is Stokes I. (The file of a difference holds what is shown alone)"""
+        shown = self._pane.stokes_combo.currentText()
+        if self._pane.compared is not None:
+            return "", ""
+        product = shown if shown in (*STANDARD_STOKES, *CORRELATIONS) else "I"
+        return product, product if product != shown else ""
+
     # ------------------------------------------------------------ the process
     def _start_next(self):
         pane = self._pane
@@ -231,11 +258,11 @@ class SourceFits(QObject):
             logger.info("No box to fit in: %s", e)
             self._cannot(fit, TOO_SMALL)
             return
-        # CASA fits only the planes an image has: of L, V/I and the like that is
-        # Stokes I. (The file of a difference holds what is shown alone)
-        shown = pane.stokes_combo.currentText()
-        product = "" if pane.compared is not None else shown if shown in (*STANDARD_STOKES, *CORRELATIONS) else "I"
-        fit.product = product if product != shown else ""
+        why = self.why_not(region)
+        if why:
+            self._cannot(fit, f"{why}.")
+            return
+        product, fit.product = self._product()
         writer = pane.writer_of_shown(SHOWN)
         self._key = region.key
         self._task = task = CasaTask("fit_shown", LONGEST_S, {

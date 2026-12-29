@@ -518,11 +518,14 @@ def is_spectrum(header):
     return str(header.get("EXTNAME", "")).strip().upper() == "DYNAMIC_SPECTRUM" or axes == {"TIME", "FREQ"}
 
 
-def still_being_written(path, now=None):
+def still_being_written(path):
     """Whether the image at ``path`` is not all there yet: a pipeline or a
     copy is still writing it. A FITS file is when it changed within the last
     minute and is shorter than its headers say; a compressed file or a CASA
-    image, whose sizes say nothing, when it changed in the last two seconds."""
+    image, whose sizes say nothing, when it changed in the last two seconds.
+    Of one that may not be read nothing is known, nor is it waited for."""
+    if not os.access(path, os.R_OK):
+        return False
     try:
         if os.path.isdir(path):
             with os.scandir(path) as entries:
@@ -531,7 +534,7 @@ def still_being_written(path, now=None):
         else:
             changed = os.path.getmtime(path)
             whole = None if path.lower().endswith((".gz", ".fz")) else False
-        age = (time.time() if now is None else now) - changed
+        age = time.time() - changed
         if whole is None:
             return age < 2
         return age < 60 and not _as_long_as_its_headers_say(path)
@@ -566,6 +569,9 @@ def _bytes_it_needs(path):
     return end if named else 0
 
 
+COMING = "The file is still being written"  # (it can be tried again in a moment)
+
+
 def _bytes_of_data(header):
     """How long the data are that a FITS file has after this ``header``."""
     shape = [header[f"NAXIS{n}"] for n in range(1, header["NAXIS"] + 1)]
@@ -592,7 +598,7 @@ def what_is_wrong(path):
         with open(path, "rb") as f:
             begins = f.read(512)
         if not size:
-            return "The file is empty.", ""
+            return (f"{COMING}: it is empty so far." if still_being_written(path) else "The file is empty."), ""
         if begins.startswith(b"\x1f\x8b"):
             return _why_not_unpacked(path)
         if not begins.startswith(b"SIMPLE  ="):
@@ -649,7 +655,7 @@ def not_whole(size, lacks, growing):
     come if it is ``growing``."""
     missing = f"{size_text(lacks)} of {size_text(size + lacks)}"
     if growing:
-        return f"The file is still being written: {missing} are to come."
+        return f"{COMING}: {missing} are to come."
     return f"The file is cut short: the last {missing} are missing."
 
 
@@ -661,7 +667,7 @@ def _why_not_unpacked(path):
                 pass
     except EOFError:
         if still_being_written(path):
-            return "The file is still being written.", ""
+            return f"{COMING}.", ""
         return "The file is cut short.", GET_IT_AGAIN
     except (gzip.BadGzipFile, zlib.error):
         return "The file is damaged: it cannot be unpacked.", GET_IT_AGAIN
