@@ -1917,7 +1917,7 @@ class DynamicSpectraDialog(WorkWindow):
             "Copies the FITS file and its plot once the job has ended; they stay on the server too. "
             "Without it they are only there.")
         self.download_edit, self.download_action = self._path_field("Folder for the copy", self._browse_download)
-        self.download_action.setToolTip("Pick the folder for the copies")
+        self.download_action.setToolTip("Choose the folder for the copies")
         self.download_edit.setPlaceholderText("Folder on this computer")
         self.download_edit.setToolTip("The folder for the copies. A file that is there already is kept: "
                                       "the new one gets a number.")
@@ -2243,10 +2243,10 @@ class DynamicSpectraDialog(WorkWindow):
         (self.server_btn if server else self.local_btn).setChecked(True)
         self.download_row.setVisible(server)
         self._download_toggled(self.download_check.isChecked())
-        self.browse_action.setToolTip("Pick a folder or a Measurement Set on the server" if server
-                                      else "Pick a folder of Measurement Sets, or some of them")
-        self.output_action.setToolTip("Pick the folder on the server; the file keeps its name" if server
-                                      else "Pick the folder and the name")
+        self.browse_action.setToolTip("Choose a folder or a Measurement Set on the server" if server
+                                      else "Choose a folder of Measurement Sets, or some of them")
+        self.output_action.setToolTip("Choose the folder on the server; the file keeps its name" if server
+                                      else "Choose the folder and the name")
         self.data_edit.blockSignals(True)
         self.data_edit.setText(str(_get("last_data_server" if server else "last_data_local", "")))
         self.data_edit.blockSignals(False)
@@ -2726,14 +2726,14 @@ class DynamicSpectraDialog(WorkWindow):
                 "folder-open", f"Choose data on {host}", what,
                 Start("folder-open", "Choose a folder…", "Look through the folders of the server", self._browse_remote_folder)))
             return
-        ways = [Start("", "Several Measurement Sets…", "Pick some of those in a folder", self._browse_files)]
+        ways = [Start("", "Several Measurement Sets…", "Choose some of those in a folder", self._browse_files)]
         if self._link.connected:
             ways.append(Start("", "From images: Light curves and spectra", "Make a spectrum from the images of a series instead",
                               self._open_light_curves))
         lately = MEASUREMENT_SETS.paths()[:4]
         self._offer(("here", *lately, len(ways)), lambda: Small(
             "folder-open", "Choose the data", what,
-            Start("folder-open", "Choose a folder…", "Pick the folder of Measurement Sets, or one of them", self._browse_folder),
+            Start("folder-open", "Choose a folder…", "The folder of Measurement Sets, or one of them", self._browse_folder),
             "or drop it here", tuple(zip(lately, map(told_path, lately))), "Used lately", links=tuple(ways)))
 
     def _open_light_curves(self):

@@ -556,9 +556,9 @@ class _Picker(QObject):
         self.band = band
         self.popup = None
         what = "a date and time" if self.with_time else "a date"
-        self.action = QAction(f"Pick {what}", field)
+        self.action = QAction(f"Choose {what}", field)
         set_icon(self.action, "calendar", ink="text_3")
-        self.action.setToolTip(f"Pick {what} (Alt+Down)")
+        self.action.setToolTip(f"Choose {what} (Alt+Down)")
         self.action.triggered.connect(self.open)
         field.addAction(self.action, QLineEdit.TrailingPosition)
         field.installEventFilter(self)
