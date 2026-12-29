@@ -11,6 +11,7 @@ from ..processing.image_meta import casa_info, fits_header, observation_time, re
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed
 from ..ui.messages import not_opened, toast
+from ..utils.reasons import why_failed
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,24 @@ class SolarEventsMixin:
     ``show_status_message``, ``source_path``
     """
 
+    _own_header = None  # (source_header, with the file that it is of)
+
+    def source_header(self):
+        """(FITS header, CASA's record of the coordinates) of the file that the user opened, one
+        of them None: as it was when the image was read. By now it may hold another, or be gone."""
+        path = self.source_path()
+        if self._own_header is None or self._own_header[0] != path:
+            header = record = None
+            try:
+                if is_fits(path):
+                    header = fits_header(path)
+                else:
+                    record = casa_info(path).csys_record
+            except Exception as e:
+                logger.error(f"The header of {path} could not be read: {why_failed(e)}")
+            self._own_header = path, header, record
+        return self._own_header[1:]
+
     def _observation_datetime(self):
         """When the current image was taken, as a datetime, or None: the time
         shown of a cube of times; else from its
@@ -39,20 +58,8 @@ class SolarEventsMixin:
             return None
         if (time := self.plane_shown().time) is not None:
             return time
-        header = None
-        if is_fits(imagename):
-            try:
-                header = fits_header(imagename)
-            except Exception as e:
-                logger.error(f"FITS header read failed: {e}")
-        else:
-            try:
-                when = record_time(casa_info(imagename).csys_record)
-                if when is not None:
-                    return when
-            except Exception as e:
-                logger.warning(f"Could not read the CASA observation time: {e}")
-        return observation_time(header, imagename, plain_date=True)
+        header, record = self.source_header()
+        return record_time(record) or observation_time(header, imagename, plain_date=True)
 
     def show_noaa_events_for_current_image(self):
         """Open Solar activity at the current image's time, and fetch its lists."""

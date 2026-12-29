@@ -73,6 +73,8 @@ class Popover(QFrame):
     picture only puts the popover away. There is one at a time, and one more
     where that comes out of the first."""
 
+    takes_back = False  # whether Esc undoes what was changed in it, too
+
     def __init__(self, parent=None):
         super().__init__(parent, Qt.Popup)
         self.setObjectName("Popover")
@@ -195,6 +197,17 @@ class Popover(QFrame):
             under = QApplication.widgetAt(event.globalPos())
             self.setAttribute(Qt.WA_NoMouseReplay, not self._goes_on_to(under))
         super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        """Esc puts it away. Where that undoes what was changed, what is typed and has not
+        been taken yet goes with it: its field takes that as the keys leave it, which they
+        do now, unheard. (They might stay with it, and leave once the next card opens.)"""
+        field = self.focusWidget() if self.takes_back and event.key() == Qt.Key_Escape else None
+        if isinstance(field, (QLineEdit, QAbstractSpinBox)):
+            field.blockSignals(True)
+            field.clearFocus()
+            field.blockSignals(False)
+        super().keyPressEvent(event)
 
     def _goes_on_to(self, under):
         """Whether the click that puts this away is one on ``under`` as well: on

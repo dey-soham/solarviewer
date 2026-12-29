@@ -86,7 +86,7 @@ from .ui.messages import notice_of, toast
 from .ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager
 from .ui.widgets import icon_button, link_button, vrule, with_widest_digits
 from .ui.work_window import ViewWindow
-from .utils.reasons import because, capital, clause, ended, sentence, says_enough
+from .utils.reasons import because, capital, clause, ended, sentence, says_enough, why_failed
 from .utils.saved_settings import saved
 from .utils.sizes import size_text
 from .utils.typed_times import TYPE_A_TIME, TYPE_EITHER, typed_time
@@ -284,7 +284,7 @@ def fetch_sources() -> Tuple[List[catalog.Source], str]:
     try:
         return catalog.catalogue(hv.data_sources()), ""
     except Exception as e:
-        logger.warning("Could not fetch the instruments from Helioviewer: %s", e)
+        logger.warning("Could not fetch the instruments from Helioviewer: %s", why_failed(e))
         return catalog.fallback_catalogue(), hv.plain_error(e)
 
 
@@ -344,7 +344,7 @@ class PlanThread(QThread):
         except _Cancelled:
             return
         except Exception as e:
-            logger.warning("Could not plan the frames of %s: %s", request.source.name, e)
+            logger.warning("Could not plan the frames of %s: %s", request.source.name, why_failed(e))
             if not self._stop.is_set():
                 self.done.emit(None, e)
             return
@@ -1726,7 +1726,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _plan_failed(self, request, error):
         """No list of images: what went wrong and what to do about it, once.
         Images kept on this computer are shown under it."""
-        plain, advice, raw = capital(hv.plain_error(error)), hv.advice(error), str(error)
+        plain, advice, raw = hv.plain_error(error), hv.advice(error), str(error)
         more = raw if raw != plain else None  # (some errors are said in full already)
         # (what helps is said rather than what is shown, where nobody would think of it)
         login = hv.may_want_login(error)
@@ -2842,7 +2842,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             self._refresh_saving()
 
     def did_not_come(self, what, error, again):
-        plain = hv.plain_error(error)
+        plain = hv.plain_error(error, "")
         said = ended(because(f"{what} could not be fetched", plain))
         self._warn(said, hv.advice(error), str(error) if str(error) != plain else None, again, about="image")
 

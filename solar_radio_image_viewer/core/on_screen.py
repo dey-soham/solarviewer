@@ -4,22 +4,10 @@ each was taken and in what band, so that the dynamic spectrum viewer can show
 where in the spectrum they are.
 """
 
-import logging
 import os
 from datetime import datetime
 
-from ..processing.fits_io import is_fits
-from ..processing.image_meta import (
-    casa_info,
-    channel_width,
-    exposure_time,
-    fits_header,
-    observation_time,
-    plane_frequency,
-    record_time,
-)
-
-logger = logging.getLogger(__name__)
+from ..processing.image_meta import channel_width, exposure_time, observation_time, plane_frequency, record_time
 
 
 def images_on_screen(page):
@@ -70,19 +58,13 @@ def time_on_screen(pane):
 
 
 def _taken(pane):
-    header, record, when = None, None, time_on_screen(pane)
+    when = time_on_screen(pane)
     if pane.passing is not None:  # (what its file says came with its picture)
         picture = pane.passing.picture
         header, record, plane = picture.header or None, picture.csys_record, picture.planes[picture.plane]
     else:
-        path, plane = pane.source_path(), pane.plane_shown()
-        try:
-            if is_fits(path):
-                header = fits_header(path)
-            else:
-                record = casa_info(path).csys_record
-        except Exception as e:  # (it shows, but its file has gone since)
-            logger.debug("No header of the image on screen: %s", e)
+        plane = pane.plane_shown()
+        header, record = pane.source_header()
     frequency = plane.frequency or plane_frequency(header, record)
     width = channel_width(header, record) if frequency is not None else None
     image = {"time": when.isoformat() if isinstance(when, datetime) else None}  # (a date alone is no time)

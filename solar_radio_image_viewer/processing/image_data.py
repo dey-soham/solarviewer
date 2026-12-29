@@ -12,10 +12,9 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from ..utils.reasons import sentence, why_failed
 from .casa_tasks import CasaMissing
 from .dependencies import CASA_AVAILABLE, CASA_ERROR, IA
-from .fits_io import is_casa_image, is_fits, readable_image_path, what_is_wrong
+from .fits_io import GET_IT_AGAIN, is_casa_image, is_fits, readable_image_path, what_is_wrong, why_not_read
 from .image_meta import (
     CasaInfo,
     beam_shown,
@@ -42,6 +41,7 @@ from .stokes import (
     stokes_product,
     uses_rms,
 )
+from .workers import damaged
 
 logger = logging.getLogger(__name__)
 
@@ -326,17 +326,11 @@ def default_rms_box(shape):
     return [int(0.05 * nx), int(0.95 * nx), int(0.02 * ny), int(0.20 * ny)]
 
 
-def _why_closed(imagename):
-    """Why nothing can be read of the file or folder ``imagename``, whatever
-    is in it, as a sentence for the user; "" if it opens."""
-    try:
-        if os.path.isdir(imagename):
-            os.listdir(imagename)
-        else:
-            open(imagename, "rb").close()
-    except OSError as e:
-        return sentence(why_failed(e))
-    return ""
+def refuse_unreadable(imagename):
+    """Raise ImageNotShown, which says why, for a file or folder of which nothing can be read."""
+    why, advice = why_not_read(imagename)
+    if why:
+        raise ImageNotShown(why, advice)
 
 
 def read_new_image(
@@ -406,6 +400,7 @@ def read_image(
     to show in it, or CasaMissing for a CASA image where there is no CASA.
     """
     signature = file_signature(imagename)
+    refuse_unreadable(imagename)
     available = get_available_stokes(imagename)
     planes, plane = plane_to_show(imagename, plane, of_planes)
     if fallback_stokes is not None and missing_planes(stokes, available):
@@ -427,13 +422,11 @@ def read_image(
         # showing another plane under this one's name
         raise
     except Exception as e:
-        closed = _why_closed(imagename)
-        if closed:
-            raise ImageNotShown(closed) from e
         if is_casa_image(imagename):
             if isinstance(e, CasaMissing):
                 raise
-            raise ImageUnreadable(f"CASA cannot read it: {e}") from e
+            broken = damaged(str(e))
+            raise ImageNotShown(f"{broken}.", GET_IT_AGAIN) if broken else ImageUnreadable(f"CASA cannot read it: {e}") from e
         from astropy.io import fits
 
         # FITS files CASA cannot read

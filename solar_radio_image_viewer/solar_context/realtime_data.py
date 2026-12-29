@@ -18,6 +18,7 @@ from datetime import datetime, date
 from typing import Optional, Dict, List, Tuple
 
 from ..utils.network import FtpServer
+from ..utils.reasons import why_failed
 from .archives import fetch_list, utc_today
 
 logger = logging.getLogger(__name__)
@@ -283,7 +284,7 @@ def fetch_conditions_for_date(event_date: date) -> Optional[SolarConditions]:
                     failed=failed,
                 )
         except Exception as e:
-            logger.warning("The daily indices of %s could not be fetched: %s", event_date, e)
+            logger.warning("The daily indices of %s could not be fetched: %s", event_date, why_failed(e))
             return None
 
     # Fallback / No data found
@@ -377,7 +378,7 @@ def fetch_historical_from_ftp(
     except Exception as e:
         if kp_data is None and f107_data is None:
             raise  # nothing was learnt of the date
-        logger.warning("Part of the daily indices of %s could not be fetched: %s", event_date, e)
+        logger.warning("Part of the daily indices of %s could not be fetched: %s", event_date, why_failed(e))
         failed = [
             name for name, key in (("kp_index", cache_key_kp), ("f107_flux", cache_key_solar)) if key not in _ftp_cache
         ]

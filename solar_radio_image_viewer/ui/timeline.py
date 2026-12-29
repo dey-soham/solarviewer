@@ -1154,7 +1154,7 @@ class TimelineStrip(QFrame):
         there = 0 <= index < self.track.count
         self.place_button.set_words(
             self._time_of(index) if there else "—",
-            self._place_text(index) if there else counted(self.track.count, "image"),
+            self._place_text(index) if there else counted(self.track.count, "image") if self.track.count else "",
         )
 
     def _time_of(self, index, own=True):

@@ -963,6 +963,19 @@ class CanvasMixin(PictureNotesMixin, PictureNamesMixin):
         self._zoom_timer.stop()
         self._view_anim = None
 
+    def end_glide(self):
+        """The view is where it is going to, and so are the panes that follow it:
+        what is copied or saved right after a command shows none on its way."""
+        ax = self._nav_axes()
+        if ax is None:
+            return
+        if self._view_anim is not None:
+            goal = self._view_target(ax)
+            self._stop_view_anim()
+            self._apply_limits(ax, *goal)
+        if self._settle_timer.isActive():
+            self._settle_view()
+
     # ------------------------------------------------------------------
     # Mouse
     # ------------------------------------------------------------------

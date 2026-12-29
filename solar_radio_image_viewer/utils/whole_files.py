@@ -4,15 +4,20 @@ stopped at any moment and a server can answer with a page of its own, and
 half an image, or none, would be taken for the image from then on.
 """
 
+import errno
 import gzip
 import os
 import re
+import shutil
 import tarfile
 import zlib
 from contextlib import contextmanager, suppress
 from glob import escape, glob
 from pathlib import Path
 
+from .reasons import NO_ROOM
+
+LEAST_FREE = 1 << 20  # bytes: with less a disk is full
 UNFINISHED = ".unfinished"  # ends the name of a file while it is written
 # A variable of the environment, with the number of a process that somebody may
 # have to end: a download's. That number follows in the names of what it and the
@@ -57,6 +62,27 @@ def halves_of(writer, folder):
     return [os.path.join(folder, name) for name in names if ending.search(name)]
 
 
+def _is_full(folder):
+    try:
+        return shutil.disk_usage(folder).free < LEAST_FREE
+    except OSError:  # (it is not there, or its disk is gone: which is what went wrong)
+        return False
+
+
+@contextmanager
+def full_disk_told(path):
+    """If the disk is full by the time that writing ``path`` fails, the error says so.
+    The program or the library that writes often knows only that it ended, or how many
+    bytes went in. To go inside whatever removes what was written so far: once that is
+    gone there is room again."""
+    try:
+        yield
+    except (OSError, RuntimeError) as e:  # (CASA's is a RuntimeError; what a Cancel raises is neither)
+        if getattr(e, "errno", None) in NO_ROOM or not _is_full(os.path.dirname(os.path.abspath(path))):
+            raise
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(path)) from e
+
+
 @contextmanager
 def whole_file(path, overwrite=True):
     """A name to write to in place of ``path``, which gets the file once it
@@ -65,8 +91,9 @@ def whole_file(path, overwrite=True):
         raise FileExistsError(f"{path} exists")
     unfinished = name_until_whole(path)
     try:
-        yield unfinished
-        os.replace(unfinished, path)
+        with full_disk_told(path):
+            yield unfinished
+            os.replace(unfinished, path)
     finally:
         if os.path.exists(unfinished):
             os.remove(unfinished)

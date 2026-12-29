@@ -225,6 +225,8 @@ def call_function(module, name, *args, **kwargs):
 # What astropy, numpy and CASA say of a file that is no FITS file, or was cut
 # short (a copy or download that was stopped)
 DAMAGED = "It is not a FITS file, or a damaged one"
+# ...and CASA of one of its own images, which is a folder: of the whole, or of a file in it
+DAMAGED_CASA = "It is not a CASA image, or a damaged one"
 _DAMAGED = (
     "No SIMPLE card found",
     "Empty or corrupt FITS file",
@@ -233,15 +235,20 @@ _DAMAGED = (
     "Error opening FITS input",
 )
 _NOT_OPENED = re.compile(r"Unable to open image (.+)\.")
+_PART_NOT_READ = re.compile(r"RegularFileIO: error in open .*: No such file or directory|incorrect number of bytes read for file")
 
 
-def is_damaged(said):
-    """Whether what an error ``said`` means DAMAGED. (CASA says no more of a
-    file that is no image than of one that it may not read.)"""
+def damaged(said):
+    """DAMAGED or DAMAGED_CASA if that is what an error ``said``, else "". (CASA says no
+    more of a file that is no image than of one that it may not read.)"""
     if any(words in said for words in _DAMAGED):
-        return True
+        return DAMAGED
+    if _PART_NOT_READ.search(said):
+        return DAMAGED_CASA
     path = _NOT_OPENED.search(said)
-    return path is not None and os.path.isfile(path[1]) and os.access(path[1], os.R_OK)
+    if path is None or not os.access(path[1], os.R_OK):
+        return ""
+    return DAMAGED if os.path.isfile(path[1]) else DAMAGED_CASA
 
 
 def reason(error, image=None):
@@ -262,8 +269,8 @@ def reason(error, image=None):
         return error.reason  # (a CasaTaskError's: that of the error in its process)
     # (CASA begins with the kind of the error, and adds the place in its source)
     said = str(error).split("\n... thrown by ")[0].removeprefix("Exception: ")
-    if is_damaged(said):
-        return DAMAGED
+    if broken := damaged(said):
+        return broken
     told = said and (isinstance(error, (ValueError, RuntimeError, OSError)) or type(error) is Exception)
     if isinstance(error, OSError) and error.errno or isinstance(error, UnicodeError) or not told:
         return capital(why_failed(error))
