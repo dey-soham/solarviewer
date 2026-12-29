@@ -254,6 +254,7 @@ class BatchWindow(WorkWindow):
         self._runner = None
         self._rows_of = []  # the row of each task of the run
         self._left = []  # of the last run: (task, row) of those that are not made
+        self._to_replace = frozenset()  # the files that the user said may be replaced
         self._goes_on = False  # the main button takes them up
         self._leaves_after = False
         self._starts = False  # a run is being made ready: nothing changes what it was asked for
@@ -743,22 +744,35 @@ class BatchWindow(WorkWindow):
                 tasks = self._apart(images, planes)
             else:
                 tasks = self.outputs(images)
-            there = run_in_thread(self, "Looking at the folder…", existing_outputs, tasks)
         except Cancelled:
             return None
         except Exception as e:
             self.fail(reason(e), ("Another folder…", self.choose_output_folder))
             return None
-        lines = [Line(image, output, WAITS) for image, output, *_ in tasks]
-        if there:
-            answer = self.ask_to_replace(there, len(tasks))
-            if answer is None:
-                return None
-            if answer == "skip":
-                lines = [line._replace(state=SKIPPED, said="there already") if line.output in there else line for line in lines]
+        self._to_replace = frozenset()
+        skipped = self._to_skip(tasks)
+        if skipped is None:
+            return None
+        self._lines = lines = [
+            Line(image, output, SKIPPED, "there already") if output in skipped else Line(image, output, WAITS)
+            for image, output, *_ in tasks]
         self._rows_of = [row for row, line in enumerate(lines) if line.state == WAITS]
-        self._lines = lines
         return [tasks[row] for row in self._rows_of]
+
+    def _to_skip(self, tasks):
+        """Which of the outputs of ``tasks`` are left as they are: they are there already,
+        and the user said so, who may have them replaced as well. None: the run is off."""
+        try:
+            there = run_in_thread(self, "Looking at the folder…", existing_outputs, tasks) - self._to_replace
+        except Cancelled:
+            return None
+        except Exception as e:
+            self.fail(reason(e), ("Another folder…", self.choose_output_folder))
+            return None
+        answer = self.ask_to_replace(there, len(tasks)) if there else "skip"
+        if answer == "replace":
+            self._to_replace |= there
+        return {"replace": set(), "skip": there}.get(answer)
 
     def ask_to_replace(self, there, total):
         """Ask what to do about the outputs ``there`` already, of ``total``:
@@ -902,12 +916,29 @@ class BatchWindow(WorkWindow):
         return "Try again", self._take_up
 
     def _take_up(self):
-        """Work on what is left of the last run: what failed, or what it had not come to."""
-        lines = list(self.table.lines())
-        self._rows_of = [row for _task, row in self._left]
-        for row in self._rows_of:
-            lines[row] = lines[row]._replace(state=WAITS, said="")
-        self._begin(self._worker, [task for task, _row in self._left], lines)
+        """Work on what is left of the last run: what failed, or what it had not come to.
+        (Some of it may be there by now, made by somebody else.)"""
+        if self._starts:
+            return
+        self._starts = True
+        try:
+            skipped = self._to_skip([task for task, _row in self._left])
+        finally:
+            self._starts = False
+        if skipped is None:
+            return
+        lines, left = list(self.table.lines()), []
+        for task, row in self._left:
+            if task[1] in skipped:
+                lines[row] = lines[row]._replace(state=SKIPPED, said="there already")
+            else:
+                lines[row] = lines[row]._replace(state=WAITS, said="")
+                left.append((task, row))
+        if not left:
+            self.refresh()
+            return
+        self._rows_of = [row for _task, row in left]
+        self._begin(self._worker, [task for task, _row in left], lines)
 
     # -------------------------------------------------------------- what it has made
     def open_result(self):
