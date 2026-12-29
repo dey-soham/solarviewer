@@ -104,9 +104,9 @@ class HelioAxis(DayAxis):
     def zoomed(self):
         return self.end - self.start < self.last - self.first - 1e-9
 
-    def set_cursor(self, hours):
+    def set_cursor(self, hours, exact=None):
         """``None`` clears it; otherwise it is kept in the range and brought
-        into view."""
+        into view. (``exact`` or not, its text has the seconds here.)"""
         self.cursor_set.emit()
         if hours is not None:
             hours = max(self.first, min(self.last, float(hours)))

@@ -20,6 +20,7 @@ the tick ruler, the scale bar and the readout speak true arcsec.
 
 import logging
 import math
+import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Callable, List, Optional, Sequence, Tuple
@@ -224,9 +225,9 @@ def region_of_pixels(geometry: Geometry, x1: float, y1: float, x2: float, y2: fl
 
 
 def _drawn(text: str) -> str:
-    """``text`` as it is drawn on the picture, also in the files that are saved: with a
-    blank between the thousands, as in those of 1.4."""
-    return text.replace(",", " ")
+    """``text`` as it is drawn on the picture, also in the files that are saved: "1000″",
+    and "12 000″" with a blank between the thousands, as in those of 1.4."""
+    return re.sub(r"(?<![\d,])(\d),(\d{3})(?![\d,])", r"\1\2", text).replace(",", " ")
 
 
 def arcsec_text(value: float) -> str:
