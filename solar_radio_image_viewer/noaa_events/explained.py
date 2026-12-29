@@ -50,7 +50,7 @@ EXPLAINED = {
         ("H-alpha", "The chromosphere from the ground: filaments, prominences and flares."),
     )),
     CMES: ("Coronal mass ejections: clouds of the corona thrown out into space, of the day and three days to each side.", (
-        ("Speed", "300 to 3000 km/s. One of 1000 km/s takes about two days to the Earth."),
+        ("Speed", "300 to 3,000 km/s. One of 1,000 km/s takes about two days to the Earth."),
         ("Source", "Where on the Sun it came from: degrees north or south, and east or west of the middle of the disk."),
         ("Half angle", "Half of how wide its cone opens. An apparent halo is one that comes towards us, or goes away."),
         ("Earth-directed", "NASA's model has it reach the Earth, at the time given."),
