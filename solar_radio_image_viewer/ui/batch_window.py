@@ -49,7 +49,7 @@ from .icons import icon
 from .images_choice import FOLDER, ImagesChoice, base
 from .start_page import StartPage
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
-from .widgets import PathEdit, as_typed, hint, kicker, segmented
+from .widgets import PathEdit, as_typed, elided_path, hint, kicker, segmented
 from .work_window import NAMES, WorkWindow
 
 SETTLE_MS = 300  # after the last keystroke in the folder or the names of the new files
@@ -110,6 +110,35 @@ def with_asides(text, asides, palette):
     return " ".join(words)
 
 
+class FolderText(LinkText):
+    """Where the new files go, or why nothing can be saved there. The path of a folder is
+    in one line: one too long for it is shortened (``elided_path``) and whole in the
+    tooltip. What is said beside it begins the next line where it has no room."""
+
+    def __init__(self):
+        super().__init__()
+        self._said = "", "", None, theme_manager.palette
+
+    def say(self, text, aside, tone, palette):
+        self._said = text, aside, tone, palette
+        self._write()
+
+    def _write(self):
+        text, aside, tone, palette = self._said
+        shown = text
+        if aside or not tone:  # (else that is a sentence)
+            metrics, room = self.fontMetrics(), self.width() - SPACE_XS
+            shown = elided_path(metrics, text, room - metrics.horizontalAdvance(f"\u00a0· {aside}" if aside else ""))
+            if aside and not shown.endswith(os.path.basename(text)):
+                shown = elided_path(metrics, text, room - metrics.horizontalAdvance("\u00a0·"))
+        self.setText(with_asides(shown, [(aside, tone)], palette))
+        self.setToolTip("" if shown == text else as_typed(text))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._write()
+
+
 class FilesPage(QWidget):
     """What a run is going to make, and then what it has made: one figure that counts,
     what else there is to say of it, and the table of the files.
@@ -150,7 +179,7 @@ class FilesPage(QWidget):
         grid.setColumnStretch(1, 1)
         self.values = {}
         for row, name in enumerate(self.ROWS):
-            label, value = role_label(name, "Label"), LinkText()
+            label, value = role_label(name, "Label"), FolderText() if name == "Folder" else LinkText()
             grid.addWidget(label, row, 0, Qt.AlignTop)
             grid.addWidget(value, row, 1)
             self.values[name] = label, value
@@ -195,8 +224,13 @@ class FilesPage(QWidget):
         self._write()
 
     def _write(self, palette=None):
+        palette = palette or theme_manager.palette
         for name, (text, aside, tone) in self._put.items():
-            self.values[name][1].setText(with_asides(text, [(aside, tone)], palette or theme_manager.palette))
+            value = self.values[name][1]
+            if name == "Folder":
+                value.say(text, aside, tone, palette)
+            else:
+                value.setText(with_asides(text, [(aside, tone)], palette))
 
 
 class BatchWindow(WorkWindow):
@@ -591,7 +625,8 @@ class BatchWindow(WorkWindow):
         page = self.ready_page
         noun = ("CASA image", "CASA images") if self.makes_casa_images() else ("FITS file", "FITS files")
         self._facts = self.facts(files, tasks)
-        said = " · ".join(filter(None, (self._facts, self._how_large(kinds, files))))
+        # (a line ends between two of them, not in one)
+        said = "\u00a0· ".join(part.replace(" ", "\u00a0") for part in (self._facts, *self._how_large(kinds, files)) if part)
         said = said[:1].upper() + said[1:]
         if waits is None:
             page.say_ready(counted(len(tasks), *noun), said, tasks)
@@ -619,8 +654,8 @@ class BatchWindow(WorkWindow):
         """How large the new files are together and how long they take, about."""
         self._large = self.bytes_made(kinds, files) if kinds else None
         if self._large is None:
-            return ""
-        return f"about {size_text(self._large)} · {roughly(self.seconds(kinds, files))}"
+            return ()
+        return f"about {size_text(self._large)}", roughly(self.seconds(kinds, files))
 
     def seconds(self, kinds, files):
         """About how long a run takes."""
