@@ -17,6 +17,8 @@ for by the same names (remote/server_files.py) and shown in the same window
 (remote/remote_file_browser.py).
 """
 
+import contextlib
+import copy
 import fnmatch
 import logging
 import os
@@ -70,6 +72,8 @@ from ..processing.fits_io import (
     named_as_casa_image,
     named_as_fits,
     named_as_spectrum,
+    still_being_written,
+    what_is_wrong,
 )
 from ..processing.temp_files import size_of
 from ..remote.browser_parts import (
@@ -83,7 +87,7 @@ from ..remote.browser_parts import (
     folder_places,
     header_rows,
 )
-from ..utils.reasons import why_failed
+from ..utils.reasons import sentence, why_failed
 from ..utils.saved_settings import saved
 from ..utils.sizes import size_text
 from ..utils.words import counted
@@ -139,10 +143,13 @@ READ_AT_ONCE = 8  # headers: they come to the list so many at a time
 COUNTED = 400  # folders, and CASA images: of so many of a list it is counted what they hold
 REST_MS = 60  # a file chosen for so long is looked into: going along the list asks nothing
 SLOW_MS = 300  # what takes longer is said to be going on
+AGAIN_MS = 2000  # a file that is still being written is looked at again after so long
+UNREAD = "Its header could not be read."
 BESIDE = "The other"  # how the line about an image's neighbours begins
 WHAT_OPENS = "SolarViewer opens FITS files, CASA images, dynamic spectra and its own sessions"
 LONGEST_NAME = 60  # characters: a longer name is cut in its middle, and takes no column's place
 PICTURE_AT_MOST = 30e6  # bytes of a file on the network, to be read for its picture
+UNPACKED_AT_MOST = 30e6  # and of a compressed one, to find out whether it can be unpacked
 # The kinds of disk whose files come over the network, by the beginnings of their names
 _FAR = ("nfs", "cifs", "smb", "afp", "webdav", "davfs", "ftp", "fuse.sshfs", "fuse.rclone", "fuse.gvfs")
 
@@ -211,7 +218,9 @@ class Said(NamedTuple):
     icon: str = "image"
     picture: tuple = ()  # the file to have the picture of: its path, and when it was changed
     header: str = ""  # the whole of it, to be read in a window of its own
-    facts: Facts | None = None  # of a file that is FITS by its contents and not by its name: it opens, too
+    facts: Facts | None = None  # where the list is to know them: a file is FITS by its contents, not by its name, or ``now``
+    now: tuple = ()  # its size, and when it was changed, if that was since it was listed
+    growing: bool = False  # it is still being written
 
 
 class Disk:
@@ -281,7 +290,15 @@ class Disk:
         return say_of_folder(folder, holds)
 
     def say_of_file(self, file):
-        return say_of_file(file)
+        now = copy.copy(file)  # (it may have grown since it was listed)
+        if file.kind != CASA:
+            with contextlib.suppress(OSError):  # (or be gone, which is said)
+                stat = os.stat(file.path)
+                now.size, now.changed = stat.st_size, stat.st_mtime
+        said = say_of_file(now)
+        if (now.size, now.changed) == (file.size, file.changed):
+            return said
+        return said._replace(facts=facts_of(file.path), now=(now.size, now.changed))
 
     def picture_of(self, path, far):
         return _small_picture(path, far)
@@ -486,25 +503,39 @@ def say_of_file(file):
         return _say_of_session(file)
     if file.kind == REGIONS:
         return Said(file.name, f"Regions, as {_program_of(file.name)} writes them", "", about(file), "", "region")
-    facts, header, note = facts_of(file.path), None, ""
+    facts, header, note, picture = facts_of(file.path), None, "", as_changed(file.path)
     if file.kind == OTHER and not facts.kind:
         return Said(file.name, "", "", about(file), "SolarViewer does not open files of this kind.", "file")
     try:
         header = _header_of(file)
     except Exception as e:  # (a header can hold anything, and a file what is none)
         logger.info(f"The header of {file.path} could not be read: {e}")
-        note = "Its header could not be read."
+        note = sentence(why_failed(e)) if getattr(e, "errno", None) else UNREAD
     if header is not None and file.kind == CASA:
         facts = of_image(file.path, header)
-    said = say_by_header(file, facts, header, note, as_changed(file.path))
+    note = _what_is_wrong(file, header) or note
+    said = say_by_header(file, facts, header, note, picture)
+    if note and still_being_written(file.path):
+        said = said._replace(growing=True)
+    elif note and header is not None and facts.kind:  # (what is missing may come after the image, which opens then)
+        said = said._replace(picture=picture)
     return said._replace(facts=facts) if file.kind == OTHER else said
+
+
+def _what_is_wrong(file, header):
+    """Why the ``file`` does not open, and what to do about it, as opening it says, "" where
+    its bytes do not tell. ``header``: None if that could not be read."""
+    packed = file.path.lower().endswith(".gz")
+    if file.kind == CASA or packed and (header is not None or file.size > UNPACKED_AT_MOST):
+        return ""  # (of a compressed file whose header could be read all was unpacked for that)
+    return " ".join(filter(None, what_is_wrong(file.path)))
 
 
 def say_by_header(file, facts, header, note="", picture=()):
     """The same of an image, or a spectrum, by its ``facts`` and its ``header``, None if
     that is not known (the ``note`` says why)."""
     if header is not None and not facts.kind:
-        note = "There is no image in it."
+        note = note or "There is no image in it."
     day = facts.date and day_text(facts.date)
     return Said(
         facts.clock or file.name, joined(facts.source, day), file.name if facts.clock else "",
@@ -723,7 +754,7 @@ class FileList(QAbstractTableModel):
         self.in_order = self.in_order and self.order[0] not in (TIME, FREQUENCY)
         self.look_at_days()
         self._widest = None
-        self.tell(TIME, FREQUENCY)
+        self.tell(TIME, CHANGED)
 
     def count(self, answers):
         """What is in some folders is known: ``answers`` has (File, what it holds)."""
@@ -1203,6 +1234,7 @@ class OpenWindow(QDialog):
         self._asked = {}  # what a thread was last asked for each purpose
         self._being_read = []  # the files whose headers a thread reads just now
         self._until_sorted = None  # what says that they are read (an Activity), while the list waits for all of them
+        self._growing = False  # the file that is chosen is still being written
         self._to_read = 0  # so many it waited for as that began
         self._left = False  # it was closed: nothing is asked any more
         self._inside = {}  # a folder -> what it opens as, of those that were looked into
@@ -1289,6 +1321,10 @@ class OpenWindow(QDialog):
         self._resting.setSingleShot(True)
         self._resting.setInterval(REST_MS)
         self._resting.timeout.connect(self._look_at_it)
+        self._again = QTimer(self)  # one that is still being written is looked into again
+        self._again.setSingleShot(True)
+        self._again.setInterval(AGAIN_MS)
+        self._again.timeout.connect(self._look_again)
         self._late = QTimer(self)  # till the disk has answered the list says what it has of it
         self._late.setSingleShot(True)
         self._late.setInterval(SLOW_MS)
@@ -1753,6 +1789,8 @@ class OpenWindow(QDialog):
     def _settle(self):
         """The main button and the line beside it say what opening does now, and the
         column at the right what is chosen."""
+        self._again.stop()
+        self._growing = False
         files = self.files_chosen()
         folder = self._folder_of(files)
         holds = self._inside.get(folder) if self.whole else Folder()
@@ -1833,6 +1871,11 @@ class OpenWindow(QDialog):
         else:
             self._say(None, say_of_row(files[0]) if files else None)
 
+    def _look_again(self):
+        """The file that is chosen was still being written: it may be whole by now."""
+        for file in self.files_chosen()[:1]:
+            self._ask("say", file, partial(self.disk.say_of_file, file), self._say)
+
     def _say_what_is_known(self):
         files = self.files_chosen()
         said = say_of_row(files[0]) if len(files) == 1 else None
@@ -1861,6 +1904,8 @@ class OpenWindow(QDialog):
             logger.info(f"Nothing can be said of {asked.path}: {said}")
             said = say_of_row(asked)
         if said is not None and said.facts is not None:
+            if said.now:
+                asked.size, asked.changed = said.now
             self._know([asked], self.folder, [said.facts])
             self._settle()
             self._resting.stop()  # (what it is follows here)
@@ -1868,9 +1913,16 @@ class OpenWindow(QDialog):
         self._forget("picture")
         if said is None:
             return
-        if said.note:  # (it will not open, so there is nothing to step to from it)
+        if self._growing and not said.growing:  # (that it can be opened, and stepped from, was not said)
+            self._settle()
+            self._resting.stop()
+        self._growing = said.growing
+        if said.growing:
+            self._again.start()
+        picture = self._pictures.get(said.picture)
+        if said.note and picture is None:  # (it will not open, so there is nothing to step to from it)
             self.will.setFullText(self.will.fullText().partition(BESIDE)[0].rstrip(". "))
-        self.details.show_picture(self._pictures.get(said.picture), said.icon)
+        self.details.show_picture(picture, said.icon)
         if said.picture and said.picture not in self._pictures:
             path, _changed = said.picture
             self._ask("picture", said, partial(self.disk.picture_of, path, self.far), self._show_picture)
@@ -1893,6 +1945,9 @@ class OpenWindow(QDialog):
         while len(self._pictures) > 200:
             del self._pictures[next(iter(self._pictures))]
         self._pictures[said.picture] = picture
+        if said.note and picture is not None:
+            self._settle()  # (it opens for all that)
+            self._resting.stop()
         self.details.show_picture(picture, said.icon)
 
     # ----------------------------------------------------------- headers, read behind
