@@ -48,6 +48,7 @@ from ..ui.saving import (
 )
 from ..ui.work_window import WorkWindow
 from ..utils.reasons import because, clause
+from ..utils.whole_files import full_disk_told
 
 logger = logging.getLogger(__name__)
 
@@ -172,8 +173,9 @@ def _stoppable(parent, label, path, job, *args):
 
     still_writing = False
     try:
-        run_in_thread(parent, label, run)
-        _put_in_place(parent, partial, path)
+        with full_disk_told(path):
+            run_in_thread(parent, label, run)
+            _put_in_place(parent, partial, path)
     except Cancelled:
         stop.set()
         still_writing = not ended.is_set()
@@ -198,8 +200,9 @@ def _written(parent, path):
     """Where to write the export of ``path``; it goes in place once written."""
     partial = _partial(path)
     try:
-        yield partial
-        _put_in_place(parent, partial, path)
+        with full_disk_told(path):
+            yield partial
+            _put_in_place(parent, partial, path)
     finally:
         _discard(partial)
 

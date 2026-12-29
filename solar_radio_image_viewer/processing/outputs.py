@@ -11,7 +11,7 @@ import os
 import shutil
 from contextlib import contextmanager
 
-from ..utils.whole_files import beside
+from ..utils.whole_files import beside, full_disk_told
 from .fits_io import image_stem, is_casa_image, named_as_fits
 
 CASA_EXTENSIONS = (".image", ".im")
@@ -68,10 +68,11 @@ def complete(path):
         raise OSError(e.errno, e.strerror, os.path.dirname(folder)) from e
     part = os.path.join(folder, os.path.basename(path))
     try:
-        yield part
-        if os.path.lexists(path) and (os.path.isdir(part) or os.path.isdir(path)):
-            # (a rename does not replace a CASA image, which is a folder)
-            os.replace(path, os.path.join(folder, "replaced"))
-        os.replace(part, path)
+        with full_disk_told(path):
+            yield part
+            if os.path.lexists(path) and (os.path.isdir(part) or os.path.isdir(path)):
+                # (a rename does not replace a CASA image, which is a folder)
+                os.replace(path, os.path.join(folder, "replaced"))
+            os.replace(part, path)
     finally:
         discard_part(path)

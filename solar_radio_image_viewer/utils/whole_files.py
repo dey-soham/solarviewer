@@ -4,13 +4,18 @@ stopped at any moment and a server can answer with a page of its own, and
 half an image, or none, would be taken for the image from then on.
 """
 
+import errno
 import gzip
 import os
+import shutil
 import tarfile
 import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
+from .reasons import NO_ROOM
+
+LEAST_FREE = 1 << 20  # bytes: with less a disk is full
 UNFINISHED = ".unfinished"  # ends the name of a file while it is written
 LONGEST = 255  # bytes, that the name of a file may have on a disk
 # How a CDF file (version 3) begins, as it is and packed as a whole
@@ -27,6 +32,27 @@ def beside(path, ending):
     return os.path.join(folder, name + ending)
 
 
+def _is_full(folder):
+    try:
+        return shutil.disk_usage(folder).free < LEAST_FREE
+    except OSError:  # (it is not there, or its disk is gone: which is what went wrong)
+        return False
+
+
+@contextmanager
+def full_disk_told(path):
+    """If the disk is full by the time that writing ``path`` fails, the error says so.
+    The program or the library that writes often knows only that it ended, or how many
+    bytes went in. To go inside whatever removes what was written so far: once that is
+    gone there is room again."""
+    try:
+        yield
+    except (OSError, RuntimeError) as e:  # (CASA's is a RuntimeError; what a Cancel raises is neither)
+        if getattr(e, "errno", None) in NO_ROOM or not _is_full(os.path.dirname(os.path.abspath(path))):
+            raise
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(path)) from e
+
+
 @contextmanager
 def whole_file(path, overwrite=True):
     """A name to write to in place of ``path``, which gets the file once it
@@ -35,8 +61,9 @@ def whole_file(path, overwrite=True):
         raise FileExistsError(f"{path} exists")
     unfinished = beside(path, UNFINISHED)
     try:
-        yield unfinished
-        os.replace(unfinished, path)
+        with full_disk_told(path):
+            yield unfinished
+            os.replace(unfinished, path)
     finally:
         if os.path.exists(unfinished):
             os.remove(unfinished)

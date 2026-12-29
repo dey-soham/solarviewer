@@ -22,6 +22,7 @@ from ..ui.errors import ask, ask_text, message_box
 from ..ui.messages import NOT_SAVED, SAVING, clear_fault, copy_picture, fault, not_saved, toast
 from ..ui.recent_files import recent_spectra
 from ..ui.saving import ELSEWHERE, ask_another_name, ask_save_path
+from ..utils.whole_files import full_disk_told
 from .spectra_common import NAMES, QUANTITIES, file_stem, rebin, times_text, utc, write_replacing
 
 logger = logging.getLogger(__name__)
@@ -454,23 +455,24 @@ class SpectraSavingMixin:
         if os.path.exists(partial):
             os.remove(partial)
         try:
-            stream = fits.StreamingHDU(partial, header)
-            progress(stage="Saving the whole file…")
-            try:
-                self._stream_chunks(stream, image, chunks, time_major, nf, total, settings, progress, cancelled)
-            finally:
-                stream.close()
-            if cancelled():
-                raise Cancelled()
-            progress(stage="Finishing the file…")
-            with fits.open(partial, mode="append") as hdul:
-                for table in self._axis_tables(time_out, freq_out):
-                    hdul.append(table)
-            if fileName.lower().endswith(".gz"):
-                self._compress(partial, cancelled)
-            if cancelled():
-                raise Cancelled()
-            os.replace(partial, fileName)
+            with full_disk_told(fileName):
+                stream = fits.StreamingHDU(partial, header)
+                progress(stage="Saving the whole file…")
+                try:
+                    self._stream_chunks(stream, image, chunks, time_major, nf, total, settings, progress, cancelled)
+                finally:
+                    stream.close()
+                if cancelled():
+                    raise Cancelled()
+                progress(stage="Finishing the file…")
+                with fits.open(partial, mode="append") as hdul:
+                    for table in self._axis_tables(time_out, freq_out):
+                        hdul.append(table)
+                if fileName.lower().endswith(".gz"):
+                    self._compress(partial, cancelled)
+                if cancelled():
+                    raise Cancelled()
+                os.replace(partial, fileName)
         except BaseException:
             with contextlib.suppress(OSError):
                 os.remove(partial)
