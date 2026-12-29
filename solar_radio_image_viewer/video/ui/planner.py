@@ -61,6 +61,8 @@ logger = logging.getLogger(__name__)
 # Progress of a plan that takes less than this is not worth showing
 QUIET_S = 0.15
 
+DAY = timedelta(days=1)
+
 # What the settings say about the frames, read on the GUI thread
 PlanSpec = namedtuple(
     "PlanSpec",
@@ -675,19 +677,27 @@ class FramePlanner(QObject):
 
     def _time_range(self, job, driver):
         """(from, to) as they were typed, for frames following the files
-        ``driver``. Raises ValueError with what to type instead."""
-        spec, day = job.spec, None
+        ``driver``. A time alone is of the day of the first of them, or of the next where
+        they go over midnight and it is among them then; a To the first such time after
+        From. Raises ValueError with what to type instead."""
+        spec, first, latest = job.spec, None, None
         if any(map(_without_day, (spec.start, spec.end))):
-            day = min((when for when in self._times_of(job, driver) if when), default=None)
-        bounds = []
+            times = [when for when in self._times_of(job, driver) if when]
+            first, latest = min(times, default=None), max(times, default=None)
+        start = None
         for text, name, last in ((spec.start, "From", False), (spec.end, "To", True)):
             try:
-                bounds.append(parse_time(text, day, last))
+                when = parse_time(text, start or first, last)
             except (ValueError, OverflowError):
                 raise ValueError(f"{name}: {TYPE_A_TIME[:1].lower()}{TYPE_A_TIME[1:]}") from None
-        start, end = bounds
-        if start and end and end < start and _without_day(spec.end):
-            end += timedelta(days=1)  # (past midnight)
+            if when and _without_day(text):
+                if start:
+                    next_day = when < start
+                else:  # (a To after the last image is nearer to that than to the first)
+                    room = first - when if last else timedelta(0)
+                    next_day = when < first and latest - first < DAY and when + DAY - latest <= room
+                when += next_day * DAY
+            start, end = (start, when) if last else (when, None)
         return start, end
 
     def _input_files(self, job):
