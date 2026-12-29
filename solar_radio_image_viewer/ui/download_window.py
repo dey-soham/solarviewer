@@ -83,6 +83,7 @@ DAY_HINT = "YYYY-MM-DD"
 AROUND = timedelta(minutes=30)  # the time range is so much on both sides of an image
 COUNT_DELAY_MS = 700  # the form settles this long before the archive is asked
 LOOK_DELAY_MS = 200  # and before the folder is looked in
+ANSWER_HOLDS_S = 600  # what the archive said, for who comes back to the form: it adds files while the window is open
 CANCELLED = "Download cancelled"  # the error of a download that was stopped
 IN_FUTURE = "This time is in the future (the times are UTC)"
 DISK_FULL = re.compile(rf"{FULL}|No space left on device|Errno 28|Disk quota exceeded|not enough space on the disk", re.I)
@@ -297,6 +298,7 @@ class DownloadSide(WorkSide):
         self._waiting_for = ""  # what a download with no figures yet is waiting for
         self._estimate = {}
         self._found = None  # (request key, answer) once the archive has answered
+        self._found_at = 0  # and when
         self._failed = None  # (request key, why) when it did not
         self._offline = False  # which the banner says
         self._count_key = None  # the request the archive is being asked about
@@ -645,13 +647,25 @@ class DownloadSide(WorkSide):
         self.update_summary()
         self._ask_archive()
 
+    def look_again(self):
+        """Somebody comes back to the form: what was found a while ago is asked for
+        once more."""
+        if self._phase == "form" and self._found is not None and abs(time.time() - self._found_at) > ANSWER_HOLDS_S:
+            self.ask_again()
+
+    def _go_on_asking(self):
+        """The archive is asked what it could not say to the end: a download had begun,
+        or the window was hidden."""
+        if self._asking() and self._count_worker is None:
+            self._count_timer.start()
+
     def _stop_count(self):
         self._count_timer.stop()
 
     def showEvent(self, event):
         super().showEvent(event)
-        if self._asking() and self._count_worker is None:
-            self._count_timer.start()
+        self.look_again()
+        self._go_on_asking()
         if self._here_key is not None and self._here_worker is None:
             self._here_timer.start()
 
@@ -723,6 +737,7 @@ class DownloadSide(WorkSide):
         if self._form() == self._ended_form:
             return True
         self._set_phase("form")
+        self._go_on_asking()
         return False
 
     def _form(self):
@@ -1145,6 +1160,8 @@ class GetData(WorkSides):
     def event(self, event):
         if event.type() == QEvent.WindowActivate and self.isVisible():
             self.look_at_image()
+            if self.side() is not None:
+                self.side().look_again()
         return super().event(event)
 
     # ----------------------------------------------- from here to other windows

@@ -136,16 +136,18 @@ class Words(NamedTuple):
     clocks: str = ""  # "13:25:05 − 13:25:00", the times for the header of a pane
 
 
-def in_words(compared):
-    """The :class:`Words` of a :class:`Compared`."""
+def in_words(compared, decimals=0):
+    """The :class:`Words` of a :class:`Compared`: its ``clocks`` to so many ``decimals``
+    of a second, or to those that tell them apart."""
     word, own, other = WORDS[compared.kind], compared.own, compared.other
     times = frequencies = planes = clocks = ""
     short = []
     if None not in (own.time, other.time) and own.time != other.time:
         when, before = _told_apart(own.time, other.time)
         day = f"{other.time:%Y-%m-%d} " if own.time.date() != other.time.date() else ""
-        seconds = [f"{time:%H:%M:%S}" for time in (own.time, other.time)]
-        clock, clock_before = seconds if day or seconds[0] != seconds[1] else (when, before)
+        clock, clock_before = (_clock(time, decimals) for time in (own.time, other.time))
+        if not day and clock == clock_before:
+            clock, clock_before = when, before
         clocks = f"{clock} {SIGNS[compared.kind]} {day}{clock_before}"
         before = day + before
         times = f"{own.time:%Y-%m-%d} {when} {word} {before} UTC"
@@ -209,6 +211,12 @@ def saved_difference(header):
 
 def _name(path):
     return os.path.basename(path.rstrip("/"))
+
+
+def _clock(time, decimals):
+    """The time of the day to so many ``decimals`` of a second, cut as the strip has it (ui.timeline.time_text)."""
+    text = f"{time + timedelta(microseconds=1):%H:%M:%S.%f}"
+    return text[: 9 + decimals] if decimals else text[:8]
 
 
 def _told_apart(time, other):

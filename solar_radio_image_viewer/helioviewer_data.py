@@ -67,7 +67,9 @@ class Frame:
     is not downloaded again. ``image_id`` is looked up only when needed.
     ``origin`` is ``HELIOVIEWER`` unless the frame is another archive's
     (OVRO-LWA's movie), whose geometry is not known: then there is no
-    request URL, no Helioviewer link and no archive image behind it."""
+    request URL, no Helioviewer link and no archive image behind it. One found
+    in the cache, without a list of the archive's (``from_cache``), gets its
+    ``scale_correction`` when its file is read."""
 
     index: int
     wanted: datetime
@@ -87,6 +89,7 @@ class Frame:
     path: Optional[str] = None  # the PNG on disk, once downloaded
     pixmap: Any = None  # a QPixmap, made on the GUI thread, once ready
     origin: str = HELIOVIEWER
+    from_cache: bool = False
 
     @property
     def from_helioviewer(self) -> bool:
@@ -269,7 +272,7 @@ def plan_frames(
     try:
         times, message = hv.frame_times(source.source_id, lo, hi, jpx_cadence(source, lo, hi, step_s))
     except Exception as e:
-        logger.warning("No frame list from Helioviewer for %s: %s", source.name, e)
+        logger.warning("No frame list from Helioviewer for %s: %s", source.name, why_failed(e))
         if hv.no_way_there(e):
             raise
         problem = e  # (the list alone may be what fails: the frames can be asked for one by one)
@@ -360,7 +363,7 @@ def _plan_by_closest(plan: Plan, slots: List[datetime], check, problem: Optional
             logger.info("%s", e)
             break  # (it has none at all: every slot would hear the same)
         except Exception as e:
-            logger.warning("No answer near %s for %s: %s", wanted, plan.source.name, e)
+            logger.warning("No answer near %s for %s: %s", wanted, plan.source.name, why_failed(e))
             silent += 1
             missed += 1
             if silent >= patience:
@@ -411,7 +414,7 @@ def _fill_geometry(plan: Plan, check):
         if found.id is not None and found.date == first.observed:
             first.image_id = found.id
     except Exception as e:
-        logger.warning("No archive record for the first frame of %s: %s", plan.source.name, e)
+        logger.warning("No archive record for the first frame of %s: %s", plan.source.name, why_failed(e))
         if plan.source.near_earth:
             plan.scale_correction = hv.earth_correction(first.observed)
         else:

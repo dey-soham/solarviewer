@@ -359,6 +359,11 @@ class TextEditor(QLineEdit):
         self.hide()
         self.finished.emit(keep)
 
+    def end_typing(self):
+        """A command is to have the picture as it is with what was typed
+        (core/keys_home.take_what_is_typed)."""
+        self.finish(True)
+
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Return, Qt.Key_Enter):
             self.finish(True)

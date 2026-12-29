@@ -11,7 +11,7 @@ from PyQt5.QtCore import QAbstractTableModel, QRect, QRectF, QSize, Qt, pyqtSign
 from PyQt5.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QPainterPath
 from PyQt5.QtWidgets import QAbstractItemView, QApplication, QFrame, QHeaderView, QMenu, QStyle, QStyledItemDelegate, QTreeView
 
-from ..remote.browser_parts import elide_name
+from ..remote.browser_parts import elide_name, where_they_differ
 from .icons import draw_icon
 from .saving import show_in_folder
 from .styles import CONTROL_HEIGHT, FONT_BODY, FONT_CAPTION, RADIUS, SPACE_M, SPACE_S, text_font, theme_manager
@@ -134,7 +134,10 @@ class _Cell(QStyledItemDelegate):
         painter.setFont(font)
         painter.setPen(QColor(palette[ink if option.state & QStyle.State_Enabled else "text_off"]))
         as_name = index.column() == IMAGE or line.state != FAILED
-        text = elide_name(text, metrics, rect.width()) if as_name else metrics.elidedText(text, Qt.ElideRight, rect.width())
+        if not as_name:
+            text = metrics.elidedText(text, Qt.ElideRight, rect.width())
+        elif metrics.horizontalAdvance(text) > rect.width():
+            text = elide_name(text, metrics, rect.width(), self.parent().tells(index.column()))
         painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
         painter.restore()
 
@@ -152,6 +155,7 @@ class FilesTable(QTreeView):
         self.setHeader(_Head(self))
         self.setItemDelegate(_Cell(self))
         self.signs = False  # whether rows have an icon at their end
+        self._tells = {}  # what tells() found out of each column
         self._lines = _Lines(self)
         self.setModel(self._lines)
         self.header().setMinimumSectionSize(60)
@@ -186,6 +190,7 @@ class FilesTable(QTreeView):
         self._lines.beginResetModel()
         self._lines.lines = list(lines)
         self._lines.endResetModel()
+        self._tells = {}
         self.setColumnHidden(OUTPUT, not any(line.output for line in self._lines.lines))
         # (why there is no new file is a sentence)
         failed = any(line.state == FAILED for line in self._lines.lines)
@@ -202,6 +207,12 @@ class FilesTable(QTreeView):
 
     def lines(self):
         return self._lines.lines
+
+    def tells(self, column):
+        """Where in the names of a ``column`` one can tell them apart (see elide_name)."""
+        if column not in self._tells:
+            self._tells[column] = where_they_differ([_name(line[column]) for line in self.lines()])
+        return self._tells[column]
 
     def put(self, row, line):
         self._lines.lines[row] = line

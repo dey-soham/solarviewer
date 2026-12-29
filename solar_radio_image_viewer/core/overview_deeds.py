@@ -42,7 +42,7 @@ class DeedsMixin:
 
     Host attributes/methods used:
 
-    ``_as_table``, ``_compared_with``, ``_difference``, ``_frequencies``, ``grid``, ``_hide_bubble``,
+    ``_as_table``, ``_compared_with``, ``_difference``, ``follow``, ``_frequencies``, ``grid``, ``_hide_bubble``,
     ``_known``, ``_numbers``, ``_one_range``, ``_open``, ``_pane``, ``_paths``, ``_range``, ``range_of``,
     ``_range_of_these``, ``selection``, ``_time_and_frequency``, ``why_none``
     """
@@ -141,7 +141,15 @@ class DeedsMixin:
 
         return f"A tab has room for {MAX_PANES} images" if len(paths) > MAX_PANES else ""
 
+    def _as_set_now(self):
+        """The pictures as the controls of the pane say by now. The click on a button here,
+        or the key of a command, takes what is still being typed (core/keys_home), which is
+        drawn a moment later, and only then seen here."""
+        self._pane.window().finish_drawing(self._pane)
+        self.follow()
+
     def _compare(self):
+        self._as_set_now()
         paths = self.selection()
         ranges = self._ranges_among(paths) if self._one_range.isChecked() else {path: self.range_of(path) for path in paths}
         # (one that is not read yet opens in the range it has by itself, or in the one the user has set)
@@ -176,6 +184,7 @@ class DeedsMixin:
         the colours it is to have], [the (row, column) of each] if they are in a
         table, [the Opened of each that cannot be shown]). The window waits for
         them; raises Cancelled."""
+        self._as_set_now()
         pane, paths = self._pane, self.selection()
         opened = read_images(pane, [(path, self._to_compare_with(path)) for path in paths])
         there = [one for one in opened if not one.left_out]
@@ -206,6 +215,7 @@ class DeedsMixin:
     def _create_video(self):
         """(The window has one range for its frames, and finds it as here: it is
         told only of one that the user has set.)"""
+        self._as_set_now()
         chosen, held = self.selection(), None
         if self._held is not None:
             ranges = {self.range_of(path) for path in chosen} - {None}

@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import QWidget
 from ..dialogs.form import readable_number
 from ..ui.widgets import DecimalSpinBox, to_type_over
 from ..utils.reasons import why_failed
+from ..utils.whole_files import full_disk_told
 
 logger = logging.getLogger(__name__)
 
@@ -223,10 +224,11 @@ def write_replacing(path, write, cancelled):
     folder, name = os.path.split(path)
     partial = os.path.join(folder, f".part-{name}")
     try:
-        write(partial)
-        if cancelled():
-            raise Cancelled()
-        os.replace(partial, path)
+        with full_disk_told(path):
+            write(partial)
+            if cancelled():
+                raise Cancelled()
+            os.replace(partial, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.remove(partial)

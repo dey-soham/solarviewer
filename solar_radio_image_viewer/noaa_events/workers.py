@@ -4,6 +4,8 @@ resolving and loading images, the X-ray curve and the radio spectra.
 """
 
 import errno
+import gzip
+import io
 import json
 import logging
 import os
@@ -11,6 +13,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, date, timedelta, timezone
@@ -54,6 +57,7 @@ SPECTRA_THREADS = 5  # sources fetched at once; each archive is still asked in t
 RECORD_THREADS = 4  # a day's records fetched at once, each from its own archive
 RECORD_SETTLE_DAYS = 30  # an archive with nothing for a date older than this is not asked again
 LATEST_DAYS = 30  # older than this, a date's plots are not waiting for the archive to get there
+ASK_ANEW_S = 600  # and what a day that can still grow has is asked for again by itself after so long
 
 EOVSA_DATA = "https://ovsa.njit.edu/eovsadata/api/data.php"
 EOVSA_LATEST = "https://ovsa.njit.edu/eovsadata/api/availability.php"  # the newest date of its images
@@ -174,6 +178,14 @@ def saved_early(path, day):
     except OSError:
         return False
     return still_growing(day) or (saved - day).days <= GROWING_DAYS
+
+
+def is_due(asked, day):
+    """Whether the archives are asked by themselves for ``day``, if they were
+    ``asked`` already (when, by time.time, which goes on while a laptop sleeps;
+    None: not yet): once for as long as the window is open, and for a day that
+    can still grow once in a while."""
+    return asked is None or still_growing(day) and abs(time.time() - asked) > ASK_ANEW_S
 
 
 def _asked_now(path):
@@ -732,7 +744,7 @@ class FetchWorker(StoppableThread):
                 elif self._to_keep(active_regions, cache.load_active_regions):
                     keep(cache.save_active_regions, self.event_date, active_regions)
             except Exception as ar_err:
-                logger.warning("The active regions could not be fetched: %s", ar_err)
+                logger.warning("The active regions could not be fetched: %s", why_failed(ar_err))
         return active_regions
 
     def _conditions(self, cached_status):
@@ -756,7 +768,7 @@ class FetchWorker(StoppableThread):
                 elif conditions and (conditions.kp_index is not None or conditions.f107_flux is not None):
                     keep(cache.save_conditions, self.event_date, conditions)
             except Exception as cond_err:
-                logger.warning("The indices could not be fetched: %s", cond_err)
+                logger.warning("The indices could not be fetched: %s", why_failed(cond_err))
         return conditions
 
     def _cmes(self, cached_status):
@@ -781,7 +793,7 @@ class FetchWorker(StoppableThread):
                 else:
                     keep(cache.save_cmes, self.event_date, cmes)
             except Exception as cme_err:
-                logger.warning("The CMEs could not be fetched: %s", cme_err)
+                logger.warning("The CMEs could not be fetched: %s", why_failed(cme_err))
         return cmes
 
     def _images(self, cached_status):
@@ -830,7 +842,7 @@ class FetchWorker(StoppableThread):
                 if self._to_keep(ecallisto_bursts, cache.load_ecallisto_bursts):
                     keep(cache.save_ecallisto_bursts, self.event_date, ecallisto_bursts)
             except Exception as eb_err:
-                logger.warning("The e-CALLISTO bursts could not be fetched: %s", eb_err)
+                logger.warning("The e-CALLISTO bursts could not be fetched: %s", why_failed(eb_err))
         return ecallisto_bursts
 
     def _to_keep(self, found, load):
@@ -1502,8 +1514,6 @@ class DHSpectraWorker(StoppableThread):
         self.progress.emit("Fetching the Learmonth file…")
         data = self._get(hit[0], timeout=120)
         if hit[0].endswith(".gz"):
-            import gzip
-
             data = gzip.decompress(data)
         if data.lstrip()[:1] == b"<":
             raise ConnectionError("The archive sent a web page, not its file")
@@ -1617,8 +1627,7 @@ class DHSpectraWorker(StoppableThread):
         """
         import requests
         from PIL import Image
-        import io
-        
+
         referer = "https://solobs.nict.go.jp/radio/cgi-bin/MainDisplay.pl"
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
@@ -1736,8 +1745,7 @@ class DHSpectraWorker(StoppableThread):
     def _stitch_images(self, base_url: str, filenames: list) -> Optional[bytes]:
         """Download multiple images (7 hours apart) and stitch them horizontally."""
         from PIL import Image
-        import io
-        
+
         if not filenames:
             return None
             

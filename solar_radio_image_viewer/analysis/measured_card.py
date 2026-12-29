@@ -36,6 +36,7 @@ class RangeEdit(QLineEdit):
         self.setAlignment(Qt.AlignCenter)
         self.setAccessibleName("To" if last else "From")
         self.editingFinished.connect(self._typed)
+        self.textChanged.connect(lambda: set_tone(self, None))  # (what is wrong is what was typed before)
 
     def show_end(self, text, day):
         self._shown, self.day = text, day
@@ -57,10 +58,11 @@ class RangeEdit(QLineEdit):
         if not when:
             return None
         when = (when - datetime(1970, 1, 1)).total_seconds()
-        digits = max(len(end.partition(".")[2]) for end in (text, self._shown))
-        # (rounded to these, but without any the second as a clock shows it: spectra_common.clock)
-        rounded = (-0.501, 0.501) if digits else (-0.0004, 0.9994)
-        return when + MJD_1970 + rounded[self._last] * 10.0**-digits
+        digits = len(self._shown.partition(".")[2])
+        step = min(typed.named.total_seconds(), 10.0**-digits)
+        # (rounded to that, but where it is a second to the one a clock shows: spectra_common.clock)
+        rounded = (-0.501, 0.501) if step < 1 else (-0.0004, 0.9994)
+        return when + MJD_1970 + rounded[self._last] * step
 
 
 class _Said(ElidedLabel):
@@ -117,6 +119,8 @@ class MeasuredCard(Card):
         row.addStretch()
         self.refused = hint()  # what was typed cannot be taken, and why
         set_tone(self.refused, "error")
+        for edit in (self.from_edit, self.to_edit):
+            edit.textChanged.connect(self._typed_anew)
         self.time_label = _Said()  # in their place where there is one time
         times = QWidget()
         column = QVBoxLayout(times)
@@ -206,6 +210,11 @@ class MeasuredCard(Card):
     def _take_beside(self):
         self.close()
         self.model.take_beside()
+
+    def _typed_anew(self):
+        """An end that was refused is told so until it has another text."""
+        if not any(edit.property("tone") for edit in (self.from_edit, self.to_edit)):
+            self.refused.hide()
 
     def _end_typed(self, edit, end):
         """One end of the time range was typed (None: it is no time)."""

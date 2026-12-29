@@ -22,9 +22,8 @@ def files_not_opened(number, total, things="files"):
 
 
 def grouped(value):
-    """What was measured, without decimals, its digits grouped from five on: "2950", "15,400"."""
-    text = f"{value:.0f}"
-    return f"{int(text):,}" if len(text.lstrip("-")) > 4 else text
+    """What was measured, without decimals, its digits in threes: "2,950", "15,400"."""
+    return f"{value:,.0f}"
 
 
 def listed(names, last="and"):

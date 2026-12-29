@@ -119,6 +119,17 @@ def meridian_zero(globe, when):
     return (float(seen.lon.deg) - globe.lon) % 360
 
 
+def position_angle(when):
+    """The angle P in degrees, as sunpy has it: how far the Sun's north is turned from the
+    Earth's, through east, as seen from the Earth."""
+    from sunpy.coordinates.sun import P
+
+    from ..processing.astropy_tables import days_about
+
+    with days_about(when):  # (it asks where the Earth's pole is, to 0.0001 degrees)
+        return float(P(when).to_value("deg"))
+
+
 def no_frame(frame, header):
     """Why a grid of ``frame`` cannot be on the image with the FITS
     ``header``, or ""."""

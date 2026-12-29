@@ -16,7 +16,8 @@ from pathlib import Path
 import parfive
 from parfive.utils import default_name
 
-from ..utils.whole_files import UNFINISHED, check_whole, final_name, is_whole
+from ..utils import left_files
+from ..utils.whole_files import check_whole, final_name, is_whole, name_until_whole
 
 
 class _Unfinished:
@@ -32,7 +33,7 @@ class _Unfinished:
         path = Path(self.name(resp, url))
         if is_whole(path):
             return path
-        unfinished = path.with_name(path.name + UNFINISHED)
+        unfinished = Path(name_until_whole(path))
         while unfinished in self.taken:  # (the archive lists a file twice)
             unfinished = unfinished.with_name(unfinished.name + "_")
         self.taken.add(unfinished)
@@ -43,6 +44,10 @@ class _Unfinished:
 class Downloader(parfive.Downloader):
     """parfive's, whose files have their names once they are whole. It hears
     of each that has arrived through its ``config``."""
+
+    # What is to stay of the files: True (all), or the names of those that do.
+    # The others are brought only to be prepared (solar_data_downloader)
+    to_stay = True
 
     def __init__(self, *args, config, **kwargs):
         config.done_callbacks = (*config.done_callbacks, self._arrived)
@@ -65,6 +70,9 @@ class Downloader(parfive.Downloader):
     def download(self):
         results = super().download()
         results.data = [str(final_name(path)) for path in results]
+        if self.to_stay is True:  # (also one that a stopped download left)
+            for path in results:
+                left_files.stays(path)
         return results
 
     def _arrived(self, path, _url, error):
@@ -76,7 +84,23 @@ class Downloader(parfive.Downloader):
         if path in self._unwritten:
             raise self._unwritten[path]
         check_whole(path)
-        os.replace(path, final_name(path))
+        whole = final_name(path)
+        os.replace(path, whole)
+        self.brought(whole)
+
+    @classmethod
+    def brought(cls, path):
+        """The file ``path`` of a download is here, whole."""
+        if cls.to_stay is not True and os.path.basename(path) not in cls.to_stay:
+            left_files.only_brought(path)
+
+    def _get_main_pb(self, total):
+        """parfive's bar, of how many files are here. It leaves out those that come
+        within a tenth of a second of another, and the window counts by it."""
+        bar = super()._get_main_pb(total)
+        if self.config.progress:
+            bar.mininterval = 0
+        return bar
 
     async def _write_worker(self, queue, file_pb, filepath):
         """parfive's. It waits until all that arrives is written, for ever if

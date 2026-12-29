@@ -358,6 +358,11 @@ def _other_pixels(view, shape, wcs):
     return _resized(view, shape) or _pixels_apart(view.wcs, wcs) * max(shape) > 1
 
 
+def same_pixels(view, other):
+    """Whether the images that two views are of have the same pixels, in one sky frame."""
+    return view.kind == other.kind and view.shape == other.shape and not _other_pixels(view, other.shape, other.wcs)
+
+
 def _pixels_apart(old, new):
     """How far the pixels of two 2D WCS lie from alike on the sky, one step along
     x or y: as a part of the size of one."""

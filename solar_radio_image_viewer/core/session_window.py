@@ -152,6 +152,7 @@ class SessionsMixin:
         if not path:
             return
         files = Files(os.path.dirname(os.path.abspath(path)))
+        self._end_glides()
         state = self.session_state(files)
         try:
             write_session(path, state)
@@ -163,6 +164,11 @@ class SessionsMixin:
         toast(self, "Session saved", summary(state), path=path)
         if files.notes:
             self.say_unopened([(note, None) for note in files.notes], title="Not everything is in the session")
+
+    def _end_glides(self):
+        """No pane is on its way to a view: a session has where they are going to."""
+        for pane in self.all_panes():
+            pane.end_glide()
 
     def _session_folder(self):
         """Where a session is saved, unless the user says otherwise: beside
@@ -703,6 +709,7 @@ class SessionsMixin:
             return
         self._keep_timer.stop()
         try:
+            self._end_glides()
             state = self._before if self._restoring else self.session_state(Files())
             self.kept_sessions.close(state)
         except Exception:
