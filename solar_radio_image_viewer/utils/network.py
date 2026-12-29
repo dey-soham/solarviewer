@@ -4,6 +4,7 @@ that is asked by FTP (no Qt here)."""
 
 import asyncio
 import ftplib
+import math
 import re
 import socket
 import ssl
@@ -21,6 +22,7 @@ _LINK = re.compile(r'<a\s[^>]*?href="([^":?/][^":?]*)"[^>]*>\s*([^<]*)')
 NO_FOLDER_PAGE = "a web page came in place of the list of files"
 CONNECT_WITHIN = 10  # seconds: a server that is there takes a connection at once, also over a weak network
 AGAIN_AFTER = 1  # second: when a server that hung up is asked once more
+TRY_AGAIN_S = 300  # whether IPv6 leads anywhere is found out again after so long, if nobody was reached
 HUNG_UP = (ConnectionResetError, ConnectionAbortedError, ssl.SSLEOFError)
 
 
@@ -52,7 +54,7 @@ def once_more(ask, *args, **keys):
     return ask(*args, **keys)
 
 
-_tried = set()  # the hosts that prefer_ipv4 has tried
+_tried = {}  # the hosts that prefer_ipv4 has tried, and until when that holds (time.monotonic)
 _ipv4_first = False
 
 
@@ -73,19 +75,23 @@ def prefer_ipv4(host):
     IPv6 addresses (often NAT64 ones) that do not route, and Python waits for each
     of them to time out before it tries IPv4, which makes every search and
     download minutes slow. A host is tried once, but again if its name was not
-    found: there can be a network by then."""
+    found, and after a while if it was reached by neither: there can be a
+    network by then."""
     global _ipv4_first
-    if _ipv4_first or host in _tried:
+    if _ipv4_first or time.monotonic() < _tried.get(host, 0):
         return _ipv4_first
-    _tried.add(host)
+    _tried[host] = math.inf
     try:
         infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
     except OSError:
-        _tried.discard(host)
+        del _tried[host]
         return False
     v6 = [i for i in infos if i[0] == socket.AF_INET6]
     v4 = [i for i in infos if i[0] == socket.AF_INET]
-    if not v6 or not v4 or _reaches(v6[0]) or not _reaches(v4[0]):
+    if not v6 or not v4 or _reaches(v6[0]):
+        return False
+    if not _reaches(v4[0]):
+        _tried[host] = time.monotonic() + TRY_AGAIN_S
         return False
     real = socket.getaddrinfo
 

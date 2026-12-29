@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import shutil
+import time
 import zlib
 from collections import namedtuple
 from datetime import datetime
@@ -97,7 +98,7 @@ from .spectra_reading import (
 )
 from .spectrum_files import SpectrumFile, learmonth_file
 from .widgets import ElidedLabel, Tiles, set_source_note, source_note
-from .workers import DHSpectraWorker, FileSaver, StoppableThread, expected_sources, saved_early
+from .workers import DHSpectraWorker, FileSaver, StoppableThread, expected_sources, is_due, saved_early
 
 logger = logging.getLogger(__name__)
 
@@ -1237,7 +1238,7 @@ class RadioSpectraTabMixin:
 
     def _create_radio_spectra_tab(self, tab):
         self._spectra_paths = {}
-        self._spectra_wanted = set()  # the days whose spectra were asked for, to the end or till somebody pressed Stop
+        self._spectra_wanted = {}  # the days whose spectra were asked for, to the end or till somebody pressed Stop, and when (time.monotonic)
         self._spectrum_file = None  # what is being written for the dynamic spectrum viewer
         self._spectrum_viewer = None
         self._lanes_coming = set()  # the sources of a date that is decoding, which keep the lanes' heights
@@ -1540,19 +1541,22 @@ class RadioSpectraTabMixin:
             self._show_cached_spectra(day)
             return
 
-        self._spectra_date = day
-        self._spectra_wanted.add(day)
-        self._lanes_coming = set()
         keys = [key for key in expected_sources(day) if sources is None or key in sources]
+        # What is on show of this day stays until it is in once more
+        shown = {key for key in keys if day == self._spectra_date and self.spectrum_lanes[key].state == READY}
+        self._spectra_date = day
+        self._spectra_wanted[day] = time.monotonic()
+        self._lanes_coming = set()
         if sources is None:
             self._spectra_again = {}
-            self._spectra_paths = {}
-            for lane in self.spectrum_lanes.values():
-                lane.clear()
-        for key in keys:
+            self._spectra_paths = {key: path for key, path in self._spectra_paths.items() if key in shown}
+        for key, lane in self.spectrum_lanes.items():
+            if key in shown or key not in keys and sources is not None:
+                continue
             self._spectra_paths.pop(key, None)
-            self.spectrum_lanes[key].clear()
-            self.spectrum_lanes[key].set_state(WAITING, "Waiting…")
+            lane.clear()
+            if key in keys:
+                lane.set_state(WAITING, "Waiting…")
         self._arrange_spectra()
 
         self.dh_worker = DHSpectraWorker(datetime(day.year, day.month, day.day, 12, 0, 0), sources=sources)
@@ -1577,15 +1581,17 @@ class RadioSpectraTabMixin:
 
     def want_spectra(self):
         """Their page is looked at: what is not here of the day on show, or can
-        be fuller now, is asked for, once for as long as the window is open.
-        (A day whose lists are on their way has them asked for after those.)"""
+        be fuller now, is asked for, once for as long as the window is open, or
+        once in a while if the day can still grow. (A day whose lists are on their
+        way has them asked for after those.)"""
         day = self._spectra_date
-        if day is None or day != self.shown_date or day in self._spectra_wanted or {"fetch", "spectra"} & set(self._jobs):
+        if day is None or day != self.shown_date or not is_due(self._spectra_wanted.get(day), day) or {"fetch", "spectra"} & set(self._jobs):
             return
-        self._spectra_wanted.add(day)
+        self._spectra_wanted[day] = time.monotonic()
+        lacking = {IDLE, NO_FILE, UNREACHABLE} if still_growing(day) else {IDLE}
         keys = [
             key for key in expected_sources(day)
-            if self.spectrum_lanes[key].state == IDLE or saved_early(self._spectra_paths.get(key, ""), day)
+            if self.spectrum_lanes[key].state in lacking or saved_early(self._spectra_paths.get(key, ""), day)
         ]
         if keys and day <= utc_today():
             self.fetch_dh_spectra(day, sources=keys)
@@ -1658,7 +1664,7 @@ class RadioSpectraTabMixin:
             return False
         abandon(self.dh_worker)  # (its last word can still be in the queue with its thread gone)
         self.dh_worker = None
-        self._spectra_wanted.discard(self._spectra_date)  # (cut short: asked for again when they are looked at)
+        self._spectra_wanted.pop(self._spectra_date, None)  # (cut short: asked for again when they are looked at)
         self.end_job("spectra")
         for key, lane in self.spectrum_lanes.items():
             if lane.state == WAITING and key not in self._spectra_paths:
@@ -1673,7 +1679,7 @@ class RadioSpectraTabMixin:
         """Cancel: what has arrived stays, and what was here already comes back.
         They are not asked for again by themselves."""
         self.stop_dh_spectra()
-        self._spectra_wanted.add(self._spectra_date)
+        self._spectra_wanted[self._spectra_date] = time.monotonic()
         for key in expected_sources(self._spectra_date):
             path = _noaa_cache.load_spectra_or_context(self._spectra_date, key)
             if path and key not in self._spectra_paths:
@@ -1713,6 +1719,8 @@ class RadioSpectraTabMixin:
         if self.dh_worker is None:
             return
         lane = self.spectrum_lanes[source]
+        if lane.state == READY:  # (what was here before stands, as in the cache)
+            return
         if kind == "unreachable":
             lane.set_state(UNREACHABLE, f"{lane.source.archive} could not be reached", reason)
             self._arrange_spectra()
