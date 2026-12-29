@@ -7,9 +7,10 @@ No Qt here.
 """
 
 import math
+from functools import lru_cache
 from typing import NamedTuple
 
-from ..coordinates.sun_globe import AU_M, R_SUN_M, sun_distance, sun_radius
+from ..coordinates.sun_globe import AU_M, R_SUN_M, position_angle, sun_distance, sun_radius
 from ..utils.typed_times import typed_time
 from .plasma import LIGHT_KM_S
 
@@ -34,6 +35,7 @@ class SunOn(NamedTuple):
     rotation: float  # the Carrington rotation, and how much of it has passed
 
 
+@lru_cache(64)
 def sun_on(when):
     """:class:`SunOn` at ``when`` (a datetime in UTC), by sunpy; the distance
     and the size as the solar disk on an image has them."""
@@ -41,11 +43,11 @@ def sun_on(when):
     from sunpy.coordinates import sun
 
     when = Time(when)
-    angles = (sun.P(when), sun.B0(when), sun.L0(when))
     return SunOn(
         sun_distance({}, when) * R_SUN_M / AU_M,
         sun_radius({}, when) * 3600,
-        *(float(angle.to_value("deg")) for angle in angles),
+        position_angle(when),
+        *(float(angle.to_value("deg")) for angle in (sun.B0(when), sun.L0(when))),
         float(sun.carrington_rotation_number(when)),
     )
 

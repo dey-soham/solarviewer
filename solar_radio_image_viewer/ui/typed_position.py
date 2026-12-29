@@ -12,12 +12,22 @@ _NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 # digits may be the decimal sign), and the frame that may be named before them
 _BETWEEN = re.compile(r"\s*[;\t]\s*|,\s+|,(?=[+-]|\d+[:hd°])|(?<=[\d.smd″\"])\s+(?=[+-])")
 _FRAME = re.compile(r"\s*(J2000|ICRS|FK5)\s+", re.IGNORECASE)
+# Nothing on an image is so far from 0 or so large: "1e400" is infinite, and an
+# outline that goes to 1e40 is two wedges over the picture, as Qt paints it
+TOO_FAR = 1e12
+
+
+def _within_reach(number):
+    """``number``, if it can be of a place, a size or an angle; else ValueError."""
+    if not abs(number) < TOO_FAR:  # (NaN is not, either)
+        raise ValueError(f"no place or size: {number}")
+    return number
 
 
 def number_in(text):
     """The one number in ``text``, which may name its unit."""
     (found,) = _NUMBER.findall(with_point(text, 0)[0])
-    return float(found)
+    return _within_reach(float(found))
 
 
 def angle_in(text, hours):
@@ -28,8 +38,8 @@ def angle_in(text, hours):
     if "." not in text:  # (a comma is the decimal sign: nothing here goes into the thousands)
         text = text.replace(",", ".")
     if _NUMBER.fullmatch(text):
-        return float(text)
-    return float(Angle(text, unit="hourangle" if hours else "deg").deg)
+        return _within_reach(float(text))
+    return _within_reach(float(Angle(text, unit="hourangle" if hours else "deg").deg))
 
 
 def both_in(text):

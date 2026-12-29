@@ -40,6 +40,7 @@ from ..tools.roi_stats import Region
 from ..ui.controls import show_state
 from ..ui.looks import DIFFERENCE_COLORMAPS
 from ..utils.reasons import GONE
+from ..utils.words import told_path
 from .compare import draw_overlay, overlay_box, overlay_is_drawn, overlay_style
 from .difference import DIFFERENCE, RATIO, Look
 from .file_navigation import ServerImage
@@ -241,7 +242,7 @@ def _restore_difference(pane, saved, files):
         raise ValueError(f"No difference is called {kind!r}")
     if base and not files.is_there(base):
         why = _why_missing(saved["base"])
-        files.notes.append(f"An image is shown in place of its difference: it was compared with {base}, but {why}.")
+        files.notes.append(f"An image is shown in place of its difference: it was compared with {told_path(base)}, but {why}.")
         kind = None
     pane._looks = {
         None if of == "image" else of: _kept_look(pane, look, files) for of, look in saved["looks"].items()
@@ -425,7 +426,7 @@ def _restore_contours(pane, saved, files):
         if named:
             image = settings["external_image"] = _find_image(pane, named, files)
             if not files.is_there(image):
-                files.notes.append(f"The contours of {image} are not drawn: {_why_missing(named)}.")
+                files.notes.append(f"The contours of {told_path(image)} are not drawn: {_why_missing(named)}.")
         layers.append(new_contour_layer(index, **settings))
     pane.contour_layers = layers
     pane.contour_options.update(saved["options"])

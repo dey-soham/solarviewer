@@ -15,6 +15,7 @@ from ..ui.styles import SPACE_L, SPACE_S
 from ..ui.value_rows import true_minus
 from ..ui.widgets import segmented
 from ..utils.words import counted, grouped
+from . import pages
 from .day_events import flare_size, list_row
 from .indices_view import kp_text, storm_tone
 from .large_view import FullImageViewer
@@ -105,7 +106,7 @@ class DayRecordsMixin:
             buttons.append(button)
         self.list_group.buttonClicked.connect(lambda button: self._filter_lists())
         self.list_filter = segmented(buttons)
-        self.pages.give("Flare lists", self.list_filter)
+        self.pages.give(pages.LISTS, self.list_filter)
 
         self.lists_table = EventTable(LIST_COLUMNS, page, open_column=SPECTRUM_COLUMN)
         self.lists_table.give_way = (LIST_COLUMNS.index("Detail"),)
@@ -207,7 +208,7 @@ class DayRecordsMixin:
         else:
             text = "Nothing in the flare lists for this day"
         self.lists_table.set_empty_text(text)
-        self.pages.offer("Flare lists", bool(self.lists_table.rowCount()) or text == FETCHING)
+        self.pages.offer(pages.LISTS, bool(self.lists_table.rowCount()) or text == FETCHING)
 
     @staticmethod
     def _hek_sentence(record):
