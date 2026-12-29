@@ -381,7 +381,8 @@ def _as_connection_error(error, gateway=""):
         found = next(iter((getattr(error, "errors", None) or {}).values()), error)  # (paramiko's, one for each address)
         plain = SSHConnectionError(f"The gateway {gateway} could not be reached: {why_failed(found)}")
     else:  # (in the words of the system: remote.connection_parts goes by them)
-        plain = SSHConnectionError(re.sub(r"^\[Errno [^\]]*\] ", "", str(error)) or type(error).__name__)
+        nameless = why_failed(error) if isinstance(error, EOFError) else type(error).__name__
+        plain = SSHConnectionError(re.sub(r"^\[Errno [^\]]*\] ", "", str(error)) or nameless)
     plain.gateway = gateway
     return plain
 
