@@ -653,14 +653,19 @@ class DownloadSide(WorkSide):
         if self._phase == "form" and self._found is not None and abs(time.time() - self._found_at) > ANSWER_HOLDS_S:
             self.ask_again()
 
+    def _go_on_asking(self):
+        """The archive is asked what it could not say to the end: a download had begun,
+        or the window was hidden."""
+        if self._asking() and self._count_worker is None:
+            self._count_timer.start()
+
     def _stop_count(self):
         self._count_timer.stop()
 
     def showEvent(self, event):
         super().showEvent(event)
         self.look_again()
-        if self._asking() and self._count_worker is None:
-            self._count_timer.start()
+        self._go_on_asking()
         if self._here_key is not None and self._here_worker is None:
             self._here_timer.start()
 
@@ -732,6 +737,7 @@ class DownloadSide(WorkSide):
         if self._form() == self._ended_form:
             return True
         self._set_phase("form")
+        self._go_on_asking()
         return False
 
     def _form(self):
