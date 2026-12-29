@@ -1804,12 +1804,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         plan = Plan(source=source, start=min(request.start, min(near)), end=max(request.end, max(near)), step_s=None, view=view)
         for index, when in enumerate(sorted(near)):
             width, height = near[when]
-            frame = dataclasses.replace(
+            plan.frames.append(dataclasses.replace(
                 probe, index=index, wanted=when, observed=when, width=width, height=height, image_scale=view.image_scale * view.width / width,
-            )
-            frame.scale_correction = float(self.loader.cache.read_record(frame).get("scale_correction") or hv.earth_correction(when))
-            plan.frames.append(frame)
-        plan.scale_correction = plan.frames[0].scale_correction
+                scale_correction=hv.earth_correction(when), from_cache=True,
+            ))
         return plan
 
     def _take_plan(self, request, plan, events=None, known=False, ask=True):

@@ -11,14 +11,16 @@ solar_data_downloader's; this module only drives them.
 import json
 import logging
 import os
+import queue
 import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections import Counter
+from contextlib import suppress
 from datetime import date, datetime, timedelta
-from glob import escape, glob
 
 try:
     from PyQt5.QtCore import QSize, Qt, QThread, QUrl, pyqtSignal
@@ -56,7 +58,7 @@ from ..ui.widgets import segmented
 from ..utils.own_process import working_folder
 from ..utils.reasons import capital, not_installed, why_failed
 from ..utils.typed_times import TYPE_A_TIME
-from ..utils.whole_files import UNFINISHED
+from ..utils.whole_files import halves_of
 
 try:
     import sunpy  # noqa: F401 (availability check)
@@ -454,10 +456,12 @@ ARCHIVE_SLACK = timedelta(days=90)
 # holding the package, argv[2] what download_request gave, as JSON. Its
 # last line is what came of it: the files, or why there are none
 _DOWNLOAD_SCRIPT = """
-import json, sys
+import json, os, sys
 sys.path.insert(0, sys.argv[1])
 from solar_radio_image_viewer.solar_data_downloader import solar_data_downloader as sdd
+from solar_radio_image_viewer.utils.whole_files import WRITER
 
+os.environ[WRITER] = str(os.getpid())
 request = json.loads(sys.argv[2])
 try:
     files = getattr(sdd, request["function"])(**request["kwargs"])
@@ -501,9 +505,6 @@ class DownloadWorker(QThread):
 
     def run(self):
         """Run the download process, relaying its status lines and progress."""
-        import queue
-        import threading
-
         def to_terminal(stream, text):
             """The terminal sees everything (unless it was closed)."""
             try:
@@ -587,7 +588,7 @@ class DownloadWorker(QThread):
             while open_pipes:
                 if self._cancelled:
                     _stop_process(process)
-                    self._remove_unfinished()
+                    self._remove_unfinished(process)
                     self.error.emit(CANCELLED)
                     return
                 try:
@@ -616,7 +617,7 @@ class DownloadWorker(QThread):
                 stdout_line(stdout_buffer.strip())
 
             if process.returncode != 0:
-                self._remove_unfinished()
+                self._remove_unfinished(process)
                 if failure is None and process.returncode < 0:  # out of memory, mostly
                     failure = f"The download was ended by the system ({signal.Signals(-process.returncode).name})"
                 self.error.emit(failure or stderr_buffer.strip() or last_stderr or "The download ended without saying why")
@@ -628,18 +629,15 @@ class DownloadWorker(QThread):
         except Exception as e:
             if process is not None:
                 _stop_process(process)
-                self._remove_unfinished()
+                self._remove_unfinished(process)
             logger.exception("The download could not be run")
             self.error.emit(capital(why_failed(e)))
 
-    def _remove_unfinished(self):
+    def _remove_unfinished(self, process):
         """A process ended while it wrote an image has left its half."""
-        folder = self.params.get("output_dir")
-        for path in glob(os.path.join(escape(folder), f"*{UNFINISHED}*")) if folder else ():
-            try:
+        for path in halves_of(process.pid, self.params.get("output_dir") or ""):
+            with suppress(OSError):
                 os.remove(path)
-            except OSError:
-                pass
 
 
 def _stop_process(process):
@@ -1519,6 +1517,10 @@ class SolarSide(DownloadSide):
         self._answers.pop(self._count_key, None)
         super().ask_again()
 
+    def look_again(self):
+        if self._count_key not in self._answers:
+            super().look_again()
+
     def _ask_archive(self):
         key = self._count_key
         if key is None or self._found is not None or not self.isVisible():
@@ -1541,7 +1543,7 @@ class SolarSide(DownloadSide):
             self._further += 1
         else:
             # (read once: a week of AIA is 50,000 images, and every change of the form asks for them)
-            self._found = key, sorted(map(datetime.fromisoformat, times))
+            self._found, self._found_at = (key, sorted(map(datetime.fromisoformat, times))), time.time()
             if times and self._asked()[1] < datetime.utcnow() - timedelta(days=2):  # (nothing is added there any more)
                 self._answers[key] = self._found[1]
         self.update_summary()
