@@ -333,8 +333,8 @@ class InfoPageMixin:
 
     def _add_links_of_the_time(self, layout):
         """What there is elsewhere of the time of the image, in windows of its own."""
-        self.noaa_events_btn = link_button("Solar activity…", self.show_noaa_events_for_current_image, flush=True)
-        self.helioviewer_btn = link_button("Images of the Sun (Helioviewer)…", self.open_helioviewer_with_time, flush=True)
+        self.noaa_events_btn = link_button("Solar activity", self.show_noaa_events_for_current_image, flush=True)
+        self.helioviewer_btn = link_button("Images of the Sun (Helioviewer)", self.open_helioviewer_with_time, flush=True)
         self.get_data_btn = link_button(
             "Download images of this time…", lambda: self.window().launch_data_downloader_gui(), flush=True
         )

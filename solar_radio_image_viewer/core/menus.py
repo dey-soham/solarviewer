@@ -18,6 +18,7 @@ from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
 from ..processing.dependencies import NO_COORDINATES
 from ..processing.fits_io import IMAGE, SPECTRUM
 from ..processing.stokes import CORRELATIONS
+from ..tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.app_keys import start_app_keys
 from ..ui.busy import busy
@@ -729,10 +730,10 @@ class MenusMixin:
         tips = {
             "beam": "The beam of the image in a corner: the smallest thing that it can show",
             "solar disk": "The outline of the Sun, where the coordinates of the image have it",
-            "solar grid": "Lines of equal longitude and latitude on the Sun",
-            "coordinate grid": "Lines of equal coordinate",
+            "solar grid": SUN_GRID_TIP,
+            "coordinate grid": GRID_TIP,
             "contours": "Lines of equal brightness, of this image or of another",
-            "scale bar": "How long an arcminute is, with north and east",
+            "scale bar": SCALE_BAR_TIP,
         }
         for name, attribute in ON_PICTURE.items():
             self._add(over, name, **self._pressing(attribute), tip=tips[name], needs=IMAGE_NEEDED)
