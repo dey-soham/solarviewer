@@ -50,6 +50,7 @@ from .ui.saving import ask_save_path, remember_folder, save_folder, why_not_writ
 from .ui.styles import CONTROL_HEIGHT, MONO_FAMILY, SPACE_L
 from .ui.widgets import ElidedLabel, button_bar, dialog_layout, segmented
 from .ui.work_window import Rows
+from .utils.reasons import capital, not_installed
 from .utils.saved_settings import saved
 from .utils.whole_files import whole_file
 from .utils.words import counted, duration
@@ -422,7 +423,7 @@ def write_gif(images, stamps, refs, file_path, duration_ms, progress, cancelled,
     try:
         from PIL import Image
     except ImportError:
-        raise Exception("Pillow is needed for a GIF: pip install Pillow gets it")
+        raise Exception(capital(not_installed("PIL")))
 
     total = len(images)
     rows = composed_frames(images, frames, stamps, refs, overlay)

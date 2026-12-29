@@ -212,8 +212,8 @@ def read_session(path):
         # (NaN and Infinity are not JSON, but Python reads them: null, as plain() has them)
         session = json.loads(text, parse_constant=lambda _name: None)
     except ValueError as e:
-        where = f" (line {e.lineno}: {e.msg})" if isinstance(e, json.JSONDecodeError) else ""
-        raise SessionError(f"{name} is not a SolarViewer session, or it was cut short{where}.") from None
+        logger.info("%s is no JSON: %s", path, e)
+        raise SessionError(f"{name} is not a SolarViewer session, or it was cut short.") from None
     version = session.get("version") if isinstance(session, dict) else None
     if not isinstance(version, int) or session.get("format") != FORMAT:
         raise SessionError(f"{name} is not a SolarViewer session.")

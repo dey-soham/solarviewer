@@ -57,7 +57,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..utils.reasons import NO_ANSWER, because, capital, ended, why_failed
+from ..utils.reasons import NO_ANSWER, because, capital, clause, ended, not_installed, sentence, why_failed
 from . import install_hint
 from .make_dynamic_spectra import (
     BYTES_PER_CELL,
@@ -1147,22 +1147,22 @@ def validate_params(p, summary=None):
 
 
 _OUTPUT_PROBLEMS = {
-    "isdir": "The output is a folder {where}: {output}. Add a file name to it.",
-    "plotdir": "A folder {where} has the name the plot would get: {plot}. Give the output another name.",
-    "notdir": "The output folder is a file {where}: {folder}",
-    "nodir": "The output folder does not exist {where}: {folder}",
-    "nowrite": "Files cannot be written in the output folder {where}: {folder}",
-    "toolong": "The output file name is too long.",
+    "isdir": "{output} is a folder {where}. Add a file name to it.",
+    "plotdir": "The plot would be {plot}, and that is a folder {where}. Give the output another name.",
+    "notdir": "{folder} is a file {where}, not a folder.",
+    "nodir": "There is no {folder} {where}.",
+    "nowrite": "Files cannot be written in {folder} {where}.",
+    "toolong": "The name of the file is too long.",
 }
 
 
 def output_problem(kind, output, remote=False):
     """What keeps ``output`` from being written (a key of _OUTPUT_PROBLEMS,
     anything else for nothing), in words."""
-    folder = (posixpath if remote else os.path).dirname(output)
-    where = "on the server" if remote else "on this computer"
-    return _OUTPUT_PROBLEMS.get(kind, "").format(
-        output=output, folder=folder, where=where, plot=plot_path_for(output, remote))
+    paths = {"output": output, "folder": (posixpath if remote else os.path).dirname(output), "plot": plot_path_for(output, remote)}
+    if not remote:
+        paths = {name: told_path(path) for name, path in paths.items()}
+    return _OUTPUT_PROBLEMS.get(kind, "").format(where="on the server" if remote else "on this computer", **paths)
 
 
 def check_local_output(output, plot=""):
@@ -1917,7 +1917,7 @@ class DynamicSpectraDialog(WorkWindow):
             "Copies the FITS file and its plot once the job has ended; they stay on the server too. "
             "Without it they are only there.")
         self.download_edit, self.download_action = self._path_field("Folder for the copy", self._browse_download)
-        self.download_action.setToolTip("Pick the folder for the copies")
+        self.download_action.setToolTip("Choose the folder for the copies")
         self.download_edit.setPlaceholderText("Folder on this computer")
         self.download_edit.setToolTip("The folder for the copies. A file that is there already is kept: "
                                       "the new one gets a number.")
@@ -2195,10 +2195,9 @@ class DynamicSpectraDialog(WorkWindow):
             return False
 
     def _server_unavailable_text(self):
-        text = f"The part of SolarViewer that uses servers could not be loaded: {self._remote_error}"
         if "paramiko" in self._remote_error.lower():
-            text += "\n\nRunning on a server needs the paramiko package (pip install paramiko)."
-        return text
+            return f"This computer cannot use servers: {not_installed('paramiko')}"
+        return f"The part of SolarViewer that uses servers could not be loaded: {self._remote_error}"
 
     def _set_run_on(self, kind, startup_params=None):
         if self._state != IDLE:
@@ -2243,10 +2242,10 @@ class DynamicSpectraDialog(WorkWindow):
         (self.server_btn if server else self.local_btn).setChecked(True)
         self.download_row.setVisible(server)
         self._download_toggled(self.download_check.isChecked())
-        self.browse_action.setToolTip("Pick a folder or a Measurement Set on the server" if server
-                                      else "Pick a folder of Measurement Sets, or some of them")
-        self.output_action.setToolTip("Pick the folder on the server; the file keeps its name" if server
-                                      else "Pick the folder and the name")
+        self.browse_action.setToolTip("Choose a folder or a Measurement Set on the server" if server
+                                      else "Choose a folder of Measurement Sets, or some of them")
+        self.output_action.setToolTip("Choose the folder on the server; the file keeps its name" if server
+                                      else "Choose the folder and the name")
         self.data_edit.blockSignals(True)
         self.data_edit.setText(str(_get("last_data_server" if server else "last_data_local", "")))
         self.data_edit.blockSignals(False)
@@ -2726,14 +2725,14 @@ class DynamicSpectraDialog(WorkWindow):
                 "folder-open", f"Choose data on {host}", what,
                 Start("folder-open", "Choose a folder…", "Look through the folders of the server", self._browse_remote_folder)))
             return
-        ways = [Start("", "Several Measurement Sets…", "Pick some of those in a folder", self._browse_files)]
+        ways = [Start("", "Several Measurement Sets…", "Choose some of those in a folder", self._browse_files)]
         if self._link.connected:
             ways.append(Start("", "From images: Light curves and spectra", "Make a spectrum from the images of a series instead",
                               self._open_light_curves))
         lately = MEASUREMENT_SETS.paths()[:4]
         self._offer(("here", *lately, len(ways)), lambda: Small(
             "folder-open", "Choose the data", what,
-            Start("folder-open", "Choose a folder…", "Pick the folder of Measurement Sets, or one of them", self._browse_folder),
+            Start("folder-open", "Choose a folder…", "The folder of Measurement Sets, or one of them", self._browse_folder),
             "or drop it here", tuple(zip(lately, map(told_path, lately))), "Used lately", links=tuple(ways)))
 
     def _open_light_curves(self):
@@ -3497,7 +3496,7 @@ class DynamicSpectraDialog(WorkWindow):
             where = f"on {server_name(self._conn)}" if p["remote"] else "on this computer"
             replace = ask(
                 self, f"Replace {names}?",
-                f"{'They are' if several else 'It is'} already in {path.dirname(p['output'])} {where}. "
+                f"{'They are' if several else 'It is'} in {self._told_folder(p)} {where} already. "
                 f"What is there now would be lost.",
                 "Replace them" if several else "Replace it", "Keep them" if several else "Keep it")
             if token != self._run_token or self._state != STARTING:
@@ -3509,11 +3508,16 @@ class DynamicSpectraDialog(WorkWindow):
             p["overwrite"] = True
         self._begin(p)
 
+    @staticmethod
+    def _told_folder(p):
+        """The output's folder, as messages say it."""
+        return posixpath.dirname(p["output"]) if p["remote"] else told_path(os.path.dirname(p["output"]))
+
     def _offer_folder(self, token, p, problem):
         """The output's folder is not there: make it, if that was meant."""
         folder = (posixpath if p["remote"] else os.path).dirname(p["output"])
         make = ask(self, "Make the folder?",
-                   f"{folder} is not there {f'on {server_name(self._conn)}' if p['remote'] else 'on this computer'} yet.",
+                   f"There is no {self._told_folder(p)} on {server_name(self._conn) if p['remote'] else 'this computer'} yet.",
                    "Make it", harmless=True)
         if token != self._run_token or self._state != STARTING:
             return
@@ -3980,7 +3984,7 @@ class DynamicSpectraDialog(WorkWindow):
         log = self._runlog
         hint = failure_hint(reason)
         if hint:  # the scheduler knows better than the engine, which it stopped
-            why = re.sub(r"^([A-Z_]+): ([^;]+)", r"\2 (\1)", reason)
+            why = re.sub(r"^([A-Z_]+): ([^;]+)(; (exit code \d+|killed by signal [^;]+))*", r"\2 (\1)", reason)
             if "TIMEOUT" in reason.upper() and 0 < log.done < log.total:
                 hint = f"It was {100 * log.done / log.total:.0f}% through. {hint}"
         else:
@@ -4250,18 +4254,18 @@ class DynamicSpectraDialog(WorkWindow):
                 # the job runs on the other login node: it is not affected by what
                 # this connection cannot see
                 job, here = self._unknown_node
-                lines.append(f"Cannot read the job's state: the job runs on login node {job}, this one "
-                             f"is {here}; the job itself is not affected; still checking.")
+                lines.append(f"The job's state cannot be read: the job runs on login node {job}, this one "
+                             f"is {here}. The job itself is not affected. Still checking.")
                 idle = time.monotonic() - self._last_progress
                 if idle >= self.STALE_HINT_S:
                     lines.append(f"No progress for {int(idle // 60)} min: the log has not changed. "
                                  f"Connect to {job} to see or stop the job.")
             elif self._gave_up:
-                lines.append(f"Cannot find the job: {self._unknown_reason}. Checking has stopped; the job "
-                             "may be gone. It is also offered here the next time.")
+                lines.append(f"{sentence(self._unknown_reason)} Checking has stopped: the job may be gone. "
+                             "It is also offered here the next time.")
             else:
-                lines.append(f"Cannot read the job's state: {self._unknown_reason}. Still checking; the "
-                             "job may have ended or been removed.")
+                lines.append(ended(because("The job's state cannot be read", clause(self._unknown_reason)))
+                             + " Still checking: the job may have ended or been removed.")
             tone = "warning"
         if self._note:
             lines.append(self._note[0])

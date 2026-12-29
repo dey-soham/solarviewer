@@ -23,7 +23,6 @@ from ...ui.stretch_combo import StretchCombo, stretch_name
 from ...ui.styles import CONTROL_HEIGHT, SPACE_XS
 from ...ui.widgets import DecimalSpinBox, NumberEdit, PathEdit, link_button, quiet_button, segmented
 from ...utils.words import counted
-from ..coordinates import ConversionError
 from ..frame_data import unit_apart, why_no_unit
 from ..remote_video import localize
 from ..titles import file_name
@@ -678,8 +677,7 @@ class ColoursMixin:
             )
         except ValueError as e:
             if not quiet:
-                title = "It cannot be converted" if isinstance(e, ConversionError) else "The image could not be read"
-                self.banner.say(f"{title}. {e}")
+                self.banner.say(str(e))
         except Cancelled:
             if quiet:
                 raise
