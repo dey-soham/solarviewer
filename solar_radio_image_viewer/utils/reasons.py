@@ -80,8 +80,8 @@ _IN_WORDS = (
 )
 # Those that begin a sentence and have no capital in the middle of one (names keep theirs)
 _WORDS = re.compile(
-    r"(A|All|An|Another|Any|Both|Cannot|Choose|Could|Each|Files?|From|In|It|Its|Less|More|None|No|Not|Nothing|One|"
-    r"Only|Several|Some|That|The|Their|There|These|This|Those|Too|Two|What|With|Without|You|Your)\b"
+    r"(A|All|An|Another|Any|Both|Cannot|Choose|Could|Each|Files?|From|How|In|It|Its|Less|More|None|No|Not|Nothing|One|"
+    r"Only|Several|Some|That|The|Their|There|These|This|Those|Too|Two|What|When|Where|Which|With|Without|You|Your)\b"
 )
 
 

@@ -379,7 +379,7 @@ class ImagesChoice(QObject):
         self.folder_edit = PathEdit()
         self.folder_edit.setPlaceholderText("The folder of the images")
         self.folder_edit.setToolTip("Its images are taken, not those of the folders inside it")
-        browse = link_button("Choose…", lambda: card.ask(self.choose_folder))
+        browse = link_button("Choose…", lambda: card.ask(self.choose_folder), flush=True)
         browse.setToolTip("Choose another folder")
         card.add_row("Folder", _side_by_side(self.folder_edit, browse))
         self.pattern_edit = QLineEdit()
@@ -388,7 +388,7 @@ class ImagesChoice(QObject):
         card.add_row("Files named", self.pattern_edit)
         self._found = QLabel()
         self._found.setObjectName("Hint")
-        again = link_button("Read again", self._read_again)
+        again = link_button("Read again", self._read_again, flush=True)
         again.setToolTip("Look into the folder once more: files may have come or gone")
         card.add_row("", _side_by_side(self._found, again))
         for edit, name in ((self.folder_edit, "Folder"), (self.pattern_edit, "Files named")):

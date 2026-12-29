@@ -558,9 +558,10 @@ def meaning_text(facts):
         return "Lines of equal brightness, each in the colour of its image"
     if composite.kind == "times":
         return "Grey is what stayed the same, a colour what was brighter at that time"
-    if len(composite.layers) < 2:
-        return ""
-    return "The colour says which image is the strongest there, the brightness how strong it is"
+    said = [] if len(composite.layers) < 2 else ["The colour says which image is the strongest there, the brightness how strong it is"]
+    if facts.coloured:
+        said.append("What is underneath is grey: the colours are those of the images over it. With Contour lines it has a colormap of its own")
+    return ". ".join(said)
 
 
 def _number(count):

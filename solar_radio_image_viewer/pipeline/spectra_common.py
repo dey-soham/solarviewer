@@ -16,7 +16,6 @@ from PyQt5.QtCore import pyqtSignal, QThread
 from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
-from ..ui.value_rows import true_minus
 from ..ui.widgets import DecimalSpinBox, to_type_over
 from ..utils.reasons import why_failed
 
@@ -236,7 +235,7 @@ def write_replacing(path, write, cancelled):
 
 def value_text(value, digits=4):
     """``value`` as the window writes it: "−0.0283", "4.97 × 10⁷"."""
-    return true_minus(readable_number(value, digits))
+    return readable_number(value, digits)
 
 
 def value_words(name, value, unit=""):
@@ -258,7 +257,7 @@ def value_texts(values, apart=math.inf, largest=0.0):
     powers = largest > 0 and not 1e-3 <= largest < 1e6
     room = {v: 0.02 * min([apart, *(abs(v - other) for other in known if other != v)]) for v in known}
     digits = next((n for n in range(3, 15) if all(abs(float(f"{v:.{n}g}") - v) <= room[v] for v in known)), 15)
-    return [true_minus(readable_number(v, digits, powers)) for v in values]
+    return [readable_number(v, digits, powers) for v in values]
 
 
 def limit_texts(low, high):

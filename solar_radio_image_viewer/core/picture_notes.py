@@ -170,6 +170,18 @@ class _OnPicture(QWidget):
         painter.end()
 
 
+def _broken(line, metrics, room):
+    """``line`` in lines of at most ``room`` pixels each, as far as its words allow."""
+    lines = []
+    for word in line.split(" "):
+        longer = f"{lines[-1]} {word}" if lines else word
+        if lines and metrics.horizontalAdvance(with_widest_digits(metrics, longer)) <= room:
+            lines[-1] = longer
+        else:
+            lines.append(word)
+    return lines
+
+
 class _BesidePicture(QWidget):
     """What the image is, in the blank at the left of the picture: its time and
     frequency large, and the day and which of the images it is under them."""
@@ -185,19 +197,21 @@ class _BesidePicture(QWidget):
         if (shown, dark, room) != self._said:
             self._said = shown, dark, room
             for points in (FONT_TITLE, FONT_SECTION):
-                self._lay_out(shown, palette_for("dark" if dark else "light"), points)
+                self._lay_out(shown, palette_for("dark" if dark else "light"), points, room)
                 if self.width() <= room:
                     break
             self.update()
         return self.width() <= room
 
-    def _lay_out(self, shown, palette, points):
-        # (two times that are compared stand under each other)
-        first, second = re.split(r" · | (?=[−/] \d\d:)", shown.first), shown.second.split(" · ")
+    def _lay_out(self, shown, palette, points, room):
+        # (two times that are compared stand under each other, and the second is not said again)
+        first, small = re.split(r" · | (?=[−/] \d\d:)", shown.first), text_font(FONT_BODY)
+        second = re.sub(r" \w+ (\d\d:\d\d:\d\d)\b", lambda at: "" if at[1] in shown.first else at[0], shown.second)
+        second = [part for line in second.split(" · ") for part in _broken(line, QFontMetrics(small), room)]
         self._lines, width, y = [], 0, 0
         for lines, font, ink, over in (
             (first, text_font(points, "semibold"), palette["text"], 0),
-            (second, text_font(FONT_BODY), palette["text_2"], SPACE_S),
+            (second, small, palette["text_2"], SPACE_S),
         ):
             metrics, y = QFontMetrics(font), y + over
             for line in filter(None, lines):

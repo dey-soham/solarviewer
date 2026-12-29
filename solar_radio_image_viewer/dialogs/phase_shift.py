@@ -116,7 +116,7 @@ class SunPage(QWidget):
         grid.setColumnStretch(1, 1)
         self.image = ElidedLabel()
         self.back_button, self.on_button = self._step("chevron-left", "The image before"), self._step("chevron-right", "The next image")
-        self.other_link = link_button("Another…", None)
+        self.other_link = link_button("Another…", flush=True)
         self.other_link.setToolTip("Find the Sun in another image, which need not be one of these")
         self._image_row = QWidget()
         shown = QHBoxLayout(self._image_row)
@@ -474,7 +474,7 @@ class PhaseShiftDialog(BatchWindow):
         self.follow_stokes(kinds)
         method, several = self.method.index(), len(self.images.files()) > 1
         self.method_note.setText((
-            "A Gaussian over the whole Sun. A burst draws it away", "The middle of all that is brighter than the noise",
+            "Fits a Gaussian to the whole Sun. A burst pulls it aside", "The middle of all that is brighter than the noise",
             "Drag the Sun into the ring, or press the arrow keys",
         )[method])
         self.show_row(self._sigma_label, method == MASS)

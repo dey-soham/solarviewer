@@ -62,7 +62,7 @@ ALSO = {
              "too bright dark",
     "Colours": "colormap stretch palette contrast brightness",
     "On the picture": "overlays beam grid disk contours scale bar",
-    "Reading": "units brightness temperature kelvin flux frame coordinates solar xy",
+    "Resolution": "fast load large pixels lower reduced",
     "Whole image": "statistics numbers values mean average rms sum std minimum maximum peak position where brightest pixel "
                    "dynamic range signal to noise snr sun",
     "Flux density": "integrated total sfu jy",
@@ -213,16 +213,17 @@ class CommandPaletteMixin:
 
 
 def folder_files(window):
-    """The images of the open folder, for the finder; None if there are none."""
+    """The images of the open folder, for the finder; None if there are none. Their
+    numbers and times are those along the strip, as the header has them: of the images
+    at one frequency, in the order they were taken. (That is not always the one of
+    their names, which the list has.)"""
     pane = window.tab_widget.currentWidget()
     if not pane._file_list:
         return None
-    timeline = pane.timeline
-    line = timeline if timeline.wanted and not timeline.along_planes else None
-    return FolderFiles(
-        pane._file_list, os.path.basename, pane.open_listed,
-        times=None if line is None else [line.time_of(step) for step in line.steps],
-    )
+    along, line = {}, pane.timeline
+    if line.wanted and not line.along_planes:
+        along = {"steps": line.steps, "times": [line.time_of(step, own=True) for step in line.steps]}
+    return FolderFiles(pane._file_list, os.path.basename, pane.open_listed, **along)
 
 
 def window_entries(window):
