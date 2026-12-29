@@ -21,9 +21,8 @@ from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
 from ..processing.companions import HERE, files_of, look, of_channels
 from ..processing.fits_io import still_being_written
 from ..processing.image_meta import file_signature
-from ..ui.busy import is_busy
+from ..ui.busy import is_free
 from .folder_watch import FolderWatch
-from .playback import hands_off
 
 logger = logging.getLogger(__name__)
 
@@ -201,7 +200,7 @@ class CompositeFollowing(QObject):
         if self._going is not None:
             self._again = True
             return
-        if is_busy() or not hands_off() or pane.overview_open() or self._goes_over():
+        if not is_free() or pane.overview_open() or self._goes_over():
             self._soon.start(SOON_MS)
             return
         newer = tuple(self._timeline.newer()[-MOST_NEWER:])
@@ -230,7 +229,7 @@ class CompositeFollowing(QObject):
         pane, player = self._pane, self._pane.page.player
         if came is None and not again:
             return
-        if came is None or asked[:2] != (pane.composite, pane.composite_files()[1]) or is_busy() or not hands_off():
+        if came is None or asked[:2] != (pane.composite, pane.composite_files()[1]) or not is_free():
             self._soon.start(SOON_MS)
             return
         if came.around is not None:

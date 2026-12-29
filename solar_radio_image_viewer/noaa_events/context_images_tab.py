@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import (
     QMenu,
     QScrollArea,
 )
+from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QSettings, Qt, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QImage, QPainter, QPixmap
 from .. import helioviewer_api as hv
@@ -31,7 +32,7 @@ from ..solar_context import context_images as ci
 from ..solar_context import radio_images as ri
 from ..solar_context.archives import still_growing, utc_today
 from ..ui.activity import ActivityLabel, begin_activity
-from ..ui.busy import busy
+from ..ui.busy import busy, when_free
 from ..ui.download_parts import abandon, abandoned
 from ..ui.messages import SAVING, fault, not_opened, not_saved, toast
 from ..ui.saving import ask_save_path
@@ -1159,9 +1160,13 @@ class ContextImagesTabMixin:
         if error is not None:
             fault(large or self, f"The file of {name} could not be fetched", hv.plain_error(error), ("Try again", lambda: self.put_under(img, large)))
             return
+        when_free(lambda: self._put_file_under(file, path, large), self)
+
+    def _put_file_under(self, file, path, large):
         kind = "corona" if file.source.sees_corona else "euv"
-        for words in into_viewer(put_under, self, path, file.frame, name, kind=kind):
-            toast(large or self, *words, tone="info")
+        for words in into_viewer(put_under, self, path, file.frame, file.source.name, kind=kind):
+            there = large is not None and not sip.isdeleted(large)
+            toast(large if there else self, *words, tone="info")
 
     def _cursor_time(self):
         """The cursor as a time of day, to the minute, or None."""

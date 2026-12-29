@@ -20,7 +20,7 @@ from PyQt5.QtWidgets import QApplication, QMessageBox
 from ..processing.planes import plane_to_show
 from ..tools.roi_stats import Region
 from ..ui.background import Cancelled, one_wait, run_in_thread
-from ..ui.busy import busy, is_busy
+from ..ui.busy import busy, is_busy, is_free
 from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, ask, message_box
 from ..ui.file_facts import by_name, facts_of, joined
@@ -620,7 +620,7 @@ class SessionsMixin:
             return  # (it is told of the connection more than once)
         if only is None and connection is self._not_fetched:
             return
-        if is_busy():
+        if not is_free():
             QTimer.singleShot(100, lambda: self.open_waiting_images(only))
             return
         over = connection, connection.made
