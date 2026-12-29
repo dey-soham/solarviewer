@@ -613,7 +613,8 @@ class SessionsMixin:
     def open_waiting_images(self, only=None):
         """Open the images of a session that wait for the server connected to
         now, once nothing else is being opened: that of the pane ``only``, or
-        all, unless the user has cancelled that."""
+        all, unless the user has cancelled that. One that could not be fetched
+        waits for "Fetch it", or for another connection."""
         connection = self.remote_connection
         if connection is None or not connection.is_connected() or self._fetching:
             return  # (it is told of the connection more than once)
@@ -622,9 +623,10 @@ class SessionsMixin:
         if is_busy():
             QTimer.singleShot(100, lambda: self.open_waiting_images(only))
             return
+        over = connection, connection.made
         waiting = [
             pane for pane in self.all_panes()
-            if only in (None, pane) and pane.session_waiting is not None
+            if (pane is only or (only is None and pane.session_tried != over)) and pane.session_waiting is not None
             and pane.session_waiting["file"]["server"] == connection.connection_info
         ]
         if not waiting:
@@ -634,7 +636,7 @@ class SessionsMixin:
             # (busy: what is dropped, or sent by a tool, while they are fetched opens after them)
             with busy(f"Opening the images on {connection.connection_info}…", self):
                 for pane in waiting:
-                    files = pane.session_files
+                    files, pane.session_tried = pane.session_files, over
                     if open_waiting(pane, connection) is None:
                         self._not_fetched = connection
                         return  # (cancelled: the others wait on)

@@ -40,6 +40,13 @@ class FolderWatch(QObject):
         self._soon.stop()
         self._slowly.stop()
 
+    def look_again(self):
+        """One of the folders was away and is there again: the system tells of the one that
+        went, if of any."""
+        if self.folders:
+            self._system.removePaths(self.folders)
+            self._system.addPaths(self.folders)
+
     def _told(self, _folder):
         # (not put off by each file more: of many in a row it tells as they come)
         if self.folders and not self._soon.isActive():

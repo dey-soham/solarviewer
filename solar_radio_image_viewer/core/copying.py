@@ -112,16 +112,17 @@ class CopyingMixin:
     def paste_path(self):
         """Edit > Paste path: open the file, or each of the files, whose path
         is on the clipboard, copied in a terminal or a file manager; or the
-        image of the server connected to that Copy path gave the place of."""
+        image of the server connected to that Copy path gave the place of.
+        Those of several that are gone are said once the others are open."""
         paths = copied_paths()
         if not paths:
             toast(self, "There is no path on the clipboard", "Copy that of an image first, in a terminal or a file manager.",
                   tone="warning")
             return
-        gone = next((path for path in paths if not os.path.exists(path)), None)
-        if gone is not None:
-            if not self.tab_widget.currentWidget().open_server_place(gone):
-                toast(self, "There is no such file or folder", gone, tone="warning")
+        if not any(map(os.path.exists, paths)):
+            if not self.tab_widget.currentWidget().open_server_place(paths[0]):
+                several = f"None of the {len(paths):,} copied files is there" if len(paths) > 1 else ""
+                toast(self, several or "There is no such file or folder", paths[0], tone="warning")
         elif len(paths) == 1:
             self.open_path(os.path.abspath(paths[0]), chosen=True)
         else:
