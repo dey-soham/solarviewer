@@ -544,7 +544,6 @@ class DownloadWorker(QThread):
             files, failure = [], None
             stdout_buffer = ""
             stderr_buffer = ""
-            last_progress_update = time.time()
             last_stderr = ""
 
             def stdout_line(line):
@@ -562,27 +561,18 @@ class DownloadWorker(QThread):
                     self.progress.emit(line)
 
             def stderr_line(line):
-                """A parfive progress update (lines end in \\r or \\n)."""
-                nonlocal last_progress_update, last_stderr
+                """One of parfive's bars (they end in \\r or \\n): that of all the files
+                says how many are here, those of the single ones nothing that is shown."""
+                nonlocal last_stderr
                 clean_line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
-                if clean_line.startswith("Warning: "):  # the calibrations say theirs here
-                    self.progress.emit(clean_line)
-                    return
-                if clean_line and "%" not in clean_line:
-                    last_stderr = clean_line
-                current_time = time.time()
-                if current_time - last_progress_update <= 0.5:
-                    return
                 match = re.search(r"Files Downloaded:\s*(\d+)%.*?(\d+)/(\d+)", clean_line)
-                if "Files Downloaded:" in clean_line and match:
+                if match:
                     pct, completed, total = match.groups()
                     self.progress.emit(f"Downloading: {completed}/{total} files ({pct}%)")
-                    last_progress_update = current_time
-                    return
-                match = re.search(r"(\d+)%", clean_line)
-                if match:
-                    self.progress.emit(f"Downloading... {match.group(1)}%")
-                    last_progress_update = current_time
+                elif clean_line.startswith("Warning: "):  # the calibrations say theirs here
+                    self.progress.emit(clean_line)
+                elif clean_line and "%" not in clean_line:
+                    last_stderr = clean_line
 
             open_pipes = 2
             while open_pipes:
@@ -1634,8 +1624,6 @@ class SolarSide(DownloadSide):
         if m:  # the progress bars are figures, not log lines (another try counts from 0)
             self._fetched, self._total = self._arrived + int(m.group(1)), self._arrived + int(m.group(2))
             self._render_progress()
-            return
-        if re.match(r"Downloading\.\.\. \d+%", message):
             return
         m = re.match(r"Successfully downloaded (\d+) files", message)
         if m:
