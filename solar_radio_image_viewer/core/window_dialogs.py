@@ -12,9 +12,10 @@ from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed
-from ..ui.messages import THE_IMAGE, fault, not_opened
+from ..ui.messages import THE_PICTURE, clear_fault, fault, not_opened
 from ..ui.geometry import bring_forward
 from ..ui.recent_files import in_own_cache
+from ..utils.reasons import lost
 from .info_page import VIEWS
 from .places import menu_path
 
@@ -92,6 +93,7 @@ class WindowDialogsMixin:
                 get_image_metadata,
                 current_tab.source_path(),
             )
+            clear_fault(current_tab, THE_PICTURE)
             from ..dialogs import ImageInfoDialog
 
             # (what is shown may be the file converted, one plane of it, a difference)
@@ -111,8 +113,10 @@ class WindowDialogsMixin:
         except Cancelled:
             self.statusBar().showMessage("Stopped: the header was not read")
         except Exception as e:
-            what = f"The header of {current_tab.shown_name()} could not be read"
-            fault(self, what, reason(e), detail=traceback.format_exc(), about=THE_IMAGE)
+            name = current_tab.shown_name()
+            away = lost(current_tab.source_path(), name)
+            what = "The header could not be read" if away else f"The header of {name} could not be read"
+            fault(current_tab, what, away or reason(e), detail=traceback.format_exc(), about=THE_PICTURE)
 
     def plane_on_screen(self):
         """The Plane (processing/planes.py) of the image in the current tab that is shown."""

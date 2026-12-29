@@ -15,9 +15,10 @@ from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QAction, QActionGroup, QApplication, QMenu, QMessageBox
 
 from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
-from ..processing.dependencies import NO_COORDINATES
+from ..processing.dependencies import NO_SKY
 from ..processing.fits_io import IMAGE, SPECTRUM
 from ..processing.stokes import CORRELATIONS
+from ..tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.app_keys import start_app_keys
 from ..ui.busy import busy
@@ -205,7 +206,7 @@ def all_in(menu):
 
 
 def _why_no_sky(pane):
-    return "" if pane.current_wcs is not None else NO_COORDINATES[:1].upper() + NO_COORDINATES[1:]
+    return "" if pane.current_wcs is not None else NO_SKY
 
 
 def _group_of_stokes(name):
@@ -720,10 +721,10 @@ class MenusMixin:
         tips = {
             "beam": "The beam of the image in a corner: the smallest thing that it can show",
             "solar disk": "The outline of the Sun, where the coordinates of the image have it",
-            "solar grid": "Lines of equal longitude and latitude on the Sun",
-            "coordinate grid": "Lines of equal coordinate",
+            "solar grid": SUN_GRID_TIP,
+            "coordinate grid": GRID_TIP,
             "contours": "Lines of equal brightness, of this image or of another",
-            "scale bar": "How long an arcminute is, with north and east",
+            "scale bar": SCALE_BAR_TIP,
         }
         for name, attribute in ON_PICTURE.items():
             self._add(over, name, **self._pressing(attribute), tip=tips[name], needs=IMAGE_NEEDED)
@@ -819,7 +820,8 @@ class MenusMixin:
         add("annotate arrow", partial(self.annotate_with, "arrow"), "Drag from its tail to its head", IMAGE_NEEDED)
         self._heading(menu, "Regions")
         add("fit a source", self.fit_2d_gaussian,
-            "Fit a 2D Gaussian to the source in the selected region: its place, its size and its flux", REGION_NEEDED)
+            "Fit a 2D Gaussian to the source in the selected region: its place, its size and its flux", REGION_NEEDED,
+            why=lambda pane: pane.fits.why_not(pane.selected_region))
         add("delete", self.delete_selected, "Delete what is selected: a region, a measured line, annotations", IMAGE_NEEDED,
             words=self._words_of_delete, why=lambda pane: "" if self._selected(pane)[0] else SELECTED_NEEDED)
         add("delete regions", self.clear_regions, "Delete every region on this image", REGIONS_NEEDED)

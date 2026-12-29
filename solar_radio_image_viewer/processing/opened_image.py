@@ -26,6 +26,7 @@ from .sky_view import limits_for, marks_map
 from .small_pictures import SmallPicture, _exported, _summed_up
 from .stokes import missing_planes
 from .temp_files import copies_for_now
+from .workers import reason
 
 logger = logging.getLogger(__name__)
 
@@ -181,4 +182,4 @@ def _read_lines(path, read, reading, lines):
             return read_image(*asked, 0, None, reading.sun_radius, read.plane).pix, None
         return read_contour_stokes(*asked, reading.target_size, reading.sun_radius, read.plane)
     except Exception as e:
-        return str(e) or type(e).__name__
+        return reason(e, path)

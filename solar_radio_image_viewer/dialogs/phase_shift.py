@@ -570,7 +570,7 @@ class PhaseShiftDialog(BatchWindow):
                 why = "the image's date cannot be read"
             text = f"Where the Sun was is not known: {why}. The middle of its coordinates is taken for the Sun's place."
         elif fitted and shift["gaussian_failed"] and seen.found:
-            text = "The Gaussian fit failed: the centre of mass is taken."
+            text = "No Gaussian could be fitted: the centre of mass is taken."
         elif fitted and not seen.stands_out:
             text = "Nothing in this image stands out from the noise. What was found may be the noise and not the Sun."
             link = ("Show it by hand", partial(self.find_by, HAND)) if seen.place else None

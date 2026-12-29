@@ -213,7 +213,9 @@ status line, which has only what is not to be seen anyway (that an image was
 loaded is); and `fault()` for what went wrong, in the banner of the window where
 it happened, until that is put right or closed: "sun.png could not be saved: the
 disk is full", with the way out as its link. `not_saved()` has the one for
-another place, and `not_opened()` is for a window that could not be made. Why
+another place, and `not_opened()` is for a window that could not be made. What it
+is `about` (the picture of a pane, a session) takes it away once that works after
+all: `clear_fault()`. Why
 comes from `utils/reasons.why_failed(error)`, which has the same words for the
 same fault wherever it is met; `str(error)` is for the log. Work that was
 stopped says so, and how things are then: "Stopped: nothing was saved". A box

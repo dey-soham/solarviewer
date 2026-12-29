@@ -86,7 +86,7 @@ from .ui.messages import notice_of, toast
 from .ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager
 from .ui.widgets import icon_button, link_button, vrule, with_widest_digits
 from .ui.work_window import ViewWindow
-from .utils.reasons import because, capital, ended, sentence, why_failed
+from .utils.reasons import because, capital, clause, ended, sentence, says_enough, why_failed
 from .utils.saved_settings import saved
 from .utils.sizes import size_text
 from .utils.typed_times import TYPE_A_TIME, TYPE_EITHER, typed_time
@@ -2550,7 +2550,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _show_message(self, text, verb="", retry=None, details=None):
         """In the picture's place what is the matter, the first line of ``text``,
         and what more there is to say, the second; with a button ``verb`` that
-        does ``retry``, and at request the ``details`` of an error."""
+        does ``retry``, and at request the ``details`` of an error that is not
+        explained by that."""
         for label, line in zip((self.message_label, self.advice_label), text.partition("\n")[::2]):
             label.setText(line)
             label.setVisible(bool(line))
@@ -2561,7 +2562,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.details_text.setPlainText(details or "")
         self.details_text.hide()
         self.details_link.setText("Show details")
-        self.details_link.setVisible(bool(details))
+        self.details_link.setVisible(bool(details) and not says_enough(clause(text.partition("\n")[2])))
         self.well.setCurrentWidget(self.message)
         self._show_tools()
         self._refresh_controls()

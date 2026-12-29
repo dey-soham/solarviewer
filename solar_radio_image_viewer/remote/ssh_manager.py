@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Optional, List, Tuple, Callable
 from dataclasses import dataclass
 
-from ..utils.reasons import why_failed
+from ..utils.reasons import capital, not_installed, why_failed
 from ..utils.whole_files import whole_file
 from .file_cache import discard, partial_path, put_in_place, server_name
 from .ssh_config import ProxyProcess, Target, fit_for_a_command, hops, look_up, read_config
@@ -456,9 +456,7 @@ class SSHConnection:
 
     def __init__(self):
         if not HAS_PARAMIKO:
-            raise SSHConnectionError(
-                "paramiko is not installed. Install it with: pip install paramiko"
-            )
+            raise SSHConnectionError(capital(not_installed("paramiko")))
 
         self._client: Optional[SSHClient] = None
         # The SFTP session for what goes one at a time (looking a file up,

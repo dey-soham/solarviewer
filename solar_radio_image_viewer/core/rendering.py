@@ -4,7 +4,6 @@ Rendering the image tab: plot_image and its drawing steps.
 
 import logging
 import math
-import os
 import re
 import weakref
 from contextlib import contextmanager
@@ -30,7 +29,7 @@ from ..processing.display_resolution import draw_at_screen_resolution
 from ..processing.plot_style import beam_ellipse, clear_figure, recolour, title_height
 from ..processing.radial_filter import range_through
 from ..processing.ranges import display_range
-from ..ui.messages import AS_BEFORE, THE_IMAGE, fault
+from ..ui.messages import AS_BEFORE, THE_PICTURE, clear_fault, fault
 from ..utils.reasons import clause, why_failed
 from .canvas import READOUT_HINT
 from .loading import why_in_short
@@ -423,7 +422,7 @@ class RenderingMixin(ScreenPlotMixin):
     def _not_filtered(self, error):
         logger.error("The image could not be filtered: %s", error)
         name = self.shown_name()
-        fault(self, f"{name} could not be filtered", why_in_short(name, error), about=THE_IMAGE)
+        fault(self, f"{name} could not be filtered", why_in_short(name, error), about=THE_PICTURE)
 
     def value_unit(self):
         """The unit of the image's values: the file's for a Stokes plane,
@@ -459,6 +458,7 @@ class RenderingMixin(ScreenPlotMixin):
         if redraw and changed:
             try:
                 self.prepare_display_data(subtract=on)
+                clear_fault(self, THE_PICTURE)
                 if on and not self.has_background():
                     self.show_status_message(NO_BACKGROUND.format(self.shown_name()))
                     on = redraw = False
@@ -503,6 +503,7 @@ class RenderingMixin(ScreenPlotMixin):
         if redraw and changed:
             try:
                 self.prepare_display_data(radial=mode)
+                clear_fault(self, THE_PICTURE)
             except Cancelled:
                 self.show_status_message(AS_BEFORE)
                 mode, redraw = self.radial_filter, False
@@ -818,7 +819,7 @@ class RenderingMixin(ScreenPlotMixin):
     def _say_unread(self, what, error):
         """``error`` kept ``what`` of the image from being read. (What CASA says of a file
         that is gone begins with its whole path and ends with a line of its code.)"""
-        why = clause(reason(error)) if os.path.exists(self.imagename) else "the file is not there any more"
+        why = clause(reason(error, self.imagename))
         self.show_status_message(f"The image's {what} could not be read: {why}")
 
     def _update_transposed_cache(self, data):

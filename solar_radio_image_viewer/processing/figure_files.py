@@ -191,8 +191,7 @@ class Page:
     def drawn(self, kind, dpi, transparent=False):
         """The page drawn for a file of ``kind``: a function that gives the bytes of
         the file. It needs the figure no more, and any thread can run it."""
-        matplotlib.rcParams.update(TEXT_AS_TEXT)  # (for good: it reads them, too)
-        with look(self._dark):
+        with look(self._dark), matplotlib.rc_context(TEXT_AS_TEXT):
             return _drawn(self.figure, kind, self._scale, dpi, transparent, self._title)
 
     def as_file(self, kind, dpi, transparent=False):
@@ -224,13 +223,20 @@ def _pdf(figure, scale, says):
         renderer = MixedModeRenderer(figure, width, height, dpi, RendererPdf(pdf, dpi, height, width))
         figure.draw(renderer)
         renderer.finalize()
+        # What becomes of the fonts is one of Matplotlib's settings, too: they go in now, where
+        # finalize has them, which then does not write them again
+        pdf.endStream()
+        for part in ("_write_annotations", "writeFonts"):
+            if hasattr(pdf, part):
+                getattr(pdf, part)()
+                setattr(pdf, part, lambda: None)
     except BaseException:
         pdf.close()
         raise
 
     def packed():
         try:
-            pdf.finalize()  # (the fonts and the images)
+            pdf.finalize()  # (the images)
         finally:
             pdf.close()
         return file.getvalue()
