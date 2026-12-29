@@ -218,10 +218,11 @@ class FilesPage(QWidget):
         self.said.setText(said)
         self.said.setVisible(bool(said))
 
-    def say_ready(self, count, said, _tasks):
-        """A run makes ``count`` files, by the (image, output, plane) ``_tasks``; ``said``
-        is what else there is to say of them."""
-        self.say("You will get", count, said)
+    def say_ready(self, count, said, _tasks, reading):
+        """A run makes ``count`` files, by the (image, output, plane) ``_tasks``, or fewer
+        while it is still ``reading`` what the images are; ``said`` is what else there is to
+        say of them."""
+        self.say("You will get", count, said, busy=reading)
 
     def say_problem(self, count, said, tone):
         """It would, but for what is ``said``."""
@@ -681,7 +682,7 @@ class BatchWindow(WorkWindow):
         said = "\u00a0· ".join(part.replace(" ", "\u00a0") for part in (self._facts, *self._how_large(kinds, files)) if part)
         said = said[:1].upper() + said[1:]
         if waits is None:
-            page.say_ready(counted(len(tasks), *noun), said, tasks)
+            page.say_ready(counted(len(tasks), *noun), said, tasks, self.images.reading())
         elif waits.count:
             page.say_waits(waits.count, waits.said, waits.tone, waits.busy)
         else:

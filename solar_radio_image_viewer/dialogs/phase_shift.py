@@ -213,7 +213,7 @@ class SunPage(QWidget):
             self.say_place("")
 
     # -------------------------------------------------------------- the new files
-    def say_ready(self, count, said, tasks):
+    def say_ready(self, count, said, tasks, _reading):
         image, output, *_ = tasks[0]
         self._count = base(output) if len(tasks) == 1 else count
         self._beside = len(tasks) == 1 and os.path.dirname(output) == os.path.dirname(image)
