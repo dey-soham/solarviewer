@@ -271,9 +271,13 @@ proposed says when and what, of an image `telling_name()`. What is to be saved
 is taken from the window before the dialog: while that is open, what is on its
 way still comes in. Files are written through
 `utils/whole_files.whole_file(path)`, which gives them that name once they are
-complete, and what a server sent is looked at with `check_whole()` before. What
-was saved, and where, is said with `toast()` over the image, which nobody has to
-close.
+complete, and what a server sent is looked at with `check_whole()` before. A
+download that can be stopped leaves two kinds of files: halves, which have the
+number of its process in their names (`whole_files.WRITER`), so that only its own
+are removed, and whole files that came only to be made into something, which
+`utils/left_files.py` tells from somebody's own, so that they still make way for
+the result of the next download. What was saved, and where, is said with
+`toast()` over the image, which nobody has to close.
 
 **Commands in a terminal** take their options from
 `utils/command_line.command()`: one help, `--theme` and `--version` for all. One

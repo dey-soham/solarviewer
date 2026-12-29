@@ -52,13 +52,14 @@ from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from functools import partial
+from itertools import chain
 from urllib.error import HTTPError
 
 import numpy as np
 from astropy.io import fits
 import astropy.units as u
 
-from ..utils import network
+from ..utils import left_files, network
 from ..utils.network import NO_FOLDER_PAGE, folder_links, noted_reason, plain_reason
 from ..utils.whole_files import whole_file
 
@@ -846,6 +847,13 @@ def prepare_files(kind, items, output_dir, options=None, keep_originals=False, w
     items = list(items)
     if not items:
         return []
+    originals = [item if isinstance(item, list) else [item] for item in items]
+
+    def makes_way(path):  # (once it has been prepared)
+        return keep_originals is not True and os.path.basename(path) not in (keep_originals or ())
+
+    for path in filter(makes_way, chain.from_iterable(originals)):
+        left_files.only_brought(path)  # (some have got their names since they came)
     wanted = options.pop("workers", None) or 4
     if workers is None:
         workers = max(1, min(len(items), wanted, (os.cpu_count() or 2) // 2))
@@ -881,31 +889,36 @@ def prepare_files(kind, items, output_dir, options=None, keep_originals=False, w
         for i, item in enumerate(items):
             finish(i, _prepare_one(kind, item, output_dir, options))
 
-    final = []
-    for item, outputs in zip(items, results):
-        originals = item if isinstance(item, list) else [item]
-        if outputs is None:
-            final.extend(originals)
-            continue
-        final.extend(outputs)
-        if keep_originals is not True:
-            for p in originals:
-                if p not in outputs and os.path.basename(p) not in (keep_originals or ()) and os.path.exists(p):
-                    try:
-                        os.remove(p)
-                    except OSError:
-                        pass
+    final, used = [], []
+    for paths, outputs in zip(originals, results):
+        final.extend(paths if outputs is None else outputs)
+        for path in filter(makes_way, paths):
+            if outputs is None or path in outputs:
+                left_files.stays(path)  # (it is what the download gives)
+            else:
+                used.append(path)
+    left_files.make_way(used)
     print(f"Successfully processed {sum(o is not None for o in results)} of {len(items)} files.", flush=True)
     return final
 
 
+@contextmanager
 def _originals_to_keep(keep_originals, output_dir):
-    """What prepare_files is to keep: everything, or with ``keep_originals``
-    off what is in the folder before the download, which the user chose to
-    keep then."""
+    """Around the transfer of the files: what prepare_files is to keep of them.
+    That is everything, or with ``keep_originals`` off what was in the folder
+    before, which the user chose to keep then. (What a download that was stopped
+    has left is no such file.)"""
+    from .transfers import Downloader
+
     if keep_originals:
-        return True
-    return frozenset(os.listdir(output_dir)) if os.path.isdir(output_dir) else frozenset()
+        yield True
+        return
+    there = os.listdir(output_dir) if os.path.isdir(output_dir) else ()
+    Downloader.to_stay = frozenset(name for name in there if not left_files.is_left(os.path.join(output_dir, name)))
+    try:
+        yield Downloader.to_stay
+    finally:
+        Downloader.to_stay = True
 
 
 def _unpack_archives(paths, output_dir):
@@ -1202,8 +1215,8 @@ def download_aia_with_fido(
         return []
     if dry_run:
         return _listed(result)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    downloaded = _fetch_sdo(result, output_dir)
+    with _originals_to_keep(keep_originals or skip_calibration or not HAS_AIAPY, output_dir) as keep_originals:
+        downloaded = _fetch_sdo(result, output_dir)
     return _finish_aia(downloaded, output_dir, start_dt, end_dt, skip_calibration, apply_psf, apply_degradation, apply_exposure_norm, keep_originals)
 
 
@@ -1277,8 +1290,8 @@ def download_aia(
         return []
     if dry_run:
         return _jsoc_times(record)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    files = _jsoc_export(record, email, output_dir, segment="image")
+    with _originals_to_keep(keep_originals or skip_calibration or not HAS_AIAPY, output_dir) as keep_originals:
+        files = _jsoc_export(record, email, output_dir, segment="image")
     start_dt, end_dt = _parse_time(start_time), _parse_time(end_time)
     return _finish_aia(files, output_dir, start_dt, end_dt, skip_calibration, apply_psf, apply_degradation, apply_exposure_norm, keep_originals)
 
@@ -1315,8 +1328,8 @@ def download_hmi_with_fido(series, start_time, end_time, output_dir, skip_calibr
         return []
     if dry_run:
         return _listed(result)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    downloaded = _fetch_sdo(result, output_dir)
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        downloaded = _fetch_sdo(result, output_dir)
     return _finish_hmi(downloaded, output_dir, skip_calibration, keep_originals)
 
 
@@ -1331,8 +1344,8 @@ def download_hmi(series, start_time, end_time, output_dir, email=None, interval_
         return []
     if dry_run:
         return _jsoc_times(record)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    files = _jsoc_export(record, email, output_dir)
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        files = _jsoc_export(record, email, output_dir)
     return _finish_hmi(files, output_dir, skip_calibration, keep_originals)
 
 
@@ -1349,8 +1362,8 @@ def download_mdi(series, start_time, end_time, output_dir, email=None, skip_cali
         return []
     if dry_run:
         return _jsoc_times(record)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    files = [str(p) for p in _jsoc_export(record, email, output_dir)]
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        files = [str(p) for p in _jsoc_export(record, email, output_dir)]
     if skip_calibration or not files:
         if files:
             print(f"Successfully downloaded {len(files)} MDI files.", flush=True)
@@ -1405,8 +1418,8 @@ def download_iris(start_time, end_time, output_dir, obs_type="SJI", wavelength=N
     if dry_run:  # one time per observation (a cube of exposures)
         return _listed(table[rows])
     print(f"Found {len(rows)} files. Downloading...", flush=True)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    downloaded = robust_fido_fetch(result[0, rows], output_dir)
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        downloaded = robust_fido_fetch(result[0, rows], output_dir)
     files = [str(p) for p in downloaded]
     if skip_calibration or not files:
         if files:
@@ -1481,8 +1494,8 @@ def download_soho(instrument, start_time, end_time, output_dir, wavelength=None,
         return []
     if dry_run:
         return _listed([when for result in results for when in _row_times(result)])
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    downloaded = robust_fido_fetch(results, output_dir)
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        downloaded = robust_fido_fetch(results, output_dir)
     files = _unpack_archives(_fits_extension([str(p) for p in downloaded]), output_dir)
     if skip_calibration or not files:
         if files:
@@ -1594,8 +1607,8 @@ def download_goes_suvi(start_time, end_time, output_dir, wavelength=None, level=
     if dry_run:
         return _listed([row[0] for row in found])
     print(f"Found {len(found)} files from GOES-{found[0][2]}. Downloading...", flush=True)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    files = _fetch_urls([row[3] for row in found], output_dir)
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        files = _fetch_urls([row[3] for row in found], output_dir)
     if skip_calibration or not files:
         if files:
             print(f"Successfully downloaded {len(files)} GOES SUVI files.", flush=True)
@@ -1635,8 +1648,8 @@ def download_stereo(start_time, end_time, output_dir, spacecraft="A", instrument
         return []
     if dry_run:  # one time per COR sequence
         return _listed(result, hold=0 if instrument == "EUVI" else 180)
-    keep_originals = _originals_to_keep(keep_originals, output_dir)
-    downloaded = robust_fido_fetch(result, output_dir)
+    with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
+        downloaded = robust_fido_fetch(result, output_dir)
     files = [str(p) for p in downloaded]
     if skip_calibration or not files:
         if files:

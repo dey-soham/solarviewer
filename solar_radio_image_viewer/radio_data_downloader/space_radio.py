@@ -22,6 +22,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from ..utils import left_files
 from ..utils.network import plain_reason
 from ..utils.words import counted
 from . import radio_data_downloader as rdd
@@ -545,13 +546,11 @@ def spacecraft_spectra(
     for url in urls:
         _check(should_stop)
         raw = os.path.join(output_dir, os.path.basename(url))
-        there = os.path.exists(raw)
-        if not rdd.is_here(raw):
-            _say(progress, f"Downloading {os.path.basename(url)}")
-            rdd.fetch(url, raw, should_stop)
-            _say(progress, f"Downloaded {os.path.basename(url)}")
-        if not there:
-            raw_paths.append(raw)  # (a file that was already there stays)
+        with rdd.brings(raw, keep_raw, raw_paths):
+            if not rdd.is_here(raw):
+                _say(progress, f"Downloading {os.path.basename(url)}")
+                rdd.fetch(url, raw, should_stop)
+                _say(progress, f"Downloaded {os.path.basename(url)}")
         fetched += 1
         if counts:
             counts(fetched, 0, total)
@@ -600,6 +599,5 @@ def spacecraft_spectra(
                            settings["instrument"], history, bunit=first.unit, extra=extra)
         outputs.append(path)
         _say(progress, f"Wrote {os.path.basename(path)} ({len(times):,} times × {len(freqs):,} channels)")
-    if not keep_raw:
-        rdd._remove(raw_paths)
+    left_files.make_way(raw_paths)
     return outputs

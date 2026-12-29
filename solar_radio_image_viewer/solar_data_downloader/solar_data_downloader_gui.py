@@ -16,8 +16,8 @@ import subprocess
 import sys
 import time
 from collections import Counter
+from contextlib import suppress
 from datetime import date, datetime, timedelta
-from glob import escape, glob
 
 try:
     from PyQt5.QtCore import QSize, Qt, QThread, QUrl, pyqtSignal
@@ -54,7 +54,7 @@ from ..ui.timeline import EPOCH
 from ..ui.widgets import segmented
 from ..utils.own_process import working_folder
 from ..utils.typed_times import TYPE_A_TIME
-from ..utils.whole_files import UNFINISHED
+from ..utils.whole_files import halves_of
 
 try:
     import sunpy  # noqa: F401 (availability check)
@@ -453,10 +453,12 @@ ARCHIVE_SLACK = timedelta(days=90)
 # holding the package, argv[2] what download_request gave, as JSON. Its
 # last line is what came of it: the files, or why there are none
 _DOWNLOAD_SCRIPT = """
-import json, sys
+import json, os, sys
 sys.path.insert(0, sys.argv[1])
 from solar_radio_image_viewer.solar_data_downloader import solar_data_downloader as sdd
+from solar_radio_image_viewer.utils.whole_files import WRITER
 
+os.environ[WRITER] = str(os.getpid())
 request = json.loads(sys.argv[2])
 try:
     files = getattr(sdd, request["function"])(**request["kwargs"])
@@ -586,7 +588,7 @@ class DownloadWorker(QThread):
             while open_pipes:
                 if self._cancelled:
                     _stop_process(process)
-                    self._remove_unfinished()
+                    self._remove_unfinished(process)
                     self.error.emit(CANCELLED)
                     return
                 try:
@@ -615,7 +617,7 @@ class DownloadWorker(QThread):
                 stdout_line(stdout_buffer.strip())
 
             if process.returncode != 0:
-                self._remove_unfinished()
+                self._remove_unfinished(process)
                 if failure is None and process.returncode < 0:  # out of memory, mostly
                     failure = f"The download was ended by the system ({signal.Signals(-process.returncode).name})"
                 self.error.emit(failure or stderr_buffer.strip() or last_stderr or "The download ended without saying why")
@@ -627,17 +629,14 @@ class DownloadWorker(QThread):
         except Exception as e:
             if process is not None:
                 _stop_process(process)
-                self._remove_unfinished()
+                self._remove_unfinished(process)
             self.error.emit(str(e))
 
-    def _remove_unfinished(self):
+    def _remove_unfinished(self, process):
         """A process ended while it wrote an image has left its half."""
-        folder = self.params.get("output_dir")
-        for path in glob(os.path.join(escape(folder), f"*{UNFINISHED}*")) if folder else ():
-            try:
+        for path in halves_of(process.pid, self.params.get("output_dir") or ""):
+            with suppress(OSError):
                 os.remove(path)
-            except OSError:
-                pass
 
 
 def _stop_process(process):
