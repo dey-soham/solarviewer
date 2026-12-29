@@ -49,11 +49,12 @@ from .icons import icon
 from .images_choice import FOLDER, ImagesChoice, base
 from .start_page import StartPage
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
-from .widgets import PathEdit, as_typed, hint, kicker, segmented
+from .widgets import PathEdit, as_typed, elided_path, hint, kicker, segmented
 from .work_window import NAMES, WorkWindow
 
 SETTLE_MS = 300  # after the last keystroke in the folder or the names of the new files
 FILES = "file", "files"
+READING = "Reading the images…"  # till it is known what they are
 START, READY = range(2)  # the pages at the left
 TOGETHER, APART = "All", "Apart"  # how the Stokes planes of an image are written; or it is one plane alone
 
@@ -110,6 +111,35 @@ def with_asides(text, asides, palette):
     return " ".join(words)
 
 
+class FolderText(LinkText):
+    """Where the new files go, or why nothing can be saved there. The path of a folder is
+    in one line: one too long for it is shortened (``elided_path``) and whole in the
+    tooltip. What is said beside it begins the next line where it has no room."""
+
+    def __init__(self):
+        super().__init__()
+        self._said = "", "", None, theme_manager.palette
+
+    def say(self, text, aside, tone, palette):
+        self._said = text, aside, tone, palette
+        self._write()
+
+    def _write(self):
+        text, aside, tone, palette = self._said
+        shown = text
+        if aside or not tone:  # (else that is a sentence)
+            metrics, room = self.fontMetrics(), self.width() - SPACE_XS
+            shown = elided_path(metrics, text, room - metrics.horizontalAdvance(f"\u00a0· {aside}" if aside else ""))
+            if aside and not shown.endswith(os.path.basename(text)):
+                shown = elided_path(metrics, text, room - metrics.horizontalAdvance("\u00a0·"))
+        self.setText(with_asides(shown, [(aside, tone)], palette))
+        self.setToolTip("" if shown == text else as_typed(text))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._write()
+
+
 class FilesPage(QWidget):
     """What a run is going to make, and then what it has made: one figure that counts,
     what else there is to say of it, and the table of the files.
@@ -150,7 +180,7 @@ class FilesPage(QWidget):
         grid.setColumnStretch(1, 1)
         self.values = {}
         for row, name in enumerate(self.ROWS):
-            label, value = role_label(name, "Label"), LinkText()
+            label, value = role_label(name, "Label"), FolderText() if name == "Folder" else LinkText()
             grid.addWidget(label, row, 0, Qt.AlignTop)
             grid.addWidget(value, row, 1)
             self.values[name] = label, value
@@ -195,8 +225,13 @@ class FilesPage(QWidget):
         self._write()
 
     def _write(self, palette=None):
+        palette = palette or theme_manager.palette
         for name, (text, aside, tone) in self._put.items():
-            self.values[name][1].setText(with_asides(text, [(aside, tone)], palette or theme_manager.palette))
+            value = self.values[name][1]
+            if name == "Folder":
+                value.say(text, aside, tone, palette)
+            else:
+                value.setText(with_asides(text, [(aside, tone)], palette))
 
 
 class BatchWindow(WorkWindow):
@@ -219,6 +254,7 @@ class BatchWindow(WorkWindow):
         self._runner = None
         self._rows_of = []  # the row of each task of the run
         self._left = []  # of the last run: (task, row) of those that are not made
+        self._to_replace = frozenset()  # the files that the user said may be replaced
         self._goes_on = False  # the main button takes them up
         self._leaves_after = False
         self._starts = False  # a run is being made ready: nothing changes what it was asked for
@@ -524,9 +560,10 @@ class BatchWindow(WorkWindow):
         if not files:
             left = "An earlier run made all of them" if found else images.trouble()
             return Waits("No images", left, "Choose other images")
-        if not kinds:
-            return Waits("Reading the images…", busy=True)
-        if all(kind.trouble for kind in kinds):
+        nothing_known = all(kind.trouble for kind in kinds)
+        if nothing_known and (not kinds or images.reading()):
+            return Waits(READING, busy=True)
+        if nothing_known:
             unread = f"{base(files[0])}: {kinds[0].trouble}" if len(files) == 1 else f"None of them can be read. {base(files[0])}: {kinds[0].trouble}"
             return Waits("No images", unread, "Choose other images")
         if self.idle():
@@ -591,7 +628,8 @@ class BatchWindow(WorkWindow):
         page = self.ready_page
         noun = ("CASA image", "CASA images") if self.makes_casa_images() else ("FITS file", "FITS files")
         self._facts = self.facts(files, tasks)
-        said = " · ".join(filter(None, (self._facts, self._how_large(kinds, files))))
+        # (a line ends between two of them, not in one)
+        said = "\u00a0· ".join(part.replace(" ", "\u00a0") for part in (self._facts, *self._how_large(kinds, files)) if part)
         said = said[:1].upper() + said[1:]
         if waits is None:
             page.say_ready(counted(len(tasks), *noun), said, tasks)
@@ -619,8 +657,8 @@ class BatchWindow(WorkWindow):
         """How large the new files are together and how long they take, about."""
         self._large = self.bytes_made(kinds, files) if kinds else None
         if self._large is None:
-            return ""
-        return f"about {size_text(self._large)} · {roughly(self.seconds(kinds, files))}"
+            return ()
+        return f"about {size_text(self._large)}", roughly(self.seconds(kinds, files))
 
     def seconds(self, kinds, files):
         """About how long a run takes."""
@@ -706,22 +744,35 @@ class BatchWindow(WorkWindow):
                 tasks = self._apart(images, planes)
             else:
                 tasks = self.outputs(images)
-            there = run_in_thread(self, "Looking at the folder…", existing_outputs, tasks)
         except Cancelled:
             return None
         except Exception as e:
             self.fail(reason(e), ("Another folder…", self.choose_output_folder))
             return None
-        lines = [Line(image, output, WAITS) for image, output, *_ in tasks]
-        if there:
-            answer = self.ask_to_replace(there, len(tasks))
-            if answer is None:
-                return None
-            if answer == "skip":
-                lines = [line._replace(state=SKIPPED, said="there already") if line.output in there else line for line in lines]
+        self._to_replace = frozenset()
+        skipped = self._to_skip(tasks)
+        if skipped is None:
+            return None
+        self._lines = lines = [
+            Line(image, output, SKIPPED, "there already") if output in skipped else Line(image, output, WAITS)
+            for image, output, *_ in tasks]
         self._rows_of = [row for row, line in enumerate(lines) if line.state == WAITS]
-        self._lines = lines
         return [tasks[row] for row in self._rows_of]
+
+    def _to_skip(self, tasks):
+        """Which of the outputs of ``tasks`` are left as they are: they are there already,
+        and the user said so, who may have them replaced as well. None: the run is off."""
+        try:
+            there = run_in_thread(self, "Looking at the folder…", existing_outputs, tasks) - self._to_replace
+        except Cancelled:
+            return None
+        except Exception as e:
+            self.fail(reason(e), ("Another folder…", self.choose_output_folder))
+            return None
+        answer = self.ask_to_replace(there, len(tasks)) if there else "skip"
+        if answer == "replace":
+            self._to_replace |= there
+        return {"replace": set(), "skip": there}.get(answer)
 
     def ask_to_replace(self, there, total):
         """Ask what to do about the outputs ``there`` already, of ``total``:
@@ -729,15 +780,16 @@ class BatchWindow(WorkWindow):
         n = len(there)
         one, some = n == 1, n < total
         path = next(iter(there))
+        folder = told_path(os.path.dirname(path))
         if total == 1:
-            text = f"{base(path)} is there already"
+            text = f"It is in {folder} already."
         elif some:
-            text = f"{n:,} of the {total:,} files {'is' if one else 'are'} there already"
+            text = f"{n:,} of the {total:,} files {'is' if one else 'are'} there already, in {folder}."
         else:
-            text = f"{'Both' if n == 2 else f'All {n:,}'} files are there already"
+            text = f"{'Both' if n == 2 else f'All {n:,}'} files are there already, in {folder}."
         them = "it" if one else "them"
         box = message_box(
-            self, QMessageBox.Question, f"Replace {them}?", as_typed(f"{text}, in {told_path(os.path.dirname(path))}."),
+            self, QMessageBox.Question, f"Replace {base(path) if one else f'{n:,} files'}?", as_typed(text),
             buttons=QMessageBox.NoButton)
         replace = box.addButton(f"Replace {them}", QMessageBox.AcceptRole)
         replace.setObjectName("DangerButton")
@@ -844,7 +896,9 @@ class BatchWindow(WorkWindow):
         made, failed = counted(len(self.made_images), *FILES), len(self._failed)
         self.files_page.say("Done", made, self._facts)
         path = self.made_images[0] if len(self.made_images) == 1 else os.path.dirname(self.made_images[0])
-        self.finish(f"{made} saved", path, ("Open in a new tab", self.open_result) if hasattr(self.parent(), "open_path") else None)
+        folders = len(set(map(os.path.dirname, self.made_images)))  # (the first of them stands beside it)
+        said = f"{made} saved in {folders} folders" if folders > 1 else f"{made} saved"
+        self.finish(said, path, ("Open in a new tab", self.open_result) if hasattr(self.parent(), "open_path") else None)
         if failed:
             them = base(self._left[0][0][0]) if failed == 1 else f"{failed:,} of the {self._total:,} files"
             self.banner.say(self._could_not(them), "warning", self._again())
@@ -865,12 +919,29 @@ class BatchWindow(WorkWindow):
         return "Try again", self._take_up
 
     def _take_up(self):
-        """Work on what is left of the last run: what failed, or what it had not come to."""
-        lines = list(self.table.lines())
-        self._rows_of = [row for _task, row in self._left]
-        for row in self._rows_of:
-            lines[row] = lines[row]._replace(state=WAITS, said="")
-        self._begin(self._worker, [task for task, _row in self._left], lines)
+        """Work on what is left of the last run: what failed, or what it had not come to.
+        (Some of it may be there by now, made by somebody else.)"""
+        if self._starts:
+            return
+        self._starts = True
+        try:
+            skipped = self._to_skip([task for task, _row in self._left])
+        finally:
+            self._starts = False
+        if skipped is None:
+            return
+        lines, left = list(self.table.lines()), []
+        for task, row in self._left:
+            if task[1] in skipped:
+                lines[row] = lines[row]._replace(state=SKIPPED, said="there already")
+            else:
+                lines[row] = lines[row]._replace(state=WAITS, said="")
+                left.append((task, row))
+        if not left:
+            self.refresh()
+            return
+        self._rows_of = [row for _task, row in left]
+        self._begin(self._worker, [task for task, _row in left], lines)
 
     # -------------------------------------------------------------- what it has made
     def open_result(self):

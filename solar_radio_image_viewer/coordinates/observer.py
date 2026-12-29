@@ -13,6 +13,8 @@ window imports this module.
 
 import logging
 import os
+import threading
+from concurrent.futures import BrokenExecutor, CancelledError
 
 import astropy.units as u
 import numpy as np
@@ -299,21 +301,64 @@ NO_SITE = "The image does not say where the telescope was"
 SITE_KEYS = (
     "TELESCOP", "OBSGEO-X", "OBSGEO-Y", "OBSGEO-Z", "OBSGEO-L", "OBSGEO-B", "OBSGEO-H",
 )
-_telescopes = {}  # those values -> what telescope_site says of an image with them
+# Those values, or a CASA image and its time of change -> what telescope_site says; None for NO_SITE
+_telescopes = {}
+
+
+def _keep(known, key, value):
+    """``value`` for ``key`` in ``known``, which the one that came first leaves once there
+    are 64. (Another thread may be at it, too.)"""
+    if len(known) >= 64:
+        known.pop(list(known)[0], None)
+    known[key] = value
 
 
 def _telescope_of(fits_file, header):
     """``telescope_site``, once for all images whose headers say the same of
-    their telescope: CASA opens the image for it."""
-    said = tuple(str(header.get(name)) for name in SITE_KEYS) if header else None
-    if said in _telescopes:
-        return _telescopes[said]
-    found = telescope_site(fits_file, header)
-    if said is not None:
-        if len(_telescopes) >= 64:
-            _telescopes.pop(next(iter(_telescopes)))
-        _telescopes[said] = found
-    return found
+    their telescope, and for each CASA image: CASA opens the image for it,
+    unless its header says well enough where that was."""
+    if header:
+        said = tuple(str(header.get(name)) for name in SITE_KEYS)
+    else:
+        said = os.path.abspath(fits_file), os.path.getmtime(fits_file)
+    if said not in _telescopes:
+        site = site_in_header(header)
+        try:
+            found = _by_casa(fits_file, header) if site is None else (site, _telescope_name(header, None))
+        except RuntimeError as e:
+            if str(e) != NO_SITE:
+                raise
+            found = None
+        _keep(_telescopes, said, found)
+    if _telescopes[said] is None:
+        raise RuntimeError(NO_SITE)
+    return _telescopes[said]
+
+
+def _by_casa(fits_file, header):
+    """``telescope_site``, on a thread beside the main one by one of the processes that a
+    series is read in: CASA may not be used on two threads at once."""
+    if threading.current_thread() is threading.main_thread():
+        return telescope_site(fits_file, header)
+    from ..processing.series_pool import series_pool
+
+    return series_pool.submit(__name__, "_quietly", telescope_site, fits_file, header).result()
+
+
+def find_telescope(image, header):
+    """Have it known where the telescope of ``image`` was, if it says so: to call before
+    ``sun_radec`` on a thread beside the main one. Raises an error of concurrent.futures if
+    the process that asks CASA ends over it, which to ``sun_radec`` is an image that does not
+    say, once and for all."""
+    from ..processing.planes import cube_of
+
+    try:
+        if not names_its_observer(header):
+            _telescope_of(cube_of(image)[0], header)
+    except (BrokenExecutor, CancelledError):
+        raise
+    except Exception as e:
+        logger.info("Where the telescope of %s was is not known: %s", image, e)
 
 
 def site_in_header(header):
@@ -378,18 +423,19 @@ def solar_north_angle(axes):
 
 
 _sun_seen = {}  # (image, its time of change, obstime) -> _sun_for's answer
+_silent = threading.local()  # (by threads: more than one may ask)
+logger.addFilter(lambda _record: not getattr(_silent, "now", False))
 
 
 def _quietly(call, *args):
     """``call(*args)`` without what it logs: the conversion says once which
     observatory it matched, a disk drawn on every image and every frame of a
     video would say it each time."""
-    level = logger.level
-    logger.setLevel(logging.CRITICAL)
+    before, _silent.now = getattr(_silent, "now", False), True
     try:
         return call(*args)
     finally:
-        logger.setLevel(level)
+        _silent.now = before
 
 
 def sun_radec(image, header, obstime):
@@ -439,9 +485,7 @@ def _sun_for(image, header, obstime):
     else:
         answer = (*radec_of(axes[0]), name or "the telescope"), axes
     if key is not None:
-        if len(_sun_seen) >= 64:
-            _sun_seen.pop(next(iter(_sun_seen)))
-        _sun_seen[key] = answer
+        _keep(_sun_seen, key, answer)
     return answer
 
 

@@ -24,7 +24,7 @@ from ..ui.busy import busy, is_busy, is_free
 from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, ask, message_box
 from ..ui.file_facts import by_name, facts_of, joined
-from ..ui.messages import KEEPING, THE_IMAGE, clear_fault, fault, not_saved, toast
+from ..ui.messages import A_SESSION, KEEPING, clear_fault, fault, not_saved, toast
 from ..ui.open_image import choose_session
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
 from ..ui.saving import ask_save_path, told_path
@@ -186,13 +186,14 @@ class SessionsMixin:
         except SessionError as e:
             forget_image(path)
             if refused is None:
-                fault(self, str(e), link=("Open another…", self.choose_session), about=THE_IMAGE)
+                fault(self, str(e), link=("Open another…", self.choose_session), about=A_SESSION)
             else:
                 refused.append((str(e), None))
             return False
         if opened:
             self._session_path = path
             remember_session(path)
+            clear_fault(self, A_SESSION)
         return opened
 
     def reopen_last_session(self):
@@ -209,11 +210,12 @@ class SessionsMixin:
             opened = self._open_kept_as(LAST_SESSION, path, kept=True)
         except SessionError as e:
             logger.warning(f"The session kept in {path}: {e}")
-            fault(self, str(e), about=THE_IMAGE)
+            fault(self, str(e), about=A_SESSION)
             opened = False
         if opened:
             self.kept_sessions.taken(path)
             self.refresh_welcome()
+            clear_fault(self, A_SESSION)
         return opened
 
     def say_it_is_kept(self):
@@ -423,7 +425,7 @@ class SessionsMixin:
                     continue
                 if slot >= MAX_PANES:  # (written into the file by hand)
                     name_of_it = os.path.basename(named["path"])
-                    refused.append((f"{name_of_it} is not opened: a tab holds {MAX_PANES} images at most.", None))
+                    refused.append((f"{name_of_it} is not opened: a tab has room for {MAX_PANES} images.", None))
                 elif "server" in named or files.is_there(files.find(named)):
                     panes[slot] = state
                 else:

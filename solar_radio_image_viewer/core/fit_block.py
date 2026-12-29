@@ -195,28 +195,31 @@ class FitBlock(Section):
         )
         part = self._part_left(fit)
         self.rest.say(
-            "Left over", NONE if part is None else f"{100 * part:.2g}% of the peak",
+            "Left over", NONE if part is None or math.isnan(part) else f"{readable_number(100 * part, 2)}% of the peak",
             about="" if part is None else f"RMS {readable_number(fit.left)} {found.get('peak_unit', '')}".rstrip(),
         )
         self.rest.show_only([*["Its level"] * fit.background, *["Left over"] * (part is not None or fit.waits)])
 
     @staticmethod
     def _part_left(fit):
-        """What is left over in parts of the peak, None where that is not known."""
+        """What is left over in parts of the peak, None where that is not known
+        (NaN: it has none)."""
         return None if fit.left is None else fit.left / abs(fit.numbers["peak_flux"] or math.nan)
 
     # ------------------------------------------------------------------ in words
     def _is_good(self, fit):
-        found = fit.numbers
-        faint = abs(found["peak_flux"]) < FAINT * found.get("peak_err", 0)
-        return fit.settled and not faint and not (self._part_left(fit) or 0) > MUCH
+        return fit.settled and not self._is_faint(fit.numbers) and not (self._part_left(fit) or 0) > MUCH
+
+    @staticmethod
+    def _is_faint(found):
+        return abs(found["peak_flux"]) <= FAINT * found.get("peak_err", 0)
 
     def _remarks(self, fit):
         """What there is to know of the numbers, a sentence each."""
         found, region, said = fit.numbers, self._region, []
         if not fit.settled:
             said.append(NOT_SETTLED)
-        elif abs(found["peak_flux"]) < FAINT * found.get("peak_err", 0):
+        elif self._is_faint(found):
             said.append(f"Its peak is less than {FAINT} times its error: there may be no source here.")
         elif (self._part_left(fit) or 0) > MUCH:
             said.append("It is not much like a Gaussian: see what is left over.")

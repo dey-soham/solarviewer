@@ -32,7 +32,7 @@ from PyQt5.QtGui import QImage
 from ..processing.companions import HERE, Away, name_frequency
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import ITSELF_NEEDED
-from ..ui.messages import THE_IMAGE, fault
+from ..ui.messages import THE_PICTURE, clear_fault, fault
 from ..ui.saving import told_path
 from ..utils.reasons import GONE, why_failed
 from .session import pane_entry
@@ -282,14 +282,15 @@ class CompositeMixin:
             self.show_status_message(NO_COMPOSITE)
             return False
         except ValueError as e:
-            fault(self, "The composite could not be made", str(e), about=THE_IMAGE)
+            fault(self, "The composite could not be made", str(e), about=THE_PICTURE)
             return False
         except Exception as e:
             logger.exception("A composite could not be made")
-            fault(self, "The composite could not be made", e, detail=traceback.format_exc(), about=THE_IMAGE)
+            fault(self, "The composite could not be made", e, detail=traceback.format_exc(), about=THE_PICTURE)
             return False
         if made is None or self.current_image_data is None or made.path != self.composite_files()[1]:
             return False  # (the pane was closed meanwhile, or went to another image)
+        clear_fault(self, THE_PICTURE)
         self._end_turning()
         self._take_composite(made._replace(around=around or made.around))
         self.composite_on = True
