@@ -228,6 +228,8 @@ def why_failed(error, writing=None):
         return NO_MEMORY
     if isinstance(error, TimeoutError):
         return NO_ANSWER
+    if isinstance(error, EOFError) and not str(error):  # (paramiko's; a file that ends too early has words)
+        return BROKE_OFF
     if isinstance(error, UnicodeDecodeError):
         return "it is not text"
     if isinstance(error, ModuleNotFoundError) and error.name:

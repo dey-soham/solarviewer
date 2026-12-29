@@ -12,7 +12,7 @@ from functools import partial
 
 from PyQt5.QtCore import QEvent, QObject, QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QActionGroup, QApplication, QLineEdit, QMenu, QMessageBox
+from PyQt5.QtWidgets import QAction, QActionGroup, QApplication, QMenu, QMessageBox
 
 from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
 from ..processing.dependencies import NO_SKY
@@ -69,6 +69,7 @@ from .difference import OVER, Difference
 from .file_navigation import what_to_open
 from .full_screen import HIDES
 from .image_range import SAME_RANGE_TIP
+from .keys_home import take_what_is_typed
 from .last_change import deed
 from .places import COMMANDS, DIFFERENCES, LAYOUTS, MENUS, ON_THE_PICTURE, window_keys
 from .pointing import bring_up
@@ -159,16 +160,6 @@ def _with_key(name):
     command = COMMANDS[name]
     own = command.keys and command.keys[0] in ON_THE_PICTURE
     return f"{command.name}\t{shown_key(name)}" if own else command.name
-
-
-def take_what_is_typed():
-    """What is still being typed in a field counts, as if that was left: the
-    key of a command (Ctrl+S) does not leave it, as Enter, Tab or a click do."""
-    field = QApplication.focusWidget()
-    if isinstance(field, QAbstractSpinBox):
-        field.interpretText()
-    elif isinstance(field, QLineEdit) and field.isModified():
-        field.editingFinished.emit()
 
 
 def why_greyed(control):

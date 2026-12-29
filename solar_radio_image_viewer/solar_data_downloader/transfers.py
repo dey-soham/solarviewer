@@ -94,6 +94,14 @@ class Downloader(parfive.Downloader):
         if cls.to_stay is not True and os.path.basename(path) not in cls.to_stay:
             left_files.only_brought(path)
 
+    def _get_main_pb(self, total):
+        """parfive's bar, of how many files are here. It leaves out those that come
+        within a tenth of a second of another, and the window counts by it."""
+        bar = super()._get_main_pb(total)
+        if self.config.progress:
+            bar.mininterval = 0
+        return bar
+
     async def _write_worker(self, queue, file_pb, filepath):
         """parfive's. It waits until all that arrives is written, for ever if
         it cannot be (the disk is full): that file fails here."""
