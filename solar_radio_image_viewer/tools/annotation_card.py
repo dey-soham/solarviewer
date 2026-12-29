@@ -45,6 +45,8 @@ class AnnotationCard(Card):
     """What the annotation chosen in ``pane`` can be set to. It takes each change
     at once; all of them are one step to undo, which Esc takes back."""
 
+    takes_back = True
+
     def __init__(self, pane):
         self.pane = pane
         self.kind, self.annotation = pane.selected_annotation
