@@ -637,6 +637,8 @@ class PositionCard(Card):
     """Where the cut of ``panel`` is, to be typed: in the coordinates of the axes,
     or in pixels. It goes there at once; Esc takes that back."""
 
+    takes_back = True
+
     def __init__(self, panel):
         super().__init__("Position", panel, width=340)
         self.setAttribute(Qt.WA_DeleteOnClose)
