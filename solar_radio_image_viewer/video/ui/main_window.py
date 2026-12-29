@@ -272,8 +272,7 @@ class MainWindowMixin:
         """The ends of x and of y in the axes of ``tab``, None if it has none."""
         if not tab.figure.axes:
             return None
-        ax = tab.figure.axes[0]
-        return ax.get_xlim(), ax.get_ylim()
+        return tab._view_target(tab.figure.axes[0])  # (a view on its way, where it is going to)
 
     def _copy_visible_area(self, tab):
         """The part of the image in view in ``tab`` is the region, in the pixels of

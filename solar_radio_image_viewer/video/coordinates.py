@@ -17,7 +17,7 @@ from contextlib import contextmanager, suppress
 
 from ..processing.fits_io import fits_image_path
 from ..processing.planes import cube_of
-from ..processing.workers import is_damaged
+from ..processing.workers import damaged
 from ..utils.reasons import why_failed
 
 logger = logging.getLogger(__name__)
@@ -43,8 +43,8 @@ def why_unreadable(path, error):
     the same way are then counted as one problem."""
     if not os.path.exists(cube_of(path)[0]):
         return "is not there"
-    if is_damaged(str(error)):
-        return "is not a FITS file, or a damaged one"
+    if broken := damaged(str(error)):
+        return broken.removeprefix("It ")
     text = str(error).splitlines()[0].strip(" .") if str(error).strip() else type(error).__name__
     if os.path.basename(os.path.normpath(path)) in text:
         logger.warning(f"{path}: {error}")

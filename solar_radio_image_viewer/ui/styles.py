@@ -659,10 +659,10 @@ def _buttons(p):
     }}
     /* (a step stronger than what is chosen on the page: beside another button
        it is told by more than its hue) */
-    QPushButton:checked, QPushButton[held="true"] {{
+    QPushButton:checked {{
         background-color: {p['accent_soft_over']};
     }}
-    QPushButton:checked:hover, QPushButton:checked:pressed, QPushButton[held="true"]:hover {{
+    QPushButton:checked:hover, QPushButton:checked:pressed {{
         background-color: {p['accent_soft_press']};
     }}
     {_of("QPushButton, QToolButton#SplitArrow", ":disabled")} {{

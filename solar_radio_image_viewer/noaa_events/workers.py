@@ -744,7 +744,7 @@ class FetchWorker(StoppableThread):
                 elif self._to_keep(active_regions, cache.load_active_regions):
                     keep(cache.save_active_regions, self.event_date, active_regions)
             except Exception as ar_err:
-                logger.warning("The active regions could not be fetched: %s", ar_err)
+                logger.warning("The active regions could not be fetched: %s", why_failed(ar_err))
         return active_regions
 
     def _conditions(self, cached_status):
@@ -768,7 +768,7 @@ class FetchWorker(StoppableThread):
                 elif conditions and (conditions.kp_index is not None or conditions.f107_flux is not None):
                     keep(cache.save_conditions, self.event_date, conditions)
             except Exception as cond_err:
-                logger.warning("The indices could not be fetched: %s", cond_err)
+                logger.warning("The indices could not be fetched: %s", why_failed(cond_err))
         return conditions
 
     def _cmes(self, cached_status):
@@ -793,7 +793,7 @@ class FetchWorker(StoppableThread):
                 else:
                     keep(cache.save_cmes, self.event_date, cmes)
             except Exception as cme_err:
-                logger.warning("The CMEs could not be fetched: %s", cme_err)
+                logger.warning("The CMEs could not be fetched: %s", why_failed(cme_err))
         return cmes
 
     def _images(self, cached_status):
@@ -842,7 +842,7 @@ class FetchWorker(StoppableThread):
                 if self._to_keep(ecallisto_bursts, cache.load_ecallisto_bursts):
                     keep(cache.save_ecallisto_bursts, self.event_date, ecallisto_bursts)
             except Exception as eb_err:
-                logger.warning("The e-CALLISTO bursts could not be fetched: %s", eb_err)
+                logger.warning("The e-CALLISTO bursts could not be fetched: %s", why_failed(eb_err))
         return ecallisto_bursts
 
     def _to_keep(self, found, load):
