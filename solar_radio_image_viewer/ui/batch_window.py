@@ -56,6 +56,7 @@ SETTLE_MS = 300  # after the last keystroke in the folder or the names of the ne
 FILES = "file", "files"
 READING = "Reading the images…"  # till it is known what they are
 START, READY = range(2)  # the pages at the left
+SMALL = 420, 360  # px: a page narrower or lower than this has less in it
 TOGETHER, APART = "All", "Apart"  # how the Stokes planes of an image are written; or it is one plane alone
 
 
@@ -99,45 +100,52 @@ class NameEdit(PathEdit):
     shorten = staticmethod(lambda metrics, name, width: elide_name(name, metrics, width))
 
 
-def with_asides(text, asides, palette):
-    """``text`` (as HTML) and ``asides``, (words, tone), after it: in one piece each, and
-    muted unless they have a tone. One that has no room begins the next line, and the dot
-    before it ends this one."""
-    words = [escaped(text)]
-    for said, tone in asides:
-        if said:
-            words[-1] += in_colour("\u00a0·", palette["text_3"])
-            words.append(in_colour(said.replace(" ", "\u00a0"), palette[tone or "text_3"]))
-    return " ".join(words)
-
-
-class FolderText(LinkText):
-    """Where the new files go, or why nothing can be saved there. The path of a folder is
-    in one line: one too long for it is shortened (``elided_path``) and whole in the
-    tooltip. What is said beside it begins the next line where it has no room."""
+class FittedText(LinkText):
+    """A text, and ``asides`` after it: (words, tone), muted without a tone. An aside is in
+    one piece: one that has no room begins the next line, and the dot before it ends this
+    one. The text may be a function that shortens the names in it to a line of so many
+    pixels, ``text(metrics, room)``: it is written anew for each width."""
 
     def __init__(self):
         super().__init__()
-        self._said = "", "", None, theme_manager.palette
+        self._said = "", (), theme_manager.palette
 
-    def say(self, text, aside, tone, palette):
-        self._said = text, aside, tone, palette
+    def say(self, text, asides, palette):
+        self._said = text, asides, palette
         self._write()
 
     def _write(self):
-        text, aside, tone, palette = self._said
-        shown = text
-        if aside or not tone:  # (else that is a sentence)
-            metrics, room = self.fontMetrics(), self.width() - SPACE_XS
-            shown = elided_path(metrics, text, room - metrics.horizontalAdvance(f"\u00a0· {aside}" if aside else ""))
-            if aside and not shown.endswith(os.path.basename(text)):
-                shown = elided_path(metrics, text, room - metrics.horizontalAdvance("\u00a0·"))
-        self.setText(with_asides(shown, [(aside, tone)], palette))
-        self.setToolTip("" if shown == text else as_typed(text))
+        text, asides, palette = self._said
+        metrics, room = self.fontMetrics(), self.width() - SPACE_XS
+        words = [escaped(text(metrics, room) if callable(text) else text)]
+        for said, tone in asides:
+            if said:
+                words[-1] += in_colour("\u00a0·", palette["text_3"])
+                whole = metrics.horizontalAdvance(said) <= room  # (else it takes several lines)
+                words.append(in_colour(said.replace(" ", "\u00a0") if whole else said, palette[tone or "text_3"]))
+        self.setText(" ".join(words))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._write()
+
+
+class FolderText(FittedText):
+    """Where the new files go, or why nothing can be saved there. The path of a folder is
+    in one line: one too long for it is shortened (``elided_path``) and whole in the
+    tooltip."""
+
+    def say_folder(self, text, aside, tone, palette):
+        def shortened(metrics, room):
+            shown = text
+            if aside or not tone:  # (else that is a sentence)
+                shown = elided_path(metrics, text, room - metrics.horizontalAdvance(f"\u00a0· {aside}" if aside else ""))
+                if aside and not shown.endswith(os.path.basename(text)):
+                    shown = elided_path(metrics, text, room - metrics.horizontalAdvance("\u00a0·"))
+            self.setToolTip("" if shown == text else as_typed(text))
+            return shown
+
+        self.say(shortened, [(aside, tone)], palette)
 
 
 class FilesPage(QWidget):
@@ -180,7 +188,7 @@ class FilesPage(QWidget):
         grid.setColumnStretch(1, 1)
         self.values = {}
         for row, name in enumerate(self.ROWS):
-            label, value = role_label(name, "Label"), FolderText() if name == "Folder" else LinkText()
+            label, value = role_label(name, "Label"), FolderText() if name == "Folder" else FittedText()
             grid.addWidget(label, row, 0, Qt.AlignTop)
             grid.addWidget(value, row, 1)
             self.values[name] = label, value
@@ -192,7 +200,15 @@ class FilesPage(QWidget):
         table.addWidget(self.table)
         column.addLayout(table, 1)
         self._put = {}  # name -> (what is said, what is said beside it, its tone)
+        self._small = False  # whether there is room for a part of it only
         themed(self, self._write)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        small = self.width() < SMALL[0] or self.height() < SMALL[1]
+        if small != self._small:
+            self._small = small
+            self._write()
 
     def say(self, heading, count, said="", tone=None, busy=False):
         self.heading.setText(heading)
@@ -229,9 +245,9 @@ class FilesPage(QWidget):
         for name, (text, aside, tone) in self._put.items():
             value = self.values[name][1]
             if name == "Folder":
-                value.say(text, aside, tone, palette)
+                value.say_folder(text, aside, tone, palette)
             else:
-                value.setText(with_asides(text, [(aside, tone)], palette))
+                value.say(text, [] if self._small else [(aside, tone)], palette)
 
 
 class BatchWindow(WorkWindow):

@@ -26,10 +26,11 @@ from ..processing.ranges import compute_range, display_range
 from ..processing.series_pool import series_pool
 from ..processing.sun_shift import shift_by_itself, shift_image, way_of
 from ..processing.temp_files import session_folder
+from ..remote.browser_parts import elide_name, where_they_differ
 from ..ui.activity import Spinner
 from ..ui.batch import processes_at_once
-from ..ui.batch_window import APART, TOGETHER, BatchWindow, Waits, with_asides
-from ..ui.download_parts import LinkText, ask_in_background, escaped, role_label
+from ..ui.batch_window import APART, SMALL, TOGETHER, BatchWindow, FittedText, Waits
+from ..ui.download_parts import ask_in_background, role_label
 from ..ui.icons import set_icon
 from ..ui.images_choice import ONE, base
 from ..ui.looks import usual_look
@@ -45,7 +46,6 @@ NAMED = "centered_*.fits"  # suggested for the moved images
 FIT, MASS, HAND = range(3)  # how the Sun is found
 BEFORE, AFTER = range(2)
 THIS, EACH = range(2)  # by which shift the images move
-SMALL = 420, 360  # px: a page narrower or lower than this has less in it
 
 
 def far(arcsec):
@@ -74,6 +74,16 @@ def coloured(values):
     stretch, cmap, gamma = usual_look()
     norm = stretch_norm(stretch, *display_range(*compute_range(values, "minmax")), gamma, values)
     return matplotlib.colormaps[cmap](norm(np.ma.masked_invalid(values)), bytes=True)
+
+
+class ImageName(ElidedLabel):
+    """The name of an image, of which one sees what ``tells`` it from the others of its
+    folder (elide_name) where there is no room for all of it."""
+
+    tells = 0
+
+    def elided(self, mode, width):
+        return elide_name(self.fullText(), self.fontMetrics(), max(0, width - 2), self.tells)
 
 
 class SunPage(QWidget):
@@ -114,7 +124,7 @@ class SunPage(QWidget):
         self._grid = grid = QGridLayout()
         grid.setVerticalSpacing(0)  # (the space is above and below the words: rows with buttons and without are of one height)
         grid.setColumnStretch(1, 1)
-        self.image = ElidedLabel()
+        self.image = ImageName()
         self.back_button, self.on_button = self._step("chevron-left", "The image before"), self._step("chevron-right", "The next image")
         self.other_link = link_button("Another…", flush=True)
         self.other_link.setToolTip("Find the Sun in another image, which need not be one of these")
@@ -125,7 +135,7 @@ class SunPage(QWidget):
         shown.addWidget(self.image, 1)
         for button in (self.back_button, self.on_button, self.other_link):
             shown.addWidget(button)
-        self.place, self.files = LinkText(), LinkText()
+        self.place, self.files = FittedText(), FittedText()
         self._names = []
         for row, (name, value) in enumerate((("Image", self._image_row), ("Its place", self.place), ("New files", self.files))):
             label = role_label(name, "Label")
@@ -175,10 +185,11 @@ class SunPage(QWidget):
         self.said.setText(said)
         self.said.setVisible(bool(said))
 
-    def say_image(self, name, steps, another):
+    def say_image(self, name, steps, another, tells=0):
         """The image shown is called ``name`` ("": the head of the window says it already):
-        there are others to step to, back and on (``steps``, None: none), and ``another``
-        can be chosen."""
+        there are others to step to, back and on (``steps``, None: none), which are told
+        from it by what ``tells`` them, and ``another`` can be chosen."""
+        self.image.tells = tells
         self.image.setFullText(name)
         self._image_row.setVisible(bool(name))
         self._write()
@@ -231,11 +242,11 @@ class SunPage(QWidget):
     def _write(self, palette=None):
         palette = palette or theme_manager.palette
         place, seen_from = self._place
-        self.place.setText(with_asides(place, [(seen_from, None)], palette))
+        self.place.say(place, [(seen_from, None)], palette)
         folder, aside, tone = self._put.get("Folder", ("", "", None))
         there, left = (self._put.get(name, ("",))[0] for name in ("There already", "Left out"))
         refused = bool(tone and not aside)  # (nothing can be written there, and ``folder`` says why)
-        where = "" if self._beside or not folder or not self._count else f" in {base(folder)}"  # (its path stands under Save in)
+        where = "" if self._beside or not self._count else base(folder)  # (its path stands under Save in)
         asides = []
         if tone or not self._small:
             asides.append((aside, tone))
@@ -247,7 +258,14 @@ class SunPage(QWidget):
             asides.append((f"{left} left out, made by an earlier run", None))
         set_tone(self.files, tone if refused else self._tone)
         self.files.setToolTip(as_typed(folder))
-        self.files.setText(escaped(folder) if refused else with_asides(f"{self._count}{where}", asides, palette))
+        count = self._count
+
+        def shortened(metrics, room):
+            within = metrics.elidedText(where, Qt.ElideMiddle, room - metrics.horizontalAdvance("in "))
+            return elide_name(count, metrics, room) + (f" in\u00a0{within}" if where else "")
+
+        # (why it cannot be is a sentence, which takes its lines)
+        self.files.say(folder if refused else count if self._tone else shortened, () if refused else asides, palette)
         self._names[0].setVisible(bool(self.image.fullText()) and not self._small)
         for label, value, shown in zip(self._names[1:], (self.place, self.files), (self._place[0] and not self._small, self._count)):
             label.setVisible(bool(shown) and not self._small)
@@ -526,7 +544,8 @@ class PhaseShiftDialog(BatchWindow):
         if several:
             at = files.index(shown) if shown in files else -1
             steps = at > 0, at + 1 < len(files)
-        page.say_image("" if self.images.which == ONE else base(shown), steps, several and not self.each())
+        tells = where_they_differ([base(path) for path in files])
+        page.say_image("" if self.images.which == ONE else base(shown), steps, several and not self.each(), tells)
         known = isinstance(seen, sun_shift.Seen)
         page.sides.setEnabled(known and self._centre() is not None and seen.place is not None)
         by_hand, no_ring = self.method.layout().itemAt(HAND).widget(), known and seen.place is None

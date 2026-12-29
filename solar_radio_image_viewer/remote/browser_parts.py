@@ -58,25 +58,34 @@ def elide_name(text, metrics, room, tells=0):
     start: names in one folder often share both ends ("SUN_TIME_…_FREQ_
     110.74MHz.fits") and differ in the middle, which an even middle cut
     hides; this keeps the start, then as much of the end as fits. Where that
-    end does not reach back to what ``tells`` it from the names beside it
-    (:func:`where_they_differ`), it is shown from there."""
+    end does not reach back to the word that ``tells`` it from the names
+    beside it (:func:`where_they_differ`), it is shown from there: with the
+    word before (of two times the hour, if they are of one), or without where
+    the room is too small for both."""
     if metrics.horizontalAdvance(text) <= room:
         return text
     head = metrics.elidedText(text, Qt.ElideRight, room // 4)
     if not head.endswith("…"):  # (too narrow for any head)
         head = "…"
     tail = metrics.elidedText(text, Qt.ElideLeft, room - metrics.horizontalAdvance(head[:-1]))
-    if tells and len(tail) <= len(text) - tells:
-        return metrics.elidedText("…" + text[tells:], Qt.ElideRight, room)
-    return head[:-1] + tail
+    if not tells:
+        return head[:-1] + tail
+    word = re.search(r"[^\W_]*$", text[:tells]).start()
+    before, ends = re.search(r"([^\W_]+[\W_]+)?$", text[:word]).start(), re.compile(r"[^\W_]*").match(text, tells).end()
+    if len(tail) > len(text) - before:
+        return head[:-1] + tail
+    for start in dict.fromkeys((before, word, tells)):
+        shown = metrics.elidedText("…" + text[start:], Qt.ElideRight, room)
+        if not shown.endswith("…") or start + len(shown) - 2 >= ends:
+            break
+    return shown
 
 
 def where_they_differ(names):
-    """How many of their first letters all the ``names`` share, up to the word or number
-    before the one that is another in some of them: of two times the hour, if they are
-    of one. 0 where there is nothing to tell apart."""
+    """How many of their first letters all the ``names`` share; 0 where there is nothing
+    to tell apart."""
     shared = os.path.commonprefix(names)
-    return re.search(r"([^\W_]+[\W_]+)?[^\W_]*$", shared).start() if any(name != shared for name in names) else 0
+    return len(shared) if any(name != shared for name in names) else 0
 
 
 # ------------------------------------------------------ what entries are ----
