@@ -364,7 +364,9 @@ class ExportsMixin:
         panes = {pane: place for pane, place in tab.page.places().items() if pane.current_image_data is not None}
         for pane in panes:
             pane.end_glide()
-            if pane._plot_pending() and not pane._plot_put_off():
+            stepped = pane._gamma_debounce_timer.isActive()  # (gamma's slider, by a key or a click beside its knob)
+            if stepped or pane._plot_pending() and not pane._plot_put_off():
+                pane._gamma_debounce_timer.stop()
                 pane.plot_from_controls()
         return panes
 
