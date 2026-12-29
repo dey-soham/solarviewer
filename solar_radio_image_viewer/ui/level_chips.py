@@ -114,7 +114,7 @@ class LevelChips(QWidget):
 
     def _finished(self):
         """The key of a command (Ctrl+S) leaves the field where it is: what was typed
-        counts for that (core.menus.take_what_is_typed)."""
+        counts for that (core.keys_home.take_what_is_typed)."""
         if self._field.hasFocus():  # (as the field is left, that comes before the click)
             self._take()
 

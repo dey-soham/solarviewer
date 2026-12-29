@@ -23,6 +23,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..core.keys_home import take_what_is_typed
 from ..core.places import menu_path
 from ..pipeline.spectra_common import file_stem, write_replacing
 from ..ui.background import Cancelled, run_in_thread
@@ -435,6 +436,7 @@ class TimeSeriesWindow(ViewWindow):
         if event.matches(QKeySequence.Copy):
             self.copy()
         elif event.matches(QKeySequence.Save):
+            take_what_is_typed()
             self.export_figure()
         elif key == Qt.Key_Z and event.modifiers() in undoes:
             if model.pane is not None:
