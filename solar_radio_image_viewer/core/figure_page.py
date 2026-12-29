@@ -135,39 +135,55 @@ def page_in_steps(places, text, width, height, dark, shown, letters=False, compa
     return Page(figure, scale, dark)
 
 
-def _in_lines(facts, too_wide):
-    """The ``facts`` on as many lines as it takes for none to be ``too_wide``
-    (a function of the text): broken between the facts, and a fact that is too
-    wide itself between its words."""
+def _in_lines(titles, too_wide):
+    """The ``titles``, which are the facts of each, on as many lines as it takes
+    for none to be too wide (``too_wide(at, words)``: in the title ``at``): broken
+    between the facts, and a fact that is too wide itself between its words. Where
+    one is broken so are all, and at the same place. The lines of each."""
 
-    def parts(fact):
-        words = WORDS.split(fact)
-        if len(words) < 2 or not too_wide(fact):
-            return [fact]
-        halves = [(" ".join(words[:at]), " ".join(words[at:])) for at in range(1, len(words))]
-        one, other = min(halves, key=lambda pair: max(map(len, pair)))
-        return parts(one) + parts(other)
+    # (What is one of each title below has a None for one that has no such fact, or line)
+    def wide(texts):
+        return any(text and too_wide(at, text) for at, text in enumerate(texts))
+
+    def halves(fact, at):
+        words = WORDS.split(fact) if fact else [fact]
+        return (" ".join(words[:at]), " ".join(words[at:])) if at < len(words) else (fact, None)
+
+    def parts(facts):
+        broken = [[halves(fact, at) for fact in facts] for at in range(1, max(len(WORDS.split(fact or "")) for fact in facts))]
+        if not broken or not wide(facts):
+            return [facts]
+        ones, others = zip(*min(broken, key=lambda pairs: max(len(half or "") for pair in pairs for half in pair)))
+        return parts(ones) + parts(others)
 
     lines = []
-    for at, fact in enumerate(facts):
-        first, *others = parts(fact)
-        if at and not too_wide(f"{lines[-1]} · {first}"):
-            lines[-1] += f" · {first}"
+    for at, facts in enumerate(itertools.zip_longest(*titles)):
+        first, *others = parts(facts)
+        longer = [
+            fact if line is None else line if fact is None else f"{line} · {fact}" for line, fact in zip(lines[-1], first)
+        ] if at else None
+        if at and not wide(longer):
+            lines[-1] = longer
         else:
             lines.append(first)
         lines += others
-    return lines
+    return [[line for line in its if line is not None] for its in zip(*lines)] or [[] for _title in titles]
 
 
-def _fit_text(text, title, width, renderer):
-    """Write the ``title`` as the Matplotlib ``text``, on as many lines as it
-    takes to be no wider than ``width`` pixels."""
+def _fit_texts(texts, titles, width, renderer):
+    """Write the ``titles`` as the Matplotlib ``texts``, on as many lines as it takes
+    for none to be wider than ``width`` pixels, and all of them alike."""
 
-    def too_wide(line):
-        text.set_text(line)
-        return text.get_window_extent(renderer).width > width
+    def too_wide(at, words):
+        texts[at].set_text(words)
+        return texts[at].get_window_extent(renderer).width > width
 
-    text.set_text("\n".join(line for part in title.split("\n") for line in _in_lines(part.split(" · "), too_wide)))
+    lines = [[] for _title in titles]
+    for part in itertools.zip_longest(*(title.split("\n") for title in titles)):  # (what is typed may have lines of its own)
+        for its, more in zip(lines, _in_lines([[] if its is None else its.split(" · ") for its in part], too_wide)):
+            its += more
+    for text, its in zip(texts, lines):
+        text.set_text("\n".join(its))
 
 
 def columns_for(count, shape, wide, tall, scale, own_colorbars=False):
@@ -208,9 +224,9 @@ class _Panel:
         self.colorbar = drawing.colorbar
         (x0, x1), (y0, y1) = self.axes.get_xlim(), self.axes.get_ylim()
         self.shape = abs((y1 - y0) / (x1 - x0))  # the height of the image, of its width
-        self._title = self.axes.get_title().strip()
-        self.axes.title.set_text(self._title)  # (one left out is a space, which has a height)
-        self.letter, self._facts, self.corner = "", (), None  # see write_corner
+        self.title = self.axes.get_title().strip()
+        self.axes.title.set_text(self.title)  # (one left out is a space, which has a height)
+        self.letter, self.facts, self.corner = "", (), None  # see write_corner
         self._without = {}  # side -> whether its numbers are left out, too
         # (the ground of a WCSAxes is at the image's first pixel until it is drawn)
         self.axes.patch.set_in_layout(False)
@@ -227,28 +243,13 @@ class _Panel:
         if self.key:
             self.key.corners = "upper right", "lower right"
         line, shadow = contrast_colors(self.drawing)
-        self.letter, self._facts = letter, facts
+        self.letter, self.facts = letter, facts
         self.corner = self.axes.annotate(
             f"{letter} {' · '.join(facts)}".strip(), (0, 1), xycoords="axes fraction",
             xytext=np.multiply(CORNER, size), textcoords="offset points", ha="left", va="top",
             color=line, fontsize=size, path_effects=halo(shadow, 1.0), zorder=20,
         )
         self.corner.set_in_layout(False)  # (it comes to be within the image)
-
-    def break_corner(self, renderer, apart):
-        """Write it on as many lines as its image is wide enough for, the letter
-        on one of its own if it is to stand ``apart``. Whether that is needed."""
-        def too_wide(text):
-            self.corner.set_text(text)
-            return self.room_in_corner(renderer) < 1
-
-        lines = _in_lines(self._facts, too_wide)
-        if self.letter and lines and not apart and not too_wide(f"{self.letter} {lines[0]}"):
-            lines[0] = f"{self.letter} {lines[0]}"
-        elif self.letter:
-            lines, apart = [self.letter, *lines], bool(lines)
-        self.corner.set_text("\n".join(lines))
-        return apart
 
     def room_in_corner(self, renderer):
         """How much room there is for it, of its width."""
@@ -309,12 +310,6 @@ class _Panel:
         gaps = [max(image.x0 - box.x1, box.x0 - image.x1) for box in boxes if box.y1 > image.y1]
         return min(gaps, default=math.inf) / self.part.dpi
 
-    def fit_title(self, width, renderer):
-        """Write the title on as many lines as it takes to be no wider than
-        ``width`` inches. Returns its (width, height)."""
-        _fit_text(self.axes.title, self._title, width * self.part.dpi, renderer)
-        return self.size_of_title(renderer)
-
     def size_of_title(self, renderer):
         box = self.axes.title.get_window_extent(renderer)
         return np.array([box.width, box.height]) / self.part.dpi if self.axes.get_title() else np.zeros(2)
@@ -342,7 +337,7 @@ class _Panel:
     def is_like(self, other):
         """Whether what stands round this image is what stands round the other."""
         alike = all(
-            getattr(self, name) == getattr(other, name) for name in ("_without", "_title", "colorbar", "key", "shape")
+            getattr(self, name) == getattr(other, name) for name in ("_without", "title", "colorbar", "key", "shape")
         )
         return alike and self.shows_field_of(other)
 
@@ -534,9 +529,8 @@ class _Layout:
         renderer = self.figure.canvas.get_renderer()
         panels = [panel for panel in self.panels if panel.corner is not None]
         for broken in (False, True) if panels else ():
-            if broken and any([panel.break_corner(renderer, apart=False) for panel in panels]):
-                for panel in panels:
-                    panel.break_corner(renderer, apart=True)
+            if broken:
+                self._break_corners(panels, renderer)
             fits = min(panel.room_in_corner(renderer) for panel in panels)
             if fits >= A_LITTLE_SMALLER:
                 break
@@ -544,6 +538,22 @@ class _Layout:
             panel.corner.set_fontsize(max(fits, SMALLEST_TEXT) * panel.corner.get_fontsize())
         for panel in self.panels:
             panel.fit_legend(renderer)
+
+    @staticmethod
+    def _break_corners(panels, renderer):
+        """Write what is in the corners of ``panels`` on as many lines as the images are
+        wide enough for; the letters on lines of their own if one has no room before the
+        words on its image."""
+        def too_wide(at, text):
+            panels[at].corner.set_text(text)
+            return panels[at].room_in_corner(renderer) < 1
+
+        lines = _in_lines([panel.facts for panel in panels], too_wide)
+        together = [" ".join(filter(None, (panel.letter, *its[:1]))) for panel, its in zip(panels, lines)]
+        apart = any(panel.letter and its and too_wide(at, together[at]) for at, (panel, its) in enumerate(zip(panels, lines)))
+        for panel, its, first in zip(panels, lines, together):
+            its = [panel.letter, *its] if apart and panel.letter else [first, *its[1:]]
+            panel.corner.set_text("\n".join(its))
 
     def _fit_keys(self, out):
         """How much the keys of composites say beside the images: all, but on a
@@ -653,8 +663,8 @@ class _Layout:
         return shared
 
     def _fit_titles(self, out):
-        """Break the titles that are wider than there is room for over their
-        image: all by the same width, so that they look alike. ``out`` follows,
+        """Break the titles, if one is wider than there is room for over its image:
+        all of them, and at the same place, so that they look alike. ``out`` follows,
         nearly. Whether any changed."""
         bare = out * (1, 1, 1, 1, 0)
         image = self._width_of_images(bare)
@@ -664,20 +674,22 @@ class _Layout:
         renderer = self.figure.canvas.get_renderer()
         beside = min(panel.room_beside_title(renderer) for panel in self.panels)
         room = image + min(2 * min(*lefts, *rights) + blank / self.columns, 2 * beside)
-        changed = False
-        for panel, takes in zip(self.panels, out):
-            _wide, before = panel.size_of_title(renderer)
-            takes[4], tall = panel.fit_title(room, renderer)
+        changed, tall_before = False, [panel.size_of_title(renderer)[1] for panel in self.panels]
+        _fit_texts(
+            [panel.axes.title for panel in self.panels], [panel.title for panel in self.panels], room * self.figure.dpi, renderer
+        )
+        for panel, takes, before in zip(self.panels, out, tall_before):
+            takes[4], tall = panel.size_of_title(renderer)
             takes[2] += tall - before
             changed |= tall != before
         if "t" in self.names:
             before = self._size_of(self.names["t"])[1]
             width = ((self.wide or page) - 2 * EDGE) * self.figure.dpi
-            _fit_text(self.names["t"], self._title, width, renderer)
+            _fit_texts([self.names["t"]], [self._title], width, renderer)
             changed |= self._size_of(self.names["t"])[1] != before
         if "k" in self.names:  # (from the left edge of the images on)
             before = self._size_of(self.names["k"])[1]
-            _fit_text(self.names["k"], self._told, (page - 2 * EDGE - lefts[0]) * self.figure.dpi, renderer)
+            _fit_texts([self.names["k"]], [self._told], (page - 2 * EDGE - lefts[0]) * self.figure.dpi, renderer)
             changed |= self._size_of(self.names["k"])[1] != before
         # What is written over a column or beside a row, no longer than that is
         self._shrink(self.heads, [image + GAP] * len(self.heads), 0)
