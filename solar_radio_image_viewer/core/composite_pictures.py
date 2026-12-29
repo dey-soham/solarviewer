@@ -19,9 +19,8 @@ from PyQt5.QtCore import QObject, Qt, pyqtSignal
 from ..processing.companions import NEAR
 from ..processing.composite_words import offset_text, source_name
 from ..ui.activity import begin_activity
-from ..ui.busy import is_busy
+from ..ui.busy import is_free
 from ..utils.reasons import because, clause
-from .playback import hands_off
 
 logger = logging.getLogger(__name__)
 
@@ -216,7 +215,7 @@ class CompositePicturesMixin:
         that is still there."""
         if self._fetching.get(fetch.source) is not fetch:
             return
-        if is_busy() or not hands_off() or self.page.player.playing:
+        if not is_free() or self.page.player.playing:
             self.call_later(AGAIN_MS, lambda: self._fetched(fetch))
             return
         name = source_name(fetch.source)

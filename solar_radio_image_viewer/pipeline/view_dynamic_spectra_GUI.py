@@ -51,7 +51,7 @@ from ..processing.example_data import example_folder, make_example
 from ..remote.remote_fits import Cancelled
 from ..ui.app import apply_theme
 from ..ui.background import run_in_thread
-from ..ui.busy import busy
+from ..ui.busy import busy, is_asking, when_free
 from ..ui.empty_canvas import EmptyCanvas, Start
 from ..ui.file_viewer import OpenField
 from ..ui.free_dialogs import free_modal_dialogs
@@ -1335,12 +1335,18 @@ class MainWindow(
             # (work is waited for in an event loop: this comes after it)
             QTimer.singleShot(100, lambda: self._on_link_message(message))
             return
+        if "open" in message and is_asking():
+            # (what a window here saves is the spectrum that was there as it opened)
+            path = message.pop("open")
+            when_free(lambda: self._on_link_message({"open": path}), self)
         if "open" in message:
             self.openFile(message["open"])
         if "images" in message:
             self._on_images(message["images"])
         if "no_image" in message:
             self._on_no_image(str(message["no_image"]))
+        if "waits" in message:
+            self._on_waits(bool(message["waits"]))
         if message.get("raise"):
             bring_forward(self)
         theme = message.get("theme")

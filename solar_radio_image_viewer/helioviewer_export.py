@@ -43,7 +43,7 @@ from . import helioviewer_api as hv
 from .helioviewer_data import frame_before
 from .helioviewer_timeline import Playback
 from .ui.app import SETTINGS
-from .ui.busy import busy
+from .ui.busy import busy, when_free
 from .ui.errors import ask
 from .ui.geometry import fit_to_screen
 from .ui.saving import ask_save_path, remember_folder, save_folder, why_not_written
@@ -1323,12 +1323,15 @@ class HelioviewerExportMixin:
             self.say(why_not)
             return
 
+        def into(path):
+            for words in use.into_viewer(action, self._host("opener"), path, frame, name, **more):
+                self.say(*words)
+
         def over(path, error):
             if error is not None:
                 self.did_not_come(f"The FITS file of {name} at {frame.observed:%H:%M:%S}", error, partial(self._use, action, **more))
             elif path is not None:
-                for words in use.into_viewer(action, self._host("opener"), path, frame, name, **more):
-                    self.say(*words)
+                when_free(lambda: into(path), self)
 
         self._fetch_fits(frame, name, self._whole(), over)
 
