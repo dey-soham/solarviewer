@@ -49,6 +49,7 @@ def beam_shape(beam):
         return None
 
 
+@lru_cache(maxsize=64)  # (0.4 ms each, and thousands of images are of one unit)
 def jansky_per_beam(unit):
     """How many Jy/beam an image's ``unit`` is ("JY/BEAM" 1, "mJy/beam"
     0.001), or None if it is not a flux density per beam."""
