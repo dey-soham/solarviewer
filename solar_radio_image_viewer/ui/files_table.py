@@ -11,7 +11,7 @@ from PyQt5.QtCore import QAbstractTableModel, QRect, QRectF, QSize, Qt, pyqtSign
 from PyQt5.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QPainterPath
 from PyQt5.QtWidgets import QAbstractItemView, QApplication, QFrame, QHeaderView, QMenu, QStyle, QStyledItemDelegate, QTreeView
 
-from ..remote.browser_parts import elide_name, where_they_differ
+from ..remote.browser_parts import elide_name, where_it_differs, where_they_differ
 from .icons import draw_icon
 from .saving import show_in_folder
 from .styles import CONTROL_HEIGHT, FONT_BODY, FONT_CAPTION, RADIUS, SPACE_M, SPACE_S, text_font, theme_manager
@@ -138,7 +138,7 @@ class _Cell(QStyledItemDelegate):
         if not as_name:
             text = metrics.elidedText(text, Qt.ElideRight, rect.width())
         elif metrics.horizontalAdvance(text) > rect.width():
-            text = elide_name(text, metrics, rect.width(), self.parent().tells(index.column()))
+            text = elide_name(text, metrics, rect.width(), self.parent().tells(index.row(), index.column()))
         painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
         painter.restore()
 
@@ -156,7 +156,7 @@ class FilesTable(QTreeView):
         self.setHeader(_Head(self))
         self.setItemDelegate(_Cell(self))
         self.signs = False  # whether rows have an icon at their end
-        self._tells = {}  # what tells() found out of each column
+        self._tells = {}  # column -> where all the names in it differ
         self._lines = _Lines(self)
         self.setModel(self._lines)
         self.header().setMinimumSectionSize(60)
@@ -209,11 +209,13 @@ class FilesTable(QTreeView):
     def lines(self):
         return self._lines.lines
 
-    def tells(self, column):
-        """Where in the names of a ``column`` one can tell them apart (see elide_name)."""
+    def tells(self, row, column):
+        """Where the name in a ``column`` of a ``row`` differs from all the others there,
+        and from those above and below it (see elide_name)."""
         if column not in self._tells:
             self._tells[column] = where_they_differ([_name(line[column]) for line in self.lines() if line[column]])
-        return self._tells[column]
+        beside = [_name(line[column]) for line in self.lines()[max(row - 1, 0):row + 2]]
+        return self._tells[column], where_it_differs(_name(self.lines()[row][column]), beside)
 
     def put(self, row, line):
         self._lines.lines[row] = line

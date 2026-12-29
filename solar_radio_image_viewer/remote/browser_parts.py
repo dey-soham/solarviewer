@@ -53,30 +53,33 @@ def no_key(name):
     return name.replace("&", "&&")
 
 
-def elide_name(text, metrics, room, tells=0):
+def elide_name(text, metrics, room, tells=(0, 0)):
     """``text`` (a file name) cut short to ``room`` pixels with "…" near its
     start: names in one folder often share both ends ("SUN_TIME_…_FREQ_
     110.74MHz.fits") and differ in the middle, which an even middle cut
     hides; this keeps the start, then as much of the end as fits. Where that
-    end does not reach back to the word that ``tells`` it from the names
-    beside it (:func:`where_they_differ`), it is shown from there: with the
-    word before (of two times the hour, if they are of one), or without where
-    the room is too small for both."""
+    end does not reach back to the word that ``tells`` it from the others, it
+    is shown from there: from where it differs from all of them, if what
+    follows has room up to where it differs from those beside it, else from
+    the latter; with the word before (of two times the hour, if they are of
+    one), or without where the room is too small for both."""
     if metrics.horizontalAdvance(text) <= room:
         return text
     head = metrics.elidedText(text, Qt.ElideRight, room // 4)
     if not head.endswith("…"):  # (too narrow for any head)
         head = "…"
     tail = metrics.elidedText(text, Qt.ElideLeft, room - metrics.horizontalAdvance(head[:-1]))
-    if not tells:
+    places, starts = sorted(filter(None, set(tells))), []
+    for at in places:
+        word = re.search(r"[^\W_]*$", text[:at]).start()
+        starts += re.search(r"([^\W_]+[\W_]+)?$", text[:word]).start(), word
+    if not places or len(tail) > len(text) - starts[0]:
         return head[:-1] + tail
-    word = re.search(r"[^\W_]*$", text[:tells]).start()
-    before, ends = re.search(r"([^\W_]+[\W_]+)?$", text[:word]).start(), re.compile(r"[^\W_]*").match(text, tells).end()
-    if len(tail) > len(text) - before:
-        return head[:-1] + tail
-    for start in dict.fromkeys((before, word, tells)):
-        shown = metrics.elidedText("…" + text[start:], Qt.ElideRight, room)
-        if not shown.endswith("…") or start + len(shown) - 2 >= ends:
+    ends = re.compile(r"[^\W_]*").match(text, places[-1]).end()
+    for start in dict.fromkeys((*starts, places[-1])):
+        left_out = "…" if start else ""
+        shown = metrics.elidedText(left_out + text[start:], Qt.ElideRight, room)
+        if not shown.endswith("…") or start + len(shown) - len(left_out) - 1 >= ends:
             break
     return shown
 
@@ -86,6 +89,12 @@ def where_they_differ(names):
     to tell apart."""
     shared = os.path.commonprefix(names)
     return len(shared) if any(name != shared for name in names) else 0
+
+
+def where_it_differs(name, beside):
+    """How many of its first letters a ``name`` shares with that one of those ``beside``
+    it which is most like it."""
+    return max((where_they_differ((name, other)) for other in beside), default=0)
 
 
 # ------------------------------------------------------ what entries are ----

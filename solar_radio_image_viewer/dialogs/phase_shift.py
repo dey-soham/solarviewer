@@ -26,7 +26,7 @@ from ..processing.ranges import compute_range, display_range
 from ..processing.series_pool import series_pool
 from ..processing.sun_shift import shift_by_itself, shift_image, way_of
 from ..processing.temp_files import session_folder
-from ..remote.browser_parts import elide_name, where_they_differ
+from ..remote.browser_parts import elide_name, where_it_differs, where_they_differ
 from ..ui.activity import Spinner
 from ..ui.batch import processes_at_once
 from ..ui.batch_window import APART, SMALL, TOGETHER, BatchWindow, FittedText, Waits
@@ -37,7 +37,7 @@ from ..ui.looks import usual_look
 from ..ui.open_image import choose_image
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
 from ..ui.sun_preview import SunPreview
-from ..ui.widgets import DecimalSpinBox, ElidedLabel, as_typed, hint, link_button, segmented
+from ..ui.widgets import DecimalSpinBox, ElidedLabel, as_typed, hint, joined, link_button, segmented
 from ..ui.work_window import NAMES, set_role
 from ..utils.words import counted
 
@@ -81,7 +81,7 @@ class ImageName(ElidedLabel):
     """The name of an image, of which one sees what ``tells`` it from the others of its
     folder (elide_name) where there is no room for all of it."""
 
-    tells = 0
+    tells = 0, 0
 
     def elided(self, mode, width):
         return elide_name(self.fullText(), self.fontMetrics(), max(0, width - 2), self.tells)
@@ -187,10 +187,10 @@ class SunPage(QWidget):
         self.said.setText(said)
         self.said.setVisible(bool(said))
 
-    def say_image(self, name, steps, another, tells=0):
+    def say_image(self, name, steps, another, tells):
         """The image shown is called ``name`` ("": the head of the window says it already):
-        there are others to step to, back and on (``steps``, None: none), which are told
-        from it by what ``tells`` them, and ``another`` can be chosen."""
+        there are others to step to, back and on (``steps``, None: none), from which one sees
+        what ``tells`` it (elide_name), and ``another`` can be chosen."""
         self.image.tells = tells
         self.image.setFullText(name)
         self._image_row.setVisible(bool(name))
@@ -272,7 +272,7 @@ class SunPage(QWidget):
 
         def shortened(metrics, room):
             within = metrics.elidedText(where, Qt.ElideMiddle, room - metrics.horizontalAdvance("in "))
-            return elide_name(count, metrics, room) + (f" in\u00a0{within}" if where else "")
+            return elide_name(count, metrics, room) + (f" in\u00a0{joined(within, at='…-')}" if where else "")
 
         # (why it cannot be is a sentence, which takes its lines)
         self.files.say(folder if refused else count if self._tone else shortened, () if refused else asides, palette)
@@ -555,12 +555,11 @@ class PhaseShiftDialog(BatchWindow):
         """The page and the banner say what is known of the Sun and of its place."""
         page, seen, shown = self.sun_page, self._seen, self.reference()
         files = self.images.files()
-        steps = None
-        if several:
-            at = files.index(shown) if shown in files else -1
-            steps = at > 0, at + 1 < len(files)
-        tells = where_they_differ([base(path) for path in files])
-        page.say_image("" if self.images.which == ONE else base(shown), steps, several and not self.each(), tells)
+        at = files.index(shown) if shown in files else -1
+        steps = (at > 0, at + 1 < len(files)) if several else None
+        name, beside = base(shown), [base(path) for path in files[max(at - 1, 0):at + 2]]
+        tells = where_they_differ([base(path) for path in files]), where_it_differs(name, beside)
+        page.say_image("" if self.images.which == ONE else name, steps, several and not self.each(), tells)
         known = isinstance(seen, sun_shift.Seen)
         page.sides.setEnabled(known and self._centre() is not None and seen.place is not None)
         by_hand, no_ring = self.method.layout().itemAt(HAND).widget(), known and seen.place is None
