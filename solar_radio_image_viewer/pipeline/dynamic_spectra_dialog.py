@@ -57,7 +57,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..utils.reasons import NO_ANSWER, because, capital, clause, ended, sentence, why_failed
+from ..utils.reasons import NO_ANSWER, because, capital, clause, ended, not_installed, sentence, why_failed
 from . import install_hint
 from .make_dynamic_spectra import (
     BYTES_PER_CELL,
@@ -2195,10 +2195,9 @@ class DynamicSpectraDialog(WorkWindow):
             return False
 
     def _server_unavailable_text(self):
-        text = f"The part of SolarViewer that uses servers could not be loaded: {self._remote_error}"
         if "paramiko" in self._remote_error.lower():
-            text += "\n\nRunning on a server needs the paramiko package (pip install paramiko)."
-        return text
+            return f"This computer cannot use servers: {not_installed('paramiko')}"
+        return f"The part of SolarViewer that uses servers could not be loaded: {self._remote_error}"
 
     def _set_run_on(self, kind, startup_params=None):
         if self._state != IDLE:

@@ -51,7 +51,7 @@ from ..ui.saving import not_written
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, WrappedLabel, discard, link_button, quiet_button
 from ..ui.work_window import WorkWindow, YouWillGet
-from ..utils.reasons import why_failed
+from ..utils.reasons import capital, not_installed, why_failed
 from ..utils.words import counted
 from .browser_parts import waited
 from .connection_parts import (
@@ -89,7 +89,7 @@ except ImportError:  # (passwords and passphrases are then not remembered)
 
 KEYRING_SERVICE = "solarviewer-ssh"
 NO_KEYRING = "Install the Python package keyring to have it remembered"
-NO_PARAMIKO = "Connecting needs the Python package paramiko. Install it with: pip install paramiko"
+NO_PARAMIKO = capital(not_installed("paramiko"))
 
 logger = logging.getLogger(__name__)
 

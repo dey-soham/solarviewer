@@ -90,7 +90,7 @@ _WORDS = re.compile(
 )
 
 
-_PACKAGES = {"casacore": "python-casacore"}  # modules whose package has another name
+_PACKAGES = {"casacore": "python-casacore", "PIL": "Pillow"}  # modules whose package has another name
 
 
 def install_hint(missing, platform=None) -> str:

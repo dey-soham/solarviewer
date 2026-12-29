@@ -39,7 +39,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.image_meta import header_time, offset_text, utc_time
-from ..utils.reasons import because, clause, ended
+from ..utils.reasons import FULL, because, clause, ended
 from ..utils.sizes import size_text
 from ..utils.typed_times import TYPE_A_TIME, typed_time
 from ..utils.words import counted
@@ -85,7 +85,7 @@ COUNT_DELAY_MS = 700  # the form settles this long before the archive is asked
 LOOK_DELAY_MS = 200  # and before the folder is looked in
 CANCELLED = "Download cancelled"  # the error of a download that was stopped
 IN_FUTURE = "This time is in the future (the times are UTC)"
-DISK_FULL = re.compile(r"No space left on device|Errno 28|Disk quota exceeded|not enough space on the disk", re.I)
+DISK_FULL = re.compile(rf"{FULL}|No space left on device|Errno 28|Disk quota exceeded|not enough space on the disk", re.I)
 
 
 def link(target, text):
