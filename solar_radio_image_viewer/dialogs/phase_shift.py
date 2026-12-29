@@ -279,6 +279,7 @@ class PhaseShiftDialog(BatchWindow):
     NAME = NAME
     VERB, DOING, DONE = "Move the Sun", "Moving the Sun", "moved"
     AGAIN, GO_ON = "Move it again", "Move the rest"
+    LACKS = False
     WHAT_FOR = (
         "The ionosphere, or a calibration without a good position, leaves the Sun beside its place.\n"
         "Here new files are made of your images, with the Sun where it was in truth"

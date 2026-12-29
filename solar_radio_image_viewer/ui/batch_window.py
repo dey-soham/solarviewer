@@ -261,6 +261,7 @@ class BatchWindow(WorkWindow):
     AGAIN, GO_ON = "Convert again", "Convert the rest"  # the main button after a run, and after one that was stopped
     WHAT_FOR = ""  # shown while there are no images
     WHAT_TO_CHOOSE = ""  # beside the main button, while it is idle()
+    LACKS = True  # whether it matters what the images lack for a conversion
 
     def __init__(self, parent, image, remembers, note="", size=(1080, 680)):
         """It begins with ``image``, that on screen; ``note``: why it cannot."""
@@ -280,7 +281,7 @@ class BatchWindow(WorkWindow):
         self._looked_at = self._look = None  # which outputs the last look was at, and its handle
         self.left_out = 0  # of the images of the folder: made by an earlier run
         self._facts, self._large = "", None  # what is said of the new files, and how large they are
-        self.images = ImagesChoice(self, image)
+        self.images = ImagesChoice(self, image, self.LACKS)
         self.images.changed.connect(self.refresh)
         self.images.learnt.connect(self._learnt)
 

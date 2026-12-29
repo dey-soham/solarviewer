@@ -73,9 +73,10 @@ class Kind(NamedTuple):
         return max(across * high * self.channels * len(self.stokes) * self.bytes_each, 2880)
 
 
-def kind_of(path):
+def kind_of(path, lacks=True):
     """The Kind of the image ``path``, of which the header alone is read. A CASA image is
-    asked by CASA: not on a thread."""
+    asked by CASA: not on a thread. Without ``lacks``, what it does not say that its
+    conversions need is not looked for, which takes as long as all the rest."""
     path = str(path)
     if os.path.isdir(path) and not is_casa_image(path):
         return Kind(trouble="It is a folder, not an image")
@@ -85,7 +86,7 @@ def kind_of(path):
             shape, names = [int(size) for size in info.summary["shape"]], list(info.summary["axisnames"])
             channels = next((size for size, name in zip(shape, names) if str(name).lower() == "frequency"), 1)
             kind = Kind(True, sky_frame(path), brightness_unit(path), tuple(get_available_stokes(path)), channels, tuple(shape[:2]))
-            return _with_what_it_lacks(kind, path, None, casa_obs_time(info.csys_record))
+            return _with_what_it_lacks(kind, path, None, casa_obs_time(info.csys_record)) if lacks else kind
         header = image_header(path)
         if header.get("NAXIS", 0) < 2:
             raise ValueError("There is no image in it")
@@ -95,7 +96,7 @@ def kind_of(path):
             max(4, abs(int(header.get("BITPIX", -32))) // 8),
             "XTENSION" in header or path.lower().endswith((".gz", ".fz")),
         )
-        return kind if kind.packed else _with_what_it_lacks(kind, path, header)  # (it would be unpacked for that)
+        return _with_what_it_lacks(kind, path, header) if lacks and not kind.packed else kind  # (it would be unpacked for that)
     except Exception as e:  # (the header of a file can say anything, or it was cut off)
         return Kind(is_casa_image(path), trouble=why_not(e, path))
 
@@ -114,9 +115,9 @@ def _with_what_it_lacks(kind, image, header, when=None):
         return kind
 
 
-def kinds_of(paths):
+def kinds_of(paths, lacks=True):
     """The Kind of each of ``paths`` (for a worker process, which CASA may be asked in)."""
-    return [kind_of(path) for path in paths]
+    return [kind_of(path, lacks) for path in paths]
 
 
 class Wanted(NamedTuple):

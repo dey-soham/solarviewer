@@ -95,23 +95,24 @@ def _spread(paths, number):
     return [paths[round(at * (len(paths) - 1) / (number - 1))] for at in range(number)]
 
 
-def _kinds(paths, cancelled):
+def _kinds(paths, lacks, cancelled):
     from ..processing.series_pool import series_pool
 
     module = "solar_radio_image_viewer.processing.conversions"
-    return {paths[at]: kind for at, kind in series_pool.run(module, "kinds_of", paths, cancelled=cancelled) if kind is not None}
+    return {paths[at]: kind for at, kind in series_pool.run(module, "kinds_of", paths, lacks, cancelled=cancelled) if kind is not None}
 
 
 class ImagesChoice(QObject):
     """See the module. ``changed`` tells that there are others now, and ``learnt`` that
-    more is known of them: ask ``files()``, ``waits()``, ``trouble()`` and ``kinds()``."""
+    more is known of them: ask ``files()``, ``waits()``, ``trouble()`` and ``kinds()``;
+    these say what an image lacks for a conversion if the window asks for that (``lacks``)."""
 
     changed = pyqtSignal()
     learnt = pyqtSignal()
 
-    def __init__(self, window, image=""):
+    def __init__(self, window, image="", lacks=True):
         super().__init__(window)
-        self.window, self.image = window, _plain(image)
+        self.window, self.image, self._lacks = window, _plain(image), lacks
         self.folder, pattern = beside(self.image)
         self.patterns = (pattern,)  # the first of them that there are images of
         self.chosen = []
@@ -214,12 +215,12 @@ class ImagesChoice(QObject):
         if files:  # (one at once: the one on screen, or the first)
             first = self.image if self.image in files else files[0]
             if first not in self._known and (first == self.image or not is_casa_image(first)):
-                self._known[first] = kind_of(first)
+                self._known[first] = kind_of(first, self._lacks)
             looked_at = list(dict.fromkeys((first, *looked_at)))
         unknown = [path for path in looked_at if path not in self._known]
         if unknown and self._asked != unknown:
             self._asked = unknown
-            ask_in_background(unknown, lambda: _kinds(unknown, lambda: self._asked is not unknown), self._take_kinds)
+            ask_in_background(unknown, lambda: _kinds(unknown, self._lacks, lambda: self._asked is not unknown), self._take_kinds)
         known, there = {**self._before, **self._known}, set(files)
         self._reading = any(path not in known for path in looked_at)
         return {path: known[path] for path in (*looked_at, *known) if path in there and path in known}
