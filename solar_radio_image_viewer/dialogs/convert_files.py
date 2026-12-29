@@ -222,7 +222,8 @@ class ConvertFiles(BatchWindow):
         now = frames.pop() if len(frames) == 1 else None
         said = "In Solar XY the north of the Sun is up" if now else "Now in RA/Dec or in Solar XY"
         if self.makes_casa_images():
-            cannot = {**cannot, "solar": "A CASA image is always in RA/Dec"}
+            said = "A CASA image is always in RA/Dec"
+            cannot = {**cannot, "solar": said}
             self.frame.offer(None if now == "solar" else now, usual="radec" if now == "solar" else None, but=cannot)
         else:
             self.frame.offer(now, but=cannot)
@@ -239,7 +240,8 @@ class ConvertFiles(BatchWindow):
             self.format.offer(FITS, but=cannot)
         else:
             self.format.offer(None, usual=FITS, but=cannot)
-        self.format_note.setText("They are compressed now, the new files are not" if packed else "A CASA image is a folder, in RA/Dec")
+        folders = "A CASA image is a folder" + ("" if self.makes_casa_images() else ", in RA/Dec")  # (else the coordinates say that)
+        self.format_note.setText("They are compressed now, the new files are not" if packed else folders)
 
     # -------------------------------------------------------------- what was chosen
     def _stay_casa(self):
