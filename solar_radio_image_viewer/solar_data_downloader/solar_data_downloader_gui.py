@@ -1541,7 +1541,7 @@ class SolarSide(DownloadSide):
             self._further += 1
         else:
             # (read once: a week of AIA is 50,000 images, and every change of the form asks for them)
-            self._found, self._found_at = (key, sorted(map(datetime.fromisoformat, times))), time.monotonic()
+            self._found, self._found_at = (key, sorted(map(datetime.fromisoformat, times))), time.time()
             if times and self._asked()[1] < datetime.utcnow() - timedelta(days=2):  # (nothing is added there any more)
                 self._answers[key] = self._found[1]
         self.update_summary()

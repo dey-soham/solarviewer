@@ -719,7 +719,7 @@ class RadioSide(DownloadSide):
             if source.listed and not combo.currentData():
                 combo.setItemText(combo.currentIndex(), "Not known")
         else:
-            self._found, self._found_at = (key, answer), time.monotonic()
+            self._found, self._found_at = (key, answer), time.time()
             if source.listed:
                 self._fill_stations(answer)
             self._take_last_day()

@@ -95,9 +95,9 @@ PAGE_KEPT_S = 600  # the archives add files while the application is open
 def _page(url):
     """The text of a folder's page of an archive, None when the archive has
     no such folder. Raises ArchiveUnreachable when it cannot be asked.
-    Answers are kept for ten minutes."""
+    Answers are kept for ten minutes, also of a laptop's sleep."""
     for old, (read, _html) in list(_pages.items()):  # (every one that is too old: they are long)
-        if time.monotonic() - read >= PAGE_KEPT_S:
+        if abs(time.time() - read) >= PAGE_KEPT_S:
             _pages.pop(old, None)
     read, html = _pages.get(url, (None, None))
     if read is not None:
@@ -112,7 +112,7 @@ def _page(url):
         html = None
     except OSError as e:
         raise ArchiveUnreachable(f"{urlsplit(url).hostname}: {plain_reason(e)}") from e
-    _pages[url] = (time.monotonic(), html)
+    _pages[url] = (time.time(), html)
     return html
 
 

@@ -1237,7 +1237,7 @@ class RadioSpectraTabMixin:
 
     def _create_radio_spectra_tab(self, tab):
         self._spectra_paths = {}
-        self._spectra_wanted = {}  # the days whose spectra were asked for, to the end or till somebody pressed Stop, and when (time.monotonic)
+        self._spectra_wanted = {}  # the days whose spectra were asked for, to the end or till somebody pressed Stop, and when
         self._spectrum_file = None  # what is being written for the dynamic spectrum viewer
         self._spectrum_viewer = None
         self._lanes_coming = set()  # the sources of a date that is decoding, which keep the lanes' heights
@@ -1544,7 +1544,7 @@ class RadioSpectraTabMixin:
         # What is on show of this day stays until it is in once more
         shown = {key for key in keys if day == self._spectra_date and self.spectrum_lanes[key].state == READY}
         self._spectra_date = day
-        self._spectra_wanted[day] = time.monotonic()
+        self._spectra_wanted[day] = time.time()
         self._lanes_coming = set()
         if sources is None:
             self._spectra_again = {}
@@ -1557,6 +1557,7 @@ class RadioSpectraTabMixin:
             if key in keys:
                 lane.set_state(WAITING, "Waiting…")
         self._arrange_spectra()
+        self._tell_unreachable()  # (no longer of those that are asked again)
 
         self.dh_worker = DHSpectraWorker(datetime(day.year, day.month, day.day, 12, 0, 0), sources=sources)
         self.dh_worker.progress.connect(self.on_dh_spectra_progress)
@@ -1586,7 +1587,7 @@ class RadioSpectraTabMixin:
         day = self._spectra_date
         if day is None or day != self.shown_date or not is_due(self._spectra_wanted.get(day), day) or {"fetch", "spectra"} & set(self._jobs):
             return
-        self._spectra_wanted[day] = time.monotonic()
+        self._spectra_wanted[day] = time.time()
         lacking = {IDLE, NO_FILE, UNREACHABLE} if still_growing(day) else {IDLE}
         keys = [
             key for key in expected_sources(day)
@@ -1678,7 +1679,7 @@ class RadioSpectraTabMixin:
         """Cancel: what has arrived stays, and what was here already comes back.
         They are not asked for again by themselves."""
         self.stop_dh_spectra()
-        self._spectra_wanted[self._spectra_date] = time.monotonic()
+        self._spectra_wanted[self._spectra_date] = time.time()
         for key in expected_sources(self._spectra_date):
             path = _noaa_cache.load_spectra_or_context(self._spectra_date, key)
             if path and key not in self._spectra_paths:

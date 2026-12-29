@@ -298,7 +298,7 @@ class DownloadSide(WorkSide):
         self._waiting_for = ""  # what a download with no figures yet is waiting for
         self._estimate = {}
         self._found = None  # (request key, answer) once the archive has answered
-        self._found_at = 0  # and when (time.monotonic)
+        self._found_at = 0  # and when
         self._failed = None  # (request key, why) when it did not
         self._offline = False  # which the banner says
         self._count_key = None  # the request the archive is being asked about
@@ -650,7 +650,7 @@ class DownloadSide(WorkSide):
     def look_again(self):
         """Somebody comes back to the form: what was found a while ago is asked for
         once more."""
-        if self._phase == "form" and self._found is not None and time.monotonic() - self._found_at > ANSWER_HOLDS_S:
+        if self._phase == "form" and self._found is not None and abs(time.time() - self._found_at) > ANSWER_HOLDS_S:
             self.ask_again()
 
     def _stop_count(self):

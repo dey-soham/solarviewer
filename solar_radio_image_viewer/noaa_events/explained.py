@@ -35,8 +35,7 @@ EXPLAINED = {
         ("Class with ~", "STIX's own estimate of the GOES class."),
         BAR,
     )),
-    SPECTRA: ("Those of the day, a lane for each observatory: how bright the Sun was at each frequency "
-                        "and time.", (
+    SPECTRA: ("Those of the day, a lane for each observatory: how bright the Sun was at each frequency and time.", (
         ("How to read it", "Time goes to the right, the same in all lanes. High frequencies are at the top: what moves "
                            "out through the corona drifts down."),
         ("From space", "Wind and STEREO hear from 16 MHz down, far out in the solar wind. The ionosphere hides most of that from the ground."),

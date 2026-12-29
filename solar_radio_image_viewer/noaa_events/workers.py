@@ -182,9 +182,10 @@ def saved_early(path, day):
 
 def is_due(asked, day):
     """Whether the archives are asked by themselves for ``day``, if they were
-    ``asked`` already (time.monotonic; None: not yet): once for as long as the
-    window is open, and for a day that can still grow once in a while."""
-    return asked is None or still_growing(day) and time.monotonic() - asked > ASK_ANEW_S
+    ``asked`` already (when, by time.time, which goes on while a laptop sleeps;
+    None: not yet): once for as long as the window is open, and for a day that
+    can still grow once in a while."""
+    return asked is None or still_growing(day) and abs(time.time() - asked) > ASK_ANEW_S
 
 
 def _asked_now(path):

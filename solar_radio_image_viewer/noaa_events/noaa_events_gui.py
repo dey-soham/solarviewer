@@ -223,7 +223,7 @@ class NOAAEventsViewer(
         self._missing = {}  # what could not be had of the day on show: kind -> its names
         self._told = ""  # what the banner says of that
         self._closing = False
-        self._asked = {}  # the days that were asked for by themselves, and when (time.monotonic)
+        self._asked = {}  # the days that were asked for by themselves, and when
         self._lacking = False  # whether the day on show was here, but not all of its lists
         self._cursor_after_load = None  # where the cursor goes when the date being loaded is in
         self._with_image = False  # the time marked is that of the open image, and goes with it
@@ -290,7 +290,7 @@ class NOAAEventsViewer(
         are on, and the spectra if their page is looked at."""
         day = self.shown_date
         if self.on_its_way() or self._lacking:
-            self._asked[day] = time.monotonic()
+            self._asked[day] = time.time()
             self.fetch_data(with_spectra=False, day=day)  # (the field may have another half typed)
         elif not self._day_text:
             self._ask_groups()
