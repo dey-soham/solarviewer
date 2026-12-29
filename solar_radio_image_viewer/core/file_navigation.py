@@ -67,6 +67,22 @@ def _own_pattern(path):
     return f"*{glob.escape(extension)}"
 
 
+def pattern_in(folder, pattern=""):
+    """The glob ``pattern``, if something in ``folder`` is named so, else that of the images
+    there are in it; ``pattern`` still where there is none."""
+    try:
+        names = sorted(name for name in os.listdir(folder) if not name.startswith("."))  # (as glob)
+    except OSError:  # (who looks for the images there says why there are none)
+        return pattern
+    if pattern and fnmatch.filter(names, pattern):
+        return pattern
+    for ending in (".fits", ".fts", ".fit", ".fits.gz", ".fits.fz", ".image"):
+        name = next((name for name in names if name.lower().endswith(ending)), None)
+        if name:
+            return _own_pattern(name)
+    return pattern
+
+
 def images_listed(entries):
     """The images among the ``entries`` of a server's folder, in the order in which
     they are stepped through."""
