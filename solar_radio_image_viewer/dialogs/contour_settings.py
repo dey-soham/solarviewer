@@ -17,8 +17,8 @@ import math
 import os
 import re
 
-from PyQt5.QtCore import QEvent, QPoint, QRectF, QSize, Qt
-from PyQt5.QtGui import QColor, QFontMetrics, QPainter
+from PyQt5.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer
+from PyQt5.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -52,7 +52,7 @@ from ..processing.stokes import get_available_stokes, missing_planes, uses_rms
 from ..ui.busy import busy
 from ..ui.controls import Switch
 from ..ui.file_facts import facts_of
-from ..ui.icons import TILE, draw_tile
+from ..ui.icons import TILE
 from ..ui.item_delegates import MARK, ListRows
 from ..ui.live_window import LiveWindow
 from ..ui.open_image import choose_folder, choose_image
@@ -236,9 +236,12 @@ class _SetRows(ListRows):
             painter.drawRoundedRect(row, RADIUS_S, RADIUS_S)
         tick = self._tick_at(row)
         self._box(painter, tick, shown, True)
-        tile = QRectF(tick.right() + SPACE_S, tick.center().y() - TILE / 2, TILE, TILE)
-        draw_tile(painter, tile, [layer["pos_color"]], palette["text_3"])
-        left, right = tile.right() + SPACE_S, row.right() - SPACE_S
+        # (a line, as it is on the picture: beside the tick a white tile looked like a second box to tick)
+        line = QRectF(tick.right() + SPACE_S + 0.5, tick.center().y() - 1.5, TILE - 1, 4)
+        painter.setPen(QPen(QColor(palette["text_3"]), 1))
+        painter.setBrush(QColor(layer["pos_color"]))
+        painter.drawRoundedRect(line, 1.5, 1.5)
+        left, right = line.right() + SPACE_S + 0.5, row.right() - SPACE_S
         for text, font, token, top in (
             (index.data(Qt.DisplayRole), option.font, "text" if shown else "text_3", row.top() + 4),
             (level_words(layer, of=""), text_font(FONT_CAPTION), "text_3", row.top() + 23),
@@ -293,6 +296,7 @@ class ContourSettingsDialog(LiveWindow):
         self._row = next((at for at, layer in enumerate(self.layers) if layer.get("enabled", True)), 0)
         self._others = {}  # (a set's id, a kind of numbers) -> the set as it was with these
         self.filling = True  # (until its fields are there to be read)
+        self._came_back = QTimer(self, singleShot=True, interval=0, timeout=self._look_again)
 
         self.set_result(self._list_of_sets())
         self._rows_of_a_set()
@@ -633,10 +637,14 @@ class ContourSettingsDialog(LiveWindow):
         return [*self._before[0], *self._others.values()]
 
     def changeEvent(self, event):
-        # Come back to, the picture may be a difference, or not any more
         if event.type() == QEvent.ActivationChange and self.isActiveWindow():
-            self.show_image()
+            self._came_back.start()  # (not now: an image may be read for it, and Qt still has work with this window)
         super().changeEvent(event)
+
+    def _look_again(self):
+        """Come back to, the picture may be a difference, or not any more."""
+        if self.isVisible():
+            self.show_image()
 
     def _say_what_is_drawn(self):
         """The image and the levels of the set that is chosen, in words."""
