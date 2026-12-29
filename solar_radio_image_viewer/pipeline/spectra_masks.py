@@ -233,7 +233,7 @@ class SpectraMasksMixin:
         )
         self._do(("set", (before, (after[0], before[1] | channels, after[1]))))
         loaded = listed(self._mask_words(masks, channels, keeps))
-        self.statusBar().showMessage(f"Loaded {loaded} from {name}", 8000)
+        self.statusBar().showMessage(f"{loaded} loaded from {name}", 8000)
 
     def _mask_words(self, *kinds):
         """How many there are of each: ["2 masks", "5 channels", "1 Keep
@@ -642,9 +642,7 @@ class SpectraMasksMixin:
         after = (masks, set(self._global_masked_freq_indices), keeps)
         self._select_region(None)
         self._do(("set", (before, after)))
-        self.statusBar().showMessage(
-            f"{'Keep box' if kind == 'keep' else 'Mask'} removed. Undo (Ctrl+Z) brings it back", 5000
-        )
+        self._offer_undo(f"{'Keep box' if kind == 'keep' else 'Mask'} removed")
 
     def _keep_roi_values(self, ixmin, ixmax, iymin, iymax):
         """A region (samples of the data shown) the automatic flags leave alone."""
@@ -734,14 +732,11 @@ class SpectraMasksMixin:
         if not added:
             self.statusBar().showMessage("Those channels are hidden at all times already", 5000)
             return
-        self._do(("extend", added))
-        self._say_extended(added)
+        self._hide_always(added)
 
-    def _say_extended(self, added):
-        self.statusBar().showMessage(
-            f"{counted(len(added), 'channel')} hidden at all times. Undo (Ctrl+Z) brings "
-            f"{'them' if len(added) > 1 else 'it'} back", 6000
-        )
+    def _hide_always(self, channels):
+        self._do(("extend", channels))
+        self._offer_undo(f"{counted(len(channels), 'channel')} hidden at all times")
 
     def onExtendMask(self):
         """Mask, at all times, the channels of the masks shown."""
@@ -760,8 +755,7 @@ class SpectraMasksMixin:
                 else f"There is no mask on this {self._part()}", 5000
             )
             return
-        self._do(("extend", added))
-        self._say_extended(added)
+        self._hide_always(added)
 
     def onClearMasks(self):
         """All masks, drawn and extended, and the Keep boxes away, until Undo."""

@@ -566,9 +566,9 @@ class CompositeLayersMixin:
         """An image in another ``colour`` ("#rrggbb")."""
         self._draw_one(number, self.composite.layers[number]._replace(colour=colour))
 
-    def remove_layer(self, number):
-        """Take an image out. That of the pane can only be hidden, and one
-        alone is no composite."""
+    def remove_layer(self, number, said=""):
+        """Take an image out, of which is ``said`` that (else that it was taken out).
+        That of the pane can only be hidden, and one alone is no composite."""
         composite = self.composite
         images, count = [*composite.layers, *composite.pictures], len(composite.layers)
         why = self._why_it_stays(number)
@@ -582,7 +582,7 @@ class CompositeLayersMixin:
         left = len(layers) + len(pictures) > 1 and composite._replace(
             layers=layers, pictures=pictures, every=composite.every and number >= count
         )
-        self._change_with_undo(left or None, f"{name} taken out" + ("" if left else ": one image is left"))
+        self._change_with_undo(left or None, said or f"{name} taken out" + ("" if left else ": one image is left"))
 
     def _why_it_stays(self, number):
         """Why an image cannot be taken out, "" if it can."""

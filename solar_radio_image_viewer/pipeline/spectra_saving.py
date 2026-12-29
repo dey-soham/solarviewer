@@ -250,7 +250,8 @@ class SpectraSavingMixin:
             self._say_not_saved(e, path, self.saveCleanedToServer, files.host)
             return
         if exists:
-            if not ask(self, "Replace the file?", f"{path} is on the server already.", "Replace it"):
+            there = f"It is in {picked[0]} on {files.host} already. What is there now would be lost."
+            if not ask(self, f"Replace {name}?", there, "Replace it", "Keep it"):
                 return
         try:
             with session_folder("upload") as folder:

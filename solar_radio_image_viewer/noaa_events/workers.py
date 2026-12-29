@@ -1290,9 +1290,8 @@ class DHSpectraWorker(StoppableThread):
                 logger.info("%s kept, as the archive failed: %s", source, e)
                 self._found(source, kept, results)
                 return
-            err_msg = f"{name}: {str(e)[:50]}"
-            self.progress.emit(err_msg)
-            errors.append(err_msg)
+            errors.append(f"{name} could not be fetched")  # (why is said in its lane)
+            self.progress.emit(errors[-1])
             logger.info("No spectrum of %s for %s: %s", name, self.event_datetime.date(), e)
             kind = _failure_kind(e)
             why = why_not_written(e, _noaa_cache.cache_dir / source) if kind == "no_room" else plain_reason(e)

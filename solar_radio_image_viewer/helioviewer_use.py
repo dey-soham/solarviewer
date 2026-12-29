@@ -15,6 +15,7 @@ import numpy as np
 from PyQt5.QtWidgets import QApplication, QWidget
 
 from . import helioviewer_api as hv
+from .processing.combine_choices import MOST_BESIDE, NO_ROOM
 from .utils.reasons import because, clause
 
 logger = logging.getLogger(__name__)
@@ -73,15 +74,11 @@ def why_not_tab(opener):
 
 def why_not_beside(opener):
     """Why nothing can be opened beside the radio image, "" when it can."""
-    from .core.compare import MAX_PANES
-
     pane = pane_of(opener)
     if pane is None or not getattr(pane, "imagename", ""):
         return NO_RADIO_IMAGE
     page = getattr(pane, "page", None)
-    if page is not None and len(page.panes) >= MAX_PANES:
-        return f"The tab already shows {MAX_PANES} images, the most it can"
-    return ""
+    return NO_ROOM if page is not None and len(page.panes) >= MOST_BESIDE else ""
 
 
 def why_not_under(opener):

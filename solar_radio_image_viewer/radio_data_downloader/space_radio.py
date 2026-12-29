@@ -24,6 +24,7 @@ import numpy as np
 
 from ..utils import left_files
 from ..utils.network import plain_reason
+from ..utils.reasons import capital, not_installed
 from ..utils.words import counted
 from . import radio_data_downloader as rdd
 from .radio_data_downloader import _check, _say
@@ -55,7 +56,7 @@ def _open(path):
     try:
         import cdflib
     except ImportError as e:
-        raise MissingPackage("Reading these files needs the cdflib package: pip install cdflib") from e
+        raise MissingPackage(capital(not_installed("cdflib"))) from e
     return cdflib.CDF(path)
 
 

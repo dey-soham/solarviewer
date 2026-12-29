@@ -1218,7 +1218,7 @@ def _slurm_reason(sacct_state, exitcode, uid, err):
     if sig.isdigit() and int(sig) > 0:
         parts.append("killed by signal %s" % _signal_text(int(sig)))
     if err:
-        parts.append("last engine error: %s" % err)
+        parts.append("it said: %s" % err)
     return "; ".join(parts)
 
 
@@ -1366,8 +1366,8 @@ def poll(conn, handle, offset=0):
             else:
                 st.state = "FAILED"
                 st.reason = "; ".join(x for x in (
-                    "engine stopped: %s" % _exit_text(int(exitcode)),
-                    err and "last engine error: %s" % err) if x)
+                    "the run stopped: %s" % _exit_text(int(exitcode)),
+                    err and "it said: %s" % err) if x)
         elif conclusive and alive:
             st.state = "RUNNING"
         elif cancelled:
@@ -1400,7 +1400,7 @@ def poll(conn, handle, offset=0):
                 where = "the job's process identity is not known; "
             st.reason = "%s%s and no exit code written yet" % (where, silent)
             if err:
-                st.reason += "; last engine error: %s" % err
+                st.reason += "; it said: %s" % err
     else:
         sq = info.get("SQ", "").strip()
         sa = info.get("SA", "").strip()

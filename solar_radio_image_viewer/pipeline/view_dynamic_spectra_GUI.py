@@ -1181,6 +1181,7 @@ class MainWindow(
     def _offer_undo(self, text, *notes):
         """What was done to the whole file at once, over the foot of the plot, with
         Undo; until another change is made, which that would take back then."""
+        self.statusBar().clearMessage()  # (it may be about what is gone: "Undone: 1 mask now")
         self._undo_offered = toast(self, text, *notes, link=("Undo", self.undo)), text
 
     def _withdraw_undo(self):
