@@ -38,7 +38,7 @@ from ..processing.nearest import nearest_to
 from ..processing.planes import plane_to_show
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import say_image_needed
-from ..ui.messages import THE_IMAGE, fault
+from ..ui.messages import THE_PICTURE, clear_fault, fault
 from ..ui.open_image import choose_folder, choose_image, choose_images
 from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
@@ -279,13 +279,14 @@ class CombineMixin:
                 self, "Looking for the images of the same time…", work, self._around_known()
             )
             self._near_found = (path, when), near
+            clear_fault(self, THE_PICTURE)
             return True
         except Cancelled:
             stop.set()
             self.show_status_message(NO_COMPOSITE)
         except Exception as e:
             logger.exception("The images of the other frequencies could not be looked for")
-            fault(self, "The images of the same time could not be looked for", e, about=THE_IMAGE)
+            fault(self, "The images of the same time could not be looked for", e, about=THE_PICTURE)
         return False
 
     # ------------------------------------------------- what is known for it

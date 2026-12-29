@@ -28,8 +28,9 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
+from ..utils.reasons import because, clause
 from ..utils.words import counted
-from .fits_io import history_line, history_lines, is_fits
+from .fits_io import history_line, history_lines, is_fits, what_is_wrong
 from .image_data import read_image
 from .image_meta import (
     brightness_unit,
@@ -44,9 +45,10 @@ from .maps import unit_factor
 from .planes import image_planes
 from .rms import calm_noise
 from .series import Series, difference, read_frame, read_frames
-from .series_frames import CUT_SHORT, cut_short, same_places, turn_along, why
+from .series_frames import same_places, turn_along
 from .stokes import missing_planes, unit_name, uses_rms
 from .temp_files import session_folder
+from .workers import reason
 
 logger = logging.getLogger(__name__)
 
@@ -445,19 +447,18 @@ def compare(read, against, imagename, threshold, rms_box, target_size, sun_radiu
     source, plane = against.source or (imagename, read.plane)
     try:
         if against.path and (error := read_frame(against.path).error):
-            raise NotAlike(f"{_name(against.path)} cannot be read: {error}")
+            raise NotAlike(because(f"{_name(against.path)} cannot be read", clause(what_is_wrong(against.path)[0].rstrip(".") or error)))
         path, at = other_plane(source, plane, against)
         inputs = threshold, rms_box, target_size, sun_radius
         return _compared(read, against.difference.kind, imagename, (source, plane), (path, at), inputs)
     except NotAlike as e:
-        reason = str(e)
+        refused = str(e)
     except Exception as e:
         logger.warning(f"{imagename} was not compared with {against.path}: {e}", exc_info=True)
         other = against.path or source
-        broken = cut_short(other)
-        reason = f"{_name(other)} {'cannot be read' if broken else 'could not be compared with this image'}: "
-        reason += CUT_SHORT if broken else why(e)
-    return read._replace(refused=reason)
+        what = "cannot be read" if what_is_wrong(other)[0] else "could not be compared with this image"
+        refused = because(f"{_name(other)} {what}", clause(reason(e, other)))
+    return read._replace(refused=refused)
 
 
 def other_plane(source, plane, against):

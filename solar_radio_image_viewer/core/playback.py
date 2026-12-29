@@ -46,7 +46,7 @@ from ..processing.pictures import Look, Picture, Reading, image_picture, pixel_b
 from ..processing.series_frames import why
 from ..processing.series_pool import WORKERS, series_pool
 from ..ui.activity import begin_activity
-from ..ui.busy import is_busy
+from ..ui.busy import hands_off, is_busy
 from ..ui.errors import SERIES_NEEDED
 from ..ui.looks import DIFFERENCE_RANGE, usual_look
 from ..ui.qt_exit import before_qt_exit
@@ -1357,14 +1357,6 @@ class Player(QObject):
         if not page.isAncestorOf(widget):
             return None  # (the menus, whose commands see to it themselves, the tabs)
         return self.stop if _is_in(widget, ENDS_MOVIE) or isinstance(widget, TYPED) else self.hold
-
-
-def hands_off():
-    """Whether the user is in the middle of nothing: no button held down, no
-    menu open, no question to answer."""
-    return not (
-        QApplication.mouseButtons() or QApplication.activePopupWidget() or QApplication.activeModalWidget()
-    )
 
 
 _watching = set()  # the players that see what the user does

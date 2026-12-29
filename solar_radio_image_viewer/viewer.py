@@ -103,15 +103,17 @@ from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
-from .ui.busy import busy, delete_after_work, is_busy, is_showing, show_now, waiting
+from .ui.busy import busy, delete_after_work, is_asking, is_busy, is_showing, show_now, waiting
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE, NO_CASA
+from .processing.fits_io import COMING
+from .processing.image_data import ImageNotShown
 from .processing.prefetch import image_prefetcher
 from .processing.series_pool import series_pool
 from .processing.image_meta import disk_asked_once, flux_scale
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
 from .ui.errors import ask, say_image_needed
-from .ui.messages import THE_IMAGE, Banner, FaultsOf, fault
+from .ui.messages import THE_IMAGE, THE_PICTURE, Banner, FaultsOf, clear_fault, fault
 from .ui.product_names import product_words
 from .ui.tab_order import ReadingOrder
 from .processing.plot_style import (
@@ -747,6 +749,8 @@ class SolarRadioImageTab(
                     on_read=go_over if path else None,
                     view=view or (None, None),
                 )
+                if self._converting is None:  # (else show_view does, which may only go back to what was shown)
+                    clear_fault(self, THE_PICTURE)
                 self._range_stokes = stokes
                 another_look, kept = self.go_over_to_look(kept)
                 if another_look:
@@ -839,7 +843,9 @@ class SolarRadioImageTab(
             if self.batch_refused is not None:
                 self.batch_refused.append((reason, traceback.format_exc()))
             elif not said:
-                fault(self, reason, advice=advice, detail=traceback.format_exc(), about=THE_IMAGE)
+                again = ("Try again", (lambda: self.open_path(path)) if path else self.reload_image) if COMING in reason else None
+                more = "" if isinstance(e, ImageNotShown) else traceback.format_exc()
+                fault(self, reason, link=again, advice=advice, detail=more, about=THE_IMAGE if path else THE_PICTURE)
             return False
 
     def _show_no_image(self, for_now=False):
@@ -1305,7 +1311,7 @@ class SolarRadioImageViewerApp(
     def _process_dropped_urls(self, urls):
         """Open the files and folders dropped on the window: one after the
         other, for a drop comes through while another file is being opened."""
-        if is_busy():
+        if is_busy() or is_asking():
             QTimer.singleShot(100, lambda: self._process_dropped_urls(urls))
             return
         paths = [url.toLocalFile() for url in urls if url.isLocalFile()]

@@ -39,12 +39,12 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.image_meta import header_time, offset_text, utc_time
-from ..utils.reasons import because, clause, ended
+from ..utils.reasons import FULL, because, clause, ended
 from ..utils.sizes import size_text
 from ..utils.typed_times import TYPE_A_TIME, typed_time
 from ..utils.words import counted
 from .activity import Spinner, activity
-from .busy import busy
+from .busy import busy, when_free
 from .controls import Switch
 from .date_picker import TIME_FORMAT, attach_date_picker
 from .download_parts import (
@@ -85,7 +85,7 @@ COUNT_DELAY_MS = 700  # the form settles this long before the archive is asked
 LOOK_DELAY_MS = 200  # and before the folder is looked in
 CANCELLED = "Download cancelled"  # the error of a download that was stopped
 IN_FUTURE = "This time is in the future (the times are UTC)"
-DISK_FULL = re.compile(r"No space left on device|Errno 28|Disk quota exceeded|not enough space on the disk", re.I)
+DISK_FULL = re.compile(rf"{FULL}|No space left on device|Errno 28|Disk quota exceeded|not enough space on the disk", re.I)
 
 
 def link(target, text):
@@ -970,7 +970,8 @@ class DownloadSide(WorkSide):
         self.finish(f"{count} saved", where, opens)
         self.over.emit(f"{count} of {self.request_name()} saved", "warning" if trouble else "success")
         if self.viewer is not None and self.open_switch.isChecked():
-            self.open_in_viewer()
+            path = self._nearest_to_image(self.files)
+            when_free(lambda: self._open(path), self)  # (the user may be in the middle of something there)
 
     def _nothing_came(self, why):
         """The archive had nothing after all: ``why``, with the ways on (rich text)."""

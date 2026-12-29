@@ -9,6 +9,7 @@ solar_data_downloader's; this module only drives them.
 """
 
 import json
+import logging
 import os
 import re
 import signal
@@ -53,6 +54,7 @@ from ..ui.styles import set_tone, theme_manager
 from ..ui.timeline import EPOCH
 from ..ui.widgets import segmented
 from ..utils.own_process import working_folder
+from ..utils.reasons import capital, not_installed, why_failed
 from ..utils.typed_times import TYPE_A_TIME
 from ..utils.whole_files import UNFINISHED
 
@@ -61,10 +63,9 @@ try:
     import drms  # noqa: F401 (availability check)
     import astropy  # noqa: F401 (availability check)
 except ImportError as e:  # the viewer's menu says so; it must not end the viewer
-    raise ImportError(
-        f"Missing required package: {e.name}. Install with: pip install sunpy drms astropy "
-        "(and aiapy for AIA level 1.5)"
-    ) from e
+    raise ImportError(not_installed((e.name or "sunpy").split(".")[0])) from e
+
+logger = logging.getLogger(__name__)
 
 
 # ------------------------------------------------------------------ catalog
@@ -628,7 +629,8 @@ class DownloadWorker(QThread):
             if process is not None:
                 _stop_process(process)
                 self._remove_unfinished()
-            self.error.emit(str(e))
+            logger.exception("The download could not be run")
+            self.error.emit(capital(why_failed(e)))
 
     def _remove_unfinished(self):
         """A process ended while it wrote an image has left its half."""
