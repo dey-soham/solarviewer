@@ -517,7 +517,7 @@ def is_spectrum(header):
     return str(header.get("EXTNAME", "")).strip().upper() == "DYNAMIC_SPECTRUM" or axes == {"TIME", "FREQ"}
 
 
-def still_being_written(path, now=None):
+def still_being_written(path):
     """Whether the image at ``path`` is not all there yet: a pipeline or a
     copy is still writing it. A FITS file is when it changed within the last
     minute and is shorter than its headers say; a compressed file or a CASA
@@ -533,7 +533,7 @@ def still_being_written(path, now=None):
         else:
             changed = os.path.getmtime(path)
             whole = None if path.lower().endswith((".gz", ".fz")) else False
-        age = (time.time() if now is None else now) - changed
+        age = time.time() - changed
         if whole is None:
             return age < 2
         return age < 60 and not _as_long_as_its_headers_say(path)
