@@ -54,7 +54,7 @@ from ..ui.busy import busy
 from ..ui.errors import say_image_needed
 from ..ui.file_facts import facts_of, joined, keep_facts
 from ..ui.geometry import stand_beside
-from ..utils.reasons import why_failed
+from ..utils.reasons import because, clause, why_failed
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +155,7 @@ class ContoursMixin:
 
     def _not_drawn(self, layer, why):
         """``layer`` is not drawn; returns the signs it was drawn in: none."""
-        self._note_contours(f"Contours of {_in_message(layer)} not drawn: {why}")
+        self._note_contours(because(f"Contours of {_in_message(layer)} not drawn", clause(why or "")))
         return []
 
     def _note_contours(self, message):
@@ -546,7 +546,7 @@ class ContoursMixin:
             )
         except Exception as e:
             logger.exception(f"Error drawing contours ({_in_message(layer)}): {e}")
-            return self._not_drawn(layer, e)
+            return self._not_drawn(layer, why_failed(e))
 
     def _draw_aligned_contours(self, ax, layer, contour_data, pos_levels, neg_levels):
         """Draw contours whose pixel grid is the base image's.

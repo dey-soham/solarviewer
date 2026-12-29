@@ -77,7 +77,7 @@ class ReportDialog(SnugDialog):
         QApplication.clipboard().setText(self.text())
         opened = QDesktopServices.openUrl(QUrl(NEW_ISSUE))
         self.status.say(
-            "The report is copied",
+            "Report copied",
             "Paste it into the new issue that opens in your browser, and submit it there."
             if opened else f"The page could not be opened. Paste it into a new issue at {NEW_ISSUE}",
             "success" if opened else "warning",

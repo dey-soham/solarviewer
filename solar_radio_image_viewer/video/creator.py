@@ -1,5 +1,10 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
+"""
+A video made of many images (:func:`create_video`): in which order and at what times they are
+its frames, their common range, drawing them in worker processes, and writing the file. The
+window Save video asks for it (dialog.py), and ``python -m`` of this module does without one.
+"""
 
 import os
 import re
@@ -525,9 +530,7 @@ def process_image(
     except Exception as e:
         logger.exception(f"Error drawing the frame of {file_path}")
         _frame_figures.clear()  # may be half drawn
-        # (the first line: matplotlib goes on with what else there is)
-        why = (str(e).strip() or type(e).__name__).splitlines()[0]
-        return not_shown(f"it could not be drawn ({why.rstrip(' .')})")
+        return not_shown(f"it could not be drawn ({why_failed(e).rstrip(' .')})")
 
 
 def _draw_frame(

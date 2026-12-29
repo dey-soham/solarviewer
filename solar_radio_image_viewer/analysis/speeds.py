@@ -113,8 +113,9 @@ def in_unit(unit, radius):
 
 
 def measured(value, error):
-    """"742 ± 31"; without the ± where the error is not known."""
-    return with_error(value, error if math.isfinite(error) else None)
+    """"742 ± 31"; without the ± where the error is not known. Below zero with a hyphen, for
+    files; on the screen it is a true_minus."""
+    return with_error(value, error if math.isfinite(error) else None).replace("−", "-")
 
 
 def angle_text(angle, error):
