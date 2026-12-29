@@ -67,11 +67,11 @@ except ImportError as e:
         "pip install casatools casatasks"
     )
 
-# Why the image shown has no place on the sky, within a sentence
+# Why the image shown has no place on the sky: within a sentence, and as one of its own
 NO_COORDINATES = (
     "the image has no sky coordinates" if CASA_AVAILABLE else f"coordinates are read with CASA, which {NO_CASA}"
-
 )
+NO_SKY = NO_COORDINATES[:1].upper() + NO_COORDINATES[1:]
 
 try:
     import astropy  # noqa: F401
