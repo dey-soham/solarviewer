@@ -19,7 +19,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from ..utils.reasons import capital, why_failed
+from ..utils.reasons import capital, in_plain_words, why_failed
 from .fits_io import is_casa_image
 from .image_meta import (
     casa_info,
@@ -40,7 +40,7 @@ from .planes import casa_planes, header_planes
 from .rotation import go_along, seen_from, turned
 from .series_pool import series_pool
 from .stokes import fits_stokes_labels, get_available_stokes, offered_planes, unit_name
-from .workers import DAMAGED, is_damaged
+from .workers import damaged
 
 MEASURE = f"{__package__}.series_measure"  # what the workers run
 # What is said of an image whose process ended before it was read, of one that
@@ -176,7 +176,7 @@ def why(error):
         return capital(why_failed(error))
     # (CASA ends with the place in its code)
     text = re.sub(r"^Exception: |\s*\.\.\. thrown by .*", "", " ".join(str(error).split()))
-    return DAMAGED if is_damaged(text) else text or capital(why_failed(error))
+    return damaged(text) or capital(in_plain_words(text)) or text or capital(why_failed(error))
 
 
 def cut_short(path):

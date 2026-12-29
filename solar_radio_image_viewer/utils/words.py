@@ -14,6 +14,13 @@ def counted(number, one, several=""):
     return f"{number:,} {one if number == 1 else several or one + 's'}"
 
 
+def files_not_opened(number, total, things="files"):
+    """"2 of 5 files could not be opened", "None of the 5 files could be opened"."""
+    if number == total:
+        return f"None of the {total:,} {things} could be opened"
+    return f"{number:,} of {total:,} {things} could not be opened"
+
+
 def grouped(value):
     """What was measured, without decimals, its digits grouped from five on: "2950", "15,400"."""
     text = f"{value:.0f}"

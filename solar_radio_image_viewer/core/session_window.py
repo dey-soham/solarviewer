@@ -30,7 +30,7 @@ from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_imag
 from ..ui.saving import ask_save_path, told_path
 from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
-from ..utils.words import counted
+from ..utils.words import counted, files_not_opened
 from ..version import __version__
 from .compare import IMAGES, MAX_PANES
 from .places import menu_path
@@ -608,7 +608,7 @@ class SessionsMixin:
             if not refused:
                 title = "Not everything is as it was saved"
             elif total > 1:
-                title = f"{len(refused)} of {total} images could not be opened"
+                title = files_not_opened(len(refused), total, "images")
             self.say_unopened(refused + [(note, None) for note in notes], total, title)
 
     # ------------------------------------------------------- a server's images
