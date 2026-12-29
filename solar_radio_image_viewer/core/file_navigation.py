@@ -28,6 +28,7 @@ from ..processing.fits_io import (
     is_folder,
     named_as_fits,
     still_being_written,
+    what_is_wrong,
 )
 from ..processing.image_meta import file_signature, own_view
 from ..processing.plot_style import clear_figure
@@ -140,9 +141,10 @@ _TABLE_USE = {
 def what_to_open(path):
     """What opening the local ``path`` means, as (kind, path): IMAGE,
     SPECTRUM, SESSION or REGIONS, and the file to open, which for a folder is
-    the first image in it, else the first dynamic spectrum, else the first file
-    named like one (to be told what is wrong with it); and for one that has
-    folders of images at several frequencies the first image at the middle one.
+    the first image in it that is all there, else the first dynamic spectrum,
+    else the first file named like one (to be told what is wrong with it); and
+    for one that has folders of images at several frequencies the first image at
+    the middle one.
     Or (None, why there is nothing to open, for the user). Reads folders and
     headers, so on a thread."""
     name = os.path.basename(path.rstrip("/")) or path
@@ -169,8 +171,8 @@ def what_to_open(path):
         return None, f"The folder {name} could not be read: {why_failed(e)}."
     others = {}
     for image in images:
-        kind = fits_kind(image)
-        if kind == IMAGE:
+        kind = fits_kind(image)  # (None of a compressed file that is cut short)
+        if kind == IMAGE and (image.lower().endswith(".gz") or not what_is_wrong(image)[0]):
             return IMAGE, image
         others.setdefault(kind or IMAGE, image)
     for kind in (SPECTRUM, IMAGE):
