@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+"""
+The program ``solarviewer``: what is typed after it, the splash while the main window's modules
+are loaded on a thread, then the window, with the image, the session or the start page in it.
+"""
+
 import logging
 import os
 

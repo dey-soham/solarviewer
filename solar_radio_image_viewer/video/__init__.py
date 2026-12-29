@@ -9,6 +9,8 @@ Video creation from sequences of FITS/CASA images.
   ``utils``: frames in other coordinates; their titles; solar disk, beam,
   grids and scale bar; the main window's annotations; the light curve; contour
   layers
+- ``composite``, ``frame_difference``: frames of several images, and of one less another
+- ``region``: the part of its images a video shows, and the box of its line plot
 - ``output``: the files a video is saved as; ``remote_video``: images on a server
 
 Submodules are imported explicitly; this ``__init__`` stays empty so that
