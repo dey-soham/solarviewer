@@ -322,17 +322,35 @@ def default_rms_box(shape):
     return [int(0.05 * nx), int(0.95 * nx), int(0.02 * ny), int(0.20 * ny)]
 
 
-def _why_closed(imagename):
-    """Why nothing can be read of the file or folder ``imagename``, whatever
-    is in it, as a sentence for the user; "" if it opens."""
+def _why_not_read(imagename):
+    """(why nothing can be read of the file or folder ``imagename``, what to do about
+    it), sentences for the user; "" where the readers are to try. CASA and astropy write
+    lines of their own to the terminal about a file that does not open or is cut short,
+    and again each time: so they do not get it."""
     try:
         if os.path.isdir(imagename):
             os.listdir(imagename)
         else:
             open(imagename, "rb").close()
     except OSError as e:
-        return sentence(why_failed(e))
-    return ""
+        return sentence(why_failed(e)), ""
+    if is_fits(imagename) and readable_image_path(imagename) == imagename and not _has_a_plane(imagename):
+        return what_is_wrong(imagename)
+    return "", ""
+
+
+def _has_a_plane(path):
+    """Whether at least the first plane of the image that the FITS file ``path`` begins
+    with is there. (Of a cube cut short, the planes that are can be shown.)"""
+    from astropy.io import fits
+
+    try:
+        with open(path, "rb") as file:
+            header = fits.Header.fromfile(file)
+            plane = abs(header["BITPIX"]) // 8 * header["NAXIS1"] * header["NAXIS2"]
+            return os.path.getsize(path) >= file.tell() + plane
+    except (OSError, ValueError, KeyError, TypeError):  # (it begins with none, or its header is cut short)
+        return False
 
 
 def read_new_image(
@@ -402,6 +420,9 @@ def read_image(
     to show in it, or CasaMissing for a CASA image where there is no CASA.
     """
     signature = file_signature(imagename)
+    why, advice = _why_not_read(imagename)
+    if why:
+        raise ImageNotShown(why, advice)
     available = get_available_stokes(imagename)
     planes, plane = plane_to_show(imagename, plane, of_planes)
     if fallback_stokes is not None and missing_planes(stokes, available):
@@ -423,9 +444,6 @@ def read_image(
         # showing another plane under this one's name
         raise
     except Exception as e:
-        closed = _why_closed(imagename)
-        if closed:
-            raise ImageNotShown(closed) from e
         if is_casa_image(imagename):
             if isinstance(e, CasaMissing):
                 raise

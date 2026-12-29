@@ -28,6 +28,7 @@ from .ui.plot_window import how_to_go_about
 from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, text_font, theme_manager, themed
 from .ui.time_ruler import clock, tick_step
 from .ui.widgets import link_button
+from .utils.reasons import why_failed
 
 logger = logging.getLogger(__name__)
 
@@ -856,7 +857,7 @@ class EventsFetch(QThread):
         except _Cancelled:
             return
         except Exception as e:
-            logger.warning("No events from Helioviewer for %s–%s: %s", self.start_time, self.end_time, e)
+            logger.warning("No events from Helioviewer for %s–%s: %s", self.start_time, self.end_time, why_failed(e))
             self.error = hv.plain_error(e, "The events could not be read")
         if not self._stop.is_set():
             self.done.emit(self.rows, self.error)

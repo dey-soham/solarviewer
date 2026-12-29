@@ -36,15 +36,12 @@ try:
 
     HAS_PARAMIKO = True
 
-    # Suppress verbose paramiko logging (SFTP open/close messages)
+    # What goes wrong with a connection is raised here as well, and said by whoever
+    # made it: paramiko writes a traceback of its own into the log besides, also
+    # of one that is closed on purpose while it is made (SSHConnection.abort)
     import logging
 
-    logging.getLogger("paramiko.transport.sftp").setLevel(logging.WARNING)
-    logging.getLogger("paramiko.transport").setLevel(logging.WARNING)
-    # A connection closed on purpose while being made logs its handshake
-    # failing, with a traceback: not news (see SSHConnection.abort)
-    _ABORTED_LOG = "paramiko.transport.aborted"
-    logging.getLogger(_ABORTED_LOG).setLevel(logging.CRITICAL)
+    logging.getLogger("paramiko.transport").setLevel(logging.CRITICAL)
 except ImportError:
     HAS_PARAMIKO = False
     SSHClient = None
@@ -328,7 +325,6 @@ if HAS_PARAMIKO:
             self._asked = True
             answers = self.ask(text, questions) if self.ask is not None else None
             if answers is None:
-                self.set_log_channel(_ABORTED_LOG)  # (ended on purpose)
                 raise LoginRefused(
                     f"The server asks for more than the key or password to sign in: "
                     f"“{questions[0][0].strip()}”"
@@ -967,7 +963,6 @@ class SSHConnection:
         active = [transport for transport in self._transports() if transport.is_active()]
         for transport in active:
             try:
-                transport.set_log_channel(_ABORTED_LOG)
                 transport.close()
             except Exception:
                 pass
