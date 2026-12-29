@@ -32,10 +32,11 @@ class Found(NamedTuple):
     mhz: float = 0.0  # of a frequency
 
 
-def find(text, count, times=None, here=-1, names=()):
+def find(text, count, times=None, here=-1, names=(), untimed=()):
     """What is meant by ``text`` among ``count`` images, taken at the ``times`` (in
     seconds, in their order; None: that is not known), with these ``names``;
-    ``here`` is the one on screen."""
+    ``here`` is the one on screen. ``untimed``: the places of those that have the time
+    of the one beside them, for want of their own."""
     text = text.strip()
     if not text:
         return Found("", here)
@@ -46,7 +47,7 @@ def find(text, count, times=None, here=-1, names=()):
         return Found("frequency", mhz=frequency_typed(text))
     when = time_typed(text)
     if when is not None and times is not None and len(times):
-        return Found("time", nearest(times, *when, here))
+        return Found("time", nearest(times, *when, here, untimed))
     has_it = matcher(text)
     places = [place for place, name in enumerate(names) if has_it(name)]
     if when is not None and not places:
@@ -67,10 +68,24 @@ def time_typed(text):
     return None if typed is None or typed.clock is None else (typed.day, typed.clock.total_seconds())
 
 
-def nearest(times, day, seconds, here=-1):
+def on_either_side(times, when, untimed=()):
+    """The places of the last of the ``times`` (in their order) before ``when`` and of the
+    first from then on, as far as there are any: none of the ``untimed``, whose time is
+    that of another."""
+    after = int(np.searchsorted(times, when))
+    before = after - 1
+    while before in untimed:
+        before -= 1
+    while after in untimed:
+        after += 1
+    return [place for place in (before, after) if 0 <= place < len(times)]
+
+
+def nearest(times, day, seconds, here=-1, untimed=()):
     """Which of the ``times`` (seconds since 1970, in their order) is nearest to
     the time ``seconds`` after midnight on ``day``; without one on the day that
-    has an image at about that time, the day of the image ``here`` first."""
+    has an image at about that time, the day of the image ``here`` first. The
+    ``untimed`` are none of them (see ``find``)."""
     if day is not None:
         days = [(day - date(1970, 1, 1)).days]
     else:
@@ -80,9 +95,7 @@ def nearest(times, day, seconds, here=-1):
     found = []
     for number in days:
         wanted = number * DAY + seconds
-        after = int(np.searchsorted(times, wanted))
-        near = [place for place in (after - 1, after) if 0 <= place < len(times)]
-        place = min(near, key=lambda place: abs(times[place] - wanted))
+        place = min(on_either_side(times, wanted, untimed), key=lambda place: abs(times[place] - wanted))
         found.append((max(WITHIN, abs(times[place] - wanted)), abs(wanted - at), place))
     return min(found)[2]
 

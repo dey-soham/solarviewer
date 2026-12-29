@@ -1,7 +1,7 @@
 """
 Telling the user, in plain words, that something went wrong or is missing: the
 subject as a heading, what happened and what to do under it, and the technical
-detail (the exception, a traceback) behind "Show details…". And asking, before
+detail (the exception, a traceback) behind "Show details". And asking, before
 something would be lost. What needs no answer and stops nobody is said another
 way (ui/messages.py).
 
@@ -133,9 +133,9 @@ def word_details_button(box):
     # Python's next garbage collection, and a press then crash
     box.details_button = button
     button.setObjectName("GhostButton")
-    button.setText("Show details…")
+    button.setText("Show details")
     button.clicked.connect(
-        lambda: button.setText("Hide details…" if button.text().startswith("Hide") else "Show details…"),
+        lambda: button.setText("Hide details" if button.text().startswith("Hide") else "Show details"),
         Qt.QueuedConnection,
     )
 

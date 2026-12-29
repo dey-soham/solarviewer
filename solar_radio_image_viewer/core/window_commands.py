@@ -123,9 +123,8 @@ FIRST = {
 # Menus of which every entry is listed otherwise: as a choice, or a recent file
 OTHERWISE = ("stokes", "stretch", "colormap", "recent files")
 # In the strip's menu or on a page, but the menus of the window have them by other names
-ELSEWHERE = ("Copy", "Hide the strip", "All header entries…", "Solar activity…",
-             "Images of the Sun (Helioviewer)…", "Download images of this time…", "Light curve", "Delete all", "Save regions…",
-             "Move the box…")
+ELSEWHERE = ("Copy", "Hide the strip", "All header entries…", "Download images of this time…", "Light curve", "Delete all",
+             "Save regions…", "Move the box…")
 PANEL = COMMANDS["inspector"].name  # where the pages are
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py). (The commands
@@ -213,16 +212,17 @@ class CommandPaletteMixin:
 
 
 def folder_files(window):
-    """The images of the open folder, for the finder; None if there are none."""
+    """The images of the open folder, for the finder; None if there are none. Their
+    numbers and times are those along the strip, as the header has them: of the images
+    at one frequency, in the order they were taken. (That is not always the one of
+    their names, which the list has.)"""
     pane = window.tab_widget.currentWidget()
     if not pane._file_list:
         return None
-    timeline = pane.timeline
-    line = timeline if timeline.wanted and not timeline.along_planes else None
-    return FolderFiles(
-        pane._file_list, os.path.basename, pane.open_listed,
-        times=None if line is None else [line.time_of(step) for step in line.steps],
-    )
+    along, line = {}, pane.timeline
+    if line.wanted and not line.along_planes:
+        along = {"steps": line.steps, "times": [line.time_of(step, own=True) for step in line.steps]}
+    return FolderFiles(pane._file_list, os.path.basename, pane.open_listed, **along)
 
 
 def window_entries(window):

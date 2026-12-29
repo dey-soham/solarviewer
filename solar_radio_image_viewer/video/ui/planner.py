@@ -659,7 +659,8 @@ class FramePlanner(QObject):
         """(title, message) if none of the images ``paths`` can be shown as
         ``spec`` asks (single ones that can't are reported with their
         frame), or None."""
-        checks = [(f"Cannot show {product_words(spec.stokes)}", lambda f: why_no_product(spec.stokes, f.stokes))]
+        shows = f"{product_words(spec.stokes, first=True)} cannot be shown"
+        checks = [(shows, lambda f: why_no_product(spec.stokes, f.stokes))]
         if spec.coordinates != "native":
             checks.append(("Cannot be converted", lambda f: (
                 "has no sky coordinates to convert" if f.coordinates == "other" else ""

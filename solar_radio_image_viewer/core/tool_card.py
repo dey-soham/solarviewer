@@ -25,7 +25,11 @@ MOVE, REGION, ANNOTATE = "move", "region", "annotate"
 
 # What to do now, by the tool and how far one is with it
 LINES = {
-    MOVE: {"": "Drag to move, scroll to zoom, double-click to go closer"},
+    MOVE: {
+        "": "Drag to move, scroll to zoom, double-click to go closer",
+        "all": "Drag the region to move it, or the picture beside it",  # (one is chosen, and all of it in view)
+        "edge": "Drag to move the picture, or the region by its edge",  # (one has gone closer, into it)
+    },
     REGION: {
         "rectangle": "Drag on the picture. Shift keeps it square.",
         "ellipse": "Drag on the picture. Shift keeps it round.",
@@ -443,7 +447,7 @@ class ToolCardMixin:
     ``chosen_annotations``, ``edit_region``,
     ``_grab_at``, ``_measured_line``, ``measure_grab``, ``_nav_axes``,
     ``noise_box``, ``nudge_line``, ``page``, ``_profile_cut``, ``_profile_mode``,
-    ``profile_panel``, ``profile_step``, ``region_mode``, ``_region_layer``,
+    ``profile_panel``, ``profile_step``, ``region_in_view``, ``region_mode``, ``_region_layer``,
     ``_ruler_ends``, ``_ruler_mode``, ``ruler_step``, ``selected_annotation``,
     ``selected_annotation_outline``, ``selected_region``, ``series_layers``,
     ``set_region_mode``
@@ -468,8 +472,10 @@ class ToolCardMixin:
             return asked
         if tool == REGION:
             return LINES[tool]["rectangle" if self.region_mode == RegionMode.RECTANGLE else "ellipse"]
-        step = {RULER: self.ruler_step, PROFILE: self.profile_step, ANNOTATE: self.annotation_step}.get(tool)
-        return LINES[tool][step() if step else ""]
+        steps = {
+            MOVE: self.region_in_view, RULER: self.ruler_step, PROFILE: self.profile_step, ANNOTATE: self.annotation_step,
+        }
+        return LINES[tool][steps[tool]()]
 
     def worked_on(self):
         """The box, on the canvas, round what the tool in the hand works on;

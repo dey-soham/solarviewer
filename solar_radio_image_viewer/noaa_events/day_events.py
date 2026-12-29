@@ -93,10 +93,11 @@ def clock_hours(when):
     return when.hour + when.minute / 60 + when.second / 3600
 
 
-def clock(hours):
-    """``hours`` from 00:00 as "13:16"."""
-    minutes = int(round(hours * 60))
-    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+def clock(hours, exact=False):
+    """``hours`` from 00:00 as "13:16"; ``exact``: with its seconds, "13:26:41", if it has some."""
+    seconds = round(hours * 3600) if exact else 60 * round(hours * 60)
+    text = f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}"
+    return f"{text}:{seconds % 60:02d}" if seconds % 60 else text
 
 
 def _time_text(text, marks=TIME_MARKS, none="—"):
