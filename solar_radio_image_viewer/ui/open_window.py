@@ -87,7 +87,7 @@ from ..remote.browser_parts import (
     folder_places,
     header_rows,
 )
-from ..utils.reasons import sentence, why_failed
+from ..utils.reasons import clause, sentence, why_failed
 from ..utils.saved_settings import saved
 from ..utils.sizes import size_text
 from ..utils.words import counted
@@ -529,6 +529,12 @@ def _what_is_wrong(file, header):
     if file.kind == CASA or packed and (header is not None or file.size > UNPACKED_AT_MOST):
         return ""  # (of a compressed file whose header could be read all was unpacked for that)
     return " ".join(filter(None, what_is_wrong(file.path)))
+
+
+def sentence_about(name, why):
+    """What is wrong with a file, a sentence such as "The file is cut short: ...", with its ``name``."""
+    said = re.sub(r"^(The file|It)\b", lambda _: name, why)
+    return said if said != why else f"{name}: {clause(why)}."
 
 
 def say_by_header(file, facts, header, note="", picture=()):
@@ -1210,7 +1216,7 @@ class OpenWindow(QDialog):
     ``chosen`` has the paths after ``exec_`` has returned ``Accepted``. They are of the
     ``disk``, this computer's unless one is given."""
 
-    _pictures = {}  # (path, when it was changed) -> QImage or None, for as long as the program runs
+    _pictures = {}  # (path, when it was changed) -> QImage, why there is none, or None: for as long as the program runs
 
     def __init__(self, parent, title="Open", start="", opens=IMAGES, several=True, disk=None, verb="Open"):
         super().__init__(parent)
@@ -1924,9 +1930,9 @@ class OpenWindow(QDialog):
             self._know([asked], self.folder, [said.facts])
             self._settle()
             self._resting.stop()  # (what it is follows here)
-        self.details.say(said, self._hint())
         self._forget("picture")
         if said is None:
+            self.details.say(None, self._hint())
             return
         if self._growing and not said.growing:  # (that it can be opened, and stepped from, was not said)
             self._settle()
@@ -1934,13 +1940,23 @@ class OpenWindow(QDialog):
         self._growing = said.growing
         if said.growing:
             self._again.start()
-        picture = self._pictures.get(said.picture)
-        if said.note and picture is None:  # (it will not open, so there is nothing to step to from it)
-            self.will.setFullText(self.will.fullText().partition(BESIDE)[0].rstrip(". "))
-        self.details.show_picture(picture, said.icon)
+        self._tell(said)
         if said.picture and said.picture not in self._pictures:
             path, _changed = said.picture
             self._ask("picture", said, partial(self.disk.picture_of, path, self.far), self._show_picture)
+
+    def _tell(self, said):
+        """The column at the right says what ``said`` does, with the picture, or why there is
+        none, once that is known."""
+        picture, of_folder = self._pictures.get(said.picture), said.icon == "images"
+        if isinstance(picture, str):
+            why = sentence_about(os.path.basename(said.picture[0]), picture) if of_folder else picture
+            said, picture = said._replace(note=said.note or why), None
+        self.details.say(said, self._hint())
+        if said.note and picture is None:  # (it will not open, so there is nothing to step to from it)
+            says = "" if of_folder else self.will.fullText().partition(BESIDE)[0].rstrip(". ")
+            self.will.setFullText(says or ("" if self.details.isVisible() else said.note))
+        self.details.show_picture(picture, said.icon)
 
     def _hint(self):
         """What the column at the right says while there is nothing to say of what is chosen."""
@@ -1956,14 +1972,17 @@ class OpenWindow(QDialog):
     def _show_picture(self, said, picture):
         if isinstance(picture, Exception):
             logger.info(f"No picture of {said.picture[0]}: {picture}")
-            picture = None
+            if getattr(picture, "coming", False):  # (a compressed file tells by nothing else that it is not all there)
+                self._again.start()
+                return
+            picture = sentence(str(picture)) if isinstance(picture, NoPicture) else None
         while len(self._pictures) > 200:
             del self._pictures[next(iter(self._pictures))]
         self._pictures[said.picture] = picture
-        if said.note and picture is not None:
+        if said.note and isinstance(picture, QImage):
             self._settle()  # (it opens for all that)
             self._resting.stop()
-        self.details.show_picture(picture, said.icon)
+        self._tell(said)
 
     # ----------------------------------------------------------- headers, read behind
     def _read_headers(self):
@@ -2077,8 +2096,10 @@ class OpenWindow(QDialog):
 
     def _give_room(self):
         """Each column has its room, as far as the list keeps enough."""
-        room = self.width() - LIST_LEAST
+        room, had = self.width() - LIST_LEAST, self.details.isVisibleTo(self)
         self.details.setVisible(room >= DETAILS)
+        if had != (room >= DETAILS) and self.details.said is not None:
+            self._settle()  # (what is the matter with a file stands in the foot where there is no column)
         width = min(self._places_width, room - DETAILS)
         self.places.setVisible(width >= min(self._places_width, PLACES))
         if width > 0:
