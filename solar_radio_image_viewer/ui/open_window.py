@@ -98,7 +98,8 @@ from .file_facts import Facts, by_name, day_text, facts_of, joined, of_image
 from .geometry import fit_to_screen, move_alone
 from .icons import as_search_field, draw_icon, set_icon
 from .open_image import A_FOLDER, EVERYTHING, IMAGES, MANY_FILES, SESSIONS, copied_paths, path_from_text
-from .previews import HEIGHT, WIDTH, get_ready, picture_in_small
+from .messages import toast
+from .previews import HEIGHT, WIDTH, NoPicture, get_ready, picture_in_small
 from .recent_files import last_image_folder, recent_folders
 from .styles import (
     CONTROL_HEIGHT,
@@ -245,9 +246,8 @@ class Disk:
         return os.path.abspath(os.path.join(folder, path_from_text(text)))
 
     def copied(self):
-        """What is on the clipboard, for a path or a name in the folder shown; "" if
-        there is nothing."""
-        return next(iter(copied_paths(any_text=True)), "")
+        """What is on the clipboard, for paths or names in the folder shown, a list."""
+        return copied_paths(any_text=True)
 
     def home(self):
         return os.path.expanduser("~")
@@ -1625,9 +1625,24 @@ class OpenWindow(QDialog):
         self._ask("complete", text, look, offer)
 
     def _paste(self):
-        path = self.disk.copied()
-        if path:
-            self._enter_path(path)
+        """Go to the path that was copied, or open its file; of several files all."""
+        copied, several = self.disk.copied(), self.view.selectionMode() == self.view.ExtendedSelection
+        if len(copied) > 1 and several:
+            paths = [self.disk.typed(text, self.folder) for text in copied]
+            self._ask("path", copied, lambda: [path for path in paths if self.disk.what_is(path) == IMAGE], self._enter_all)
+        elif copied:
+            self._enter_path(copied[0])
+
+    def _enter_all(self, copied, files):
+        """Those of the ``copied`` paths that are ``files``, and there, are opened. Without
+        any it is as if the first had been copied alone."""
+        if isinstance(files, Exception) or not files:
+            self._enter_path(copied[0])
+            return
+        self._take(files)
+        gone, parent = len(copied) - len(files), self.parentWidget()
+        if gone and parent is not None:
+            toast(parent, f"{gone:,} of the {len(copied):,} copied files {'is' if gone == 1 else 'are'} not there", tone="warning")
 
     def dragEnterEvent(self, event):
         if any(url.isLocalFile() for url in event.mimeData().urls()):
