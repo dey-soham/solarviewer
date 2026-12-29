@@ -50,7 +50,7 @@ from ..utils.saved_settings import saved
 from .compare_sync import frame_kind, to_pixel
 from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
-from .finding import find
+from .finding import find, on_either_side
 from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of, standing_out
 from .marks import before_it_left
@@ -165,8 +165,7 @@ class Line:
         """The image nearest in time to ``when`` (seconds), None without times."""
         if when is None or self.times is None or not self.exact:
             return None
-        after = int(np.searchsorted(self.times, when))
-        near = [place for place in (after - 1, after) if 0 <= place < len(self.times)]
+        near = on_either_side(self.times, when, self.untimed)
         return self.steps[min(near, key=lambda place: abs(self.times[place] - when))]
 
 
@@ -270,6 +269,7 @@ class PaneTimeline(QObject):
         self._watch = FolderWatch(self)
         self._watch.changed.connect(lambda: pane.refresh_file_list())
         self._watch.changed.connect(lambda: self._look_in(LOOK_REST * self._look_took))
+        self._away = ""  # why there is nothing new in the folder that is followed: it "is not there", say
         self._to_follow = False  # (as a session has it, once there is a folder)
         self._newest_after = None  # the image on screen, while a newer one is to be shown after it
         self._brought = None  # the newer one that the pane is on its way to
@@ -553,6 +553,8 @@ class PaneTimeline(QObject):
         self._show_base()
         if not self.strip.playing:  # (as long as images play they stay as they were when that began)
             pane.refresh_step_buttons()
+        if len(self._files) == 1 and not self.along_planes and self._player is not None:
+            pane.page.refresh_timelines()  # (one goes to the last that is left of a folder, and no further)
         self.changed.emit()
 
     def _show_base(self):
@@ -632,11 +634,11 @@ class PaneTimeline(QObject):
         self._look_for_folders()
         if others:
             self._arrange()
-        if len(self._files) > 1:
-            if pane._is_remote_mode:
+        if pane._is_remote_mode:
+            if len(self._files) > 1:
                 self._ask_for_few()
-            else:
-                self._read_series()
+        elif len(self._files) > 1 or self._series is not None:  # (of several one may be left, or none)
+            self._read_series()
 
     def _ask_for_few(self):
         """Of images on a server no more headers are read than it takes to know
@@ -905,8 +907,11 @@ class PaneTimeline(QObject):
     @property
     def _others(self):
         """Whether there are images beside the one shown: as its folder is
-        listed, or, while it opens, as was found out meanwhile."""
-        return self._beside[0] if self._beside else len(self._files) > 1
+        listed (one is enough where that shown is gone from there), or,
+        while it opens, as was found out meanwhile."""
+        if self._beside:
+            return self._beside[0]
+        return len(self._files) > 1 or (len(self._files) == 1 and self._pane.place_on_screen() < 0)
 
     @property
     def wanted(self):
@@ -937,7 +942,7 @@ class PaneTimeline(QObject):
         )
 
     def _follow_it(self, on):
-        self._newest_after = self._brought = None
+        self._newest_after, self._brought, self._away = None, None, ""
         if on:
             self._watch.watch(self._pane._file_base_dir)
             self._pane.refresh_file_list()
@@ -947,6 +952,21 @@ class PaneTimeline(QObject):
         self._composite.renew()
         self._say_note()
         self._pane.show_time_page()
+
+    def folder_looked_at(self, why_not):
+        """The folder was listed again, or could not be: ``why_not`` ("is not there"). One that is
+        followed is followed on: it may be on a disk of the network, which comes back."""
+        if not self.following or why_not == self._away:
+            return
+        self._away, folder = why_not, self._pane._folder_name()
+        if why_not:
+            said = f"The folder {folder} {why_not} at the moment: images written into it are added once it is back"
+        else:
+            self._watch.look_again()
+            said = f"The folder {folder} is back: images written into it are added as they come"
+        self._say_note()
+        if self._pane.isVisible():  # (it comes by itself: of a tab behind it would stand over what is said of the one in front)
+            self._pane.show_status_message(said)
 
     def newer(self):
         """The images that came after that on screen, and are to be shown after
@@ -1240,7 +1260,7 @@ class PaneTimeline(QObject):
             count, which = len(track.apart), self.name_of(self.steps[track.apart[0]])
             said.append(f"1 image left out of the scale: {which}" if count == 1 else f"{count:,} images left out of the scale")
         if self.following:
-            said.append("New images are shown as they come")
+            said.append(f"The folder {self._away} at the moment" if self._away else "New images are shown as they come")
         track.set_note(" · ".join(said))
 
     def values_of(self, curve):
@@ -1393,7 +1413,8 @@ class PaneTimeline(QObject):
     def _place_typed(self, text):
         """The place of the image that is meant by it, -1 for none."""
         strip, here = self.strip, self.place_on_screen()
-        place = find(text, len(self.steps), strip.track.times if strip.timed else None, here).place
+        times = strip.track.times if strip.timed else None
+        place = find(text, len(self.steps), times, here, untimed=strip.untimed).place
         if place < 0 and strip.named and not strip.timed:
             try:
                 place = self.place(self._pane.planes().find(text, self.steps[here]))
