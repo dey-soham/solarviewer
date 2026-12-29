@@ -43,6 +43,7 @@ from ..utils.saved_settings import saved
 from ..utils.sizes import progress_text
 from ..utils.words import counted
 from .cache import _noaa_cache, keep
+from .day_events import clock_hours
 from .large_view import FullImageViewer
 from .pages import IMAGES, SharedLine
 from .widgets import (
@@ -1091,7 +1092,7 @@ class ContextImagesTabMixin:
         """The browser's cursor, on the band here when it is on the day shown."""
         if self.shown_date is None or when is None or when.date() != self.shown_date:
             return
-        self.day_axis.set_cursor(when.hour + when.minute / 60 + when.second / 3600)
+        self.day_axis.set_cursor(clock_hours(when), exact=True)
 
     def _show_tile_menu(self, tile, pos, img):
         menu = QMenu(tile)

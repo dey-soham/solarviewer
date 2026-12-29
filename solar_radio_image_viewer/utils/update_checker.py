@@ -45,6 +45,7 @@ from packaging.version import InvalidVersion, Version
 
 from .network import not_reached
 from .reasons import NO_ANSWER, OFFLINE
+from .words import told_path
 
 logger = logging.getLogger(__name__)
 
@@ -79,13 +80,6 @@ _READ_FILES = (
     "import hashlib; from importlib.metadata import distribution; "
     "print(hashlib.sha256((distribution({package!r}).read_text('RECORD') or '').encode()).hexdigest())"
 )
-
-
-def _short(path) -> str:
-    """``path`` with the home folder as ``~``."""
-    text = str(path)
-    home = os.path.expanduser("~")
-    return "~" + text[len(home):] if home and text.startswith(home + os.sep) else text
 
 
 def github_repository(url: str) -> str:
@@ -142,12 +136,12 @@ class Install:
     def describe(self) -> str:
         """One line on what this copy is: ``PyPI release, pip in ~/.sv``."""
         where = "the conda environment " if self.conda else ""
-        where = f"{self.manager or 'no installer'} in {where}{_short(self.environment or self.place)}"
+        where = f"{self.manager or 'no installer'} in {where}{told_path(self.environment or self.place)}"
         if self.kind == CHECKOUT:
-            checkout = f"git checkout of {self.branch or 'no branch'} in {_short(self.place)}"
+            checkout = f"git checkout of {self.branch or 'no branch'} in {told_path(self.place)}"
             return f"copy of the {checkout}, {where}" if self.copied else f"{checkout} (editable)"
         if self.kind == FOLDER:
-            return f"source folder {_short(self.place)} (not a git checkout)"
+            return f"source folder {told_path(self.place)} (not a git checkout)"
         if self.kind == GIT_URL:
             return f"{self.spec()}, {where}"
         return f"PyPI release, {where}"
@@ -260,19 +254,19 @@ def _set_checkout(install: Install, top: str):
     code, branch = _git(top, "symbolic-ref", "--short", "-q", "HEAD")
     if code != 0 or not branch:
         install.blocked = "This checkout is not on a branch"
-        install.by_hand = f"Check out a branch in {_short(top)}, then update with git pull."
+        install.by_hand = f"Check out a branch in {told_path(top)}, then update with git pull."
         return
     install.branch = branch
     code, remote = _git(top, "config", f"branch.{branch}.remote")
     merge = _git(top, "config", f"branch.{branch}.merge")[1]
     if code != 0 or not remote or not merge.startswith("refs/heads/"):
         install.blocked = f"Its branch {branch} does not follow a branch on a remote"
-        install.by_hand = f"Set one with git branch --set-upstream-to in {_short(top)}."
+        install.by_hand = f"Set one with git branch --set-upstream-to in {told_path(top)}."
         return
     install.remote, install.remote_branch = remote, merge[len("refs/heads/"):]
     install.url = _git(top, "remote", "get-url", remote)[1]
     if not os.access(top, os.W_OK):
-        install.blocked = f"You cannot write to {_short(top)}"
+        install.blocked = f"You cannot write to {told_path(top)}"
         install.by_hand = "Ask whoever owns the checkout to pull."
 
 
@@ -303,7 +297,7 @@ def _set_manager(install: Install, dist):
         install.blocked = f"This copy runs in {container}: it is updated by getting a newer image, not from inside"
         install.by_hand = "Pull or build the newer image, and start SolarViewer from it."
     elif not os.access(packages, os.W_OK):
-        install.blocked = f"SolarViewer is installed where you cannot write ({_short(packages)})"
+        install.blocked = f"SolarViewer is installed where you cannot write ({told_path(packages)})"
         install.by_hand = "Ask whoever installed it to update it, or install a copy of your own (see INSTALLATION.md)."
     elif install.manager != "pip" and not install.program:
         tool = "conda" if install.manager == "conda" else "uv"
