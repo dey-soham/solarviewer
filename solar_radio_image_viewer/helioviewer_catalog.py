@@ -347,6 +347,10 @@ def catalogue(data: dict) -> List[Source]:
     return sources
 
 
+def named(sources: Iterable[Source], name: str) -> Optional[Source]:
+    return next((s for s in sources if s.name == name), None)
+
+
 def group_by_observatory(sources: Iterable[Source]) -> List[Tuple[str, List[Source]]]:
     """``[(observatory, [sources])]`` in the browser's order."""
     groups: Dict[str, List[Source]] = {}
