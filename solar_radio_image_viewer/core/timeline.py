@@ -1210,7 +1210,8 @@ class PaneTimeline(QObject):
         else:
             values, self.unit = self.values_of(curve)
             times = None if self._line is None else self._line.times
-            self.strip.set_curve(values, float(curve.done.mean()), standing_out(values, curve.done, times))
+            done = float(curve.done.mean()) if len(curve.done) else 0.0  # (none are left of a folder, say)
+            self.strip.set_curve(values, done, standing_out(values, curve.done, times))
         self._show_caption()
         self._say_note()
         self._pane.show_time_page()

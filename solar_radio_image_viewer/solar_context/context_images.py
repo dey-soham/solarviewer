@@ -12,6 +12,7 @@ from urllib.parse import urljoin
 
 from .. import helioviewer_api as hv
 from .. import helioviewer_catalog as catalog
+from ..utils.reasons import why_failed
 from .archives import fetch_list
 
 logger = logging.getLogger(__name__)
@@ -312,7 +313,7 @@ def _closest_image(nickname, date_str, source_id) -> Tuple[Optional[hv.Closest],
     try:
         return hv.closest(source_id, date_str), True
     except Exception as e:
-        logger.warning("Failed to fetch image date for %s: %s", nickname, e)
+        logger.warning("Failed to fetch image date for %s: %s", nickname, why_failed(e))
         return None, not hv.not_the_image(e)
 
 
@@ -321,7 +322,7 @@ def _other_view(nickname, image_id) -> Tuple[str, str]:
     try:
         return view_from_header(hv.jp2_header_xml(image_id))
     except Exception as e:
-        logger.warning("Failed to fetch the viewpoint of %s: %s", nickname, e)
+        logger.warning("Failed to fetch the viewpoint of %s: %s", nickname, why_failed(e))
     return "", ""
 
 
@@ -447,7 +448,7 @@ def fetch_from_solarmonitor(event_date: date) -> List[ContextImage]:
             )
 
     except Exception as e:
-        logger.warning("Error scraping SolarMonitor: %s", e)
+        logger.warning("Error scraping SolarMonitor: %s", why_failed(e))
 
     return images
 
@@ -512,7 +513,7 @@ def resolve_full_image_url(page_url: str) -> Optional[str]:
                 return urljoin("https://solarmonitor.org/", img_path)
 
     except Exception as e:
-        logger.warning("Error resolving full image: %s", e)
+        logger.warning("Error resolving full image: %s", why_failed(e))
 
     return None
 

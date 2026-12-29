@@ -814,6 +814,7 @@ class RenderingMixin(ScreenPlotMixin):
                     self._say_unread("coordinates", e)
 
             self._cached_imagename = self.imagename
+            self.source_header()  # (now: its file can change, or go, while it is shown)
 
     def _say_unread(self, what, error):
         """``error`` kept ``what`` of the image from being read. (What CASA says of a file
