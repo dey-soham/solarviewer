@@ -224,7 +224,8 @@ class FindImageCard(StripCard):
         line, text = self._pane.timeline, self.search.text()
         self._steps, here = line.steps, line.place_on_screen()
         times = line.strip.track.times if line.strip.timed else None
-        found = find(text, len(self._steps), times, here, map(self._name, self._steps) if text.strip() else ())
+        names = map(self._name, self._steps) if text.strip() else ()
+        found = find(text, len(self._steps), times, here, names, line.strip.untimed)
         if found.kind == "frequency":
             found = self._at_frequency(found)
         self._found = found

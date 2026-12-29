@@ -832,10 +832,10 @@ def describe_summary(summary, p=None):
 
 def _path_in(text):
     """The path an error message names (the last quoted one, or one after a colon)."""
-    quoted = re.findall(r"'(/[^']+|[^']*\.[^']*)'", text)
+    quoted = re.findall(r"'(~?/[^']+|[^']*\.[^']*)'", text)
     if quoted:
         return re.sub(r"\.part[\w.-]*$", "", quoted[-1])
-    m = re.search(r":\s*(/\S.*)$", text.strip().splitlines()[-1] if text.strip() else "")
+    m = re.search(r":\s*(~?/\S.*)$", text.strip().splitlines()[-1] if text.strip() else "")
     return m.group(1).strip() if m else ""
 
 
@@ -858,9 +858,9 @@ def _casacore_missing(low):
     return False
 
 
-def _permission_text(text, remote=False):
+def _permission_text(text):
     path = _path_in(text)
-    where = f": {path if remote else told_path(path)}" if path else "."
+    where = f": {path}" if path else "."
     if _is_write_error(text.lower()):
         return f"Files cannot be written there{where}"
     return f"You have no permission to read it{where}"
@@ -869,6 +869,9 @@ def _permission_text(text, remote=False):
 def friendly_scan_error(text, remote=False):
     """A message for the user from whatever the scan said."""
     text = (text or "").strip() or "The data could not be read."
+    path = "" if remote else _path_in(text)
+    if path:  # (one of this computer as messages say it: "~" for the home folder)
+        text = text.replace(path, told_path(path))
     low = text.lower()
     if _casacore_missing(low):
         return (
@@ -877,15 +880,14 @@ def friendly_scan_error(text, remote=False):
             "or switch to Server above to read them there."
         )
     if "permission denied" in low:
-        return _permission_text(text, remote)
+        return _permission_text(text)
     if "no ms" in low or "no measurement" in low or "no readable" in low:
         return (
             "No Measurement Sets found there. Choose the folder that holds them "
             "(their names end in .ms) or one of them."
         )
     if re.search("path does not exist|path not found|^no such file", low):  # (not a file missing in a table)
-        path = _path_in(text) or "such file or folder"
-        return f"There is no {path} on the server" if remote else f"There is no {told_path(path)}"
+        return f"There is no {_path_in(text) or 'such file or folder'}{' on the server' if remote else ''}"
     return _dedupe_error(text)
 
 
@@ -1760,7 +1762,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.log_view.setMaximumBlockCount(5000)
         self.log_view.setMinimumHeight(96)
         self.log_view.setAccessibleName("Log of the run")
-        self.last_btn = link_button("Open the last one", self._open_viewer)
+        self.last_btn = link_button("Open the last one", self._open_viewer, flush=True)
         self.last_btn.setToolTip("The spectrum that the last run made")
         self.last_btn.hide()
         self.log_section = Section("Log", self.last_btn, aside="", fold="create_spectra/log")
@@ -3216,14 +3218,14 @@ class DynamicSpectraDialog(WorkWindow):
         return str(_get("last_browse", os.path.expanduser("~")))
 
     def _browse_folder(self):
-        d = QFileDialog.getExistingDirectory(self, "Select the folder of Measurement Sets", self._start_dir())
+        d = QFileDialog.getExistingDirectory(self, "Choose the folder of the Measurement Sets", self._start_dir())
         if d:
             _put("last_browse", d)
             self.data_chosen(d)
 
     def _browse_files(self):
         """One or more MS (they are folders: the dialog is told to pick several)."""
-        dialog = QFileDialog(self, "Select Measurement Sets", self._start_dir())
+        dialog = QFileDialog(self, "Choose Measurement Sets", self._start_dir())
         dialog.setFileMode(QFileDialog.Directory)
         dialog.setOption(QFileDialog.DontUseNativeDialog, True)
         dialog.setOption(QFileDialog.ShowDirsOnly, False)

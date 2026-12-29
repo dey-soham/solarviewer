@@ -20,7 +20,7 @@ from PyQt5.QtWidgets import QApplication, QMessageBox
 from ..processing.planes import plane_to_show
 from ..tools.roi_stats import Region
 from ..ui.background import Cancelled, one_wait, run_in_thread
-from ..ui.busy import busy, is_busy
+from ..ui.busy import busy, is_busy, is_free
 from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, ask, message_box
 from ..ui.file_facts import by_name, facts_of, joined
@@ -613,18 +613,20 @@ class SessionsMixin:
     def open_waiting_images(self, only=None):
         """Open the images of a session that wait for the server connected to
         now, once nothing else is being opened: that of the pane ``only``, or
-        all, unless the user has cancelled that."""
+        all, unless the user has cancelled that. One that could not be fetched
+        waits for "Fetch it", or for another connection."""
         connection = self.remote_connection
         if connection is None or not connection.is_connected() or self._fetching:
             return  # (it is told of the connection more than once)
         if only is None and connection is self._not_fetched:
             return
-        if is_busy():
+        if not is_free():
             QTimer.singleShot(100, lambda: self.open_waiting_images(only))
             return
+        over = connection, connection.made
         waiting = [
             pane for pane in self.all_panes()
-            if only in (None, pane) and pane.session_waiting is not None
+            if (pane is only or (only is None and pane.session_tried != over)) and pane.session_waiting is not None
             and pane.session_waiting["file"]["server"] == connection.connection_info
         ]
         if not waiting:
@@ -634,7 +636,7 @@ class SessionsMixin:
             # (busy: what is dropped, or sent by a tool, while they are fetched opens after them)
             with busy(f"Opening the images on {connection.connection_info}…", self):
                 for pane in waiting:
-                    files = pane.session_files
+                    files, pane.session_tried = pane.session_files, over
                     if open_waiting(pane, connection) is None:
                         self._not_fetched = connection
                         return  # (cancelled: the others wait on)

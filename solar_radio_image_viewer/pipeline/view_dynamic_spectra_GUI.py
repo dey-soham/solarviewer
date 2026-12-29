@@ -51,7 +51,7 @@ from ..processing.example_data import example_folder, make_example
 from ..remote.remote_fits import Cancelled
 from ..ui.app import apply_theme
 from ..ui.background import run_in_thread
-from ..ui.busy import busy
+from ..ui.busy import busy, is_asking, when_free
 from ..ui.empty_canvas import EmptyCanvas, Start
 from ..ui.file_viewer import OpenField
 from ..ui.free_dialogs import free_modal_dialogs
@@ -396,11 +396,13 @@ class MainWindow(
                   tone="warning")
 
     def _open_first(self, paths, how):
-        """Open the first of the files that were dropped or copied."""
-        self.openFile(paths[0])
-        if len(paths) > 1 and self.current_filename == paths[0]:
-            said = self.statusBar().currentMessage() or f"{os.path.basename(paths[0])} is open"
-            self.statusBar().showMessage(f"{said} · the first of the {len(paths)} files {how}", 8000)
+        """Open the first of the files that were dropped or copied, of those that are there."""
+        first = next(filter(os.path.exists, paths), paths[0])
+        self.openFile(first)
+        if len(paths) > 1 and self.current_filename == first:
+            said = self.statusBar().currentMessage() or f"{os.path.basename(first)} is open"
+            which = "the first" if first == paths[0] else "the first that is there"
+            self.statusBar().showMessage(f"{said} · {which} of the {len(paths)} files {how}", 8000)
 
     # ----------------------------------------------------------- the window
     # Under the menu bar the header; under that the tools, the column with the
@@ -1332,12 +1334,18 @@ class MainWindow(
             # (work is waited for in an event loop: this comes after it)
             QTimer.singleShot(100, lambda: self._on_link_message(message))
             return
+        if "open" in message and is_asking():
+            # (what a window here saves is the spectrum that was there as it opened)
+            path = message.pop("open")
+            when_free(lambda: self._on_link_message({"open": path}), self)
         if "open" in message:
             self.openFile(message["open"])
         if "images" in message:
             self._on_images(message["images"])
         if "no_image" in message:
             self._on_no_image(str(message["no_image"]))
+        if "waits" in message:
+            self._on_waits(bool(message["waits"]))
         if message.get("raise"):
             bring_forward(self)
         theme = message.get("theme")

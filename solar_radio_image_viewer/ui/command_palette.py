@@ -376,28 +376,29 @@ def _once_each(entries):
 
 class FolderFiles:
     """The images of the open folder, found by a part of the name: as it is
-    written, or without its marks ("1325" is in "sun_13_25_00.fits"); by their
-    number in the folder ("17"); or by when they were taken ("13:26"), if their
-    ``times`` are known (in seconds, None for one without): the one nearest to
-    it, and the others of that minute."""
+    written, or without its marks ("1325" is in "sun_13_25_00.fits"). Those that are
+    gone through, the ``steps`` in their order (all, unless given), are also found by
+    their number ("17"), or by when they were taken ("13:26"), if their ``times`` are
+    known (in seconds, None for one without): the one nearest to it, and the others
+    of that minute."""
 
     _MARKS = str.maketrans("", "", "_-:., ")
     _NUMBER = re.compile(r"(?:image )?#?(\d{1,6})")
     _TIME = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d*)?))?")
 
-    def __init__(self, paths, name_of, open_path, times=None):
+    def __init__(self, paths, name_of, open_path, steps=None, times=None):
         self._paths, self._name_of, self._open = paths, name_of, open_path
         self._names = None  # (the plain name of each, once something is typed)
-        self._times = times
+        self._steps, self._times = paths if steps is None else steps, times
 
     def pointed_at(self, query):
         """(points, Entry) of the image that ``query`` gives the number or the
         time of, None if it is neither."""
-        query, count, nearest = " ".join(query.split()), len(self._paths), ""
+        query, count, nearest = " ".join(query.split()), len(self._steps), ""
         number, time = self._NUMBER.fullmatch(query), self._TIME.fullmatch(query)
         if number and 1 <= int(number[1]) <= count:
             at, text = int(number[1]) - 1, f"Image {int(number[1]):,} of {count:,}"
-        elif time and self._times is not None and len(self._times) == count:
+        elif time and self._times is not None:
             hours, minutes, seconds = int(time[1]), int(time[2]), float(time[3] or 0)
             asked, day = 3600 * hours + 60 * minutes + seconds, 86400
             away = [(abs((when - asked + day / 2) % day - day / 2), index)
@@ -412,17 +413,17 @@ class FolderFiles:
         return 120, self._way_to(at, text, nearest)
 
     def _when(self, at):
-        return f"{_clock(self._times[at])} UTC, image {at + 1:,} of {len(self._paths):,}"
+        return f"{_clock(self._times[at])} UTC, image {at + 1:,} of {len(self._steps):,}"
 
     def _way_to(self, at, text, nearest=""):
-        path = self._paths[at]
+        path = self._steps[at]
         return Entry(
             text, HERE, lambda: self._open(path), tip=nearest + self._name_of(path), path=path, lasting=False)
 
     def _of_that_time(self, query):
         """The images taken in the minute, or the second, that is typed."""
         time = self._TIME.fullmatch(query)
-        if time and self._times is not None and len(self._times) == len(self._paths):
+        if time and self._times is not None:
             begin = f"{int(time[1]):02}:{time[2]}" + (f":{time[3][:2]}" if time[3] else "")
             of_it = (at for at, when in enumerate(self._times) if when is not None and _clock(when).startswith(begin))
             for at in itertools.islice(of_it, FILES_SHOWN):
