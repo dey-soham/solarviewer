@@ -86,8 +86,13 @@ class Downloader(parfive.Downloader):
         check_whole(path)
         whole = final_name(path)
         os.replace(path, whole)
-        if self.to_stay is not True and whole.name not in self.to_stay:
-            left_files.only_brought(whole)
+        self.brought(whole)
+
+    @classmethod
+    def brought(cls, path):
+        """The file ``path`` of a download is here, whole."""
+        if cls.to_stay is not True and os.path.basename(path) not in cls.to_stay:
+            left_files.only_brought(path)
 
     async def _write_worker(self, queue, file_pb, filepath):
         """parfive's. It waits until all that arrives is written, for ever if

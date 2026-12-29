@@ -52,7 +52,6 @@ from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from functools import partial
-from itertools import chain
 from urllib.error import HTTPError
 
 import numpy as np
@@ -852,8 +851,6 @@ def prepare_files(kind, items, output_dir, options=None, keep_originals=False, w
     def makes_way(path):  # (once it has been prepared)
         return keep_originals is not True and os.path.basename(path) not in (keep_originals or ())
 
-    for path in filter(makes_way, chain.from_iterable(originals)):
-        left_files.only_brought(path)  # (some have got their names since they came)
     wanted = options.pop("workers", None) or 4
     if workers is None:
         workers = max(1, min(len(items), wanted, (os.cpu_count() or 2) // 2))
@@ -924,6 +921,8 @@ def _originals_to_keep(keep_originals, output_dir):
 def _unpack_archives(paths, output_dir):
     """FITS files inside any tar archives among ``paths`` (MDI arrives that
     way) moved next to the others; the archives are removed."""
+    from .transfers import Downloader
+
     out = []
     for p in paths:
         if not re.search(r"\.(tar|tar\.gz|tgz)$", p, re.I):
@@ -937,6 +936,7 @@ def _unpack_archives(paths, output_dir):
                     target = os.path.join(output_dir, os.path.basename(member.name))
                     with whole_file(target) as unfinished, tar.extractfile(member) as src, open(unfinished, "wb") as dst:
                         shutil.copyfileobj(src, dst)
+                    Downloader.brought(target)
                     out.append(target)
             os.remove(p)
         except Exception as e:
@@ -948,6 +948,8 @@ def _unpack_archives(paths, output_dir):
 def _fits_extension(paths):
     """Downloaded files renamed to end in .fits when they are FITS files
     without an extension (SDAC's EIT level 0 files)."""
+    from .transfers import Downloader
+
     out = []
     for p in paths:
         if re.search(r"\.(fits|fts|fit|fz|gz|tar|tgz)$", p, re.I):
@@ -957,6 +959,7 @@ def _fits_extension(paths):
             with fits.open(p):
                 pass
             os.rename(p, p + ".fits")
+            Downloader.brought(p + ".fits")
             out.append(p + ".fits")
         except Exception:
             out.append(p)
@@ -1496,7 +1499,7 @@ def download_soho(instrument, start_time, end_time, output_dir, wavelength=None,
         return _listed([when for result in results for when in _row_times(result)])
     with _originals_to_keep(keep_originals or skip_calibration, output_dir) as keep_originals:
         downloaded = robust_fido_fetch(results, output_dir)
-    files = _unpack_archives(_fits_extension([str(p) for p in downloaded]), output_dir)
+        files = _unpack_archives(_fits_extension([str(p) for p in downloaded]), output_dir)
     if skip_calibration or not files:
         if files:
             print(f"Successfully downloaded {len(files)} SOHO/{instrument} files.", flush=True)

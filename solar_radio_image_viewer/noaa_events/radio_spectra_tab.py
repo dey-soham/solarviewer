@@ -1557,7 +1557,8 @@ class RadioSpectraTabMixin:
             if key in keys:
                 lane.set_state(WAITING, "Waiting…")
         self._arrange_spectra()
-        self._tell_unreachable()  # (no longer of those that are asked again)
+        if self._missing.get("spectra"):
+            self._tell_unreachable()  # (no longer of those that are asked again)
 
         self.dh_worker = DHSpectraWorker(datetime(day.year, day.month, day.day, 12, 0, 0), sources=sources)
         self.dh_worker.progress.connect(self.on_dh_spectra_progress)
