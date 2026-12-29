@@ -544,7 +544,6 @@ class DownloadWorker(QThread):
             files, failure = [], None
             stdout_buffer = ""
             stderr_buffer = ""
-            last_progress_update = time.time()
             last_stderr = ""
 
             def stdout_line(line):
@@ -562,27 +561,18 @@ class DownloadWorker(QThread):
                     self.progress.emit(line)
 
             def stderr_line(line):
-                """A parfive progress update (lines end in \\r or \\n)."""
-                nonlocal last_progress_update, last_stderr
+                """One of parfive's bars (they end in \\r or \\n): that of all the files
+                says how many are here, those of the single ones nothing that is shown."""
+                nonlocal last_stderr
                 clean_line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
-                if clean_line.startswith("Warning: "):  # the calibrations say theirs here
-                    self.progress.emit(clean_line)
-                    return
-                if clean_line and "%" not in clean_line:
-                    last_stderr = clean_line
-                current_time = time.time()
-                if current_time - last_progress_update <= 0.5:
-                    return
                 match = re.search(r"Files Downloaded:\s*(\d+)%.*?(\d+)/(\d+)", clean_line)
-                if "Files Downloaded:" in clean_line and match:
+                if match:
                     pct, completed, total = match.groups()
                     self.progress.emit(f"Downloading: {completed}/{total} files ({pct}%)")
-                    last_progress_update = current_time
-                    return
-                match = re.search(r"(\d+)%", clean_line)
-                if match:
-                    self.progress.emit(f"Downloading... {match.group(1)}%")
-                    last_progress_update = current_time
+                elif clean_line.startswith("Warning: "):  # the calibrations say theirs here
+                    self.progress.emit(clean_line)
+                elif clean_line and "%" not in clean_line:
+                    last_stderr = clean_line
 
             open_pipes = 2
             while open_pipes:
@@ -623,7 +613,7 @@ class DownloadWorker(QThread):
                 self.error.emit(failure or stderr_buffer.strip() or last_stderr or "The download ended without saying why")
                 return
 
-            self.progress.emit(f"Download complete: {len(files)} files")
+            self.progress.emit(f"Download complete: {counted(len(files), 'file')}")
             self.done.emit(files)
 
         except Exception as e:
@@ -1623,11 +1613,11 @@ class SolarSide(DownloadSide):
         logged, newest on top."""
         if message.startswith("Waiting for the JSOC export"):
             self._waiting_for = "JSOC is making the files ready…"
-        m = re.match(r"Found (\d+) files", message)
+        m = re.match(r"Found (\d+) files?", message)
         if m:
             self._total = int(m.group(1))
             self._waiting_for = ""
-        m = re.match(r"Retrying \d+ failed downloads .*; (\d+) files are here", message)
+        m = re.match(r"Retrying \d+ failed downloads? .*; (\d+) files? (?:is|are) here", message)
         if m:
             self._arrived = int(m.group(1))
         m = re.match(r"Downloading: (\d+)/(\d+) files", message)
@@ -1635,9 +1625,7 @@ class SolarSide(DownloadSide):
             self._fetched, self._total = self._arrived + int(m.group(1)), self._arrived + int(m.group(2))
             self._render_progress()
             return
-        if re.match(r"Downloading\.\.\. \d+%", message):
-            return
-        m = re.match(r"Successfully downloaded (\d+) files", message)
+        m = re.match(r"Successfully downloaded (\d+) files?", message)
         if m:
             self._fetched = int(m.group(1))
         whole, status = message, ""
@@ -1657,7 +1645,7 @@ class SolarSide(DownloadSide):
 
     def _note_trouble(self, message):
         """What a line of the download says went wrong, for its end."""
-        m = re.match(r"WARNING: (\d+) files failed to download", message)
+        m = re.match(r"WARNING: (\d+) files? failed to download", message)
         if m:
             self._lost = int(m.group(1))
         elif "DISABLED (aiapy" in message:
