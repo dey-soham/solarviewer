@@ -1726,7 +1726,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _plan_failed(self, request, error):
         """No list of images: what went wrong and what to do about it, once.
         Images kept on this computer are shown under it."""
-        plain, advice, raw = hv.plain_error(error), hv.advice(error), str(error)
+        plain, advice, raw = capital(hv.plain_error(error)), hv.advice(error), str(error)
         more = raw if raw != plain else None  # (some errors are said in full already)
         # (what helps is said rather than what is shown, where nobody would think of it)
         login = hv.may_want_login(error)
@@ -2227,7 +2227,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             request, plan, events = before
             self._leave_movie()
             self._take_plan(request, same_times(plan, plan.view, request.layers), events=events, known=True)
-            self._warn(f"{ended(max(set(failed), key=failed.count))} The movie cannot be made now.", retry=self.make_movie)
+            self._warn(f"{sentence(max(set(failed), key=failed.count))} The movie cannot be made now.", retry=self.make_movie)
             return
         self._find_base()  # (the base may be among those that did not come)
         self._say_strip()

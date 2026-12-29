@@ -91,7 +91,8 @@ class WebPage(HelioviewerError):
 def plain_error(e: Exception, otherwise: str = "The request failed") -> str:
     """What went wrong with a request, as a sentence for the window (its full
     stop left to the window); ``otherwise`` begins the one about an error
-    that is not the network's or Helioviewer's."""
+    that is not the network's or Helioviewer's. What the disk did not do is only
+    the end of one ("the disk is full"): the window has said what was not possible."""
     import requests
 
     broken = requests.exceptions
@@ -108,7 +109,7 @@ def plain_error(e: Exception, otherwise: str = "The request failed") -> str:
     text = str(e).strip()
     if isinstance(e, (HelioviewerError, ValueError)) and text:
         return text
-    return because(otherwise, why_failed(e))
+    return why_failed(e) if isinstance(e, OSError) else because(otherwise, why_failed(e))
 
 
 def advice(e: Exception) -> str:
