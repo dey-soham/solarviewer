@@ -77,14 +77,13 @@ from .widgets import (
     set_source_note,
     source_note,
 )
-from .workers import FetchWorker, FileSaver, GoesDayWorker, saved_early
+from .workers import ASK_ANEW_S, FetchWorker, FileSaver, GoesDayWorker, is_due, saved_early
 
 logger = logging.getLogger(__name__)
 
 TITLE = "Solar activity"
 DATE_FORMAT = "%Y-%m-%d"
 ASK_AFTER_MS = {"chosen": 0, "stepped to": 600}  # when a day is asked for: not each one that is stepped over
-ASK_ANEW_S = 600  # and a list that can still grow again after so long
 JOB_AFTER_MS = 200  # what takes no longer is not said
 JOB_WIDTH, JOB_NARROW, JOB_FROM = 240, 192, 1000  # pixels for what is under way, less in a window under the last
 COMPACT_HEIGHT = 690  # with less than this under the head the X-ray curve in the band is lower
@@ -224,7 +223,7 @@ class NOAAEventsViewer(
         self._missing = {}  # what could not be had of the day on show: kind -> its names
         self._told = ""  # what the banner says of that
         self._closing = False
-        self._asked = {}  # the days that were asked for by themselves, and when (time.monotonic)
+        self._asked = {}  # the days that were asked for by themselves, and when
         self._lacking = False  # whether the day on show was here, but not all of its lists
         self._cursor_after_load = None  # where the cursor goes when the date being loaded is in
         self._with_image = False  # the time marked is that of the open image, and goes with it
@@ -267,16 +266,17 @@ class NOAAEventsViewer(
             if not self.worker.only_cached:
                 self._asked.pop(self.worker.event_date, None)  # (cut short: the rest is asked for once it is on show again)
             self._cancel_fetch()
-        elif on_show:
+        elif on_show and not self._can_have_grown(day):
             return
         self._ask_timer.stop()
         self._ask_after = ASK_AFTER_MS["stepped to" if stepped else "chosen"]
-        if on_show:
-            self._ask_timer.start(self._ask_after)  # (back before the other was in: what that one stopped goes on)
+        if on_show:  # (back before the other was in, which had stopped what was under way; or today, once more)
+            self._lacking = self._lacking or self._can_have_grown(day)
+            self._ask_timer.start(self._ask_after)
             return
         self.stop_dh_spectra()
         if self._spectra_date is not None and self.unreachable_spectra():
-            self._spectra_wanted.discard(self._spectra_date)  # (asked for once more when somebody comes back to the day)
+            self._spectra_wanted.pop(self._spectra_date, None)  # (asked for once more when somebody comes back to the day)
         if _noaa_cache.was_fetched(day):
             self._start_fetch(day, only_cached=True)
         else:
@@ -290,7 +290,7 @@ class NOAAEventsViewer(
         are on, and the spectra if their page is looked at."""
         day = self.shown_date
         if self.on_its_way() or self._lacking:
-            self._asked[day] = time.monotonic()
+            self._asked[day] = time.time()
             self.fetch_data(with_spectra=False, day=day)  # (the field may have another half typed)
         elif not self._day_text:
             self._ask_groups()
@@ -1211,8 +1211,9 @@ class NOAAEventsViewer(
     def _after_tables(self, day, only_cached=False):
         """One job at a time: the spectra's requests start when the tables are
         in, and the X-ray flux and the day's records fill behind everything. Of
-        a day that was here already, what it lacks is asked for as well."""
-        self.fetch_dh_spectra(day, only_cached=not (self._fetch_spectra or self.pages.name() == SPECTRA))
+        a day that was here already, what it lacks is asked for as well, once it
+        has been on show for a moment."""
+        self.fetch_dh_spectra(day, only_cached=only_cached or not (self._fetch_spectra or self.pages.name() == SPECTRA))
         self._lacking = only_cached and self._wants_lists(day)
         self._load_goes_day(day, self._lacking)
         self._ask_day_records(day, self._lacking)
@@ -1223,9 +1224,12 @@ class NOAAEventsViewer(
         """Whether the lists of ``day``, which is here, are asked for by
         themselves: once for as long as the window is open, those that can
         still grow once in a while."""
-        asked = self._asked.get(day)
-        due = asked is None or still_growing(day) and time.monotonic() - asked > ASK_ANEW_S
-        return due and self._lacks_lists(day)
+        return is_due(self._asked.get(day), day) and self._lacks_lists(day)
+
+    def _can_have_grown(self, day):
+        """Whether what is on show of ``day`` is of a while ago, and more can have
+        come since."""
+        return still_growing(day) and not self._day_text and self._wants_lists(day)
 
     def _lacks_lists(self, day):
         """Whether a list of ``day`` is not here, or can have grown since: one
