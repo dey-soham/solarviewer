@@ -95,7 +95,9 @@ def page_in_steps(places, text, width, height, dark, shown, letters=False, compa
     scale = text / panes[0].plot_settings["axis_label_fontsize"] if text else 1.0
     wide = width / INCH / scale if width else None
     tall = height / INCH / scale if height else None
-    on_screen = panes[0].image_plot.axes.get_window_extent().width / panes[0].figure.dpi / scale
+    axes = panes[0].image_plot.axes
+    axes.apply_aspect()  # (limits set since it was drawn have the room of the whole pane, whatever their shape)
+    on_screen = axes.get_window_extent().width / panes[0].figure.dpi / scale
     title, corners, heads, sides = words or Words()
     if words:
         shown = shown._replace(title=False)

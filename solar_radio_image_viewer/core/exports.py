@@ -353,14 +353,22 @@ class ExportsMixin:
             tab.reload_image()
         return False
 
-    def _drawn_panes(self, tab):
-        """The panes of ``tab``'s page that have an image, drawn as their
-        controls are: pane -> (row, column). None, having said so, while that
-        of ``tab`` is yet to be drawn."""
+    @staticmethod
+    def finish_drawing(tab):
+        """Have the panes of ``tab``'s page that have an image drawn as their controls
+        are, in the view they are going to: what is copied or saved is neither what was
+        there before nor on its way. pane -> (row, column) of them."""
         panes = {pane: place for pane, place in tab.page.places().items() if pane.current_image_data is not None}
         for pane in panes:
+            pane.end_glide()
             if pane._plot_pending() and not pane._plot_put_off():
                 pane.plot_from_controls()
+        return panes
+
+    def _drawn_panes(self, tab):
+        """The panes of ``tab``'s page that have an image, once ``finish_drawing`` has
+        been at them. None, having said so, while that of ``tab`` is yet to be drawn."""
+        panes = self.finish_drawing(tab)
         if tab.image_plot is None:
             self.statusBar().showMessage("The image is being drawn: try again in a moment", 8000)
             return None
