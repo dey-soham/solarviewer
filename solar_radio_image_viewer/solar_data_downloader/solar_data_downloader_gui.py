@@ -613,7 +613,7 @@ class DownloadWorker(QThread):
                 self.error.emit(failure or stderr_buffer.strip() or last_stderr or "The download ended without saying why")
                 return
 
-            self.progress.emit(f"Download complete: {len(files)} files")
+            self.progress.emit(f"Download complete: {counted(len(files), 'file')}")
             self.done.emit(files)
 
         except Exception as e:
@@ -1613,11 +1613,11 @@ class SolarSide(DownloadSide):
         logged, newest on top."""
         if message.startswith("Waiting for the JSOC export"):
             self._waiting_for = "JSOC is making the files ready…"
-        m = re.match(r"Found (\d+) files", message)
+        m = re.match(r"Found (\d+) files?", message)
         if m:
             self._total = int(m.group(1))
             self._waiting_for = ""
-        m = re.match(r"Retrying \d+ failed downloads .*; (\d+) files are here", message)
+        m = re.match(r"Retrying \d+ failed downloads? .*; (\d+) files? (?:is|are) here", message)
         if m:
             self._arrived = int(m.group(1))
         m = re.match(r"Downloading: (\d+)/(\d+) files", message)
@@ -1625,7 +1625,7 @@ class SolarSide(DownloadSide):
             self._fetched, self._total = self._arrived + int(m.group(1)), self._arrived + int(m.group(2))
             self._render_progress()
             return
-        m = re.match(r"Successfully downloaded (\d+) files", message)
+        m = re.match(r"Successfully downloaded (\d+) files?", message)
         if m:
             self._fetched = int(m.group(1))
         whole, status = message, ""
@@ -1645,7 +1645,7 @@ class SolarSide(DownloadSide):
 
     def _note_trouble(self, message):
         """What a line of the download says went wrong, for its end."""
-        m = re.match(r"WARNING: (\d+) files failed to download", message)
+        m = re.match(r"WARNING: (\d+) files? failed to download", message)
         if m:
             self._lost = int(m.group(1))
         elif "DISABLED (aiapy" in message:
