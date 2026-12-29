@@ -628,7 +628,7 @@ class SolarRadioImageTab(
         self.on_visualization_changed(colormap_name=colormap_name, reload_data=False)
 
     def on_visualization_changed(
-        self, colormap_name=None, dir_load=False, reload_data=True, path=None, said="", view=None
+        self, colormap_name=None, dir_load=False, reload_data=True, path=None, said="", view=None, anew=False
     ):
         """
         Handle visualization parameter changes.
@@ -645,6 +645,8 @@ class SolarRadioImageTab(
             view: Of a step to ``path``: the sky frame and the unit it is
                 converted to first, each None for its own. The same part of
                 the sky stays in view
+            anew: The file may hold another image than it did: its contours are
+                read again, too, once that is read
 
         Returns True once shown, False if loading or drawing failed (after
         saying why), None if the user cancelled loading.
@@ -658,14 +660,14 @@ class SolarRadioImageTab(
         label = self.load_label(path) if reload_data else "Updating the display…"
         try:
             with busy(label, self), disk_asked_once():
-                return self._update_visualization(colormap_name, dir_load, reload_data, path, said, view)
+                return self._update_visualization(colormap_name, dir_load, reload_data, path, said, view, anew)
         finally:
             if path:
                 self.read_as_it_is = self.state_before = None
                 self.canvas.setUpdatesEnabled(True)
             self.drop_copies_before()
 
-    def _update_visualization(self, colormap_name, dir_load, reload_data, path, said, view):
+    def _update_visualization(self, colormap_name, dir_load, reload_data, path, said, view, anew):
         """on_visualization_changed's work, run with the wait cursor."""
         # Whether the tab is the new image's, or still that of the one before
         gone_over = path is None
@@ -748,6 +750,8 @@ class SolarRadioImageTab(
                     view=view or (None, None),
                 )
                 self._range_stokes = stokes
+                if anew:
+                    self.invalidate_contours()
                 another_look, kept = self.go_over_to_look(kept)
                 if another_look:
                     stretch, cmap = self.stretch_combo.currentText(), self.cmap_combo.currentText()

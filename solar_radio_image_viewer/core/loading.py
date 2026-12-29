@@ -107,7 +107,7 @@ class LoadingMixin:
     Host attributes/methods used:
 
     ``_against``, ``all_contour_sets``, ``_cached_imagename``, ``closed``, ``convert_first``,
-    ``go_over_to_look``, ``_is_already_hpc``,
+    ``go_over_to_look``, ``_is_already_hpc``, ``_own_header``,
     ``current_roi``, ``downsample_toggle``, ``empty_canvas``, ``give_up_measuring``,
     ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``lacks``, ``measured_points``,
     ``noaa_events_btn``, ``open_image_path``, ``open_path``, ``open_server_place``, ``_plane_to_read``,
@@ -392,7 +392,7 @@ class LoadingMixin:
         self._loaded_sun_limit = self.sun_limit()
         pix = read.pix
         self.current_image_data = pix
-        self._cached_imagename = None  # (its header anew too: a file may be rewritten)
+        self._cached_imagename = self._own_header = None  # (its header anew too: a file may be rewritten)
         if read.csys_record is not None:
             self.current_wcs = coordsys_from_record(read.csys_record)
             self._no_coordsys_for = None

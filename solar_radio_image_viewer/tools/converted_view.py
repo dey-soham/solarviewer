@@ -102,8 +102,8 @@ class ConvertedViewMixin:
     each holds), ``_converted_from`` (that file), ``_factor``
     (what its values were multiplied by for the copies in the other unit),
     ``native_view`` (its own frame and unit), ``_converting`` (a ``Kept``
-    while a converted image is loaded), ``all_contour_sets``, ``_cached_imagename``,
-    ``_arriving``, ``batch_refused``, ``closed``, ``_compared_by``, ``copy_is_here``,
+    while a converted image is loaded), ``all_contour_sets``, ``_arriving``,
+    ``batch_refused``, ``closed``, ``_compared_by``, ``copy_is_here``,
     ``current_image_data``, ``current_rms_box``, ``_go_over_to``, ``histogram_block``,
     ``imagename``, ``invalidate_contours``, ``is_ratio``, ``_is_remote_mode``,
     ``_note_planes``, ``on_visualization_changed``, ``page``, ``plane``, ``plane_count``,
@@ -301,9 +301,7 @@ class ConvertedViewMixin:
             except Exception as e:
                 self._conversion_failed(FAILED[to], e, quiet=False)
                 return
-        self._cached_imagename = None  # (its header, as drawn)
-        self.invalidate_contours()
-        shown = self.on_visualization_changed(said=f"{self.shown_name()} was read again")
+        shown = self.on_visualization_changed(said=f"{self.shown_name()} was read again", anew=True)
         if shown and self._server_image is not None and self._server_connection() is None:
             self.show_status_message(f"Only the copy here was read again. {self._why_away()}")
 

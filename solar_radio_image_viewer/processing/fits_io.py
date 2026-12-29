@@ -26,6 +26,7 @@ import time
 import zlib
 from contextlib import contextmanager, suppress
 
+from ..utils.reasons import sentence, why_failed
 from ..utils.sizes import size_text
 from .solar_axes import standard_axes, use_standard_axes
 from .temp_files import session_folder, session_id
@@ -607,6 +608,40 @@ def what_is_wrong(path):
 
 
 GET_IT_AGAIN = "Copy or download it again."
+
+
+def why_not_read(path):
+    """(why nothing can be read of the file or folder ``path``, what to do about it),
+    sentences for the user; "" where the readers are to try. To be asked before CASA or
+    astropy gets it: about a file that does not open or is cut short they write lines of
+    their own into the terminal, again each time."""
+    try:
+        if os.path.isdir(path):
+            os.listdir(path)
+        else:
+            open(path, "rb").close()
+    except OSError as e:
+        return sentence(why_failed(e)), ""
+    if is_fits(path) and readable_image_path(path) == path and not _has_a_plane(path):
+        return what_is_wrong(path)
+    return "", ""
+
+
+def _has_a_plane(path):
+    """Whether at least the first plane of the image that the FITS file ``path`` begins
+    with is there. (Of a cube cut short, the planes that are can be shown.)"""
+    from astropy.io import fits
+
+    try:
+        with open(path, "rb") as f:
+            if f.read(9) != b"SIMPLE  =":
+                return False
+            f.seek(0)
+            header = fits.Header.fromfile(f)
+            plane = abs(header["BITPIX"]) // 8 * header["NAXIS1"] * header["NAXIS2"]
+            return os.path.getsize(path) >= f.tell() + plane
+    except (OSError, ValueError, KeyError, TypeError):  # (it begins with none, or its header is cut short)
+        return False
 
 
 def not_whole(size, lacks, growing):
