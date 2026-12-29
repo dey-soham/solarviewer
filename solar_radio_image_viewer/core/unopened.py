@@ -164,7 +164,7 @@ class Unopened(Stead):
             opened.header.get("BUNIT", "") if opened.header else getattr(read.info, "brightness_unit", "")
         )
         self._cached_imagename = self.imagename
-        self._cached_wcs_obj = self._cached_wcs_of = None
+        self._own_header = self._cached_wcs_obj = self._cached_wcs_of = None
         self.current_wcs = self._cached_csys = self._cached_summary = self._cached_csys_record = None
         self._full_image_shape, self._downsample = read.pix.shape, 1
         self._no_coordsys_for = None if read.csys_record is not None else self.imagename

@@ -306,7 +306,7 @@ class SolarRadioImageTab(
         self.range_rule = None  # how the range shown was found (show_range_preset)
         self.range_by_hand = False  # the user typed it, or dragged it on the histogram
         self.range_fixed = False  # it is the one that images of this kind always have
-        self._range_written = None  # the Min/Max boxes' texts, not the user's own
+        self._range_written = None  # the Min/Max boxes' texts, as written or taken last
         # The open settings windows, by name (see settings_window), and the cards
         # of what lies on the picture that were opened so far (dialogs/overlay_cards.py)
         self.settings_windows = {}
@@ -636,7 +636,7 @@ class SolarRadioImageTab(
         self.on_visualization_changed(colormap_name=colormap_name, reload_data=False)
 
     def on_visualization_changed(
-        self, colormap_name=None, dir_load=False, reload_data=True, path=None, said="", view=None
+        self, colormap_name=None, dir_load=False, reload_data=True, path=None, said="", view=None, anew=False
     ):
         """
         Handle visualization parameter changes.
@@ -653,6 +653,8 @@ class SolarRadioImageTab(
             view: Of a step to ``path``: the sky frame and the unit it is
                 converted to first, each None for its own. The same part of
                 the sky stays in view
+            anew: The file may hold another image than it did: its contours are
+                read again, too, once that is read
 
         Returns True once shown, False if loading or drawing failed (after
         saying why), None if the user cancelled loading.
@@ -666,14 +668,14 @@ class SolarRadioImageTab(
         label = self.load_label(path) if reload_data else "Updating the display…"
         try:
             with busy(label, self), disk_asked_once():
-                return self._update_visualization(colormap_name, dir_load, reload_data, path, said, view)
+                return self._update_visualization(colormap_name, dir_load, reload_data, path, said, view, anew)
         finally:
             if path:
                 self.read_as_it_is = self.state_before = None
                 self.canvas.setUpdatesEnabled(True)
             self.drop_copies_before()
 
-    def _update_visualization(self, colormap_name, dir_load, reload_data, path, said, view):
+    def _update_visualization(self, colormap_name, dir_load, reload_data, path, said, view, anew):
         """on_visualization_changed's work, run with the wait cursor."""
         # Whether the tab is the new image's, or still that of the one before
         gone_over = path is None
@@ -758,6 +760,8 @@ class SolarRadioImageTab(
                 if self._converting is None:  # (else show_view does, which may only go back to what was shown)
                     clear_fault(self, THE_PICTURE)
                 self._range_stokes = stokes
+                if anew:
+                    self.invalidate_contours()
                 another_look, kept = self.go_over_to_look(kept)
                 if another_look:
                     stretch, cmap = self.stretch_combo.currentText(), self.cmap_combo.currentText()
@@ -1432,9 +1436,9 @@ class SolarRadioImageViewerApp(
         self.pane_changed.emit()
 
     def _on_screen(self):
-        """What is in front: a pane, and the image it has."""
+        """What is in front: a pane, and the image it has (in K or in Solar XY it is the same)."""
         pane = self.tab_widget.currentWidget()
-        return pane, getattr(pane, "imagename", None)
+        return pane, pane.source_path() if pane is not None else None
 
     def toggle_theme(self):
         """Toggle between dark and light themes."""

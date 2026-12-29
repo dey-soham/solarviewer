@@ -52,7 +52,7 @@ from .ui.widgets import ElidedLabel, button_bar, dialog_layout, segmented
 from .ui.work_window import Rows
 from .utils.reasons import capital, not_installed
 from .utils.saved_settings import saved
-from .utils.whole_files import whole_file
+from .utils.whole_files import full_disk_told, whole_file
 from .utils.words import counted, duration
 from .version import __version__
 from .video.ui.progress import Job
@@ -411,10 +411,19 @@ def composed_frames(images, frames, stamps, refs=None, overlay=None):
         yield _rgb_array(image)
 
 
-def _partial_path(file_path):
-    """Written first, so that a cancelled export leaves any earlier file there."""
-    stem, ext = os.path.splitext(str(file_path))
-    return f"{stem}.part{ext}"
+@contextmanager
+def _unfinished(file_path):
+    """A name to write to in place of ``file_path``, which gets the movie once it is
+    complete: a cancelled export leaves any earlier file there."""
+    stem, ext = os.path.splitext(str(file_path))  # (the writers go by the ending)
+    unfinished = f"{stem}.part{ext}"
+    try:
+        with full_disk_told(file_path):
+            yield unfinished
+            os.replace(unfinished, file_path)
+    finally:
+        if os.path.exists(unfinished):
+            os.remove(unfinished)
 
 
 def write_gif(images, stamps, refs, file_path, duration_ms, progress, cancelled, frames=(), overlay=None):
@@ -438,8 +447,7 @@ def write_gif(images, stamps, refs, file_path, duration_ms, progress, cancelled,
             yield Image.fromarray(frame)
         progress(SAVING_ENDS)
 
-    unfinished = _partial_path(file_path)
-    try:
+    with _unfinished(file_path) as unfinished:
         Image.fromarray(next(rows)).save(
             unfinished,
             format="GIF",
@@ -450,10 +458,6 @@ def write_gif(images, stamps, refs, file_path, duration_ms, progress, cancelled,
         )
         if cancelled():
             raise _Stop()
-        os.replace(unfinished, file_path)
-    finally:
-        if os.path.exists(unfinished):
-            os.remove(unfinished)
 
 
 def write_mp4(images, stamps, refs, file_path, fps, progress, cancelled, frames=(), overlay=None):
@@ -462,18 +466,17 @@ def write_mp4(images, stamps, refs, file_path, fps, progress, cancelled, frames=
     import imageio
 
     total = len(images)
-    unfinished = _partial_path(file_path)
-    out = imageio.get_writer(
-        unfinished,
-        format="FFMPEG",
-        fps=fps,
-        codec="libx264",
-        quality=None,
-        pixelformat="yuv420p",
-        macro_block_size=1,
-        output_params=["-crf", "18"],
-    )
-    try:
+    with _unfinished(file_path) as unfinished:
+        out = imageio.get_writer(
+            unfinished,
+            format="FFMPEG",
+            fps=fps,
+            codec="libx264",
+            quality=None,
+            pixelformat="yuv420p",
+            macro_block_size=1,
+            output_params=["-crf", "18"],
+        )
         try:
             for number, arr in enumerate(composed_frames(images, frames, stamps, refs, overlay), 1):
                 if cancelled():
@@ -487,10 +490,6 @@ def write_mp4(images, stamps, refs, file_path, fps, progress, cancelled, frames=
             out.close()
         if cancelled():
             raise _Stop()
-        os.replace(unfinished, file_path)
-    finally:
-        if os.path.exists(unfinished):
-            os.remove(unfinished)
 
 
 def write_frames(images, stamps, refs, folder, names, progress, cancelled, frames=(), overlay=None):

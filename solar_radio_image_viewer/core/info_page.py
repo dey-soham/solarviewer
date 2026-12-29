@@ -14,8 +14,7 @@ from PyQt5.QtCore import QEvent, Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton
 
 from ..dialogs.form import readable_number
-from ..processing.fits_io import is_fits
-from ..processing.image_meta import channel_width, exposure_time, fits_header, header_of_record, header_time, utc_time
+from ..processing.image_meta import channel_width, exposure_time, header_of_record, header_time, utc_time
 from ..processing.maps import beam_shape
 from ..processing.sky_view import in_sixtieths
 from ..processing.sun_of_image import ask_for_the_sun, sun_of
@@ -277,7 +276,7 @@ class InfoPageMixin:
     ``image_frequency``, ``image_kind``, ``imagename``, ``native_view``, ``_observation_datetime``,
     ``open_helioviewer_with_time``, ``open_path``, ``open_server_place``, ``plane_shown``, ``psf``,
     ``_refresh_metadata_cache``, ``reload_image``, ``select_file_or_directory``, ``_server_image``, ``show_noaa_events_for_current_image``,
-    ``show_status_message``, ``source_path``, ``stokes_combo``, ``value_unit``, ``window``
+    ``show_status_message``, ``source_header``, ``source_path``, ``stokes_combo``, ``value_unit``, ``window``
     """
 
     def _info_page(self):
@@ -426,8 +425,8 @@ class InfoPageMixin:
     def _own_width(self):
         """The width of the channel as the file has it, for an image converted
         to other coordinates: it is not told there."""
-        own = self.source_path()
-        return channel_width(fits_header(own)) if own != self.imagename and is_fits(own) else None
+        header, _record = self.source_header()
+        return channel_width(header) if header is not None and self.source_path() != self.imagename else None
 
     def _stokes_fact(self):
         """(An image of light has none to speak of.)"""
