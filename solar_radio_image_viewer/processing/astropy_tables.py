@@ -16,14 +16,19 @@ worker process), and :func:`refresh_in_background` fetches newer copies in a
 thread when they are old. Those go into astropy's cache at the next start:
 replacing a cached file while another thread may be reading it could make
 astropy look for a mirror on the network.
+
+It reads the whole Earth-rotation table, 40,000 lines, as soon as it needs one
+of them. :func:`days_about` gives it those that a time needs.
 """
 
 import logging
+import math
 import os
 import shutil
 import threading
 import time
 import warnings
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -66,6 +71,65 @@ def use_local_tables():
             Time("2000-01-01", scale="utc").tai
     except Exception as e:
         logger.warning(f"Astropy may fetch its time tables while converting times: {e}")
+
+
+@contextmanager
+def days_about(when):
+    """Meanwhile astropy has the Earth-rotation table of the day of ``when`` (a Time)
+    alone, and reads the whole of it only if another thread asks for another day: that
+    takes a second or two, in which a window whose process it is stands still again and
+    again. What it gives for ``when`` is the same. (An astropy older than 8 may have fetched
+    a newer table, whose pole is less than 0.1 arcsec from the one here.)"""
+    from astropy.utils import iers
+
+    alone = None
+    if iers.IERS_Auto.iers_table is None:
+        try:
+            alone = _day_in_table(iers, math.floor(when.utc.mjd))
+        except (AttributeError, OSError, ValueError) as e:
+            # (a time before the table begins or after it ends, or the files of another astropy: it reads them itself)
+            logger.info(f"The whole Earth-rotation table is read: {e}")
+    with nullcontext() if alone is None else iers.earth_orientation_table.set(alone):
+        yield
+
+
+def _day_in_table(iers, day):
+    """The table that astropy makes of its two files, with the ``day`` (an MJD) and the next
+    alone. Of the final values (Bulletin B) those of their own file count, as there."""
+    import astropy.units as u
+
+    class Day(iers.IERS):
+        def _interpolate(self, jd1, jd2, *of):  # (what all its questions come to)
+            table = self if (self.mjd_utc(jd1, jd2)[0] == day).all() else iers.IERS_Auto.open()
+            return iers.IERS._interpolate(table, jd1, jd2, *of)
+
+    rows = []
+    for date, line in zip((day, day + 1), _lines_of(iers.IERS_A_FILE, day, 2, slice(7, 15))):
+        found = line[18:27], line[37:46], line[58:68]  # the pole's x and y, and UT1 - UTC
+        if line[154:165].strip():
+            found = line[134:144], line[144:154], line[154:165]
+            try:
+                [line] = _lines_of(iers.IERS_B_FILE, date, 1, slice(16, 26))
+                found = line[26:38], line[38:50], line[50:62]
+            except ValueError:  # (it ends a few days before the other)
+                pass
+        rows.append((date, *map(float, found)))
+    units = {"MJD": u.d, "PM_x": u.arcsec, "PM_y": u.arcsec, "UT1_UTC": u.s}
+    return Day([values * unit for values, unit in zip(zip(*rows), units.values())], names=list(units))
+
+
+def _lines_of(path, day, number, at):
+    """The line of ``day`` in the file ``path``, and those after it: ``number`` of them. It
+    has a line for each day, all of one length, with the day in the characters ``at``."""
+    with open(path, "rb") as file:
+        begins, line = 0, file.readline()
+        while line.startswith(b"#"):
+            begins, line = file.tell(), file.readline()
+        file.seek(begins + len(line) * (day - int(float(line[at]))))
+        lines = [file.readline().decode("ascii") for _ in range(number)]
+    if [float(line[at]) for line in lines] != list(range(day, day + number)):
+        raise ValueError(f"{os.path.basename(path)} does not have the day {day}")
+    return lines
 
 
 def refresh_in_background():

@@ -40,7 +40,7 @@ from ..ui.previews import drawer
 from ..ui.recent_files import forget_image, keep_picture, remember_image
 from ..ui.saving import told_path
 from ..ui.widgets import as_typed
-from ..utils.reasons import clause, why_failed
+from ..utils.reasons import because, clause, why_failed
 from ..utils.words import counted
 from .finding import OR, how_chosen, lets_through
 from .places import menu_path
@@ -186,11 +186,12 @@ def what_to_open(path):
 
 def _image_to_step_to(paths, unreadable):
     """The first of ``paths`` a step can show, as its place in them (None if
-    there is none), and one that is still being written, if any was passed
-    over ("" if not). Dynamic spectra have a viewer of their own, files may
-    have gone, and those in ``unreadable`` (path: file_signature when they
-    would not open) have been tried unless they changed since. Reads the
-    files' headers, so on a thread."""
+    there is none), and what is to be said where there is none: one is still
+    being written, or their folder is gone ("": nothing of that kind).
+    Dynamic spectra have a viewer of their own, files may have gone, and
+    those in ``unreadable`` (path: file_signature when they would not open)
+    have been tried unless they changed since. Reads the files' headers, so
+    on a thread."""
     unfinished = ""
     for place, path in enumerate(paths):
         if not os.path.exists(path):
@@ -200,8 +201,20 @@ def _image_to_step_to(paths, unreadable):
         if still_being_written(path):
             unfinished = unfinished or path
         elif fits_kind(path) != SPECTRUM:
-            return place, unfinished
-    return None, unfinished
+            return place, ""
+    if unfinished:
+        return None, f"{os.path.basename(unfinished)} is still being written"
+    folder = os.path.dirname(paths[0])
+    try:
+        os.scandir(folder).close()
+    except OSError as e:
+        return None, _not_read(os.path.basename(folder), why_failed(e))
+    return None, ""
+
+
+def _not_read(folder, why):
+    """What the status bar says of a ``folder`` in which a step could not look."""
+    return f"The folder {folder} could not be read: {why}"
 
 
 class FolderLook(QObject):
@@ -218,6 +231,7 @@ class FolderLook(QObject):
         self.files = files  # the pane's list when it began
         self.waiting = waiting  # who to tell what is new
         self.next = None  # who asked since: for another look after this one
+        self.why_not = ""  # it could not be read: what to say of the folder
 
     def start(self):
         FolderLook._running.add(self)
@@ -229,7 +243,8 @@ class FolderLook(QObject):
             images = _images_in_folder(self.folder, self.pattern, set(self.files))
         except OSError as e:
             logger.info(f"Could not list {self.folder}: {e}")
-            images = None
+            images, gone = None, isinstance(e, (FileNotFoundError, NotADirectoryError))
+            self.why_not = "is not there" if gone else "cannot be read"
         self.listed.emit(self, images)
 
 
@@ -685,6 +700,8 @@ class FileNavigationMixin:
             look.waiting = []
         elif same and images is not None and images != self._file_list:
             added = self._take_file_list(images)
+        if same:
+            self.timeline.folder_looked_at(look.why_not)
         for tell in look.waiting:
             tell(added)
         if look.next is not None:
@@ -696,7 +713,8 @@ class FileNavigationMixin:
 
     def _look_again(self):
         """List the folder once more, waiting for it. Returns whether there
-        are files that were not listed before. Raises Cancelled."""
+        are files that were not listed before, and what is to be said if it
+        could not be listed. Raises Cancelled."""
         if self._is_remote_mode:
             return self._look_again_on_server()
         try:
@@ -710,8 +728,8 @@ class FileNavigationMixin:
             )
         except OSError as e:
             logger.warning(f"Could not list {self._file_base_dir}: {e}")
-            return False
-        return bool(self._take_file_list(files))
+            return False, _not_read(self._folder_name(), why_failed(e))
+        return bool(self._take_file_list(files)), ""
 
     def _look_again_on_server(self):
         """The same of the server's folder."""
@@ -725,12 +743,12 @@ class FileNavigationMixin:
             )
         except RuntimeError as e:
             logger.warning(f"Could not list {folder} on the server: {e}")
-            return False
+            return False, _not_read(self._folder_name(), e)
         if folder != self._remote_base_dir:
-            return False
+            return False, ""
         self._populate_thread = None  # (a listing begun before is older)
         self._take_server_listing(entries)
-        return not known.issuperset(self._file_list)
+        return not known.issuperset(self._file_list), ""
 
     def _prefetch_neighbour_files(self):
         """Start reading the files either side of the current one, and before
@@ -904,7 +922,7 @@ class FileNavigationMixin:
                 QTimer.singleShot(0, on_done)
             return
 
-        thread = ListDirectoryThread(connection, folder)
+        thread, name = ListDirectoryThread(connection, folder), self._folder_name()
         self._populate_thread = thread
 
         def current():
@@ -925,7 +943,7 @@ class FileNavigationMixin:
         def on_error(reason):
             if current():
                 logger.warning(f"Failed to list {folder} on the server: {reason}")
-                without(f"{folder} could not be read: {clause(str(reason))}")
+                without(because(f"{name} could not be read", clause(str(reason))))
 
         def stop():
             thread.cancel()
@@ -936,7 +954,7 @@ class FileNavigationMixin:
         thread.error.connect(on_error)
         FileNavigationMixin._remote_listings.add(thread)
         ended = base_finished(thread)
-        ended.connect(begin_activity(f"Listing {self._folder_name()}…", self, blocking=False, stop=stop).finish)
+        ended.connect(begin_activity(f"Listing {name}…", self, blocking=False, stop=stop).finish)
         ended.connect(lambda: FileNavigationMixin._remote_listings.discard(thread))
         if on_done is not None:
             ended.connect(on_done)
@@ -1182,26 +1200,29 @@ class FileNavigationMixin:
         that finds nothing looks at the folder again, for images written to
         it since; one to the last file always does. Raises Cancelled."""
         forward = kind in ("next", "last")
-        may_look = forward and self._steps_look_again()
+        may_look, more, unread = forward and self._steps_look_again(), False, ""
         if kind == "last" and may_look:
-            self._look_again()
+            _more, unread = self._look_again()
             may_look = False
-        path, unfinished = self._first_image(kind)
-        if path is None and may_look and self._look_again():
-            path, unfinished = self._first_image(kind)
+        path, why = self._first_image(kind)
+        if path is None and may_look:
+            more, unread = self._look_again()
+        if more:
+            path, why = self._first_image(kind)
         if path is not None:
             return path
-        self._say_no_image(kind, unfinished)
+        self._say_no_image(kind, why or unread)
         return None
 
-    def _say_no_image(self, kind, unfinished=""):
-        """The status bar says why a step finds no image to go to
-        (``unfinished``: a file on its way that is still being written)."""
+    def _say_no_image(self, kind, why=""):
+        """The status bar says ``why`` a step finds no image to go to, if that
+        is not the usual: there is none."""
+        if why:
+            self._say_of_step(why)
+            return
         forward = kind in ("next", "last")
         folder = self._folder_name()
-        if unfinished:
-            why = f"{os.path.basename(unfinished)} is still being written"
-        elif self._places_ahead(kind):
+        if self._places_ahead(kind):
             why = (
                 f"No image {'after' if forward else 'before'} this one in {folder}: only "
                 "dynamic spectra, or files that could not be read"
@@ -1247,15 +1268,15 @@ class FileNavigationMixin:
 
     def _first_image(self, kind):
         """What _image_to_step_to finds for this step, as (its path or None,
-        the path of one still being written or ""). A server's files are not
-        looked into. Raises Cancelled."""
+        what is to be said then or ""). A server's files are not looked into.
+        Raises Cancelled."""
         paths = [self._file_list[place] for place in self._places_ahead(kind)]
         if not paths or self._is_remote_mode:
             return paths[0] if paths else None, ""
-        found, unfinished = run_in_thread(
+        found, why = run_in_thread(
             self, self.load_label(paths[0]), _image_to_step_to, paths, dict(self._unreadable or {})
         )
-        return paths[found] if found is not None else None, unfinished
+        return paths[found] if found is not None else None, why
 
     def _step_and_tell(self, kind):
         """Go to the previous, next, first or last image of the file list,

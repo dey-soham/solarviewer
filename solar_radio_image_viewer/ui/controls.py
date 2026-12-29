@@ -38,6 +38,7 @@ from PyQt5.QtGui import QColor, QFontMetrics, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -777,6 +778,19 @@ class FoldHeading(QToolButton):
 
     def _words(self):
         return QFontMetrics(self._font()).horizontalAdvance(self.text())
+
+    def keyPressEvent(self, event):
+        """Enter opens it as Space does, however it has got the keys: it would go on to
+        the window, which draws the picture again. In a dialog that has a main button it
+        is that one's, but for who has come here with Tab (ui.focus_ring)."""
+        from .focus_ring import main_button  # (which is made of the controls here)
+
+        window = self.window()
+        its = event.key() in (Qt.Key_Return, Qt.Key_Enter) and not event.modifiers() & ~Qt.KeypadModifier
+        if not its or isinstance(window, QDialog) and main_button(window) is not None:
+            super().keyPressEvent(event)
+        elif not event.isAutoRepeat():
+            self.click()
 
     def sizeHint(self):
         return QSize(self._words() + SPACE_XS + self.ROOM, CONTROL_SMALL)

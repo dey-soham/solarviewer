@@ -26,6 +26,7 @@ from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen
 from PyQt5.QtWidgets import QAbstractButton, QApplication
 
 from ..core.places import menu_path
+from ..ui.busy import AGAIN_MS, is_asking
 from ..ui.messages import notice_of
 from ..ui.styles import palette_for
 from ..utils.saved_settings import saved
@@ -34,6 +35,8 @@ from .spectrum_canvas import crosses_days, frequency_text, mark_colour, tick_fon
 
 DAY_0 = datetime(1858, 11, 17)  # of the days the times are counted in
 NO_IMAGE = "No image of that time"
+WAITS = "SolarViewer waits for an answer"
+WAITS_FOR = "A window is open there that asks you something. The image comes once that is answered or closed."
 
 
 class ShownImage(NamedTuple):
@@ -423,6 +426,8 @@ class ImagePositionMixin:
         """View > Image position, Follow the image: kept for the next time."""
         settings = QSettings("SolarViewer", "DynamicSpectrumViewer")
         self._shown_images = []  # the ShownImage of each on screen in SolarViewer
+        self._told_images = []  # what it told of them last
+        self._images_later = QTimer(self, singleShot=True, interval=AGAIN_MS, timeout=self._take_images)
         self.imagePositionAct, self.followImageAct = (
             self._action(
                 name, lambda on, key=key: self._set_image_position(key, on), tip,
@@ -453,7 +458,17 @@ class ImagePositionMixin:
 
     def _on_images(self, told):
         """SolarViewer has other images on screen (a message's "images")."""
-        self._shown_images = read_images(told)
+        self._told_images = told
+        self._take_images()
+
+    def _take_images(self):
+        """Show where they are, and follow them: not while a window here asks where to save
+        the spectrum, or how, which is about what was on show as it opened."""
+        if is_asking():
+            self._images_later.start()
+            return
+        self._images_later.stop()
+        self._shown_images = read_images(self._told_images)
         self._show_image_positions()
         self._follow_image()
 
@@ -513,13 +528,22 @@ class ImagePositionMixin:
 
     def _on_no_image(self, why):
         """SolarViewer shows no image of the time it was asked for, and ``why``;
-        "" once it does again. It is said over the plot, where one looks while
-        the line is dragged."""
+        "" once it does again."""
+        self._say_of_image(NO_IMAGE, why)
+
+    def _on_waits(self, waits):
+        """The image asked for comes after what a window of SolarViewer asks the
+        user (``waits``), or it does not wait for that any more."""
+        self._say_of_image(WAITS, WAITS_FOR if waits else "")
+
+    def _say_of_image(self, what, why):
+        """Say ``what`` became of the image asked for and ``why``, "" once it is so no
+        more: over the plot, where one looks while the line is dragged."""
         said = notice_of(self)
         if why:
             self.statusBar().clearMessage()  # (that it was asked)
-            said.say(NO_IMAGE, why, tone="info")
-        elif said.said().startswith(NO_IMAGE):
+            said.say(what, why, tone="info")
+        elif said.said().startswith(what):
             said.hide()
 
     def _link_lost(self):

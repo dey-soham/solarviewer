@@ -39,7 +39,7 @@ from ..ui.recent_files import (
     remember_spectrum,
 )
 from ..utils.own_process import own_environment
-from ..utils.reasons import capital, clause, why_failed
+from ..utils.reasons import because, capital, clause, ended, why_failed
 from ..utils.sizes import progress_text, size_text
 from ..utils.words import told_path
 from .spectra_common import _RemoteRead, _local_block_stats, read_view
@@ -614,7 +614,8 @@ class SpectraFilesMixin:
                 self._overview_job = None
                 logger.info(f"Overview from every k-th sample only: {message}")
                 self.statusBar().showMessage(
-                    f"The strip shows one sample in {skip} only, so short bursts may be missing: {message}", 8000
+                    f"{ended(because('Not every sample could be read for the strip', message))} "
+                    f"It has one in {skip:,}, so short bursts may be missing", 8000
                 )
 
         job.progress.connect(progress)

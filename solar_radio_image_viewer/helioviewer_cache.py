@@ -184,22 +184,7 @@ class FrameCache:
         except (OSError, ValueError):
             return {}
 
-    # ------------------------------------------------------------ size, trimming
-
-    def size(self) -> Tuple[int, int]:
-        """``(bytes, frames)`` on disk, sidecars counted in the bytes."""
-        total = count = 0
-        if not self.root.exists():
-            return 0, 0
-        for path in self.root.rglob("*"):
-            try:
-                if path.is_file():
-                    total += path.stat().st_size
-                    if path.suffix == ".png":
-                        count += 1
-            except OSError:
-                continue
-        return total, count
+    # ------------------------------------------------------------------ trimming
 
     def trim(self, limit: Optional[int] = None, check=None) -> int:
         """Drop the longest unused frames and FITS files until the rest fit
