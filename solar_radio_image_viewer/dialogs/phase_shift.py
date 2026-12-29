@@ -46,6 +46,7 @@ NAMED = "centered_*.fits"  # suggested for the moved images
 FIT, MASS, HAND = range(3)  # how the Sun is found
 BEFORE, AFTER = range(2)
 THIS, EACH = range(2)  # by which shift the images move
+MOST_SAID = 8  # images of which the tooltip says why they cannot be moved
 
 
 def far(arcsec):
@@ -148,6 +149,7 @@ class SunPage(QWidget):
         column.addStretch()  # (the picture takes all there is, while there is one)
         self._place = "…", ""  # (its row has its place from the beginning)
         self._put = {}  # name -> (what is said of the new files, what is said beside it, its tone)
+        self._cannot = {}  # image -> why there will be no new file of it
         self._count = self._more = ""
         self._tone = None  # of the count
         self._beside = False  # whether there is one new file, beside its image
@@ -235,6 +237,10 @@ class SunPage(QWidget):
         self.say_sun(count, said, tone, busy)
         self._write()
 
+    def say_cannot(self, cannot):
+        self._cannot = cannot
+        self._write()
+
     def put(self, name, text="", aside="", tone=None):
         self._put[name] = text, aside, tone
         self._write()
@@ -256,8 +262,12 @@ class SunPage(QWidget):
             asides.append(("there already" if there == "The file" else f"{there[0].lower()}{there[1:]} there already", None))
         if left:
             asides.append((f"{left} left out, made by an earlier run", None))
+        if self._cannot:
+            asides.append((f"{counted(len(self._cannot), 'image')} cannot be moved", "warning"))
         set_tone(self.files, tone if refused else self._tone)
-        self.files.setToolTip(as_typed(folder))
+        said = [f"{base(image)}: {why}" for image, why in self._cannot.items()]
+        more = [f"… and {len(said) - MOST_SAID:,} more"] if len(said) > MOST_SAID else []
+        self.files.setToolTip(as_typed("\n".join(filter(None, (folder, *said[:MOST_SAID], *more)))))
         count = self._count
 
         def shortened(metrics, room):
@@ -483,6 +493,10 @@ class PhaseShiftDialog(BatchWindow):
         self._plane = plane
         super().begin_with(image)
 
+    def why_not(self, kind):
+        by_one = not self.each() and isinstance(self._seen, sun_shift.Seen)
+        return sun_shift.why_not_moved(kind, self._seen.shift if by_one else None)
+
     def _look_at_main_window(self):
         plane = getattr(self.parent(), "plane_on_screen", None)
         if plane is not None and self._runner is None and not self.made_images:
@@ -531,9 +545,9 @@ class PhaseShiftDialog(BatchWindow):
             return Waits("The Sun was not found", f"{why}. Drag it into the ring", "Show where the Sun is")
         return None
 
-    def _say_ready(self, files, tasks, kinds, waits):
-        known = self._only_the_sun and not self._nothing_to_show()  # which new files there will be
-        super()._say_ready(files, tasks, kinds, None if known else waits)
+    def _say_ready(self, files, tasks, kinds, waits, cannot):
+        known = self._only_the_sun and tasks and not self._nothing_to_show()  # which new files there will be
+        super()._say_ready(files, tasks, kinds, None if known else waits, cannot)
         if known and waits is not None:
             self.sun_page.say_sun(waits.count, waits.said, waits.tone, waits.busy)
 
@@ -569,7 +583,9 @@ class PhaseShiftDialog(BatchWindow):
         way = seen.way(centre) if seen.place else way_of(shift)
         size, words = math.hypot(*way), along(way, shift["is_hpc"])
         at_place = size <= 3600 * seen.shift["grid"][2]
-        page.say_sun("The Sun is at its place" if at_place else f"The Sun is {far(size)} from its place", self._moves(size, words, at_place, len(files)))
+        cannot = self.cannot_be()
+        number = sum(path not in cannot for path in self.files())
+        page.say_sun("The Sun is at its place" if at_place else f"The Sun is {far(size)} from its place", self._moves(size, words, at_place, number))
 
     def _moves(self, size, words, at_place, number):
         said = f"{far(size)} from it, less than a pixel" if at_place else f"It moves into the ring, by {words}"

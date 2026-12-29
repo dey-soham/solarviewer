@@ -12,7 +12,7 @@ from operator import attrgetter
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QWidget
 
-from ..processing.conversions import SOLAR_GROWS, Wanted, convert_image, seconds_for
+from ..processing.conversions import SOLAR_GROWS, Wanted, convert_image, seconds_for, why_not_made
 from ..processing.maps import in_unit
 from ..processing.stokes import unit_name
 from ..ui.batch import processes_at_once
@@ -259,6 +259,10 @@ class ConvertFiles(BatchWindow):
         the order in which the names have them."""
         rows = [(self.unit, UNITS), (self.frame, FRAMES), (self.format, FORMATS)]
         return [choices[change.value] for change, choices in rows if change.value is not None]
+
+    def why_not(self, kind):
+        stokes = self.stokes()
+        return why_not_made(kind, self.wanted(), None if stokes in (TOGETHER, APART) else stokes)
 
     def idle(self):
         if self._changes() or self.stokes() != TOGETHER:

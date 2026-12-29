@@ -43,7 +43,7 @@ from .batch import BatchRunner, discard_output, existing_outputs, processes_at_o
 from .controls import OnceLetGo, RestOfChoice
 from .download_parts import LinkText, ask_in_background, escaped, in_colour, role_label
 from .errors import ask, message_box
-from .files_table import FAILED, MADE, SKIPPED, THERE, WAITS, FilesTable, Line
+from .files_table import CANNOT, FAILED, MADE, SKIPPED, THERE, WAITS, FilesTable, Line
 from .geometry import bring_forward
 from .icons import icon
 from .images_choice import FOLDER, ImagesChoice, base
@@ -153,9 +153,9 @@ class FilesPage(QWidget):
     what else there is to say of it, and the table of the files.
 
     What stands at the left before a run is such a page or another one with the same
-    ``say_ready``, ``say_problem``, ``say_waits`` and ``put``."""
+    ``say_ready``, ``say_problem``, ``say_waits``, ``say_cannot`` and ``put``."""
 
-    ROWS = "Folder", "There already", "Left out"
+    ROWS = "Folder", "Not possible", "There already", "Left out"
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -230,6 +230,14 @@ class FilesPage(QWidget):
     def say_waits(self, count, said, tone, busy):
         """It is not known what it makes, or there is nothing to make."""
         self.say("You will get", count, said, tone, busy)
+
+    def say_cannot(self, cannot):
+        """Of some images there will be no new file: ``cannot`` {image: why not}, which the
+        table has beside each."""
+        number = len(cannot)
+        self.put(
+            "Not possible", counted(number, "image") if number else "",
+            "the reason stands beside it" if number == 1 else "the reason stands beside each", "warning")
 
     def put(self, name, text="", aside="", tone=None):
         """``text`` after its ``name``, and ``aside`` in a muted colour; the row is
@@ -496,6 +504,11 @@ class BatchWindow(WorkWindow):
         """How large the new files are together, about; None: not known."""
         return None
 
+    def why_not(self, kind):
+        """Why nothing can be made of an image of this ``kind`` by what is chosen, in words
+        for the user; "" if nothing that is known is in the way."""
+        return kind.trouble
+
     def run(self, tasks):
         """Start on the (image, output, Stokes plane or None) ``tasks``."""
         raise NotImplementedError
@@ -546,6 +559,16 @@ class BatchWindow(WorkWindow):
     def files(self):
         """The images that a run takes."""
         return self._without_made(self.images.files())
+
+    def cannot_be(self):
+        """{image: why nothing can be made of it by what is chosen}, once it is known what
+        they are: each of them, where these are of several kinds. (A run tries all of them
+        the same: they may be others by then.)"""
+        kinds = self.images.kinds()
+        cannot = {image: why for image, kind in kinds.items() if (why := self.why_not(kind))}
+        if cannot and len(kinds) < len(self.images.files()):
+            self.images.look_at_all()
+        return {} if self.images.reading() else cannot
 
     def _places_problem(self):
         """What is missing of the folder and the names, if anything is."""
@@ -615,11 +638,17 @@ class BatchWindow(WorkWindow):
         if kinds:
             self.follow(kinds)
         self._suggest()
-        found, files = images.files(), self.files()
+        found, files, cannot = images.files(), self.files(), self.cannot_be()
         tasks = [] if self._places_problem() else self.outputs(files)
         waits = self._what_waits(found, files, kinds, tasks)
-        self._say_ready(files, tasks, kinds, waits)
-        self.main_button.setText(self.verb(files))
+        # (of one image alone it is said in the place of the number)
+        cannot = {path: cannot[path] for path in files if path in cannot} if len(files) > 1 else {}
+        can, tasks = [path for path in files if path not in cannot], [task for task in tasks if task[0] not in cannot]
+        if waits is None and not can:
+            why = f"Not one of them can be {self.DONE}. {base(files[0])}: {cannot[files[0]]}"
+            waits = Waits("No files", why, "Choose other images, or something else")
+        self._say_ready(can, tasks, kinds, waits, cannot)
+        self.main_button.setText(self.verb(can or files))
         if waits is not None:
             self.cannot(waits.to_do or waits.count)
             return
@@ -634,14 +663,17 @@ class BatchWindow(WorkWindow):
 
     def verb(self, files):
         """The words of the main button."""
-        return f"{self.VERB} {'the image' if len(files) == 1 else counted(len(files), 'image')}" if files else self.VERB
+        if not files:
+            return self.VERB
+        return f"{self.VERB} {'the image' if len(self.images.files()) == 1 else counted(len(files), 'image')}"
 
     def promise(self, files):
         """What stands in the foot."""
         return "The image itself stays as it is" if len(files) == 1 else "The images themselves stay as they are"
 
-    def _say_ready(self, files, tasks, kinds, waits):
-        """The page says what one will get, or what is in the way."""
+    def _say_ready(self, files, tasks, kinds, waits, cannot):
+        """The page says what one will get of the ``files``, or what is in the way; and of
+        which others nothing, ``cannot`` {image: why not}."""
         page = self.ready_page
         noun = ("CASA image", "CASA images") if self.makes_casa_images() else ("FITS file", "FITS files")
         self._facts = self.facts(files, tasks)
@@ -656,10 +688,11 @@ class BatchWindow(WorkWindow):
             page.say_problem(counted(len(tasks or files), *noun), waits.said or said, waits.tone if waits.said else None)
         self._say_folder(files if waits is None else [])
         page.put("There already")
+        page.say_cannot(cannot if files else {})  # (else it is said of all)
         left = self.left_out
         page.put("Left out", counted(left, "image") if left else "", "an earlier run made it" if left == 1 else "an earlier run made them")
-        self.table.show_lines(
-            [Line(image, output) for image, output, *_ in tasks] if waits is None else [Line(path) for path in files])
+        lines = [Line(image, output) for image, output, *_ in tasks] if waits is None else [Line(path) for path in files]
+        self.table.show_lines([Line(image, said=why, state=CANNOT) for image, why in cannot.items()] + lines)
 
     def _say_folder(self, images, aside="", tone=None):
         """Where the new files of ``images`` go: one folder, or one of that name in each of theirs."""
@@ -672,7 +705,7 @@ class BatchWindow(WorkWindow):
 
     def _how_large(self, kinds, files):
         """How large the new files are together and how long they take, about."""
-        self._large = self.bytes_made(kinds, files) if kinds else None
+        self._large = self.bytes_made(kinds, files) if kinds and files else None
         if self._large is None:
             return ()
         return f"about {size_text(self._large)}", roughly(self.seconds(kinds, files))
@@ -716,10 +749,8 @@ class BatchWindow(WorkWindow):
             "There already", "The file" if there == total == 1 else f"All {there:,} files" if there == total > 2 else
             "Both files" if there == total else f"{there:,} of the {total:,} files", "you will be asked whether to replace them"
             if there > 1 else "you will be asked whether to replace it")
-        lines = self.table.lines()
-        if len(lines) == total:
-            self.table.show_lines(
-                line._replace(state=THERE, said="there already") if line.output in place.there else line for line in lines)
+        self.table.show_lines(
+            line._replace(state=THERE, said="there already") if line.output in place.there else line for line in self.table.lines())
 
     # ---------------------------------------------------------------------- the run
     def ready(self):
@@ -786,7 +817,9 @@ class BatchWindow(WorkWindow):
         except Exception as e:
             self.fail(reason(e), ("Another folder…", self.choose_output_folder))
             return None
-        answer = self.ask_to_replace(there, len(tasks)) if there else "skip"
+        cannot = self.cannot_be()  # (none of these is counted: there will be no file of it)
+        total = sum(image not in cannot or output in there for image, output, *_ in tasks)
+        answer = self.ask_to_replace(there, total) if there else "skip"
         if answer == "replace":
             self._to_replace |= there
         return {"replace": set(), "skip": there}.get(answer)
@@ -834,8 +867,8 @@ class BatchWindow(WorkWindow):
         self._total = sum(line.state != SKIPPED for line in lines)
         page = self.page_of_run(lines)
         self.pages.setCurrentWidget(page)
-        page.put("There already")
-        page.put("Left out")
+        for name in FilesPage.ROWS:
+            page.put(name)
         self._say_folder([line.image for line in lines])
         self.table.show_lines(lines, signs=True)
         self.start_job(self.DOING, self.stop_batch)

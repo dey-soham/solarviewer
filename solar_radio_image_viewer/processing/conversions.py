@@ -16,8 +16,8 @@ import shutil
 from typing import NamedTuple, Optional
 
 from .fits_io import is_casa_image, readable_image_path
-from .image_meta import brightness_unit, casa_info, casa_obs_time, fits_header, flux_scale, header_frame, image_header, sky_frame
-from .maps import in_unit, why_not_in
+from .image_meta import NO_SKY, brightness_unit, casa_info, casa_obs_time, fits_header, flux_scale, header_frame, image_header, sky_frame
+from .maps import another_unit, in_unit, why_not_in
 from .outputs import complete
 from .planes import header_planes
 from .stokes import get_available_stokes
@@ -43,6 +43,7 @@ def why_not(error, image):
     if image is not None and isinstance(error, OSError) and error.filename == image:  # (it is gone, or may not be read)
         return why(error)
     said = reason(error, image)
+    said = said if ". " in said else said.rstrip(".")  # (it stands in a table, or a sentence is made of it)
     return next((words for theirs, words in IN_WORDS if re.search(theirs, said)), said)
 
 
@@ -126,6 +127,21 @@ class Wanted(NamedTuple):
     frame: Optional[str] = None  # "solar" or "radec"
     unit: Optional[str] = None  # "K" or "Jy/beam"
     casa: bool = False  # CASA images, not FITS files
+
+
+def why_not_made(kind, wanted, stokes=None):
+    """Why an image of this ``kind``, or its ``stokes`` plane alone, cannot be made what is
+    ``wanted``, in words for the user; "" if nothing that is known is in the way."""
+    if kind.trouble or stokes not in (None, *kind.stokes):
+        return kind.trouble or f"The image has no Stokes {stokes} plane (only {', '.join(kind.stokes)})"
+    frame = "radec" if wanted.casa and kind.frame == "solar" else wanted.frame
+    if frame not in (None, kind.frame) and (kind.no_turn or kind.frame is None):
+        return kind.no_turn or NO_SKY
+    if wanted.unit is None or in_unit(kind.unit, wanted.unit):
+        return ""
+    if kind.scale is None:
+        return another_unit(kind.unit, wanted.unit) if kind.unit else NO_UNIT
+    return kind.no_unit if (kind.scale == "jy") == (wanted.unit == "K") else ""  # (else it is in mJy/beam)
 
 
 def seconds_for(kind, wanted):

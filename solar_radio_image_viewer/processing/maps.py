@@ -166,6 +166,11 @@ def kelvin_by(imagename):
     return None if signature is None else _kelvin_by(signature)
 
 
+def another_unit(was, unit):
+    """What is said of an image in ``was``, neither Jy/beam nor K, that is to be in ``unit``."""
+    return f"The image is in {was}, not in {'Jy/beam' if unit == 'K' else 'K'}"
+
+
 def unit_factor(imagename, header, unit, cube=None):
     """What the values of the image ``imagename``, whose FITS header is
     ``header``, are multiplied by for ``unit``, "K" or "Jy/beam"; one that is
@@ -180,7 +185,7 @@ def unit_factor(imagename, header, unit, cube=None):
         return flux  # (of mJy/beam)
     # (one that does not say its unit is taken to be in the other one)
     if was and (flux is None if kelvin else not is_kelvin(was)):
-        raise ValueError(f"The image is in {was}, not in {'Jy/beam' if kelvin else 'K'}")
+        raise ValueError(another_unit(was, unit))
     if cube is not None:
         imagename, header = cube, _header_of(cube)
     # (back by what it was converted by)
