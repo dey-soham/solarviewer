@@ -21,8 +21,10 @@ viewer {"images": [{"time": "<UTC ISO time>", "freq_mhz": f, "bandwidth_mhz":
 b, "exposure_s": s, "letter": "A"}, ...]}: the images on screen here, the
 active pane's first (on_screen.py), whenever they change, at most ten times a
 second, and {"no_image": "<why>"}, where none is shown for the time it asked
-for (as all are of another day, say), with "" once one is again. What an end
-does not know of a message it leaves alone.
+for (as all are of another day, say), with "" once one is again. {"waits": true}
+goes to the tool whose image waits as a window here asks the user something,
+{"waits": false} to it once that is over. What an end does not know of a message
+it leaves alone.
 """
 
 import functools
@@ -46,7 +48,7 @@ from ..processing.fits_io import is_casa_image
 from ..processing.image_meta import casa_header, exposure_time, image_header
 from ..processing.temp_files import socket_folder
 from ..ui.activity import track_thread
-from ..ui.busy import is_busy
+from ..ui.busy import AGAIN_MS, is_asking, is_busy, is_free
 from ..ui.geometry import bring_forward
 from ..utils.reasons import why_failed
 from .external_tools import SPECTRUM_MAKER, SPECTRUM_VIEWER
@@ -123,6 +125,7 @@ class ToolLink(QObject):
         self._request = 0  # the latest request (earlier ones are dropped)
         self._asker = None  # the socket of the tool it came from
         self._refused = ""  # why no image was shown for the time asked for last, "" if one was
+        self._told_to_wait = []  # the sockets of the tools that know that their image waits (_is_free)
         self._looking = None  # the request of a time dragged along whose image is looked for
         self._waits = None  # the last time it was dragged to since then, which is asked for after that
         self._until_listed = None  # (the tab whose folder on a server is being listed, the last time asked for)
@@ -284,7 +287,7 @@ class ToolLink(QObject):
                 )
             if "open_image" in message:
                 QTimer.singleShot(
-                    0, lambda m=message: self._open_image(str(m["open_image"]))
+                    0, lambda m=message: self._open_image(str(m["open_image"]), socket)
                 )
             if "open_spectrum" in message:
                 QTimer.singleShot(
@@ -293,12 +296,37 @@ class ToolLink(QObject):
             if message.get("start_tool") == SPECTRUM_MAKER:
                 QTimer.singleShot(0, lambda: self.main_window._launch_pipeline_tool(SPECTRUM_MAKER))
             if message.get("open_window") == LIGHT_CURVES:
-                QTimer.singleShot(0, lambda: self.main_window.show_time_series())
+                QTimer.singleShot(0, lambda: self._open_light_curves(socket))
 
-    def _open_image(self, path):
+    def _is_free(self, asker):
+        """Whether what a tool asks for can be shown now (ui.busy.is_free): not in the
+        middle of opening another image, or a session, nor while a window here asks the
+        user something: what is saved there is the image that was on screen as it opened.
+        The tool of the socket ``asker`` is told if it waits for that, and that it does no
+        more."""
+        free, tell = is_free(), []
+        if free:
+            tell, self._told_to_wait = self._told_to_wait, tell
+        elif is_asking() and not is_busy() and asker not in self._told_to_wait:
+            self._told_to_wait.append(asker)
+            tell = [asker]
+        there = self._sockets()
+        for socket in tell:
+            if socket in there:
+                self._write(socket, {"waits": not free})
+        return free
+
+    def _open_light_curves(self, asker):
+        """A tool asks for Light curves and spectra, of the images here."""
+        if not self._is_free(asker):
+            QTimer.singleShot(AGAIN_MS, functools.partial(self._open_light_curves, asker))
+            return
+        self.main_window.show_time_series()
+
+    def _open_image(self, path, asker=None):
         """Show an image a tool was given (it belongs here), in front."""
-        if is_busy():  # in the middle of opening another, or a session
-            QTimer.singleShot(50, functools.partial(self._open_image, path))
+        if not self._is_free(asker):
+            QTimer.singleShot(AGAIN_MS, functools.partial(self._open_image, path, asker))
             return
         window = self.main_window
         if os.path.exists(path):
@@ -333,9 +361,9 @@ class ToolLink(QObject):
         plane = self._plane_about(tab, target, freq_mhz)
         if plane is not None:
             self._request += 1
-            if is_busy():
+            if not self._is_free(self._asker):
                 again = functools.partial(self._show_time_again, self._request, iso, freq_mhz, passing)
-                QTimer.singleShot(50, again)
+                QTimer.singleShot(AGAIN_MS, again)
                 return
             dragged = self._drag(tab, plane, bool(passing))
             if not dragged:
@@ -405,7 +433,7 @@ class ToolLink(QObject):
         return plane
 
     def _show_time_again(self, request, *asked):
-        """Another image was being opened, which would have come last."""
+        """Something else came first (_is_free)."""
         if request == self._request and not sip.isdeleted(self):
             self.show_time(*asked)
 
@@ -544,10 +572,10 @@ class ToolLink(QObject):
         of :meth:`_look_for`), a cube at its channel nearest ``freq_mhz``."""
         if request != self._request or sip.isdeleted(self):
             return  # a later click came in, or the window is closed
-        if self._showing or is_busy():
-            # In the middle of opening another, which would then come last
+        if self._showing or not self._is_free(self._asker):
+            # (in the middle of opening another, that would then come last)
             again = (request, tab, files, target, freq_mhz, passing, result)
-            QTimer.singleShot(50, functools.partial(self._show_nearest, *again))
+            QTimer.singleShot(AGAIN_MS, functools.partial(self._show_nearest, *again))
             return
         if isinstance(result, Exception):
             self._refuse(f"The image could not be looked for: {why_failed(result)}")
@@ -657,7 +685,7 @@ class ToolLink(QObject):
         tab, step = self._dragged
         if sip.isdeleted(tab) or not tab.page.player.scrubbing:
             return  # (the user has gone on here)
-        if is_busy() or tab.page.player.going_over or self._looking == self._request:
+        if not is_free() or tab.page.player.going_over or self._looking == self._request:
             self._rests.start()
         else:
             tab.page.player.let_go(tab, step)

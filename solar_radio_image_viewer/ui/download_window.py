@@ -44,7 +44,7 @@ from ..utils.sizes import size_text
 from ..utils.typed_times import TYPE_A_TIME, typed_time
 from ..utils.words import counted
 from .activity import Spinner, activity
-from .busy import busy
+from .busy import busy, when_free
 from .controls import Switch
 from .date_picker import TIME_FORMAT, attach_date_picker
 from .download_parts import (
@@ -970,7 +970,8 @@ class DownloadSide(WorkSide):
         self.finish(f"{count} saved", where, opens)
         self.over.emit(f"{count} of {self.request_name()} saved", "warning" if trouble else "success")
         if self.viewer is not None and self.open_switch.isChecked():
-            self.open_in_viewer()
+            path = self._nearest_to_image(self.files)
+            when_free(lambda: self._open(path), self)  # (the user may be in the middle of something there)
 
     def _nothing_came(self, why):
         """The archive had nothing after all: ``why``, with the ways on (rich text)."""
