@@ -517,8 +517,30 @@ def _as_it_is(path):
     return own_view(path), image_planes(path)
 
 
+_readers, _left = [], []  # the works beside a window that read copies, and the copies to be removed after them
+
+
+def copies_stay():
+    """No converted copy is removed until what this returns is called: one is read beside the
+    window (an image is saved), which may go over to another image meanwhile."""
+    reader = object()
+    _readers.append(reader)
+
+    def release():
+        if reader in _readers:
+            _readers.remove(reader)
+        while _left and not _readers:
+            _remove_copy(_left.pop())
+
+    return release
+
+
 def _remove_copy(copy):
-    """Delete the converted ``copy``, and the folder it has for itself."""
+    """Delete the converted ``copy``, and the folder it has for itself: at once, or as soon
+    as nothing reads it."""
+    if _readers:
+        _left.append(copy)
+        return
     _remove(copy)
     with suppress(OSError):
         os.rmdir(os.path.dirname(copy))
