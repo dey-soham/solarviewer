@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import sys
+import time
 from collections import Counter
 from datetime import datetime, timedelta
 
@@ -48,6 +49,7 @@ from ..utils.words import counted, roughly, shortened
 from . import radio_data_downloader as rdd
 from . import sources
 from ..noaa_events import noaa_events as _noaa_events  # noqa: F401 (loaded here: its package imports Qt, never from a worker thread)
+from ..solar_context.archives import still_growing
 from ..ui.activity import Spinner
 from ..ui.controls import Switch
 from ..ui.download_parts import LinkText, SteadyCombo, ask_in_background, escaped, role_label
@@ -717,7 +719,7 @@ class RadioSide(DownloadSide):
             if source.listed and not combo.currentData():
                 combo.setItemText(combo.currentIndex(), "Not known")
         else:
-            self._found = (key, answer)
+            self._found, self._found_at = (key, answer), time.monotonic()
             if source.listed:
                 self._fill_stations(answer)
             self._take_last_day()
@@ -747,6 +749,10 @@ class RadioSide(DownloadSide):
         if self._count_worker is not None:
             self._count_worker.stopped = True
             self._count_worker = None
+
+    def ask_again(self):
+        self._burst_days = None  # (the lists of bursts, too)
+        super().ask_again()
 
     def _waits(self):
         """A failed question is asked again first."""
@@ -791,7 +797,7 @@ class RadioSide(DownloadSide):
             return
         self._burst_days = days
         self._bursts_failed.discard(days)  # asked again when the form comes back to them
-        if days and days not in self._bursts:
+        if days and (days not in self._bursts or still_growing(days[-1])):  # (what is here stays on show meanwhile)
             if self._burst_worker is not None:
                 self._burst_worker.stopped = True
             self._burst_worker = ask_in_background(days, bursts_question(days), self._bursts_answered)
@@ -800,8 +806,9 @@ class RadioSide(DownloadSide):
     def _bursts_answered(self, days, bursts):
         self._burst_worker = None
         if isinstance(bursts, Exception):
-            self._bursts_failed.add(days)
-        else:
+            if days not in self._bursts:
+                self._bursts_failed.add(days)
+        elif days not in self._bursts or not bursts.missing:  # (what is here stands till both lists have answered)
             self._bursts[days] = bursts
         if days == self._burst_days:
             self._render_bursts()

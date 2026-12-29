@@ -10,10 +10,12 @@ solar_data_downloader's; this module only drives them.
 
 import json
 import os
+import queue
 import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections import Counter
 from contextlib import suppress
@@ -502,9 +504,6 @@ class DownloadWorker(QThread):
 
     def run(self):
         """Run the download process, relaying its status lines and progress."""
-        import queue
-        import threading
-
         def to_terminal(stream, text):
             """The terminal sees everything (unless it was closed)."""
             try:
@@ -1516,6 +1515,10 @@ class SolarSide(DownloadSide):
         self._answers.pop(self._count_key, None)
         super().ask_again()
 
+    def look_again(self):
+        if self._count_key not in self._answers:
+            super().look_again()
+
     def _ask_archive(self):
         key = self._count_key
         if key is None or self._found is not None or not self.isVisible():
@@ -1538,7 +1541,7 @@ class SolarSide(DownloadSide):
             self._further += 1
         else:
             # (read once: a week of AIA is 50,000 images, and every change of the form asks for them)
-            self._found = key, sorted(map(datetime.fromisoformat, times))
+            self._found, self._found_at = (key, sorted(map(datetime.fromisoformat, times))), time.monotonic()
             if times and self._asked()[1] < datetime.utcnow() - timedelta(days=2):  # (nothing is added there any more)
                 self._answers[key] = self._found[1]
         self.update_summary()
