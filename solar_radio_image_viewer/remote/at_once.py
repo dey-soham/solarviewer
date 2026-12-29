@@ -45,11 +45,11 @@ _NAMES = (
 )
 _END = b"\0//\0"
 
-# For sh: a line for each of the folders given to it that can be read, with how many images,
-# folders and other files there are in it, those whose names begin with a dot left out; or
+# For sh: a line for each of the folders given to it that can be read, with how many images, dynamic
+# spectra, folders and other files there are in it, those whose names begin with a dot left out; or
 # with how many bytes there are in all its files. The line ends in the number of the folder,
 # from 1. Nothing where find has no -printf, as BusyBox and macOS. (awk's own words have no
-# quote in them.)
+# quote in them, and no "!": the C shell reads that between quotes, too.)
 _ABLE = "find / -maxdepth 0 -printf x >/dev/null 2>&1"
 _EACH = r"""n=0; for folder do n=$((n + 1));
  test -r "$folder" && test -x "$folder" && printf '= %s %s\n' "$n" "$folder"; done;"""
@@ -58,9 +58,11 @@ _COUNTS = r"""find -H "$@" -mindepth 1 -maxdepth 1 -not -name '.*' -printf '%Y %
 _COUNTED = r"""
  match($0, /\/[^\/]*$/) {
  folder = substr($0, 3, RSTART - 3); name = tolower(substr($0, RSTART + 1));
- if (name ~ (/^d/ ? "[.](image|im)$|[.]image[.]" : "[.](fits|fts|fit)([.](gz|fz))?$")) images[folder]++;
+ if (name ~ (/^d/ ? "[.](image|im)$|[.]image[.]" : "[.](fits|fts|fit)([.](gz|fz))?$")) {
+ if (name ~ (/^d/ ? "^$" : "dyn_?spec|dspec|spectr")) spectra[folder]++; else images[folder]++ }
  else if (/^d/) folders[folder]++; else files[folder]++ }
- END { for (one in number) printf "= %d %d %d %d\n", images[one], folders[one], files[one], number[one] }"""
+ END { for (one in number)
+ printf "= %d %d %d %d %d\n", images[one], spectra[one], folders[one], files[one], number[one] }"""
 _BYTES = r"""find -H "$@" -type f -printf '%s %H\n' 2>/dev/null;"""
 _ADDED = r"""
  /^[0-9]+ / { size = $1; sub(/^[0-9]+ /, ""); bytes[$0] += size }
@@ -160,9 +162,9 @@ def names(connection, folders):
 
 
 def counts(connection, folders):
-    """{folder: (how many images there are in it, folders, other files)}, by their names,
-    of those of the ``folders`` of the server that can be read."""
-    return _said_of_each(connection, _COUNTS, _COUNTED, folders, 3)
+    """{folder: (how many images there are in it, dynamic spectra, folders, other files)}, by
+    their names, of those of the ``folders`` of the server that can be read."""
+    return _said_of_each(connection, _COUNTS, _COUNTED, folders, 4)
 
 
 def sizes(connection, folders):

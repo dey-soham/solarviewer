@@ -112,13 +112,20 @@ class Table:
             self._take(place, row, which)
 
     def _take(self, place, row, which):
+        if row.error:  # (it has no values, and is neither of another size nor in another unit than the others)
+            self.errors[place] = row.error
+        else:
+            self._take_measured(place, row, which)
+        self.done[place] = True
+
+    def _take_measured(self, place, row, which):
         notes = [note for note in map(partial(_own, which=which), row.note.split(" · ")) if note]
         unmoved = [note for note in notes if note.startswith(NOT_MOVED)]
         stays = unmoved or not self.job.follows
-        elsewhere = self.job.why_not_there(row.frame) if stays and row.values is not None else ""
+        elsewhere = self.job.why_not_there(row.frame) if stays else ""
         if elsewhere:
             self.apart[place], notes = True, [*unmoved, elsewhere]
-        elif row.values is not None:
+        else:
             self._take_values(place, row, which)
             self.units[place] = row.unit
             self.common[row.unit] += 1
@@ -128,11 +135,8 @@ class Table:
         if notes:
             self.notes[place] = notes
             self.said.update(notes)
-        if row.error:
-            self.errors[place] = row.error
-        elif self.job.settings.plane > 0:
+        if self.job.settings.plane > 0:
             self.frames[place] = row.frame
-        self.done[place] = True
 
     def _take_values(self, place, row, which):
         for name, value in row.values[which].items():

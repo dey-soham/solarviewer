@@ -641,7 +641,7 @@ class PreviewPanel(QWidget):
             ("out", "zoom-out", "Zoom out", "twice as much of the image"),
             ("in", "zoom-in", "Zoom in", "the middle half of what is seen"),
             ("reset", "maximize", "Whole image", "all there is of it"),
-            ("degree", "sun", "1° × 1°", "a degree of the sky, around the middle of what is seen"),
+            ("sun", "sun", "The Sun", "the whole disk with a margin round it"),
         ):
             button = QToolButton()
             button.setObjectName("IconOnlyNBGButton")
@@ -735,12 +735,12 @@ class PreviewPanel(QWidget):
             button.style().polish(button)
 
     def set_zoomable(self, shown, on_sky=False):
-        """Enable the zoom buttons for a frame that is ``shown``, the 1° × 1°
-        one if its image is ``on_sky``; else their tooltips say why not."""
+        """Enable the zoom buttons for a frame that is ``shown``, that to the Sun
+        if its image is ``on_sky``; else their tooltips say why not."""
         for name, button in self.zoom_buttons.items():
             reason = "" if shown else "There is no frame to zoom yet"
-            if shown and name == "degree" and not on_sky:
-                reason = "1° × 1° needs images with sky coordinates"
+            if shown and name == "sun" and not on_sky:
+                reason = "The Sun's place is not known: the image has no coordinates"
             button.setEnabled(not reason)
             button.setToolTip(reason or self._zoom_tips[name])
 

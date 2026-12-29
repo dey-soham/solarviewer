@@ -18,7 +18,6 @@ from ..ui.plot_moves import AxisMoves, within
 from ..ui.plot_window import ZOOM_KEYS, add_moves, how_to_go_about
 from ..ui.styles import FONT_CAPTION, RADIUS_S, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
 from ..ui.time_ruler import tick_step
-from ..ui.value_rows import true_minus
 from .day_events import clock, flare_class, flare_size
 
 
@@ -42,6 +41,7 @@ class DayAxis(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.day, self.cursor = None, None  # date; hours or None
+        self.exact = False  # the cursor is at a time that was given to the second, not at one pointed at
         self.chosen = None  # from when to when the event was that is chosen, in hours
         self.first, self.last = 0.0, 24.0
         self.start, self.end = self.first, self.last  # the part of the day shown
@@ -130,9 +130,9 @@ class DayAxis(QObject):
 
     def mark_at(self, x, widget):
         """The time at the column ``x`` of ``widget`` is marked. Returns what takes that back."""
-        before = self.cursor
+        before, exact = self.cursor, self.exact
         self.set_cursor(self.hours_at(x, widget))
-        return lambda: self.set_cursor(before)
+        return lambda: self.set_cursor(before, exact=exact)
 
     def take_key(self, event):
         """Left or Right: the cursor a minute along; and the keys that zoom every plot.
@@ -144,16 +144,18 @@ class DayAxis(QObject):
             return True
         if event.modifiers() & ~Qt.KeypadModifier or event.key() not in (Qt.Key_Left, Qt.Key_Right):
             return False
-        step = -1 if event.key() == Qt.Key_Left else 1
-        here = self.cursor if self.cursor is not None else (self.start + self.end) / 2
-        # From the minute on show, to a whole one, as the tables give them
-        self.set_cursor((round(here * 60) + step) / 60)
+        here = 60 * (self.cursor if self.cursor is not None else (self.start + self.end) / 2)
+        # From the time on show, to a whole minute, as the tables give them
+        here = round(here, 3) if self.exact else round(here)
+        self.set_cursor((math.ceil(here) - 1 if event.key() == Qt.Key_Left else math.floor(here) + 1) / 60)
         return True
 
-    def set_cursor(self, hours, by_reader=True):
+    def set_cursor(self, hours, by_reader=True, exact=None):
         """``None`` clears it. Outside a zoom it brings the zoom along, as
         nothing would show where it is. Not ``by_reader``: it goes with
-        something else, such as the open image."""
+        something else, such as the open image. ``exact``: see there; None: as before,
+        if it is where it was."""
+        self.exact = self.exact and hours == self.cursor if exact is None else exact
         if by_reader:
             self.cursor_set.emit()
         if hours is not None:
@@ -213,10 +215,8 @@ class DayAxis(QObject):
         return self.start + (x + offset - self._left) / span
 
     def cursor_text(self):
-        """``13:16``, or "" with no cursor."""
-        if self.cursor is None:
-            return ""
-        return clock(self.cursor)
+        """``13:16``, "13:26:41" of an image taken then, or "" with no cursor."""
+        return "" if self.cursor is None else clock(self.cursor, self.exact)
 
     def cursor_datetime(self):
         """The cursor as a naive UTC datetime, or ``None``."""
@@ -282,7 +282,7 @@ def decades_of(fluxes):
 
 def goes_text(flux):
     """An X-ray flux, and the class of a flare with it."""
-    return f"{true_minus(readable_number(flux, 3))} W/m² · {flare_class(flux)}"
+    return f"{readable_number(flux, 3)} W/m² · {flare_class(flux)}"
 
 
 def pfu_text(flux):
@@ -416,7 +416,8 @@ class Band(QWidget):
         hours = self.axis.cursor
         if hours is None or self.axis.start <= hours <= self.axis.end:
             return None
-        width = QFontMetricsF(text_font(FONT_CAPTION)).horizontalAdvance(self.WIDEST) + 2 * SPACE_S + EDGE_ARROW
+        widest = max(self.WIDEST, self._cursor_label(), key=len)
+        width = QFontMetricsF(text_font(FONT_CAPTION)).horizontalAdvance(widest) + 2 * SPACE_S + EDGE_ARROW
         if hours < self.axis.start:
             return QRectF(self.axis.x_of(self.axis.start, self) - EDGE_INSET, 2, width, 15)
         return QRectF(self.axis.x_of(self.axis.end, self) + EDGE_INSET - width, 2, width, 15)
@@ -994,7 +995,7 @@ class DayBand(Band):
         if item is not None:
             return f"{item[4]}\n{EVENT_HINT}"
         if self._on_image_mark(pos):
-            return IMAGE_TIP.format(clock(self._image))
+            return IMAGE_TIP.format(clock(self._image, exact=True))
         protons = self.height() - 2 - self.PROTONS
         if protons <= pos.y() < protons + self.PROTONS and self._in_column(pos.x()):
             return self._proton_tip()

@@ -61,7 +61,7 @@ from .cache import _noaa_cache
 from .conditions_tab import ConditionsTabMixin
 from .context_images_tab import ContextImagesTabMixin, are_dated
 from .day_axis import DayAxis, DayBand
-from .day_events import MARKS_NOTE, band_lanes, class_order, clock, clock_hours, cme_row, day_rows
+from .day_events import MARKS_NOTE, band_lanes, class_order, clock_hours, cme_row, day_rows
 from .day_records_view import SPECTRUM_TIP, DayRecordsMixin
 from .explained import explain
 from .moment import Moment, Way, fill_menu
@@ -367,7 +367,7 @@ class NOAAEventsViewer(
     def _mark_time(self, hours):
         """The cursor goes to ``hours`` of the day in the field: with the image
         from now on, if it is that of the image."""
-        self.day_axis.set_cursor(hours, by_reader=False)
+        self.day_axis.set_cursor(hours, by_reader=False, exact=True)
         self._with_image = self._is_of_image(hours)
 
     def selected_date(self) -> Optional[date]:
@@ -836,7 +836,7 @@ class NOAAEventsViewer(
         if self._is_of_image(hours):
             heading = f"At {image:%H:%M:%S}, the time of your image"
         else:
-            heading = f"At {clock(hours)}, the time marked"
+            heading = f"At {self.day_axis.cursor_text()}, the time marked"
         when = self._time_of(hours)
         self.moment.say(heading, self._facts_at(hours), self._ways_at(when, self._ways_to_image(hours)))
 

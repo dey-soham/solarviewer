@@ -194,7 +194,7 @@ class VideoCreationDialog(
         buttons["in"].clicked.connect(lambda: self._zoom(factor=0.5))
         buttons["out"].clicked.connect(lambda: self._zoom(factor=2.0))
         buttons["reset"].clicked.connect(lambda: self._set_region(None))
-        buttons["degree"].clicked.connect(self._zoom_one_degree)
+        buttons["sun"].clicked.connect(self._zoom_to_the_sun)
         self.set_result(self._make_start_page(panel))
 
         self._make_times_row()

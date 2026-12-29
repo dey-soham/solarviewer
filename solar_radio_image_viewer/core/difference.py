@@ -148,7 +148,8 @@ class DifferenceMixin:
         return self.base if self._base_folder == self._folder_stepped_through() else ("", 0)
 
     def first_in_words(self):
-        """Which image "the first image" is, for a sentence of it."""
+        """What the first of the images stepped through is, for a sentence of it: of a
+        cube alone its first plane."""
         return self.planes()[0].name if self.plane_count > 1 and len(self._file_list) < 2 else FIRST
 
     def _folder_stepped_through(self):
@@ -360,7 +361,7 @@ class DifferenceMixin:
             words = words, words.removesuffix(" UTC")
         elif self.not_compared.startswith(IS_BASE):  # (else nothing would say what the next step does)
             tip = "Step to another image to see the difference, or take another one away…"
-            words = f"The others are shown {WORDS[asked.kind]} this image", "Shown itself"
+            words = f"The others are shown {WORDS[asked.kind]} this image", f"The others {WORDS[asked.kind]} this"
         elif self.not_compared:
             words, tip = (f"No difference: {self.not_compared}", "No difference"), "Take another image away…"
         else:

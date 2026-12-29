@@ -13,7 +13,7 @@ from PyQt5.QtWidgets import QApplication, QDialog
 # sessions, or whatever the main window opens, regions and a folder of images among it
 IMAGES, A_FOLDER, SESSIONS, EVERYTHING = "images", "a folder", "sessions", "everything"
 MANY_FILES = 12  # more than this many are not opened in a tab each without a question
-MOST_PATHS = 50  # as many lines as anybody copies paths in: more are a text about something
+MOST_PATHS = 50  # so many lines are taken for paths by their looks: more may be a text about something
 
 
 def path_from_text(text):
@@ -28,7 +28,8 @@ def path_from_text(text):
 
 def copied_paths(any_text=False):
     """The paths that were copied: files in a file manager, or lines of text that name
-    one each. None of a text that is something else, unless ``any_text`` will do: the
+    one each (of many lines, as a terminal lists a folder, one of the first has to be
+    there). None of a text that is something else, unless ``any_text`` will do: the
     name of a folder in the one that is shown."""
     copied = QApplication.clipboard().mimeData()
     if copied is None:
@@ -36,7 +37,9 @@ def copied_paths(any_text=False):
     if copied.hasUrls():
         return [url.toLocalFile() for url in copied.urls() if url.isLocalFile()]
     paths = [path_from_text(line) for line in copied.text().splitlines() if line.strip()]
-    return paths if any_text or len(paths) <= MOST_PATHS and all(map(_looks_like_path, paths)) else []
+    if any_text or not all(map(_looks_like_path, paths)):
+        return paths if any_text else []
+    return paths if len(paths) <= MOST_PATHS or any(map(os.path.exists, paths[:MOST_PATHS])) else []
 
 
 def _looks_like_path(text):

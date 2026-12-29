@@ -77,7 +77,7 @@ from ..utils.whole_files import whole_file
 from ..utils.words import counted
 from .cache import _noaa_cache, keep
 from .day_axis import SCALE_INSET
-from .day_events import station_burst
+from .day_events import clock, station_burst
 from .large_view import LEAST_SPECTRUM, LargeView
 from .noaa_events import MANY_STATIONS
 from .pages import SPECTRA
@@ -182,8 +182,7 @@ _decoding = set()  # threads still at it, which outlive a closed window
 def hhmm(hours):
     if not -DAY_BOUND < hours < DAY_BOUND:  # (and not a NaN)
         return "—"
-    minutes = int(round(hours * 60))
-    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+    return clock(hours)
 
 
 def _wind(grey):

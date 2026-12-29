@@ -51,84 +51,84 @@ ESSENTIAL_INSTRUMENTS = [
         "AIA 304",
         "[SDO,AIA,AIA,304,1,100]",
         "SDO",
-        "304 Å Chromosphere & Transition Region (He II)",
+        "304 Å: chromosphere and transition region (He II)",
         13,
     ),
     (
         "AIA 193",
         "[SDO,AIA,AIA,193,1,100]",
         "SDO",
-        "193 Å Corona & Flare Plasma (Fe XII/XXIV)",
+        "193 Å: corona and flare plasma (Fe XII/XXIV)",
         11,
     ),
     (
         "AIA 171",
         "[SDO,AIA,AIA,171,1,100]",
         "SDO",
-        "171 Å Upper Transition Region & Quiet Corona (Fe IX)",
+        "171 Å: upper transition region and quiet corona (Fe IX)",
         10,
     ),
     (
         "AIA 335",
         "[SDO,AIA,AIA,335,1,100]",
         "SDO",
-        "335 Å Active Region Corona (Fe XVI)",
+        "335 Å: corona of active regions (Fe XVI)",
         14,
     ),
     (
         "HMI Mag",
         "[SDO,HMI,HMI,magnetogram,1,100]",
         "SDO",
-        "Magnetogram (Photospheric Magnetic Field)",
+        "Magnetogram: the magnetic field of the photosphere",
         19,
     ),
     (
         "HMI Int",
         "[SDO,HMI,HMI,continuum,1,100]",
         "SDO",
-        "Continuum Intensity (Photosphere, Sunspots)",
+        "Continuum intensity: the photosphere and its sunspots",
         18,
     ),
     (
         "LASCO C2",
         "[SOHO,LASCO,C2,white-light,1,100]",
         "SOHO",
-        "Inner Coronagraph (2-6 R☉, White Light)",
+        "Inner coronagraph (2–6 R☉, white light)",
         4,
     ),
     (
         "LASCO C3",
         "[SOHO,LASCO,C3,white-light,1,100]",
         "SOHO",
-        "Outer Coronagraph (4-30 R☉, White Light)",
+        "Outer coronagraph (4–30 R☉, white light)",
         5,
     ),
     (
         "SUVI 171",
         "[GOES,SUVI,SUVI,171,1,100]",
         "GOES",
-        "171 Å Upper Transition Region & Corona",
+        "171 Å: upper transition region and corona",
         2002,
     ),
     (
         "SUVI 304",
         "[GOES,SUVI,SUVI,304,1,100]",
         "GOES",
-        "304 Å Chromosphere & Transition Region",
+        "304 Å: chromosphere and transition region",
         2005,
     ),
     (
         "EUVI-A 171",
         "[STEREO_A,SECCHI,EUVI,171,1,100]",
         "STEREO_A",
-        "171 Å Corona from STEREO-A (Far-side view)",
+        "171 Å: corona, seen from STEREO-A",
         20,
     ),
     (
         "EUVI-A 304",
         "[STEREO_A,SECCHI,EUVI,304,1,100]",
         "STEREO_A",
-        "304 Å Chromosphere from STEREO-A (Far-side view)",
+        "304 Å: chromosphere, seen from STEREO-A",
         23,
     ),
 ]
@@ -136,18 +136,18 @@ ESSENTIAL_INSTRUMENTS = [
 
 # Layers that only ask for their images once their group is on
 EXTRA_INSTRUMENTS = [
-    ("AIA 94", "[SDO,AIA,AIA,94,1,100]", "SDO", "94 Å Hot Flare Plasma (Fe XVIII)", 8),
-    ("AIA 131", "[SDO,AIA,AIA,131,1,100]", "SDO", "131 Å Flare Plasma (Fe VIII/XXI)", 9),
-    ("AIA 211", "[SDO,AIA,AIA,211,1,100]", "SDO", "211 Å Active Region Corona (Fe XIV)", 12),
-    ("SWAP 174", "[PROBA2,SWAP,174,1,100]", "PROBA2", "174 Å Corona, wider field than AIA", 32),
+    ("AIA 94", "[SDO,AIA,AIA,94,1,100]", "SDO", "94 Å: hot flare plasma (Fe XVIII)", 8),
+    ("AIA 131", "[SDO,AIA,AIA,131,1,100]", "SDO", "131 Å: flare plasma (Fe VIII/XXI)", 9),
+    ("AIA 211", "[SDO,AIA,AIA,211,1,100]", "SDO", "211 Å: corona of active regions (Fe XIV)", 12),
+    ("SWAP 174", "[PROBA2,SWAP,174,1,100]", "PROBA2", "174 Å: corona, wider field than AIA", 32),
     ("XRT Al-poly", "[Hinode,XRT,Al_poly,Open,1,100]", "Hinode", "Soft X-rays (Al-poly filter)", 48),
-    ("GONG H-alpha", "[GONG,GONG,H-alpha,6562,1,100]", "GONG", "6563 Å Chromosphere, ground network", 94),
-    ("AIA 1600", "[SDO,AIA,AIA,1600,1,100]", "SDO", "1600 Å Flare Ribbons & Upper Photosphere", 15),
-    ("KCor", "[MLSO,COSMO,KCor,735,1,100]", "MLSO", "Ground Coronagraph (1.05-3 R☉, Polarized Light)", 83),
-    ("PUNCH", "[PUNCH,WFI+NFI,Total Brightness,1,100]", "PUNCH", "Wide Field Mosaic (out to about 180 R☉)", 131),
-    ("COR2-A", "[STEREO_A,SECCHI,COR2,white-light,1,100]", "STEREO_A", "Coronagraph from STEREO-A (2.5-15 R☉)", 29),
-    ("FSI 174", "[SOLO,EUI,FSI,174,1,100]", "SOLO", "174 Å Corona from Solar Orbiter (EUI)", 84),
-    ("FSI 304", "[SOLO,EUI,FSI,304,1,100]", "SOLO", "304 Å Chromosphere from Solar Orbiter (EUI)", 85),
+    ("GONG H-alpha", "[GONG,GONG,H-alpha,6562,1,100]", "GONG", "6563 Å: chromosphere, by a network on the ground", 94),
+    ("AIA 1600", "[SDO,AIA,AIA,1600,1,100]", "SDO", "1600 Å: flare ribbons and upper photosphere", 15),
+    ("KCor", "[MLSO,COSMO,KCor,735,1,100]", "MLSO", "Coronagraph on the ground (1.05–3 R☉, polarized light)", 83),
+    ("PUNCH", "[PUNCH,WFI+NFI,Total Brightness,1,100]", "PUNCH", "Wide field, a mosaic (out to about 180 R☉)", 131),
+    ("COR2-A", "[STEREO_A,SECCHI,COR2,white-light,1,100]", "STEREO_A", "Coronagraph, seen from STEREO-A (2.5–15 R☉)", 29),
+    ("FSI 174", "[SOLO,EUI,FSI,174,1,100]", "SOLO", "174 Å: corona, seen from Solar Orbiter (EUI)", 84),
+    ("FSI 304", "[SOLO,EUI,FSI,304,1,100]", "SOLO", "304 Å: chromosphere, seen from Solar Orbiter (EUI)", 85),
 ]
 
 GROUPS = [
@@ -522,28 +522,28 @@ def _identify_instrument(img_type: str) -> Tuple[str, str]:
     code = img_type.lower()
     if "saia" in code:
         if "193" in code:
-            return "SDO AIA", "193 Å (Corona)"
+            return "SDO AIA", "193 Å: corona"
         if "094" in code:
-            return "SDO AIA", "94 Å (Hot Flare)"
+            return "SDO AIA", "94 Å: hot flare plasma"
         if "335" in code:
-            return "SDO AIA", "335 Å (Active Region)"
-        return "SDO AIA", "EUV Image"
+            return "SDO AIA", "335 Å: corona of active regions"
+        return "SDO AIA", "Extreme ultraviolet"
     if "seit" in code:
-        return "SOHO EIT", "EUV (Historical)"
+        return "SOHO EIT", "Extreme ultraviolet"
     if "shmi" in code:
         return "SDO HMI", "Magnetogram"
     if "smdi" in code:
-        return "SOHO MDI", "Magnetogram (Historical)"
+        return "SOHO MDI", "Magnetogram"
     if "gong" in code:
-        return "GONG", "H-Alpha (Chromosphere)"
+        return "GONG", "H-alpha: chromosphere"
     if "bbso" in code:
-        return "BBSO", "H-Alpha"
+        return "BBSO", "H-alpha: chromosphere"
     if "swap" in code:
-        return "Proba-2 SWAP", "174 Å (Corona)"
+        return "Proba-2 SWAP", "174 Å: corona"
     if "trce" in code:
-        return "TRACE", "EUV (Historical)"
+        return "TRACE", "Extreme ultraviolet"
     if "sxi" in code or "suvi" in code or "goes" in code:
-        return "GOES", "X-Ray Imager"
+        return "GOES", "Soft X-rays"
     if "lasc" in code or "c2" in code or "c3" in code:
         return "SOHO LASCO", "Coronagraph"
-    return "Unknown", "Solar Context"
+    return "Unknown", "An image of the Sun"
