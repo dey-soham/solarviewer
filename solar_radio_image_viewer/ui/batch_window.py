@@ -895,7 +895,9 @@ class BatchWindow(WorkWindow):
         made, failed = counted(len(self.made_images), *FILES), len(self._failed)
         self.files_page.say("Done", made, self._facts)
         path = self.made_images[0] if len(self.made_images) == 1 else os.path.dirname(self.made_images[0])
-        self.finish(f"{made} saved", path, ("Open in a new tab", self.open_result) if hasattr(self.parent(), "open_path") else None)
+        folders = len(set(map(os.path.dirname, self.made_images)))  # (the first of them stands beside it)
+        said = f"{made} saved in {folders} folders" if folders > 1 else f"{made} saved"
+        self.finish(said, path, ("Open in a new tab", self.open_result) if hasattr(self.parent(), "open_path") else None)
         if failed:
             them = base(self._left[0][0][0]) if failed == 1 else f"{failed:,} of the {self._total:,} files"
             self.banner.say(self._could_not(them), "warning", self._again())
