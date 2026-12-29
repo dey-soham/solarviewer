@@ -37,13 +37,13 @@ from ..processing.pictures import Look
 from ..processing.ranges import compute_range
 from ..processing.series_pool import WORKERS
 from ..processing.small_pictures import View, small_picture
-from ..ui.busy import is_busy
+from ..ui.busy import is_busy, is_free
 from ..ui.controls import show_state
 from ..ui.styles import SPACE_S
 from ..ui.widgets import link_button
 from ..utils.saved_settings import saved
 from .light_curve import spread, standing_out
-from .playback import hands_off, pictures
+from .playback import pictures
 from .presets import AUTO_RANGES
 
 # The setting, and its first value (1.4 had it for what plays alone); and what the switch is called
@@ -471,7 +471,7 @@ class OneRange(QObject):
         if rule is None or self._side_by_side(self._panes()):
             return
         waits = player.scrubbing or player.going_over or (pane.passing is not None and not player.playing)
-        if waits or is_busy() or not hands_off() or pane.view_moves() or not pane.isVisible():
+        if waits or not is_free() or pane.view_moves() or not pane.isVisible():
             self._show_soon.start(GIVE_WAY_MS)
             return
         if self.of_all(rule) is None:

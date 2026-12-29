@@ -148,11 +148,13 @@ it is saved, how it is put back.
 **What follows a pane**, such as a window beside the main one, listens to
 `pane.content_changed` and `window.pane_changed` and looks again, instead of
 being called from each place that changes something. Events are processed while
-an image opens: a timer or a queued signal that has a pane go to another image
-waits while `ui/busy.is_busy()` or `player.going_over`. And a window can be
-closed while it waits for work: ask `sip.isdeleted(self)` before you touch it
-again. A pane or a page of panes is there for a while after it was closed,
-without its images: for these ask `closed`, too.
+an image opens, and while a window asks the user something, such as where to save
+it. What comes by itself and changes what is shown (a timer, a queued signal, a
+file that has arrived, an image that another window sends) waits for both: it
+goes through `ui/busy.when_free()`, or asks `is_free()` and tries again. And a
+window can be closed while it waits for work: ask `sip.isdeleted(self)` before
+you touch it again. A pane or a page of panes is there for a while after it was
+closed, without its images: for these ask `closed`, too.
 
 **CASA tasks** (exportfits, importfits, ...) run in a separate process
 through `processing/casa_tasks.run_casa_task`, with their arguments passed
@@ -271,9 +273,11 @@ answers with the server inside the process (`tests/ssh_standin.py`).
 starts in the folder of what was saved last, whatever it was, adds the extension
 that was left out and asks before a file is replaced. (A dialog of its own does
 the same with `save_folder()`, `remember_folder()` and `may_replace()`.) The name
-proposed says when and what, of an image `telling_name()`. What is to be saved
-is taken from the window before the dialog: while that is open, what is on its
-way still comes in. Files are written through
+proposed says when and what, of an image `telling_name()`. What is saved is what
+was shown when it was asked for: nothing takes its place while the dialog is open
+(above). What a window is still reading does come in, though: take what is to be
+saved from it before, unless it can only become more complete, as the numbers of
+a curve do. Files are written through
 `utils/whole_files.whole_file(path)`, which gives them that name once they are
 complete, and what a server sent is looked at with `check_whole()` before. A
 download that can be stopped leaves two kinds of files: halves, which have the
