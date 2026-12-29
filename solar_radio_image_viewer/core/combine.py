@@ -245,7 +245,7 @@ class CombineMixin:
             return
         start = files.path.dirname(path)
         if files is HERE:
-            folder = choose_folder(self, "Choose the folder with the images of the other frequencies", start)
+            folder = choose_folder(self, "Choose the folder with the images of the other frequencies", start, within=True)
         else:
             folder = self._folder_on_server(files.files, start)
         if folder:
