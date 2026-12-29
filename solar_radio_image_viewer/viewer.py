@@ -1426,9 +1426,9 @@ class SolarRadioImageViewerApp(
         self.pane_changed.emit()
 
     def _on_screen(self):
-        """What is in front: a pane, and the image it has."""
+        """What is in front: a pane, and the image it has (in K or in Solar XY it is the same)."""
         pane = self.tab_widget.currentWidget()
-        return pane, getattr(pane, "imagename", None)
+        return pane, pane.source_path() if pane is not None else None
 
     def toggle_theme(self):
         """Toggle between dark and light themes."""
