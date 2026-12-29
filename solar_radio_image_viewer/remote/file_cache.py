@@ -355,7 +355,7 @@ class RemoteFileCache:
             cleared = [key for key, entry in self._metadata.items() if entry.local_path not in kept]
         # (the slices of spectra are cleared on their own: Dynamic Spectrum Slices)
         spare = {str(self.cache_dir / self.METADATA_FILE), str(self.cache_dir / self.PIECES_DIR)}
-        failed = []
+        failed = []  # (errors)
         self._delete_all_in(self.cache_dir, kept | spare, failed)
 
         # Update metadata
@@ -370,17 +370,16 @@ class RemoteFileCache:
             self._save_metadata()
 
         if failed:
-            more = f" (and {len(failed) - 1:,} more)" if len(failed) > 1 else ""
-            raise OSError(failed[0] + more)
+            raise failed[0]
 
     def _delete_all_in(self, folder, kept, failed):
         """Delete what ``folder`` holds, but the paths ``kept`` and the
-        folders on the way to them; why anything could not be goes to
-        ``failed``."""
+        folders on the way to them; the error of each that could not be
+        goes to ``failed``."""
         try:
             items = list(folder.iterdir())
         except OSError as e:
-            failed.append(str(e) or type(e).__name__)
+            failed.append(e)
             return
         for item in items:
             path = str(item)
@@ -395,4 +394,4 @@ class RemoteFileCache:
                 else:
                     item.unlink()
             except Exception as e:
-                failed.append(str(e) or type(e).__name__)
+                failed.append(e)

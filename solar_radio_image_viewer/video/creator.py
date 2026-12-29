@@ -530,9 +530,7 @@ def process_image(
     except Exception as e:
         logger.exception(f"Error drawing the frame of {file_path}")
         _frame_figures.clear()  # may be half drawn
-        # (the first line: matplotlib goes on with what else there is)
-        why = (str(e).strip() or type(e).__name__).splitlines()[0]
-        return not_shown(f"it could not be drawn ({why.rstrip(' .')})")
+        return not_shown(f"it could not be drawn ({why_failed(e).rstrip(' .')})")
 
 
 def _draw_frame(

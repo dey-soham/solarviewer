@@ -179,7 +179,10 @@ class SolarDiskMixin:
 
     def disk_is_outside(self, centre):
         """Whether the disk, with its ``centre`` (x, y) there, is beside the
-        image shown, all of it."""
+        image shown, all of it. More than 90° from the image it has no place on
+        its sky at all: its centre is not a number then."""
+        if not all(map(math.isfinite, centre)):
+            return True
         beside = [max(-at, at - size, 0) for at, size in zip(centre, self.current_image_data.shape)]
         return math.hypot(*beside) > self.disk_radius()
 
