@@ -529,7 +529,7 @@ class MenusMixin:
         self.create_there_act = self._add(
             self.server_menu, "create there", partial(self._launch_pipeline_tool, "create_dynamic_spectra"),
             "Make a dynamic spectrum from Measurement Sets that are on the server, without copying them")
-        self.other_server_act = self._add(
+        self._add(
             self.server_menu, "other server", partial(self.show_remote_connection_dialog, then_open=True),
             "Sign in to another server, in the place of this one")
         self.disconnect_remote_act = self._add(

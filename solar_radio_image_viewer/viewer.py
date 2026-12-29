@@ -1,3 +1,9 @@
+"""
+The main window (:class:`SolarRadioImageViewerApp`) and the pane of an image
+(:class:`SolarRadioImageTab`), each put together of a mixin per feature. The mixins are in
+``core/`` and ``tools/``; here is what they are made with.
+"""
+
 import logging
 import math
 import os

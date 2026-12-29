@@ -1,5 +1,10 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
+"""
+A video made of many images (:func:`create_video`): in which order and at what times they are
+its frames, their common range, drawing them in worker processes, and writing the file. The
+window Save video asks for it (dialog.py), and ``python -m`` of this module does without one.
+"""
 
 import os
 import re
