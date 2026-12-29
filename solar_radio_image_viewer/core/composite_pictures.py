@@ -20,7 +20,7 @@ from ..processing.companions import NEAR
 from ..processing.composite_words import offset_text, source_name
 from ..ui.activity import begin_activity
 from ..ui.busy import is_busy
-from ..utils.reasons import because
+from ..utils.reasons import because, clause
 from .playback import hands_off
 
 logger = logging.getLogger(__name__)
@@ -224,7 +224,7 @@ class CompositePicturesMixin:
         if fetch.picture is None:
             self._not_fetched = {**self._not_fetched, fetch.source: fetch.trouble}
             self.show_layers()
-            self.show_status_message(because(f"{name} could not be fetched", fetch.trouble[1]))
+            self.show_status_message(because(f"{name} could not be fetched", clause(fetch.trouble[1])))
             return
         composite = _with_picture(self.composite, fetch.picture)
         if self.shown_composite() is None:  # (it is made with it once it is to be seen)

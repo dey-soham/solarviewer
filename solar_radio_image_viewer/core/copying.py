@@ -15,6 +15,7 @@ from ..ui.messages import THE_PICTURE, clear_fault, copy_picture, fault, toast
 from ..ui.open_image import copied_paths
 from ..ui.product_names import product_words
 from ..ui.styles import theme_manager
+from ..utils.words import told_path
 
 SHARPER = 2  # times the pixels a picture has on the screen
 AS_PYTHON = "Copy a script that draws this picture from its file, with astropy and Matplotlib"
@@ -123,7 +124,7 @@ class CopyingMixin:
         if not any(map(os.path.exists, paths)):
             if not self.tab_widget.currentWidget().open_server_place(paths[0]):
                 several = f"None of the {len(paths):,} copied files is there" if len(paths) > 1 else ""
-                toast(self, several or "There is no such file or folder", paths[0], tone="warning")
+                toast(self, several or "There is no such file or folder", told_path(paths[0]), tone="warning")
         elif len(paths) == 1:
             self.open_path(os.path.abspath(paths[0]), chosen=True)
         else:
