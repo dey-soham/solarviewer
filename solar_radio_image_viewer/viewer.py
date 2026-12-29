@@ -298,7 +298,7 @@ class SolarRadioImageTab(
         self.range_rule = None  # how the range shown was found (show_range_preset)
         self.range_by_hand = False  # the user typed it, or dragged it on the histogram
         self.range_fixed = False  # it is the one that images of this kind always have
-        self._range_written = None  # the Min/Max boxes' texts, not the user's own
+        self._range_written = None  # the Min/Max boxes' texts, as written or taken last
         # The open settings windows, by name (see settings_window), and the cards
         # of what lies on the picture that were opened so far (dialogs/overlay_cards.py)
         self.settings_windows = {}
