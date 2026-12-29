@@ -19,14 +19,13 @@ from ..processing.fits_io import is_casa_image
 from ..processing.stokes import IN_TITLES
 from ..utils.reasons import FULL, NO_FOLDER, NO_ROOM, NO_WRITING, NOT_ALLOWED, why_failed
 from ..utils.saved_settings import saved
-from ..utils.whole_files import whole_file
+from ..utils.whole_files import LEAST_FREE, whole_file
 from ..utils.words import told_path
 from .errors import ask
 from .recent_files import ask_disk
 
 FOLDER = "save/folder"  # (setting) of what was saved last
 ALWAYS = "save/always"  # (setting) the one that everything is saved in; "": that of what was saved last
-LEAST_FREE = 1 << 20  # bytes: with less a disk is full
 ELSEWHERE = "Save elsewhere…"  # the link behind what could not be saved: it asks for another place
 
 TIME = re.compile(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC")

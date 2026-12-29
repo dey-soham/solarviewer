@@ -130,7 +130,7 @@ def _class_and_detail(event):
     elif event.event_type in ("RBR", "RNS"):
         return "—", " ".join([f"{grouped(int(first))} sfu" if first.isdigit() else first, *rest]) or "—"
     elif event.event_type == "RSP" and first.startswith("II/") and rest and rest[0].isdigit():
-        rest[0] = f"{rest[0]} km/s"  # its shock's speed
+        rest[0] = f"{grouped(int(rest[0]))} km/s"  # its shock's speed
     elif event.event_type not in ("FLA", "RSP"):
         return "—" if event.event_type == "CME" else event.event_type, event.particulars or "—"
     return first or "—", " ".join(rest) or "—"
@@ -318,7 +318,7 @@ def _burst_row(burst, day):
 def cme_row(cme):
     """A CME, on the day it was first seen."""
     begin = cme.start_time.hour + cme.start_time.minute / 60
-    detail = [f"{cme.speed:.0f} km/s" if cme.speed else "Speed not measured"]
+    detail = [f"{grouped(cme.speed)} km/s" if cme.speed else "Speed not measured"]
     if cme.source == "CDAW":
         detail.append("first seen in C2")
     return {
@@ -338,8 +338,8 @@ def cme_row(cme):
         ],
         "tooltips": {7: ", ".join(detail)},
         "tones": {},
-        "label": f"{cme.speed:.0f}" if cme.speed else "",
-        "size": f"{cme.speed:.0f} km/s" if cme.speed else "",
+        "label": grouped(cme.speed) if cme.speed else "",
+        "size": f"{grouped(cme.speed)} km/s" if cme.speed else "",
         "title": "CME",
         "meaning": "A coronal mass ejection, at the time a coronagraph first saw it."
         + (" NASA's model has it reach Earth." if cme.is_earth_directed else ""),
@@ -453,7 +453,7 @@ def _at(when):
 
 def said(row):
     """``row`` in one breath: "M1.2 flare 13:18 to 13:34, peak 13:26", "CME at
-    17:00, 2010 km/s"."""
+    17:00, 2,010 km/s"."""
     when = time_words(row)
     more = [f"peak {row['words'][1]}" if row["words"][1] else "", row.get("size", "")]
     return ", ".join(filter(None, (f"{row['title']} {when if ' to ' in when else _at(when)}".strip(), *more)))
@@ -542,9 +542,9 @@ def largest(rows):
     """The strongest flare of ``rows`` and the fastest CME: where one begins on
     a day one knows nothing of."""
     flares = [row for row in rows if row["kind"] == "X-ray" and flare_size(row["label"])]
-    cmes = [row for row in rows if row["kind"] == "CME" and row["label"]]
+    cmes = [row for row in rows if row["kind"] == "CME" and row["of"].speed]
     found = [max(flares, key=lambda row: flare_size(row["label"]), default=None),
-             max(cmes, key=lambda row: float(row["label"]), default=None)]
+             max(cmes, key=lambda row: row["of"].speed, default=None)]
     return [Fact(said(row), row["meaning"], row) for row in found if row is not None]
 
 
@@ -573,7 +573,7 @@ def facts_at(rows, records, flux, hours):
         ))
     wind = value_at(records.get("wind", {}).get("speed"), hours, 0.5)
     if wind is not None:
-        facts.append(Fact(f"wind {wind:.0f} km/s", "The solar wind's speed near the Earth. It left the Sun days before", page="Indices"))
+        facts.append(Fact(f"wind {grouped(wind)} km/s", "The solar wind's speed near the Earth. It left the Sun days before", page="Indices"))
     kp = value_at(records.get("kp", {}).get("kp"), hours, 0)
     if kp is not None and g_scale(kp):
         facts.append(Fact(

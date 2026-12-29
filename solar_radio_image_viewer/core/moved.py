@@ -813,7 +813,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Convert to (FITS, CASA image)", "Convert image format", "File format", FILES),
     ("Convert to (Helioprojective, RA/Dec)", "Transform coordinates", "Coordinates", FILES),
     ("Save to, Names", CONVERTERS, "Save in, Names", FILES),
-    ("Several images at once", CONVERTERS, "Images worked on at once", f"{PREFERENCES} > Work"),
+    ("Speed: Several images at once", CONVERTERS, "Images worked on at once", f"{PREFERENCES} > Work"),
     ("Show folder", CONVERTERS, "Show in folder", f"{FILES}, once it is done"),
     ("Stokes: All four", "Transform coordinates", "Stokes", FILES),
     ("One image, A folder, Matching", "Solar phase centre shift", "This image, This folder, Files named",

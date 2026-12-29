@@ -21,6 +21,7 @@ _LINK = re.compile(r'<a\s[^>]*?href="([^":?/][^":?]*)"[^>]*>\s*([^<]*)')
 NO_FOLDER_PAGE = "a web page came in place of the list of files"
 CONNECT_WITHIN = 10  # seconds: a server that is there takes a connection at once, also over a weak network
 AGAIN_AFTER = 1  # second: when a server that hung up is asked once more
+TRY_AGAIN_S = 300  # whether IPv6 leads anywhere is found out again after so long: a laptop changes networks
 HUNG_UP = (ConnectionResetError, ConnectionAbortedError, ssl.SSLEOFError)
 
 
@@ -52,7 +53,7 @@ def once_more(ask, *args, **keys):
     return ask(*args, **keys)
 
 
-_tried = set()  # the hosts that prefer_ipv4 has tried
+_tried = {}  # the hosts that prefer_ipv4 has tried, and when
 _ipv4_first = False
 
 
@@ -72,16 +73,16 @@ def prefer_ipv4(host):
     now on if ``host`` is reached by IPv4 and not by IPv6. Some networks hand out
     IPv6 addresses (often NAT64 ones) that do not route, and Python waits for each
     of them to time out before it tries IPv4, which makes every search and
-    download minutes slow. A host is tried once, but again if its name was not
-    found: there can be a network by then."""
+    download minutes slow. What was found of a host holds for a while: there
+    can be a network by then, or another one."""
     global _ipv4_first
-    if _ipv4_first or host in _tried:
+    if _ipv4_first or abs(time.time() - _tried.get(host, 0)) < TRY_AGAIN_S:
         return _ipv4_first
-    _tried.add(host)
+    _tried[host] = time.time()
     try:
         infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
     except OSError:
-        _tried.discard(host)
+        del _tried[host]
         return False
     v6 = [i for i in infos if i[0] == socket.AF_INET6]
     v4 = [i for i in infos if i[0] == socket.AF_INET]

@@ -1,3 +1,8 @@
+"""
+How an image's values are spread over the colours: a Matplotlib norm for each stretch
+(square root, asinh, power, zscale, histogram equalization, log), and those of a difference.
+"""
+
 from functools import partial
 
 import numpy as np
