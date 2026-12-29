@@ -54,7 +54,7 @@ from ..ui.widgets import ScrollPage, icon_button, link_button, segmented
 from ..ui.work_window import ViewWindow
 from ..utils.reasons import OFFLINE, because, clause, ended
 from ..utils.typed_times import TYPE_EITHER, typed_time
-from ..utils.words import listed
+from ..utils.words import grouped, listed
 from . import day_events
 from . import noaa_events as ne
 from .cache import _noaa_cache
@@ -158,7 +158,7 @@ CME_TIPS = {
     "Earth-directed": "Yes: NASA's model run has it reach Earth, or it left within 45° of the line to Earth. —: not known",
     "At Earth (UTC)": "When NASA's model run has it arrive",
     "Width": "Its angular width in the plane of the sky",
-    "Speed class": "Slow below 500 km/s, Moderate below 1000, Fast below 2000, Extreme from there on",
+    "Speed class": "Slow below 500 km/s, Moderate below 1,000, Fast below 2,000, Extreme from there on",
 }
 EARTH_COLUMN, SPEED_CLASS_COLUMN, NOTE_COLUMN, PAGE_COLUMN = (
     CME_COLUMNS.index(name) for name in ("Earth-directed", "Speed class", "Note", "Page")
@@ -1449,7 +1449,7 @@ class NOAAEventsViewer(
         with self.cme_table.filling():
             for cme in sorted(cmes, key=lambda c: (c.start_time.date() != day, c.start_time)):
                 time_str = cme.start_time.strftime("%Y-%m-%d %H:%M")
-                speed_str = f"{cme.speed:.0f}" if cme.speed else "—"
+                speed_str = grouped(cme.speed) if cme.speed else "—"
                 half_str = f"{cme.half_angle:.0f}°" if cme.half_angle and not cdaw else "—"
                 width_str = f"{cme.half_angle * 2:.0f}°" if cme.half_angle and cdaw else "—"
                 earth_str = (
