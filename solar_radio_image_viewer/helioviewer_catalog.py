@@ -347,10 +347,6 @@ def catalogue(data: dict) -> List[Source]:
     return sources
 
 
-def by_id(sources: Iterable[Source], source_id: int) -> Optional[Source]:
-    return next((s for s in sources if s.source_id == source_id), None)
-
-
 def named(sources: Iterable[Source], name: str) -> Optional[Source]:
     return next((s for s in sources if s.name == name), None)
 

@@ -31,6 +31,7 @@ import shutil
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from functools import partial
 from struct import unpack
@@ -42,6 +43,7 @@ import pandas as pd
 from scipy import interpolate
 from scipy.signal import medfilt
 
+from ..utils import left_files
 from ..utils.network import NO_FOLDER_PAGE, folder_links, plain_reason, prefer_ipv4
 from ..utils.reasons import BROKE_OFF
 from ..utils.words import counted
@@ -93,9 +95,9 @@ PAGE_KEPT_S = 600  # the archives add files while the application is open
 def _page(url):
     """The text of a folder's page of an archive, None when the archive has
     no such folder. Raises ArchiveUnreachable when it cannot be asked.
-    Answers are kept for ten minutes."""
+    Answers are kept for ten minutes, also of a laptop's sleep."""
     for old, (read, _html) in list(_pages.items()):  # (every one that is too old: they are long)
-        if time.monotonic() - read >= PAGE_KEPT_S:
+        if abs(time.time() - read) >= PAGE_KEPT_S:
             _pages.pop(old, None)
     read, html = _pages.get(url, (None, None))
     if read is not None:
@@ -110,7 +112,7 @@ def _page(url):
         html = None
     except OSError as e:
         raise ArchiveUnreachable(f"{urlsplit(url).hostname}: {plain_reason(e)}") from e
-    _pages[url] = (time.monotonic(), html)
+    _pages[url] = (time.time(), html)
     return html
 
 
@@ -176,6 +178,21 @@ def is_here(raw):
     from ..utils.whole_files import is_whole
 
     return is_whole(raw) and not (raw.lower().endswith(".srs") and os.path.getsize(raw) % RECORD_SIZE)
+
+
+@contextmanager
+def brings(raw, keep, brought):
+    """In the block the archive's file ``raw`` is fetched, unless it is here.
+    It goes to the list ``brought``, of those that make way for the spectrum:
+    not with ``keep``, nor when it was there before (which one is not that a
+    download that was stopped has left)."""
+    makes_way = not keep and (not os.path.exists(raw) or left_files.is_left(raw))
+    yield
+    if makes_way:
+        left_files.only_brought(raw)
+        brought.append(raw)
+    else:
+        left_files.stays(raw)
 
 
 # ============================================================================
@@ -635,12 +652,10 @@ def rstn_spectrum(
     for i, item in enumerate(files):
         _check(should_stop)
         raw = os.path.join(output_dir, re.sub(r"\.gz$", "", item["name"], flags=re.IGNORECASE))
-        there = os.path.exists(raw)
-        if not is_here(raw):
-            _say(progress, f"Downloading {item['name']}")
-            fetch(item["url"], raw, should_stop)
-        if not there:
-            raw_paths.append(raw)  # (a file that was already there stays)
+        with brings(raw, keep_raw, raw_paths):
+            if not is_here(raw):
+                _say(progress, f"Downloading {item['name']}")
+                fetch(item["url"], raw, should_stop)
         if counts:
             counts(i + 1, i, total)
         times, freqs, levels = read_srs(raw)
@@ -660,8 +675,7 @@ def rstn_spectrum(
     if not pieces:
         first, last = RSTN_SITES[site]["hours"]
         _say(progress, f"No {site} records in this time range ({site} observes about {first:02d}–{last:02d} UTC)")
-        if not keep_raw:
-            _remove(raw_paths)
+        left_files.make_way(raw_paths)
         return None
     times = np.concatenate([p[0] for p in pieces])
     data = np.concatenate([p[2] for p in pieces])
@@ -679,17 +693,8 @@ def rstn_spectrum(
     write_spectrum(path, data, times, pieces[0][1], site, f"{site} Spectrograph", history,
                    bunit="relative" if bkg_sub else "arbitrary")
     _say(progress, f"Wrote {os.path.basename(path)} ({len(times):,} times × {data.shape[1]:,} channels)")
-    if not keep_raw:
-        _remove(raw_paths)
+    left_files.make_way(raw_paths)
     return path
-
-
-def _remove(paths):
-    for path in paths:
-        try:
-            os.remove(path)
-        except OSError:
-            pass
 
 
 def download_rstn_data(site: str, date: str, output_dir: str = ".", progress_callback=None) -> Optional[str]:
@@ -883,12 +888,10 @@ def ecallisto_spectra(
     for item in files:
         _check(should_stop)
         raw = os.path.join(output_dir, item["name"])
-        there = os.path.exists(raw)
         try:
-            if not is_here(raw):
-                fetch(item["url"], raw, should_stop)
-            if not there:
-                raw_paths.append(raw)  # (a file that was already there stays)
+            with brings(raw, keep_raw, raw_paths):
+                if not is_here(raw):
+                    fetch(item["url"], raw, should_stop)
         except Cancelled:
             raise
         except Exception as e:
@@ -942,8 +945,7 @@ def ecallisto_spectra(
             outputs.append(_ecallisto_write(output_dir, stn, focus, run[0][order], run[1], run[2][order],
                                             subtract_background, run[3]))
             _say(progress, f"Wrote {os.path.basename(outputs[-1])}")
-    if not keep_raw:
-        _remove(raw_paths)
+    left_files.make_way(raw_paths)
     if not outputs:
         _say(progress, "No e-CALLISTO samples fall in this time range")
     return outputs
@@ -1066,12 +1068,3 @@ def radio_bursts(day):
     bursts.sort(key=lambda b: b["start"])
     bursts.missing = tuple(missing)
     return bursts
-
-
-if __name__ == "__main__":
-    import sys
-
-    day = sys.argv[1] if len(sys.argv) > 1 else "2024-01-15"
-    print(f"Learmonth's spectrum for {day}...")
-    result = download_and_convert_learmonth(day, output_dir="./learmonth_data", progress_callback=lambda m: print("  " + m))
-    print(f"FITS file: {result}" if result else "No data")

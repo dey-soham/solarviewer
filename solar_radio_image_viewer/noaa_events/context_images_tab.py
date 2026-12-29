@@ -9,6 +9,7 @@ import os
 import re
 from datetime import date, datetime, time, timedelta
 from functools import partial
+from time import time as now
 
 import numpy as np
 from PyQt5.QtWidgets import (
@@ -55,7 +56,7 @@ from .widgets import (
     source_note,
 )
 from .workers import (
-    ArchiveFile, ImageSaver, MovieStillLoader, StoppableThread, Stopped, ThumbnailLoader, saved_early, thumbnail_image,
+    ArchiveFile, ImageSaver, MovieStillLoader, StoppableThread, Stopped, ThumbnailLoader, is_due, saved_early, thumbnail_image,
 )
 logger = logging.getLogger(__name__)
 
@@ -632,6 +633,7 @@ class ContextImagesTabMixin:
         self.day_images = None  # the list fetched for the date, as it came
         self.images_fetched = True  # False: the date came from the cache, and asked for nothing
         self.images_at = {}  # (date, time) -> the list looked up, for the session
+        self.images_at_asked = {}  # and when that was, till the day is fetched again
         self.images_shown = []  # the images with a tile
         self._tiles_of = None  # the date and the time that the tiles are of
         self.images_when = None  # the time they were looked up for, None for noon
@@ -902,17 +904,26 @@ class ContextImagesTabMixin:
         self.day_images = images
         self.images_fetched = fetched
         self._leave_more_lookup()
-        if fetched:  # a fresh list has only the essentials: what the last one gained is asked for again
-            self.layers_asked = {asked for asked in self.layers_asked if asked[:2] != (self.shown_date, None)}
+        if fetched:
+            self._ask_layers_again(None)
+            self.images_at_asked = {at: asked for at, asked in self.images_at_asked.items() if at[0] != self.shown_date}
         self._ask_groups(only_cached=not fetched, refresh=fetched)  # first: the tiles say that they are coming
-        self._show_fetched(images)
+        self._show_fetched(images, fetched and are_dated(images))
 
-    def _show_fetched(self, images):
-        when = self._cursor_time()
-        if (self.shown_date, when) in self.images_at:
-            self.display_context_images(self.images_at[self.shown_date, when], when)
+    def _show_fetched(self, images, again):
+        """``again``: those at the cursor are looked up once more, too."""
+        day, when = self.shown_date, self._cursor_time()
+        if (day, when) in self.images_at:
+            self.display_context_images(self.images_at[day, when], when)
+            if again and self.images_lookup is None:
+                self._look_images_up(day, when)
         else:
             self.display_context_images(images)
+
+    def _ask_layers_again(self, when):
+        """A fresh list, of noon or of the time ``when``, has only the
+        essentials: what the last one gained is asked for again."""
+        self.layers_asked = {asked for asked in self.layers_asked if asked[:2] != (self.shown_date, when)}
 
     def display_day_images(self):
         self.day_band.setFocus()  # the button goes, and the arrow keys stay on the cursor
@@ -1210,8 +1221,12 @@ class ContextImagesTabMixin:
         self.day_band.setFocus()  # the button goes, and the arrow keys stay on the cursor
         if (day, when) in self.images_at:
             self.display_context_images(self.images_at[day, when], when)
-            self._ask_more_layers(day)
-            return
+            if not is_due(self.images_at_asked.get((day, when)), day):
+                self._ask_more_layers(day)
+                return
+        self._look_images_up(day, when)
+
+    def _look_images_up(self, day, when):
         label = f"Finding the images at {when:%H:%M}…"
         self.images_lookup = ImagesNearTime(day, when)
         self.images_lookup.looked_up.connect(
@@ -1238,6 +1253,9 @@ class ContextImagesTabMixin:
             self.say(f"No images found near {when:%H:%M} on {day}")
             return
         self.images_at[day, when] = images
+        self.images_at_asked[day, when] = now()
+        self._leave_more_lookup()
+        self._ask_layers_again(when)
         self.display_context_images(images, when)
         self._ask_more_layers(day)
 
