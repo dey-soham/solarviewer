@@ -301,6 +301,7 @@ class FileNavigationMixin:
     _ending_download = None
     _arriving = None  # the ServerImage whose copy is being opened (_open_from)
     _folder_unlisted = False  # the server's folder could not be listed
+    folder_awaited = False  # it is being listed
     _step_view = None  # what the pane showed when it went over to the image of a step (a sky_view.KeptView)
     _step_display = None  # the display that a step under way keeps (a _shown_display)
     _view_due = None  # (the image a step led to, the sky frame and unit asked for: the next step's, though it may lack them)
@@ -907,7 +908,7 @@ class FileNavigationMixin:
         ``on_done()``, if given, is called when that has ended, however it
         went."""
         connection, folder = self._server_connection(), self._remote_base_dir
-        self._folder_unlisted = connection is None
+        self._folder_unlisted, self.folder_awaited = connection is None, connection is not None
         self._update_nav_buttons()
         if connection is None:
             if on_done is not None:
@@ -965,6 +966,7 @@ class FileNavigationMixin:
     def _take_server_listing(self, entries):
         """Step through the images among the ``entries`` of the server's
         folder, FITS or CASA."""
+        self.folder_awaited = False
         self._remote_file_list = images_listed(entries)
         self._filter_server_images()
         self._update_nav_buttons()

@@ -894,7 +894,7 @@ class ImagePage(QWidget):
     def _strip_wanted(self):
         """Whether there are images to go through in any pane (so that the strip
         does not come and go with the active one), and the View menu has it on."""
-        return timeline_shown() and any(pane.timeline.wanted for pane in self.panes)
+        return timeline_shown() and any(pane.timeline.strip_wanted for pane in self.panes)
 
     def float_strip(self, shown):
         """The strip over the foot of images that are alone, or not."""
@@ -1026,7 +1026,7 @@ class ImagePage(QWidget):
         pane = self._active
         if pane is not None:
             if pane.current_image_data is not None:  # (while its image is opened they stay as they are)
-                self.offer_page("Time", pane.timeline.wanted)
+                self.offer_page("Time", pane.timeline.strip_wanted)
             self.offer_page(IMAGES, self.layout_size > 1 or pane.composite_is_on())
             self.images_page.refresh()
             pane.place_settings()

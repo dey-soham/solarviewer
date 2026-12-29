@@ -327,7 +327,7 @@ class Track(QWidget):
         return self.height() - self.RULER - 0.5
 
     def paintEvent(self, _event):
-        if not self.count:
+        if not (self.count or self.alone):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -1107,11 +1107,12 @@ class TimelineStrip(QFrame):
         while they are not ``exact`` (the ruler has them, no image is said to be
         of one), ``timeless`` says why, under the number; or it is what one is
         called ("channel"), and ``name(index)`` which it is ("110.00 MHz").
-        ``alone`` is said of a single one, of which no curve can be drawn.
+        ``alone`` is said of a single one, of which no curve can be drawn, or while
+        there is none.
         ``untimed``: the places of those whose own time is not known, which stand
         at that of another."""
         self._timeless, self._exact, self._name, self.untimed = timeless, exact, name, untimed
-        self.track.alone = alone if count == 1 else ""
+        self.track.alone = alone if count < 2 else ""
         self.track.set_series(count, times, gaps)
         self.hide_bubble()
         self.set_place_width()
@@ -1146,10 +1147,10 @@ class TimelineStrip(QFrame):
 
     def _say_place(self):
         index = self.track.current
-        there = 0 <= index < self.track.count
+        there, count = 0 <= index < self.track.count, self.track.count
         self.place_button.set_words(
             self._time_of(index) if there else "—",
-            self._place_text(index) if there else counted(self.track.count, "image"),
+            self._place_text(index) if there else counted(count, "image") if count or not self.track.alone else self._timeless,
         )
 
     def _time_of(self, index, own=True):
