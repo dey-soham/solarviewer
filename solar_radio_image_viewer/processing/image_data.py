@@ -14,7 +14,7 @@ import numpy as np
 
 from .casa_tasks import CasaMissing
 from .dependencies import CASA_AVAILABLE, CASA_ERROR, IA
-from .fits_io import is_casa_image, is_fits, readable_image_path, what_is_wrong, why_not_read
+from .fits_io import GET_IT_AGAIN, is_casa_image, is_fits, readable_image_path, what_is_wrong, why_not_read
 from .image_meta import (
     CasaInfo,
     beam_shown,
@@ -41,6 +41,7 @@ from .stokes import (
     stokes_product,
     uses_rms,
 )
+from .workers import damaged
 
 logger = logging.getLogger(__name__)
 
@@ -424,7 +425,8 @@ def read_image(
         if is_casa_image(imagename):
             if isinstance(e, CasaMissing):
                 raise
-            raise ImageUnreadable(f"CASA cannot read it: {e}") from e
+            broken = damaged(str(e))
+            raise ImageNotShown(f"{broken}.", GET_IT_AGAIN) if broken else ImageUnreadable(f"CASA cannot read it: {e}") from e
         from astropy.io import fits
 
         # FITS files CASA cannot read

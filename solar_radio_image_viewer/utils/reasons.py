@@ -71,7 +71,7 @@ _NAME_TAKEN = {
 # What libraries make of the same faults, which leave out the number
 _IN_WORDS = (
     ("No space left on device|Not enough space on disk|Disk quota exceeded", FULL),
-    ("^Permission denied", NO_READING),
+    ("^Permission denied|^RegularFileIO: .*Permission denied", NO_READING),  # (the second is casacore's)
     ("^No such file or directory", GONE),
     ("^timed out$", NO_ANSWER),
     ("Name or service not known|name resolution|nodename nor servname|getaddrinfo failed|^Network is unreachable", OFFLINE),

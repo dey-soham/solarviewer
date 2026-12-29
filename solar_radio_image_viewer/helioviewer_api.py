@@ -106,8 +106,8 @@ def plain_error(e: Exception, otherwise: str = "The request failed") -> str:
     if isinstance(e, requests.HTTPError):
         return refused(HELIOVIEWER, _status(e))
     text = str(e).strip()
-    if isinstance(e, (HelioviewerError, ValueError)) and text:
-        return text
+    if isinstance(e, (HelioviewerError, OSError, ValueError)) and text and not getattr(e, "errno", None):
+        return text  # (raised to say so)
     return because(otherwise, why_failed(e))
 
 
