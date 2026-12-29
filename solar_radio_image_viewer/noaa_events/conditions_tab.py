@@ -16,6 +16,7 @@ from ..ui.messages import fault
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS
 from ..ui.value_rows import ValueRows
 from ..ui.widgets import ScrollPage, empty_note, kicker, quiet_button
+from ..utils.words import grouped
 
 from .day_events import region_row
 from .indices_view import IndicesPanel, kp_text, storm_tone
@@ -313,7 +314,7 @@ class ConditionsTabMixin:
             count, tip = self._flares_cell(flares.pop(region_key(region.noaa_number), None))
             spots = region.mcintosh_description
             name = f"AR{region_number(region.noaa_number, self.shown_date)}"
-            meaning = f"{region.mag_type}, {region.area} millionths of the hemisphere"
+            meaning = f"{region.mag_type}, {grouped(region.area)} millionths of the hemisphere"
             if spots != "Unknown":
                 meaning += f". {region.mcintosh_class}: {spots[:1].lower()}{spots[1:]}"
             self.regions.append(region_row(name, region.location, meaning, self.shown_date, self.events_rows))
@@ -322,7 +323,7 @@ class ConditionsTabMixin:
                 [
                     name,
                     region.location,
-                    str(region.area),
+                    grouped(region.area),
                     region.mcintosh_class,
                     region.mag_type,
                     count,
@@ -405,7 +406,7 @@ class ConditionsTabMixin:
         rows = self.solar  # (of the day, as archived)
         rows.say("10.7 cm flux", f"{f107.flux_value:.1f}" if f107 else "", "sfu")
         rows.say("Sunspot number", f"{f107.sunspot_number}" if f107 else "")
-        rows.say("Sunspot area", f"{f107.sunspot_area}" if f107 else "", "MSH")
+        rows.say("Sunspot area", grouped(f107.sunspot_area) if f107 else "", "MSH")
         rows.say("Activity level", f107.activity_level if f107 else missing("f107_flux"))
 
     def clear_regions_and_indices(self):

@@ -25,7 +25,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from ..processing.image_meta import header_of_record
+from ..processing.image_meta import header_of_record, header_time, utc_time
 from ..processing.layer_geometry import two_places
 from ..processing.sky_view import (
     OFF,
@@ -35,6 +35,7 @@ from ..processing.sky_view import (
     moved_boxes,
     place_of_shape,
     put_shape,
+    same_pixels,
     wcs_kind,
     zoom_left,
 )
@@ -337,19 +338,23 @@ class MarksMixin:
         """What the pane goes on with to the image ``path``. One that has no
         coordinates lies as the image before it did, for all that is known: what is
         marked, and the view, stay at their pixels on it, and go on from there as
-        from that one. One of another size, or one without a time, or the like,
-        that could not be converted as the others are, is shown whole, and all
-        goes on from the image before it."""
+        from that one. So they do on one in RA/Dec without a time, where the Sun may
+        be anywhere, if the next is converted. One of another size, or one without a
+        time, or the like, that could not be converted as the others are, is shown
+        whole, and all goes on from the image before it."""
         view, before = self.view_to(path, turned), self._sky_left
         if view is not None:
             self.timeline.leaves_it()
-            if view.kind is None and before is not None:
+            undated = turned and view.kind == "radec" and utc_time(header_time(view.header)) is None
+            if before is not None and (view.kind is None or undated and same_pixels(before, view)):
                 limits = view.xlim, view.ylim
                 if before.shape == view.shape and limits != (before.xlim, before.ylim):
                     before = before._replace(xlim=limits[0], ylim=limits[1], zoom=None)
                 return before._replace(turned=turned)
             if turned and self._unplaced is not None and self._unplaced[0] == self.imagename:
                 return self._unplaced[1]
+            if undated:  # (by its place in the sky, then, as if it were taken when the next one is)
+                view = view._replace(another=False)
         self._sky_left = view
         return view
 

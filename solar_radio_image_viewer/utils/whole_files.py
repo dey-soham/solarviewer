@@ -6,12 +6,19 @@ half an image, or none, would be taken for the image from then on.
 
 import gzip
 import os
+import re
 import tarfile
 import zlib
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from glob import escape, glob
 from pathlib import Path
 
 UNFINISHED = ".unfinished"  # ends the name of a file while it is written
+# A variable of the environment, with the number of a process that somebody may
+# have to end: a download's. That number follows in the names of what it and the
+# processes it starts are writing, so that their halves can be told from those
+# of a film, or of another download, on its way into the same folder
+WRITER = "SOLARVIEWER_WRITER"
 LONGEST = 255  # bytes, that the name of a file may have on a disk
 # How a CDF file (version 3) begins, as it is and packed as a whole
 CDF, PACKED_CDF = b"\xcd\xf3\x00\x01\x00\x00\xff\xff", b"\xcd\xf3\x00\x01\xcc\xcc\x00\x01"
@@ -27,13 +34,36 @@ def beside(path, ending):
     return os.path.join(folder, name + ending)
 
 
+def name_until_whole(path):
+    """What the file ``path`` is called while it is written. With a number in
+    that name (WRITER) nothing would be written over the half that a process
+    killed earlier has left of the same file: it goes here."""
+    writer = os.environ.get(WRITER)
+    if not writer:
+        return beside(path, UNFINISHED)
+    own = beside(path, f"{UNFINISHED}-{writer}")
+    for half in glob(escape(beside(path, UNFINISHED)) + "*"):
+        if not half.startswith(own):  # (the archive may list a file twice)
+            with suppress(OSError):
+                os.remove(half)
+    return own
+
+
+def halves_of(writer, folder):
+    """What the process with the number ``writer``, and those it started, were
+    writing in ``folder`` when they ended."""
+    ending = re.compile(rf"{re.escape(UNFINISHED)}-{writer}_*$")
+    names = os.listdir(folder) if os.path.isdir(folder) else ()
+    return [os.path.join(folder, name) for name in names if ending.search(name)]
+
+
 @contextmanager
 def whole_file(path, overwrite=True):
     """A name to write to in place of ``path``, which gets the file once it
     is complete."""
     if not overwrite and os.path.exists(path):
         raise FileExistsError(f"{path} exists")
-    unfinished = beside(path, UNFINISHED)
+    unfinished = name_until_whole(path)
     try:
         yield unfinished
         os.replace(unfinished, path)

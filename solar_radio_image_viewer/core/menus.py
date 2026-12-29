@@ -15,7 +15,7 @@ from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QActionGroup, QApplication, QLineEdit, QMenu, QMessageBox
 
 from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
-from ..processing.dependencies import NO_COORDINATES
+from ..processing.dependencies import NO_SKY
 from ..processing.fits_io import IMAGE, SPECTRUM
 from ..processing.stokes import CORRELATIONS
 from ..tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
@@ -216,7 +216,7 @@ def all_in(menu):
 
 
 def _why_no_sky(pane):
-    return "" if pane.current_wcs is not None else NO_COORDINATES[:1].upper() + NO_COORDINATES[1:]
+    return "" if pane.current_wcs is not None else NO_SKY
 
 
 def _group_of_stokes(name):
@@ -530,7 +530,7 @@ class MenusMixin:
         self.create_there_act = self._add(
             self.server_menu, "create there", partial(self._launch_pipeline_tool, "create_dynamic_spectra"),
             "Make a dynamic spectrum from Measurement Sets that are on the server, without copying them")
-        self.other_server_act = self._add(
+        self._add(
             self.server_menu, "other server", partial(self.show_remote_connection_dialog, then_open=True),
             "Sign in to another server, in the place of this one")
         self.disconnect_remote_act = self._add(
@@ -830,7 +830,8 @@ class MenusMixin:
         add("annotate arrow", partial(self.annotate_with, "arrow"), "Drag from its tail to its head", IMAGE_NEEDED)
         self._heading(menu, "Regions")
         add("fit a source", self.fit_2d_gaussian,
-            "Fit a 2D Gaussian to the source in the selected region: its place, its size and its flux", REGION_NEEDED)
+            "Fit a 2D Gaussian to the source in the selected region: its place, its size and its flux", REGION_NEEDED,
+            why=lambda pane: pane.fits.why_not(pane.selected_region))
         add("delete", self.delete_selected, "Delete what is selected: a region, a measured line, annotations", IMAGE_NEEDED,
             words=self._words_of_delete, why=lambda pane: "" if self._selected(pane)[0] else SELECTED_NEEDED)
         add("delete regions", self.clear_regions, "Delete every region on this image", REGIONS_NEEDED)

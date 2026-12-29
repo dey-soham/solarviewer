@@ -1,3 +1,9 @@
+"""
+What becomes of an error that nothing in the program takes: a report of it is written, the
+window says so and stays, and the program goes on; an error at start ends it, with the report.
+Also what a crash of a library left, which the next start reports.
+"""
+
 import sys
 import os
 import platform

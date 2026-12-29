@@ -14,8 +14,6 @@ import logging
 import math
 import os
 import re
-import sys
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
 from typing import NamedTuple
@@ -50,7 +48,7 @@ from ..processing.plasma import (
     speed_text,
 )
 from ..processing.radio_calculator import JANSKYS_IN_SFU, resolution, seconds_between, seconds_of, sun_on
-from ..processing.series_pool import series_pool
+from ..processing.sun_of_image import ask_for_the_sun
 from ..ui.date_picker import TIME_FORMAT, attach_date_picker
 from ..ui.file_facts import day_text
 from ..ui.icons import set_icon
@@ -678,18 +676,6 @@ class _Beam(_Part):
         self._follow()
 
 
-_beside = ThreadPoolExecutor(1, "sun-on-a-day")  # (one: the days that are typed come one after the other)
-
-
-def _ask_for_the_sun(when):
-    """The future that has the SunOn of ``when``. Where sunpy is loaded, as with any image
-    that has a time, that is a matter of 50 ms. Else a process loads it, which takes a second
-    or two: each of them, and the questions go round them."""
-    if "sunpy.coordinates.sun" in sys.modules:
-        return _beside.submit(sun_on, when)
-    return series_pool.submit(sun_on.__module__, sun_on.__name__, when)
-
-
 class _Sun(_Part):
     """The Sun on a day, seen from the Earth. It is worked out beside the window, while
     one of the parts that show something of it is open."""
@@ -777,7 +763,7 @@ class _Sun(_Part):
             self._asked = when
             self._is_late.start()
             try:
-                job = _ask_for_the_sun(when)
+                job = ask_for_the_sun(sun_on, when)
             except Exception as e:  # (the program is being closed)
                 logger.info("The Sun was not asked for: %s", e)
                 return

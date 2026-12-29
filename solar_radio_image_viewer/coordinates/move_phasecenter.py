@@ -1,3 +1,9 @@
+"""
+The Sun of an image at its place: where it is seen (sun_centre.py), where it was in truth, and
+the image written with its coordinates moved by that. Of one image or a folder of them, and of
+a Measurement Set; the window "Move the Sun to its place" asks for it, and the command line.
+"""
+
 import os
 import numpy as np
 import glob
