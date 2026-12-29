@@ -9,6 +9,7 @@ temporary copy, always converted from the file: ``imagename`` names it while
 it is shown, for all that reads the pixels.
 """
 
+import errno
 import logging
 import os
 import traceback
@@ -29,8 +30,7 @@ from ..ui.background import Cancelled, load_ahead, run_in_background
 from ..ui.busy import busy
 from ..ui.messages import AS_BEFORE, THE_IMAGE, fault
 from ..ui.recent_files import in_own_cache, last_image_folder
-from ..utils.reasons import because, clause, ended
-from ..utils.words import told_path
+from ..utils.reasons import GONE, because, clause, ended
 
 logger = logging.getLogger(__name__)
 
@@ -191,7 +191,7 @@ class ConvertedViewMixin:
             try:
                 path = source if back else self._copy_in(view, source)
                 if not os.path.exists(path):
-                    raise FileNotFoundError(f"{told_path(path)} is not there any more")
+                    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), path)
             except Exception as e:
                 error = e
             else:
@@ -271,7 +271,7 @@ class ConvertedViewMixin:
                 if isinstance(e, Cancelled) or self.closed:
                     raise
                 logger.error(FAILED[to], exc_info=e)
-                self.not_converted = because(FAILED[to], clause(reason(e)))
+                self.not_converted = because(FAILED[to], _why(e))
                 return None
 
     def _said_of(self, to):
@@ -443,7 +443,7 @@ class ConvertedViewMixin:
     def _conversion_failed(self, text, error, quiet):
         """Say that a conversion failed (``text``), and why."""
         logger.error(text, exc_info=error)
-        self._say_it_cannot(text, reason(error), quiet, "".join(traceback.format_exception(error)))
+        self._say_it_cannot(text, _why(error), quiet, "".join(traceback.format_exception(error)))
 
     def _say_it_cannot(self, text, why, quiet, detail=""):
         if quiet:
@@ -498,6 +498,13 @@ def what_it_lacks(path, shown, csys):
     if unit is not None and shown[1] == unit:
         made = why_not_in(path, header, "Jy/beam" if unit == "k" else "K")
     return turned, made
+
+
+def _why(error):
+    """Why an image cannot be converted, as the end of a sentence. (The image is there, on
+    screen: it is its file that is gone.)"""
+    why = clause(reason(error))
+    return "its file is not there any more" if why == GONE else why
 
 
 def _as_it_is(path):

@@ -851,6 +851,11 @@ class SSHConnection:
         return False
 
     @property
+    def made(self) -> int:
+        """How often it was made: another number after each reconnect()."""
+        return self._connections_made
+
+    @property
     def connection_info(self) -> str:
         """The server as the interface names it, "me@server" (with its port
         if that is not 22), also while the connection is lost."""

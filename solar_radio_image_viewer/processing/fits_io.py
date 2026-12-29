@@ -556,16 +556,31 @@ def _bytes_it_needs(path):
         with open(path, "rb") as f:
             while after < size:
                 f.seek(after)
-                header = fits.Header.fromfile(f)
-                shape = [header[f"NAXIS{n}"] for n in range(1, header["NAXIS"] + 1)]
-                values = header.get("PCOUNT", 0) + (math.prod(shape) if shape else 0)
-                data = abs(header["BITPIX"]) // 8 * header.get("GCOUNT", 1) * values
+                data = _bytes_of_data(fits.Header.fromfile(f))
                 named += data
                 end = f.tell() + data
                 after = f.tell() + -(-data // 2880) * 2880  # (it ends on a block)
     except (OSError, ValueError, KeyError, TypeError):
         return None  # a header cut short
     return end if named else 0
+
+
+def _bytes_of_data(header):
+    """How long the data are that a FITS file has after this ``header``."""
+    shape = [header[f"NAXIS{n}"] for n in range(1, header["NAXIS"] + 1)]
+    values = header.get("PCOUNT", 0) + (math.prod(shape) if shape else 0)
+    return abs(header["BITPIX"]) // 8 * header.get("GCOUNT", 1) * values
+
+
+def bytes_missing(header, size):
+    """How many bytes a file of ``size`` that begins with this ``header``, a FITS image's,
+    lacks for its data: 0 for none, and where that cannot be told."""
+    try:
+        lacks = len(header.tostring()) + _bytes_of_data(header) - size
+    except (KeyError, TypeError, ValueError):
+        return 0
+    # (as it is written anew, the header can be a block longer than it is in the file)
+    return lacks if "SIMPLE" in header and lacks > 2880 else 0
 
 
 def what_is_wrong(path):
@@ -585,15 +600,22 @@ def what_is_wrong(path):
         lacks = (_bytes_it_needs(path) or 0) - size
         if lacks <= 0:
             return "", ""
-        missing = f"{size_text(lacks)} of {size_text(size + lacks)}"
-        if still_being_written(path):
-            return f"The file is still being written: {missing} are to come.", ""
-        return f"The file is cut short: the last {missing} are missing.", GET_IT_AGAIN
+        growing = still_being_written(path)
+        return not_whole(size, lacks, growing), "" if growing else GET_IT_AGAIN
     except OSError:
         return "", ""
 
 
 GET_IT_AGAIN = "Copy or download it again."
+
+
+def not_whole(size, lacks, growing):
+    """What is said of a file of ``size`` that ``lacks`` so many bytes more, which are to
+    come if it is ``growing``."""
+    missing = f"{size_text(lacks)} of {size_text(size + lacks)}"
+    if growing:
+        return f"The file is still being written: {missing} are to come."
+    return f"The file is cut short: the last {missing} are missing."
 
 
 def _why_not_unpacked(path):
@@ -603,6 +625,8 @@ def _why_not_unpacked(path):
             while packed.read(1 << 20):
                 pass
     except EOFError:
+        if still_being_written(path):
+            return "The file is still being written.", ""
         return "The file is cut short.", GET_IT_AGAIN
     except (gzip.BadGzipFile, zlib.error):
         return "The file is damaged: it cannot be unpacked.", GET_IT_AGAIN

@@ -172,8 +172,8 @@ def get_pixel_values_from_image(
 
     signature = file_signature(imagename)
     try:
-        ia_tool = IA()
-        ia_tool.open(readable_image_path(imagename))
+        ia_tool, readable = IA(), readable_image_path(imagename)
+        ia_tool.open(readable)
     except Exception as e:
         raise RuntimeError(f"Failed to open image {imagename}: {e}")
 
@@ -193,6 +193,10 @@ def get_pixel_values_from_image(
             if is_casa_image(imagename):
                 raise ImageNotShown(str(e)) from e
             raise  # (the FITS reader shows it in pixels)
+        # CASA takes the memory for a plane before it looks whether the file has it: of one that
+        # is cut short, or has a damaged header, that can be more than the computer has
+        if os.path.isfile(readable) and shape[x_idx] * shape[y_idx] > os.path.getsize(readable):
+            raise RuntimeError("the file is shorter than its header says")
 
         # Calculate smart downsample factor based on image dimensions
         if target_size > 0:
