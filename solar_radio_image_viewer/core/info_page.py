@@ -17,8 +17,8 @@ from ..dialogs.form import readable_number
 from ..processing.fits_io import is_fits
 from ..processing.image_meta import channel_width, exposure_time, fits_header, header_of_record, header_time, utc_time
 from ..processing.maps import beam_shape
-from ..processing.series_pool import series_pool
 from ..processing.sky_view import in_sixtieths
+from ..processing.sun_of_image import ask_for_the_sun, sun_of
 from ..shape_annotations import pixel_scales_deg
 from ..ui.controls import Section
 from ..ui.icons import add_icon
@@ -212,7 +212,7 @@ class SunFacts(_LaterOn):
             self._rest.start()
 
     def _say_late(self):
-        """It takes a second or two if it is the first of its kind."""
+        """(sunpy is still being loaded, or CASA is asked where the telescope was.)"""
         self.table.setEnabled(False)
         self.set_aside("Being worked out")
 
@@ -222,19 +222,18 @@ class SunFacts(_LaterOn):
         self.table.setEnabled(True)
 
     def _ask(self):
-        """Have it worked out, unless that is what is there."""
+        """Have it worked out. (The same may have been asked before: it is then there at
+        once, unless the file is another by now.)"""
         when = self._pane._observation_datetime()
         if when is None or not self.isVisible():
             self._late = True
             return
         day_alone = not isinstance(when, datetime)
         asked = self._pane.source_path(), datetime(when.year, when.month, when.day) if day_alone else when, day_alone
-        if asked == self._asked:
-            return
         self._asked = asked
         self._is_late.start()
         try:
-            job = series_pool.submit("solar_radio_image_viewer.processing.sun_of_image", "sun_of", *asked)
+            job = ask_for_the_sun(sun_of, *asked)
         except Exception as e:  # (the window is being closed)
             logger.info("The Sun was not asked for: %s", e)
             return
