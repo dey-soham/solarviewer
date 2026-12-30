@@ -56,7 +56,7 @@ AS_BEFORE = "Stopped: the image is shown as before"
 # What a fault is about: a file saved after all, or another image shown, takes it away
 SAVING, THE_IMAGE = "saving", "the image"
 THE_PICTURE = "the picture"  # ...or the same image, read, filtered or put together after all, in the same pane
-A_REGIONS_FILE, A_SESSION = "regions", "session"  # ...or another such file
+A_REGIONS_FILE, A_SESSION, A_MASKS_FILE = "regions", "session", "masks"  # ...or another such file
 KEEPING = "keeping"  # ...but not this one: what is open is not kept for the next start
 THE_PAGE = "the page"  # (of a spectrum)
 

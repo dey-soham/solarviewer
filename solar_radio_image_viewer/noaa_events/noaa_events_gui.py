@@ -48,7 +48,7 @@ from ..ui.date_picker import attach_date_picker
 from ..ui.download_parts import abandon
 from ..ui.geometry import bring_forward
 from ..ui.indicator import STOP
-from ..ui.messages import fault, not_opened, toast
+from ..ui.messages import clear_fault, fault, not_opened, toast
 from ..ui.styles import SPACE_L, SPACE_S, set_tone
 from ..ui.widgets import ScrollPage, icon_button, link_button, segmented
 from ..ui.work_window import ViewWindow
@@ -421,7 +421,8 @@ class NOAAEventsViewer(
 
     def begin_job(self, key, text, cancel):
         """Show ``text`` until ``end_job(key)``; ``cancel()`` is what Stop calls
-        to end this job early."""
+        to end this job early. That it failed the last time is said no more."""
+        clear_fault(self, key)
         self._jobs[key] = [text, cancel]
         self._follow_jobs()
 

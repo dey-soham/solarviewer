@@ -1262,7 +1262,10 @@ class ContextImagesTabMixin:
     def _on_images_lookup_failed(self, when, detail):
         self._leave_images_lookup()
         logger.warning("The images at %s could not be looked up: %s", when, detail)
-        fault(self, f"The images at {when:%H:%M} could not be looked up", detail, ("Try again", self.show_images_at_cursor))
+        fault(
+            self, f"The images at {when:%H:%M} could not be looked up", detail,
+            ("Try again", self.show_images_at_cursor), about="images_at",
+        )
 
     def leave_image_downloads(self):
         """Forget the images under way and waiting (the labels they were for
@@ -1335,7 +1338,9 @@ class ContextImagesTabMixin:
         suffix, kind = (".jpg", "JPEG image (*.jpg)") if name.endswith(".jpg") else (".png", "PNG image (*.png)")
         file_path, _ = ask_save_path(self, "Save image", name, kind, suffix)
 
-        if file_path and file_path not in self.image_savers:
+        if file_path in self.image_savers:
+            self.say(f"{os.path.basename(file_path)} is still being saved")
+        elif file_path:
             self._start_saving(img_obj, file_path)
 
     def _start_saving(self, img_obj, file_path):

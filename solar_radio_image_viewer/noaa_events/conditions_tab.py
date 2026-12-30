@@ -474,7 +474,7 @@ class ConditionsTabMixin:
             pass
         except Exception as e:
             logger.exception("The X-ray curve of %s could not be drawn", event_date)
-            fault(self, "The X-ray curve could not be drawn", e, detail=traceback.format_exc())
+            fault(self, "The X-ray curve could not be drawn", e, detail=traceback.format_exc(), about="goes")
 
     def on_goes_plot_error(self, message, detail):
         """Handle GOES fetch error."""
@@ -483,4 +483,4 @@ class ConditionsTabMixin:
         self._goes_ended()
         logger.warning("The GOES data of %s could not be fetched: %s", self.goes_worker.event_date, detail or message)
         again = ("Try again", self.plot_goes_xray) if detail else None  # (without, the archive has none)
-        fault(self, "The X-ray curve could not be fetched", message, again)
+        fault(self, "The X-ray curve could not be fetched", message, again, about="goes")
