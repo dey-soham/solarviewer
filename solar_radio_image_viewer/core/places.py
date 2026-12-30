@@ -61,7 +61,9 @@ COMMANDS = {
                                 "fetch radio callisto learmonth san vito palehua sagamore hill holloman rstn ovro lwa type iii bursts wind waves stereo parker solar probe orbiter rpw"),
     "solar activity": Command("File > Get data > Solar activity", (),
                               "goes x-ray xray noaa eovsa stix hek flares cme donki events active regions sunspots list catalog "
-                              "kp norp yamagawa hiras orfees nda viewsolaractivity", ("goes",)),
+                              "kp norp yamagawa hiras orfees nda viewsolaractivity radio images pictures of a day download sundish",
+                              ("goes", "radio images", "radio image", "download radio images", "images of a day", "images of the day",
+                               "radio images of a day", "radio images of the day")),
     "helioviewer": Command("File > Get data > Images of the Sun (Helioviewer)", (), "browser aia sdo soho stereo jhelioviewer heliobrowser"),
     "connect": Command("File > Connect to a server…", ("Ctrl+Shift+R",), "remote ssh sftp cluster host user login password key"),
     "server": Command("File > Server", (), "remote ssh"),
@@ -164,7 +166,7 @@ COMMANDS = {
     "solar grid": Command("Image > On the picture > Solar grid", (),
                           "overlay remove longitude latitude heliographic stonyhurst carrington sun"),
     "coordinate grid": Command("Image > On the picture > Coordinate grid", (), "overlay remove lines axes axis"),
-    "contours": Command("Image > On the picture > Contours", (), "overlay remove levels lines isophotes"),
+    "contours": Command("Image > On the picture > Contours", (), "overlay remove levels lines isophotes", ("contour",)),
     "scale bar": Command("Image > On the picture > Scale bar", (), "overlay remove size arcmin compass north"),
     "title and labels": Command("Image > Title, labels and fonts…", (),
                                 "plot style axis axes tick label caption bigger text font size margins colorbar",
@@ -230,14 +232,16 @@ COMMANDS = {
     "minus this image": Command("Combine > Minus this image", (), "base difference subtract use as reference"),
     "minus another image": Command("Combine > Minus another image…", (), "base difference subtract choose reference"),
     # ----------------------------------------------------------------- Tools
-    "spectrum viewer": Command("Tools > Dynamic spectrum viewer", (), "dynspec type iii burst clean mask rfi flag spectrogram waterfall viewds"),
+    "spectrum viewer": Command("Tools > Dynamic spectrum viewer", (),
+                               "dynspec type iii burst clean mask rfi flag spectrogram waterfall drift rate speed viewds"),
     "create spectra": Command("Tools > Dynamic spectra from Measurement Sets…", (), "create make ms dynspec spectrogram waterfall createds"),
-    "calibration tables": Command("Tools > Calibration tables", (), "visualizer caltable gaintable gain bandpass selfcal spectral window viewcaltable"),
+    "calibration tables": Command("Tools > Calibration tables", (),
+                                  "visualizer caltable gaintable gain bandpass selfcal spectral window bad flagged antennas viewcaltable"),
     "convert files": Command("Tools > Convert files…", (), "conversion transform batch folder many images"),
     "move the sun": Command("Tools > Move the Sun to its place…", ("Ctrl+P",),
                             "solar phase centre center shift align offset wrong position gaussian fit of mass"),
     "calculator": Command("Tools > Solar radio calculator…", (),
-                          "plasma frequency density height ephemeris drift speed brightness temperature baseline resolution "
+                          "plasma frequency density height ephemeris burst drift rate speed brightness temperature baseline resolution "
                           "sfu solar flux units jansky gyrofrequency magnetic field p angle b0 l0 carrington rotation"),
     "log files": Command("Tools > Log files", (), "log viewer pipeline casa simpl viewlogs"),
     # ------------------------------------------------------------------ Help

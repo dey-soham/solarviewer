@@ -325,7 +325,7 @@ SECTIONS = (
             "saturated saturation preset instrument reset radial filter nrgf fnrgf auto-apply instrument presets give images "
             "of known instruments their usual look", places=("Image > Range", "Image > Colormap")),
     Section("on-the-picture", "Images", "On the picture", (
-        Item("{Page Display > On the picture} has what helps to read the picture, each with a switch. The mark beside a "
+        Item("{Page Display > On the picture} has what helps to read the picture, each with a switch. The button beside a "
              "switch that is on has its settings.", "Page Display > On the picture"),
         Bullets((
             "**Beam**: the finest detail there can be.",
@@ -599,7 +599,7 @@ SECTIONS = (
     Section("contours", "Measure and annotate", "Contours", (
         Para("Lines of equal brightness, of this image or of another over it."),
         Steps((
-            Item("Switch on **Contours**, under {Page Display > On the picture}. The mark beside the switch has their "
+            Item("Switch on **Contours**, under {Page Display > On the picture}. The button beside the switch has their "
                  "settings.", "Page Display > On the picture"),
             "**Levels**: a click on a number takes a line in, or leaves it out. They are parts of the peak (**% of "
             "peak**), so many **× noise**, or values in the unit of the image, such as Jy/beam.",
