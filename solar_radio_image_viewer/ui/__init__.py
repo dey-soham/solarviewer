@@ -22,7 +22,8 @@ What is said, asked and saved, and what goes on:
   ``notice``: the card a toast is
 - ``errors``: the message boxes, for what needs an answer; ``snug``: small windows that look
   like them, in which something is typed or copied
-- ``background``: reads and conversions in a worker process, with Stop
+- ``background``: reads and conversions in a worker process, with Stop; ``beside``: what the
+  window need not wait for (an image is saved)
 - ``activity``, ``busy``, ``indicator``: saying that something is going on; the same with the
   wait cursor, for what the window itself is busy with; the busy pill, and the process that
   keeps it moving

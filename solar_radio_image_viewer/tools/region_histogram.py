@@ -125,8 +125,11 @@ class HistogramFiles(PlotFiles):
 
     kind = "histogram"
 
-    def table(self):
+    def ready(self):
         self.count_now()
+        return self.histogram is not None  # (the region may be on nothing but blank pixels now)
+
+    def table(self):
         curves = self._drawn().get("curves", ())
         return [self.histogram.title, *(f"{curve.name}: {curve.said}" for curve in curves)], self.histogram.columns(self.bars)
 
@@ -136,11 +139,11 @@ class HistogramFiles(PlotFiles):
     def as_figure(self):
         from .save_figure import OfHistogram
 
-        self.count_now()
         return OfHistogram(self.plot, f"Histogram · {self.words()}", self.histogram, self.bars, self._drawn())
 
     def copy_numbers(self):
-        self.count_now()
+        if not self.ready():
+            return
         lines = [self.histogram.title, *self.cells(self.histogram.columns(self.bars))]
         QApplication.clipboard().setText("\n".join(lines) + "\n")
         toast(self, "Histogram copied", f"{len(self.bars.counts)} bars")

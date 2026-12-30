@@ -176,8 +176,11 @@ copy, a program) on a thread through `run_in_thread()`: the window keeps
 drawing, and work that takes more than a second shows a card whose Stop ends
 it. Handle `Cancelled`. Work that knows how far it is says so there
 (`wait_for(…, so_far=…)`): no wait has a dialog of its own. Process jobs are
-module-level functions without Qt (from `processing/` or `coordinates/`). Work
-that must stay on the GUI thread (drawing, building windows) goes in
+module-level functions without Qt (from `processing/` or `coordinates/`). What
+the window need not wait for, such as saving an image, goes on beside it
+(`ui/beside.Beside`): a function without Qt, on a thread, that waits for its
+parts with the same calls and is told beforehand all that it is to know of the
+window. Work that must stay on the GUI thread (drawing, building windows) goes in
 `ui/busy.busy("Drawing…", self)`, which gives the wait cursor and a pill saying
 what is happening; a small process of its own (`ui/indicator.py`) keeps the pill
 moving while the GUI thread is held up. For work in a QThread use
