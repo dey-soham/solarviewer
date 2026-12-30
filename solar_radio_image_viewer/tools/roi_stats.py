@@ -22,6 +22,7 @@ from ..processing.fits_io import image_stem
 from ..processing.regions import put_on_pixels, region_pixels
 from ..processing.sky_view import OFF, snap
 from ..ui.product_names import product_words
+from ..ui.saving import NOT_IN_NAMES
 from ..ui.styles import DARK_TOKENS
 from ..utils.words import counted
 from .fitting import ellipse_outline
@@ -773,7 +774,8 @@ class RoiStatsMixin:
             f"{image}, {product_words(self.stokes_combo.currentText())}: {shape}pixel {x1}, {y1} to {x2 - 1}, {y2 - 1}"
             for image in (name, name_in_title(self, name, 380))
         )
-        stem = f"{image_stem(self.source_path())}{self.shown_suffix()}_{region.name.replace(' ', '_')}_histogram"
+        named = NOT_IN_NAMES.sub("_", region.name)  # ("AR 13234/36" is no folder)
+        stem = f"{image_stem(self.source_path())}{self.shown_suffix()}_{named}_histogram"
         return Histogram(values, *self._profile_quantity(), title, short, os.path.join(self.source_folder(), stem))
 
     # ------------------------------------------------------------------
@@ -1192,6 +1194,7 @@ class RoiStatsMixin:
         press, self._region_press_at = self._region_press_at, None
         if press is None:
             return
+        self._held_soon.stop()  # (it is measured as it is let go, and what is said after that stays)
         layer = self._region_layer
         preview, layer.preview = layer.preview, None
         edited, layer.edited = layer.edited, None

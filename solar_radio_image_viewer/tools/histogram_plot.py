@@ -61,6 +61,7 @@ class HistogramPlot(PaintedPlot):
     def show_nothing(self, why):
         self._histogram = self._bars = None
         self._nothing = why
+        self.moves.cancel()  # (there is nothing left to drag)
         self.point_at(None)
         self.update()
 
@@ -75,7 +76,8 @@ class HistogramPlot(PaintedPlot):
         self.point_at(self._pointer)
 
     def _come_to_rest(self):
-        self.taken.emit(None if self.view == self._histogram.whole else self.view)
+        if self._histogram is not None:  # (what was moved a moment ago may be gone: the next image is blank there)
+            self.taken.emit(None if self.view == self._histogram.whole else self.view)
 
     def ground(self):
         return self._axes()[0] if self._bars is not None else QRectF()
