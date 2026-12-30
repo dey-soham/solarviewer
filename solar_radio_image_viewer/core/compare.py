@@ -36,7 +36,7 @@ from PyQt5.QtCore import (
     QVariantAnimation,
     pyqtSignal,
 )
-from PyQt5.QtGui import QColor, QKeySequence, QPainter, QPalette
+from PyQt5.QtGui import QColor, QKeySequence, QPainter, QPalette, QPen
 from PyQt5.QtWidgets import (
     QAction,
     QActionGroup,
@@ -62,14 +62,14 @@ from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, delete_after_work, is_asking, is_busy
 from ..ui.controls import show_state
 from ..ui.empty_canvas import Small, SmallForm, Start
+from ..ui.folding_page import SpacedPage
 from ..ui.geometry import COVERED
 from ..ui.icons import icon, set_icon
 from ..ui.image_rows import Note, in_whole_parts
 from ..ui.indicator import paint_ring, spin_now
 from ..ui.messages import toast
-from ..ui.styles import CONTROL_SMALL, SPACE_L, _qt_deleted, theme_manager
+from ..ui.styles import CONTROL_SMALL, RADIUS, SPACE_L, _qt_deleted, theme_manager
 from ..ui.widgets import (
-    ScrollPage,
     as_typed,
     discard,
     link_button,
@@ -718,6 +718,18 @@ class EmptySlot(QFrame):
         self._form.pathRequested.connect(lambda path: self.pathRequested.emit(self.index, path))
         self.offer()
 
+    def paintEvent(self, event):
+        """Its ground, and round it a dashed line. (That of a style sheet is one of dots, which
+        a scaled screen has pale at one side and dark at another.)"""
+        super().paintEvent(event)
+        pen = QPen(QColor(theme_manager.palette["edge"]), 1, cap=Qt.FlatCap)
+        pen.setDashPattern([4, 4])
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(pen)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
+        painter.end()
+
     @property
     def add_button(self):
         return self._form.button
@@ -964,7 +976,7 @@ class ImagePage(QWidget):
         for name, stack in self._page_stacks.items():
             tabs.addTab(stack, name)
         self._page_stacks[IMAGES] = self.images_page.composites
-        tabs.addTab(ScrollPage(self.images_page, fades=True, parent=stack.parentWidget()), IMAGES)
+        tabs.addTab(SpacedPage(self.images_page, self.images_page.layouts_of_blocks, stack.parentWidget()), IMAGES)
         self._page_wanted = saved(INSPECTOR_PAGE, "Display")
         for name in ("Time", IMAGES):
             self.offer_page(name, False)  # (until there are several to go through, or in sight)
