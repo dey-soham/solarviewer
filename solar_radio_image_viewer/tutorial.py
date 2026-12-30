@@ -370,6 +370,9 @@ SECTIONS = (
             "beam and its frequency for this.",
             "**RA/Dec** is the place on the sky. **Solar XY** is the place on the Sun, in seconds of arc from the "
             "middle of its disk, with solar north up. The image has to say when it was taken, and by which telescope.",
+            "Its time and its telescope say where the middle of the disk was on the sky. In an image that the SIMPL "
+            "pipeline has centred on the Sun, that is the reference pixel. The settings of **Solar disk** say which "
+            "([[on-the-picture]]).",
         )),
         Heading("Under the pointer"),
         Para("The line at the foot of the window has the place and the value under the pointer. A right click on the "
