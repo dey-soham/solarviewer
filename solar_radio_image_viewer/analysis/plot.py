@@ -316,10 +316,10 @@ class Marks(QWidget):
             QImage(strip.tobytes(), len(columns), 1, 4 * len(columns), QImage.Format_RGBA8888),
         )
 
-    def _paint_beyond(self, painter):
+    def _paint_beyond(self, painter, edge=Qt.NoPen):
         """An arrow at the edge towards each point that is beyond the scale, as
         the timeline has it."""
-        painter.setPen(Qt.NoPen)
+        painter.setPen(edge)
         painter.setBrush(QColor(theme_manager.palette["warning"]))
         for box, above in self._arrows():
             tip, foot = (box.top(), box.bottom()) if above else (box.bottom(), box.top())
