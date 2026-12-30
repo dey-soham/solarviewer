@@ -27,13 +27,13 @@ those of the one plot of several that is on top.
 
 from PyQt5.QtCore import QObject, QPoint, pyqtSignal
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QMenu, QShortcut, QToolButton, QWidget
+from PyQt5.QtWidgets import QHBoxLayout, QMenu, QShortcut, QToolButton, QWidget
 
 from .icons import set_icon
 from .messages import copy_picture
 from .plot_moves import KEY_PAN_FRACTION, place_of
 from .status_line import UnderPointer
-from .widgets import segmented
+from .styles import CONTROL_HEIGHT
 from .work_window import ViewWindow
 
 HOW_TO_MOVE = "Drag to move, scroll to zoom, double-click to go closer"
@@ -76,17 +76,23 @@ def how_to_go_about(moves):
 
 
 def zoom_buttons(moves):
-    """The four of them, on a track. The first and the last can be pressed while there
-    is a view to go back to, and while the whole is not in view."""
-    buttons = {}
+    """The four of them side by side, on no track: that would say "one of these". The first
+    and the last can be pressed while there is a view to go back to, and while the whole is
+    not in view."""
+    group, buttons = QWidget(), {}
+    row = QHBoxLayout(group)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(0)
     for name, keys, icon, does in ZOOMS:
         if not icon:
             continue
         button = buttons[does] = QToolButton()
+        button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
         set_icon(button, icon)
         button.setAccessibleName(name)
         button.setToolTip(f"{name} ({keys[0]})")
         button.clicked.connect(lambda _checked, does=does: getattr(moves, does)())
+        row.addWidget(button)
 
     def follow():
         buttons["go_back"].setEnabled(moves.has_before())
@@ -94,7 +100,7 @@ def zoom_buttons(moves):
 
     moves.changed.connect(follow)
     follow()
-    return segmented(list(buttons.values()))
+    return group
 
 
 def zoom_keys(window, moves, but=()):
@@ -147,8 +153,8 @@ class PlotWindow(ViewWindow):
         """``canvas`` fills the window, or stands in the ``view`` that does, and ``moves`` moves
         what it shows."""
         self.canvas, self.moves = canvas, moves
-        track = self.add_step(zoom_buttons(moves))
-        self.head.spare(*track.findChildren(QToolButton)[1:3])  # (out and in: the wheel does that, and the keys)
+        zooms = self.add_step(zoom_buttons(moves))
+        self.head.spare(*zooms.findChildren(QToolButton)[1:3])  # (out and in: the wheel does that, and the keys)
         if self.numbers_tip:
             self.add_step("Save numbers…", self.save_numbers, icon="table").setToolTip(self.numbers_tip)
         save = self.add_step("Save figure…", self.save_figure, icon="save")
