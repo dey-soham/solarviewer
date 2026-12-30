@@ -110,4 +110,4 @@ class WentWrong(SnugDialog):
             except OSError:
                 path = None
         self.accept()
-        report(self.parent(), text or f"{self.status.heading.text()}\n\n```\n{self._details}\n```", path)
+        report(self.parent(), text or f"{self.status.heading.text()}\n\n```\n{self._details}\n```", path, error=True)

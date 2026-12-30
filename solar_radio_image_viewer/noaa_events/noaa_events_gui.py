@@ -226,6 +226,7 @@ class NOAAEventsViewer(
         self._told = ""  # what the banner says of that
         self._closing = False
         self._asked = {}  # the days that were asked for by themselves, and when
+        self._tried = {}  # the days whose lists were asked for, by whomever, and when
         self._lacking = False  # whether the day on show was here, but not all of its lists
         self._cursor_after_load = None  # where the cursor goes when the date being loaded is in
         self._with_image = False  # the time marked is that of the open image, and goes with it
@@ -265,8 +266,9 @@ class NOAAEventsViewer(
         if "fetch" in self._jobs:  # (its result may be queued with the thread gone)
             if self.worker.event_date == day:
                 return
-            if not self.worker.only_cached:
-                self._asked.pop(self.worker.event_date, None)  # (cut short: the rest is asked for once it is on show again)
+            if not self.worker.only_cached:  # (cut short: the rest is asked for once it is on show again)
+                self._asked.pop(self.worker.event_date, None)
+                self._tried.pop(self.worker.event_date, None)
             self._cancel_fetch()
         elif on_show and not self._can_have_grown(day):
             return
@@ -1090,6 +1092,7 @@ class NOAAEventsViewer(
     def _start_fetch(self, day, only_cached=False, with_spectra=False, again=False):
         self._fetch_spectra = with_spectra
         if not only_cached:
+            self._tried[day] = time.time()
             self._missing = {}
             self._tell_missing()
             if self._day_text:
@@ -1235,8 +1238,9 @@ class NOAAEventsViewer(
 
     def _can_have_grown(self, day):
         """Whether what is on show of ``day`` is of a while ago, and more can have
-        come since."""
-        return still_growing(day) and not self._day_text and self._wants_lists(day)
+        come since. (Also where a list could not be had: the day is chosen once more
+        each time that the keyboard leaves its field.)"""
+        return is_due(self._tried.get(day), day) and still_growing(day) and not self._day_text and self._wants_lists(day)
 
     def _lacks_lists(self, day):
         """Whether a list of ``day`` is not here, or can have grown since: one
