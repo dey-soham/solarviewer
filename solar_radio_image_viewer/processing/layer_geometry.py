@@ -433,10 +433,10 @@ def _for_the_earth(when, aberration):
 
 
 def least_turn(one, other):
-    """The matrix that brings the direction ``one`` to one near it, ``other``, and turns nothing more."""
-    from scipy.spatial.transform import Rotation
-
-    return Rotation.from_rotvec(np.cross(one, other)).as_matrix()
+    """The matrix that brings the direction ``one`` to ``other`` by the shortest way, and turns nothing more."""
+    x, y, z = axis = np.cross(one, other)
+    beside, along = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]]), one @ other
+    return along * np.eye(3) + beside + np.outer(axis, axis) / (1 + along)
 
 
 def _named_observer(header):

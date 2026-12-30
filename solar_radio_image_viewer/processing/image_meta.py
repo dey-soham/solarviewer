@@ -309,14 +309,14 @@ def pointing(header):
         return ()
     try:
         away = [(float(header[f"NAXIS{axis}"]) + 1) / 2 - float(header.get(f"CRPIX{axis}", 0)) for axis in (1, 2)]
-        start = [_arcsec(header, axis) * float(header.get(f"CRVAL{axis}", 0)) for axis in (1, 2)]
+        start = [axis_arcsec(header, axis) * float(header.get(f"CRVAL{axis}", 0)) for axis in (1, 2)]
     except (KeyError, TypeError, ValueError):
         return ()
     middle = start + steps @ away
     return tuple(round(float(value), 3) for value in middle) if np.isfinite(middle).all() else ()
 
 
-def _arcsec(header, axis):
+def axis_arcsec(header, axis):
     """How many arcsec the unit of the sky ``axis`` (1 or 2) of a FITS
     ``header`` has; None if it is no angle."""
     usual = "arcsec" if header_frame(header) == "solar" else "deg"
@@ -328,7 +328,7 @@ def sky_steps(header):
     axes of a FITS ``header``: a 2x2 matrix of which each is a column. None if
     it does not say. (As coordinates/sky_grid.sky_wcs has it, for thousands of
     headers.)"""
-    units = [_arcsec(header, axis) for axis in (1, 2)]
+    units = [axis_arcsec(header, axis) for axis in (1, 2)]
     if header_frame(header) is None or None in units:
         return None
 

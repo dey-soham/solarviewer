@@ -11,23 +11,22 @@ from ..processing import dependencies  # noqa: F401  (sqlite3 goes before casato
 from casatools import msmetadata, table
 
 from astropy.io import fits
-from astropy.wcs import WCS
 from astropy.wcs.utils import proj_plane_pixel_scales
 import argparse
 import multiprocessing
 import shutil
 from ..processing.workers import process_pool, reason
 from ..processing.fits_io import as_fits, image_stem, named_as_fits, readable_image_path, write_with_beams
-from ..processing.image_meta import casa_info, header_frame, header_time, record_time, utc_time
+from ..processing.image_meta import axis_arcsec, casa_info, header_frame, header_time, record_time, utc_time
 from ..processing.casa_tasks import run_casa_task
 from ..processing.image_parts import STORAGE_KEYS, stokes_place, take_stokes
-from ..processing.layer_geometry import least_turn, turn_to_2000
+from ..processing.layer_geometry import turn_to_2000
 from ..processing.outputs import complete, output_name
 from ..processing.stokes import StokesUnavailable, fits_stokes_axis, fits_stokes_labels, read_planes
 from ..processing.sun_shift import unlike
 from ..version import __version__
 from . import sun_centre
-from .observer import day_alone, direction_of, radec_of
+from .observer import day_alone
 from .sky_grid import sky_wcs, turned
 
 
@@ -125,11 +124,26 @@ def _check_like(header, shift):
         raise ValueError("Its pixels are not as large as those of the reference image")
 
 
-def _middle_at(header):
-    """Where the middle one of the pixels of the FITS image with ``header`` is, in RA/Dec of
-    2000 or Solar X/Y: a direction."""
-    middle = [(header[f"NAXIS{axis}"] - 1) / 2 for axis in (1, 2)]
-    return direction_of(*_in_2000(header, *(float(v) for v in WCS(header).celestial.all_pix2world(*middle, 0))))
+def _pixel_at(header, ra, dec):
+    """The pixel (x, y), from 0, of the FITS image with ``header`` that is at (ra, dec) of
+    2000, or at that Solar X and Y; None if the image has none there."""
+    x, y = sky_wcs(header).all_world2pix(*_in_2000(header, ra, dec, back=True), 0)
+    return (float(x), float(y)) if np.isfinite([x, y]).all() else None
+
+
+def _where_it_belongs(header, shift):
+    """The place, in RA and Dec of 2000 or Solar X and Y, for the pixel at which the Sun is
+    seen, in the image with the FITS ``header``: the Sun's, by the ``shift`` of a reference
+    image. An image that points elsewhere than that one, as those do that follow the Sun, has
+    another place at the pixel where that one has the Sun's: by that it moves as far."""
+    ra, dec = float(shift["true_ra"]), float(shift["true_dec"])
+    if shift.get("true_pix") is None or shift.get("apparent_pix_x") is None:
+        return ra, dec
+    lon, lat = _in_2000(header, *(float(v) for v in sky_wcs(header).all_pix2world(*shift["true_pix"], 0)))
+    east = (lon - ra + 180) % 360 - 180
+    if max(abs(east), abs(lat - dec)) < 1e-7:  # (half a thousandth of an arcsec: it is the same)
+        return ra, dec
+    return east if shift["is_hpc"] else lon % 360, lat
 
 
 def write_shifted(imagename, outfile, shift, stokes=None, centre=False):
@@ -139,8 +153,7 @@ def write_shifted(imagename, outfile, shift, stokes=None, centre=False):
     ``cal_solar_phaseshift`` (without a pixel, it is the one the image has
     that position at). ``centre``: with the Sun moved to the middle. Raises
     ValueError for an image unlike the one the shift was measured in: the Sun
-    is at another pixel of it. An image that points elsewhere than that one, as
-    those do that follow the Sun, moves as far as it does, from where it is."""
+    is at another pixel of it."""
     with as_fits(imagename, f"{outfile}.whole.fits") as path, fits.open(path) as hdul:
         header, data = hdul[0].header, hdul[0].data
         if shift.get("grid") is not None:
@@ -148,20 +161,15 @@ def write_shifted(imagename, outfile, shift, stokes=None, centre=False):
         place = None if stokes is None else stokes_place(header, stokes)
         if stokes is not None:
             header, data = take_stokes(header, data, stokes)
-        ra, dec = float(shift["true_ra"]), float(shift["true_dec"])
+        ra, dec = _where_it_belongs(header, shift)
         x, y = shift.get("apparent_pix_x"), shift.get("apparent_pix_y")
         if x is None or y is None:
-            x, y = WCS(header).celestial.all_world2pix(*_in_2000(header, ra, dec, back=True), 0)
-        elif shift.get("points_at") is not None:
-            here, there = _middle_at(header), np.asarray(shift["points_at"])
-            if not np.allclose(here, there, rtol=0, atol=1e-9):  # (0.2 thousandths of an arcsec)
-                ra, dec = radec_of(least_turn(there, here) @ direction_of(ra, dec))
-                ra = (ra + 180) % 360 - 180 if shift.get("is_hpc") else ra
+            x, y = _pixel_at(header, ra, dec)
         # (first: a file of 1.4's has the aberration of light in its RA/Dec no more, then)
         header.add_history(f"Phase centre shifted with SolarViewer {__version__} (ephemeris-based)")
-        own = _in_2000(header, ra, dec, back=True)
         header["CRPIX1"], header["CRPIX2"] = float(x) + 1, float(y) + 1  # (FITS counts from 1)
-        header["CRVAL1"], header["CRVAL2"] = own
+        for axis, value in enumerate(_in_2000(header, ra, dec, back=True), 1):
+            header[f"CRVAL{axis}"] = value * (3600 / (axis_arcsec(header, axis) or 3600))  # (Solar X and Y in arcsec)
         header.add_history(f"True solar RA={ra:.6f} deg, DEC={dec:.6f} deg")
         header.add_history(f"Apparent pixel position (0-based): ({x:.2f}, {y:.2f})")
         if centre:
@@ -474,7 +482,8 @@ class SolarPhaseCenter:
             - 'seen_from': str or None - Whose Sun 'true_ra' and 'true_dec' are: the
               image's observatory (or "the telescope"), None for the Earth's centre
             - 'grid': tuple - The image's pixels, along x and y, and their sizes
-            - 'points_at': array - Where its middle pixel is, as a direction
+            - 'true_pix': tuple or None - The pixel (x, y), 0-based, that the image has
+              at the true position
         """
         result = {
             "true_ra": None,
@@ -491,7 +500,7 @@ class SolarPhaseCenter:
             "not_found": None,
             "seen_from": None,
             "grid": None,
-            "points_at": None,
+            "true_pix": None,
         }
 
         # Convert CASA image to FITS at the start for unified processing
@@ -516,10 +525,6 @@ class SolarPhaseCenter:
         # (a damaged one raises: that is no image without a Sun)
         data, header = fits.getdata(working_fits, header=True)
         result["grid"] = _pixel_grid(header)
-        try:
-            result["points_at"] = _middle_at(header)
-        except Exception as e:  # (an image without coordinates)
-            print(f"Where the middle of the image is, is not known: {e}")
 
         # Auto-detect HPC if not specified
         if is_hpc is None:
@@ -567,6 +572,10 @@ class SolarPhaseCenter:
                 print(f"Warning: the image's phase centre is taken for the Sun's position: {result['assumed']}")
                 result["true_ra"] = radeg
                 result["true_dec"] = decdeg
+        try:
+            result["true_pix"] = _pixel_at(header, result["true_ra"], result["true_dec"])
+        except Exception as e:  # (an image without coordinates)
+            print(f"Which pixel is at the true position is not known: {e}")
 
         # Step 2: Find APPARENT solar position using image-based methods
         apparent_ra = None
@@ -612,19 +621,8 @@ class SolarPhaseCenter:
                     raise ValueError(f"no emission above {sigma:g} × RMS")
                 apparent_pix_x, apparent_pix_y = float(centre[0]), float(centre[1])
 
-            # Convert pixel position to world coordinates using WCS
-            w = WCS(working_fits)
-
-            # If WCS has more than 2 dimensions, extract the celestial 2D WCS
-            if w.naxis > 2:
-                try:
-                    w = w.celestial
-                except Exception:
-                    pass
-
             try:
-                # Use wcs_pix2world with 0-based pixel coordinates
-                world = w.wcs_pix2world([[apparent_pix_x, apparent_pix_y]], 0)[0]
+                world = sky_wcs(header).wcs_pix2world([[apparent_pix_x, apparent_pix_y]], 0)[0]
                 apparent_ra, apparent_dec = _in_2000(header, float(world[0]), float(world[1]))
             except Exception as e:
                 print(f"Error converting pixel to world coordinates: {e}")
@@ -720,9 +718,9 @@ class SolarPhaseCenter:
         x, y = shift.get("apparent_pix_x"), shift.get("apparent_pix_y")
         with as_fits(imagename, f"{imagename}.wcs.fits") as path:
             header = fits.getheader(path)
-        ra, dec = _in_2000(header, ra, dec, back=True)
         if x is None or y is None:
-            x, y = WCS(header).celestial.all_world2pix(ra, dec, 0)
+            x, y = _pixel_at(header, ra, dec)
+        ra, dec = _in_2000(header, ra, dec, back=True)
         # CASA counts pixels from 0, and its CRVAL is in radians
         for key, value in (
             ("CRPIX1", x), ("CRPIX2", y), ("CRVAL1", np.deg2rad(ra)), ("CRVAL2", np.deg2rad(dec)),

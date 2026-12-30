@@ -93,22 +93,16 @@ def _stands_out(values):
 
 
 def _seen(image, shift):
-    from astropy.wcs import WCS
-
-    from ..coordinates.move_phasecenter import _in_2000
+    from ..coordinates.sky_grid import sky_wcs
 
     header, values = _plane_with_the_sun(image)
-    sky = WCS(header).celestial
-    there = _in_2000(header, shift["true_ra"], shift["true_dec"], back=True)
-    place = tuple(float(at) for at in sky.all_world2pix(*there, 0))
-    if not np.isfinite(place).all():
-        place = None  # (on the other side of the sky)
+    place = shift["true_pix"]
     wide, high = shift["grid"][2:]
     radius = _radius(header)
     radii = radius / wide, radius / high
     middles = [at for at in (place, (shift["apparent_pix_x"], shift["apparent_pix_y"])) if at and None not in at]
     corner, step, picture = _part(values, middles, radii)
-    return Seen(shift, place, radii, _per_pixel(sky, place), picture, corner, step, _stands_out(values))
+    return Seen(shift, place, radii, _per_pixel(sky_wcs(header), place), picture, corner, step, _stands_out(values))
 
 
 def _radius(header):

@@ -397,9 +397,9 @@ def solar_axes(observer, obstime):
     Solar X/Y (x towards the Sun, y west, z north) of one in RA/Dec. Several
     times, with a place for each, take little longer than one: a matrix each.
 
-    They are those of images in J2000 or ICRS, in which a source is where it is
-    seen from an Earth at rest: CASA and WSClean take the aberration of light
-    out in the baselines. (It is in GCRS, and in astropy's get_sun, and moves the
+    They are those of the images in J2000 or ICRS that CASA and WSClean make: in
+    these a source is where it would be seen from an Earth at rest, without the
+    aberration of light. (That is in GCRS, and in astropy's get_sun, and moves the
     Sun by 20.5 arcsec: see without_aberration.) What the Sun moves in the 8
     minutes that its light takes, 0.01 arcsec, is left out."""
     centre = -from_the_sun(in_space(None, obstime) if observer is None else observer)
