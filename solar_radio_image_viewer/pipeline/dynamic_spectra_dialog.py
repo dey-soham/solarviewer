@@ -700,14 +700,14 @@ def time_step(summary, p):
 
 
 def spectrum_text(summary, p):
-    """What the output will be, e.g. "14,401 times × 244 channels, one per subband"."""
+    """What the output will be, e.g. "14,401 time steps × 244 channels, one per subband"."""
     channels, how = auto_freq_plan(summary, p)
     if not channels:
         return how
     bins = time_bins(summary, p)
     if bins == 0:
         return "none of the data lies in the time range"
-    times = f"{counted(bins, 'time')} × " if bins else ""
+    times = f"{counted(bins, 'time step')} × " if bins else ""
     return f"{times}{counted(channels, 'channel')}, {how}"
 
 
@@ -924,7 +924,7 @@ _ENGINE_ERRORS = (
     ("no data in the requested time range",
      "The data holds nothing in the time range chosen. Set another (Range and averaging)."),
     (r"the dynamic spectrum would be (\d+) x (\d+)",
-     r"The spectrum would be too large: \1 times × \2 channels. Make the time bin longer, or average the "
+     r"The spectrum would be too large: \1 time steps × \2 channels. Make the time bin longer, or average the "
      "channels (Range and averaging)."),
     ("time bins x frequency columns too large for one worker",
      "The spectrum is too large for the memory. Make the time bin longer, or average the channels "
@@ -947,7 +947,7 @@ def friendly_job_error(text):
         m = re.search(said, text)
         if m:
             more = re.search(r" \(\d+ inputs failed, first cause: .*\)$", text)
-            plain = re.sub(r"\d+(?= (?:times|channels)\b)", lambda number: f"{int(number.group()):,}", m.expand(plain))
+            plain = re.sub(r"\d+(?= (?:time steps|channels)\b)", lambda number: f"{int(number.group()):,}", m.expand(plain))
             return plain + (more.group() if more else "")
     low = text.lower()
     if _casacore_missing(low) or "permission denied" in low:
@@ -1141,7 +1141,7 @@ def validate_params(p, summary=None):
         if not channels or times == 0:
             err("tstart" if channels else "startfreq", f"The spectrum would be empty: {spectrum_text(summary, p)}.")
         elif times and times * channels * BYTES_PER_CELL > MAX_ARRAY_BYTES:
-            err("binwidth", f"The spectrum would be too large: {times:,} times × {channels:,} channels. "
+            err("binwidth", f"The spectrum would be too large: {times:,} time steps × {channels:,} channels. "
                             "Make the time bin longer, or average the channels.")
     return out
 
@@ -2773,14 +2773,15 @@ class DynamicSpectraDialog(WorkWindow):
         bins = time_bins(summary, p)
         auto = auto_freq_plan(summary, dict(p, freqres="auto", chanavg=effective_chanavg("auto", self.chanavg_spin.value())))
         if auto[0]:
-            self.freqres_combo.setItemText(0, f"Automatic ({auto[1]})")
+            does = "per subband" if auto[1].startswith("one per ") else auto[1].removeprefix("each ")
+            self.freqres_combo.setItemText(0, f"Automatic: {does}")  # (short, for the field at the window's smallest)
         step, blank = time_step(summary, p)
         if blank:
             self.step_hint.say(f"The data has a time every {step:.4g} s: a shorter bin leaves blanks.", "warning")
         else:
             self.step_hint.say(f"The data has a time every {step:.4g} s." if step else "")
         if channels and bins != 0:
-            times = f"{counted(bins, 'time')} × " if bins else ""
+            times = f"{counted(bins, 'time step')} × " if bins else ""
             self.get_page.say(times + counted(channels, "channel"))
         else:
             self.get_page.say("Nothing", capital(rows["Spectrum"]) + ".")  # (in red it is told at the field)
@@ -4312,7 +4313,7 @@ class DynamicSpectraDialog(WorkWindow):
         """What is being made, and where: for who comes back to it after an hour."""
         info, handle, facts = self._runlog.info, self._handle, []
         if info.get("ntime") and info.get("nfreq"):
-            facts.append(("Makes", f"{info['ntime']:,} times × {info['nfreq']:,} channels", ""))
+            facts.append(("Makes", f"{info['ntime']:,} time steps × {info['nfreq']:,} channels", ""))
         sets = info.get("ms") or info.get("found")
         if sets:
             facts.append(("From", count_sets(sets) if sets > 1 else "One Measurement Set", ""))
@@ -4356,7 +4357,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.run_page.heading.setFullText(f"Done in {duration(round(took))}" if took and took >= 1 else "Done")
         self.run_page.note.setText("")
         if info.get("ntime") and info.get("nfreq"):
-            figure = f"{info['ntime']:,} times × {info['nfreq']:,} channels"
+            figure = f"{info['ntime']:,} time steps × {info['nfreq']:,} channels"
         else:
             figure = posixpath.basename(path)
         if self._stop_requested and self._stop_unconfirmed is not None:

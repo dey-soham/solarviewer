@@ -20,6 +20,7 @@ from PyQt5.QtGui import QColor, QFontMetricsF, QImage, QPainter
 import matplotlib.pyplot as plt
 from ..ui.busy import busy
 from ..ui.geometry import bring_forward
+from ..ui.plot_moves import MIN_ZOOM_BOX
 from ..ui.plot_theme import name_style, style_axis
 from ..ui.styles import FONT_CAPTION, palette_for as get_palette, text_font
 from ..ui.value_axis import ValueAxis, value_width
@@ -317,6 +318,12 @@ class _AxisLayout:
         i = min(near, key=lambda i: abs(self.centers[self.order[i]] - x))
         return int(self.order[i])
 
+    def between(self, low, high):
+        """The samples of which some is between ``low`` and ``high``, in the order of
+        their places."""
+        first, last = np.searchsorted(self.hi_sorted, low, "right"), np.searchsorted(self.lo_sorted, high, "left")
+        return self.order[first:last]
+
     def extent(self, a=0, b=None):
         """(low, high) edges of samples a..b."""
         b = len(self.centers) if b is None else b
@@ -470,6 +477,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._drift_points = []
         self._drift_items = []
         self._drift_line = None  # from the start clicked to the cursor
+        self.drawing = False  # whether that line is drawn with the button held
         self._time_marker = None
         self._picked = False  # whether the last click was on a sample
         self._extent = None  # of the data the view was last fitted to: (low, width) of both axes
@@ -528,6 +536,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.time_axis_item = TimeAxisItem(orientation="bottom")
         self.time_axis_item.enableAutoSIPrefix(False)
         self.view = SpectrumView()  # (the plot's vb)
+        self._move_view = self.view.mouseDragEvent  # (what a drag does with most tools)
         self.plot_item = self.graphics_widget.addPlot(
             row=0, col=0, viewBox=self.view, enableMenu=False,
             axisItems={"left": self.freq_axis_item, "bottom": self.time_axis_item},
@@ -1101,6 +1110,22 @@ class PyQtGraphSpectrumCanvas(QWidget):
             return None
         return ti, fi
 
+    def sample_at(self, pos):
+        """(time index, frequency index) of the sample at ``pos`` of the scene, None beside
+        the spectrum or in a gap."""
+        if self._data is None or not self.view.sceneBoundingRect().contains(pos):
+            return None
+        point = self.view.mapSceneToView(pos)
+        return self._index_at(point.x(), point.y())
+
+    def in_view(self):
+        """(the times, the frequencies) in view, as the numbers of the samples shown; None
+        while that is all of them."""
+        if self._data is None or self.view.is_whole():
+            return None
+        seen = tuple(layout.between(*ends) for layout, ends in zip(self._layouts, self.view.viewRange()))
+        return seen if all(len(numbers) for numbers in seen) else None
+
     def _sample_labels(self, ti, fi, least=(2, 3)):
         """The time and the frequency of sample (ti, fi) of the data shown, as words."""
         return sample_labels(self._time_axis, self._freq_axis, ti, fi, least)
@@ -1380,10 +1405,45 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
     # --------------------- Drift Rate / Time Marker -----------------------------
     def enable_drift(self, enable):
-        """Drift-rate mode: click the start and the end of a burst."""
+        """Drift-rate mode: click the start and the end of a burst, or drag from one
+        to the other."""
+        if enable != self.drift_active:
+            self.view.mouseDragEvent = self._drift_drag if enable else self._move_view
         self.drift_active = enable
         self.forget_drift()
         self.setCursor(Qt.CrossCursor if enable else Qt.ArrowCursor)
+
+    def _drift_drag(self, ev, axis=None):
+        """A line drawn with the left button held: it begins where the button went down,
+        follows the pointer (_on_mouse_move) and is measured where it is let go. The other
+        buttons, and the axes, move the view as ever."""
+        if axis is not None or ev.button() != Qt.LeftButton:
+            self._move_view(ev, axis)
+            return
+        ev.accept()
+        begun = ev.buttonDownScenePos(Qt.LeftButton)
+        if ev.isStart():
+            self.drawing = False
+        if not self.drawing and (ev.scenePos() - begun).manhattanLength() >= MIN_ZOOM_BOX:
+            self.drawing = True
+            self.forget_drift()
+            self._drift_end(begun)
+        if not ev.isFinish():
+            return
+        self._work(ev.scenePos(), over=True)
+        if not self.drawing:  # (a click that took its time, the second one maybe)
+            self._drift_end(begun)
+        elif len(self._drift_points) == 1:  # (else it was given up on the way, or began in a gap)
+            self._drift_end(ev.scenePos(), beyond=True)
+        self.drawing = False
+
+    def _drift_end(self, pos, beyond=False):
+        """An end of the line at ``pos`` of the scene, if a sample is there; one ``beyond``
+        the edge is at the edge."""
+        if beyond or self.sample_at(pos) is not None:
+            point = self.view.mapSceneToView(pos)
+            (x0, x1), (y0, y1) = self.view.viewRange()
+            self._drift_click(min(max(point.x(), x0), x1), min(max(point.y(), y0), y1))
 
     def _clear_drift(self):
         for item in self._drift_items:
