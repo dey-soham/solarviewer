@@ -24,6 +24,7 @@ from ..processing.image_parts import STORAGE_KEYS, stokes_place, take_stokes
 from ..processing.layer_geometry import to_j2000
 from ..processing.outputs import complete, output_name
 from ..processing.stokes import StokesUnavailable, fits_stokes_axis, fits_stokes_labels, read_planes
+from ..processing.sun_shift import unlike
 from . import sun_centre
 from .observer import day_alone
 from .sky_grid import sky_wcs, turned
@@ -114,22 +115,13 @@ def _in_2000(header, ra, dec, back=False):
     return float(ra % 360), float(dec)
 
 
-FRAMES = {"solar": "Solar XY", "radec": "RA/Dec"}
-NO_SKY = "The image has no sky coordinates"  # (neither of these)
-
-
 def _check_like(header, shift):
     """Raise ValueError if the image of the FITS ``header`` has not the pixels
     and the axes of the reference image, in which ``shift`` was measured."""
     grid, reference = _pixel_grid(header), shift["grid"]
-    if grid[:2] != reference[:2]:
-        sizes = [f"{nx:,} × {ny:,}" for nx, ny, *_ in (grid, reference)]
-        raise ValueError(f"It has {sizes[0]} pixels, and the reference image {sizes[1]}")
-    own, other = header_frame(header), "solar" if shift["is_hpc"] else "radec"
-    if own is None:
-        raise ValueError(NO_SKY)
-    if own != other:
-        raise ValueError(f"It is in {FRAMES[own]}, and the reference image in {FRAMES[other]}")
+    why = unlike(grid[:2], header_frame(header), shift)
+    if why:
+        raise ValueError(why)
     if not np.allclose(grid[2:], reference[2:], rtol=1e-4):
         raise ValueError("Its pixels are not as large as those of the reference image")
 
