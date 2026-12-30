@@ -118,8 +118,8 @@ def _draw_text_once():
             return
         font, size, hinting = renderer._prepare_font(prop), prop.get_size_in_points(), get_hinting_flag()
         features, language = (None, None) if mtext is None else (mtext.get_fontfeatures(), mtext.get_language())
-        # (a font is of the thread that opened it)
-        key = s, font.fname, font.face_index, size, renderer.dpi, hinting, str(features), str(language), threading.get_ident()
+        # (the font itself: it is of the thread that opened it, and with others for the signs that it has not)
+        key = s, font, size, renderer.dpi, hinting, str(features), str(language)
         letters = kept(laid_out, key, _letters, font, s, size, hinting, features, language)
         renderer._draw_text_glyphs_and_boxes(gc, x, y, angle, letters, ())
 

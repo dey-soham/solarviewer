@@ -1028,12 +1028,12 @@ class RoiStatsMixin:
         return self.tool_in_hand() in ("region", "move")
 
     # ------------------------------------------------------------------
-    # The mouse. With the Rectangle or Ellipse tool a drag draws a region, a
-    # click selects one, and the selected one is dragged to move it, by its
-    # handles to resize it and by its round handle to turn it. With Move a
-    # click selects one, too, and a drag in the selected one moves it while all
-    # of it is in view. Who has gone closer, into it, drags the picture there,
-    # as everywhere else, and moves it by its edge
+    # The mouse. With the Rectangle or Ellipse tool a drag draws a region, in
+    # another one, too, a click selects one, and the selected one is dragged by
+    # its edge to move it, by its handles to resize it and by its round handle
+    # to turn it. With Move a click selects one, too, and a drag in the selected
+    # one moves it while all of it is in view. Who has gone closer, into it,
+    # drags the picture there, as everywhere else, and moves it by its edge
     # ------------------------------------------------------------------
 
     def _grab_at(self, event):
@@ -1059,12 +1059,11 @@ class RoiStatsMixin:
         handle = nearest_handle(layer.shown_handles(region.corners, region.angle), mouse, HANDLE_GRAB_PX)
         if handle is not None:
             return ("handle", handle)
-        inside = event.xdata is not None and region.contains(event.xdata, event.ydata)
-        if self._region_tool():
-            held = inside
-        else:
-            outline = [(point.x(), point.y()) for point in layer.to_widget(region.outline())]
-            held = outline_distance((mouse.x(), mouse.y()), outline) <= GRAB_PX or inside and self._inside_holds(event)
+        outline = [(point.x(), point.y()) for point in layer.to_widget(region.outline())]
+        held = outline_distance((mouse.x(), mouse.y()), outline) <= GRAB_PX
+        if not held and not self._region_tool():  # (with that a drag in it draws another one there)
+            inside = event.xdata is not None and region.contains(event.xdata, event.ydata)
+            held = inside and self._inside_holds(event)
         return ("move", None) if held else None
 
     def _inside_holds(self, event):
@@ -1209,6 +1208,8 @@ class RoiStatsMixin:
                 self.region_drawn(done)
             elif grabbed_nothing(press):
                 pass  # (the picture was dragged)
+            elif edited is not None and edited[0] not in self.regions:
+                pass  # (deleted meanwhile, with the Delete key: that is the last change)
             elif edited is not None and (press["grab"][0] != "handle" or self._big_enough(edited[1])):
                 self.edit_region(*edited)
             else:

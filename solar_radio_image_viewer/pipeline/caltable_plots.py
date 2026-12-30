@@ -30,6 +30,7 @@ from matplotlib.patches import Rectangle
 from matplotlib.ticker import FuncFormatter, Locator, MaxNLocator
 from matplotlib.transforms import nonsingular
 
+from ..dialogs.form import readable_number
 from .caltables import (
     SAME_TIME,
     NotShown,
@@ -502,7 +503,7 @@ def _said(names, values, blank, unit=""):
     for name, column in zip(names, np.moveaxis(np.asarray(values), -1, 0)):
         column = column[np.isfinite(column)]
         if column.size:
-            low, high = f"{column.min():.4g}{unit}", f"{column.max():.4g}{unit}"
+            low, high = (readable_number(value) + unit for value in (column.min(), column.max()))
             said.append((name, low if low == high else f"{low} to {high}"))
         else:
             said.append((name, blank))
@@ -747,7 +748,7 @@ def waterfall(figure, table, choice, palette):
             channels.number(ax, 5, 40, color=palette["surface"], linewidth=2)
         _name_antennas(row[0].yaxis, table)
         scale = figure.colorbar(image, ax=list(row), label=quantity.axis, extend=extend, pad=0.01)
-        _reads(scale.ax, lambda _x, value, unit=quantity.unit: [("", f"{value:.4g}{unit}")])
+        _reads(scale.ax, lambda _x, value, unit=quantity.unit: [("", readable_number(value) + unit)])
         scale.ax.set_navigate(False)
     figure.supxlabel(channels.name, color=palette["text_3"], fontsize=FONT_SIZE)
     called = choice.called()
@@ -783,7 +784,7 @@ def scatter(figure, table, choice, palette):
     ax.set_ylim(0, top or 1)
     ax.axhline(limit, color=palette["text_3"], linestyle="--", linewidth=1)
     ax.annotate(
-        f"Median + 2σ ({limit:.2g})", (1, limit), xycoords=("axes fraction", "data"),
+        f"Median + 2σ ({readable_number(limit, 2, powers=False)})", (1, limit), xycoords=("axes fraction", "data"),
         xytext=(-4, 3), textcoords="offset points", ha="right",
         fontsize=FONT_SIZE, color=palette["text_3"],
     )
@@ -943,7 +944,7 @@ def crossphase(figure, result, palette):
 
     def reading(x, _y):
         channel = np.nanargmin(np.abs(freq - x))
-        said = f"{phase[channel]:.4g}°" if np.isfinite(phase[channel]) else "no data"
+        said = readable_number(phase[channel]) + "°" if np.isfinite(phase[channel]) else "no data"
         if result["flagged"][channel]:
             said += " (flagged)"
         elif not used[channel]:
