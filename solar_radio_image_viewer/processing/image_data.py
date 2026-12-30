@@ -22,6 +22,7 @@ from .image_meta import (
     coordsys_from_record,
     file_signature,
     fits_header,
+    header_of_record,
     note_signature,
     remember_casa_info,
     remember_fits_header,
@@ -266,8 +267,12 @@ def get_pixel_values_from_image(
         ia_tool.close()
 
     header = None
-    if uses_rms(stokes) and is_fits(imagename):  # (the Sun is where it was at the time of the plane)
-        header = header_of(fits_header(imagename), image_planes(imagename), plane)
+    if uses_rms(stokes):  # (the Sun is where it was at the time of the plane)
+        planes_of = image_planes(imagename)
+        if is_fits(imagename):
+            header = header_of(fits_header(imagename), planes_of, plane)
+        else:
+            header = header_of_record(record_of(info.csys_record, planes_of, plane))
     pix = stokes_product(stokes, planes, thres, rms_box, csys, sun_radius, header)
     return pix, csys, beam
 

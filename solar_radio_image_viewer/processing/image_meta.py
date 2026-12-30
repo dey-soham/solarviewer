@@ -297,7 +297,10 @@ def pixel_scales_deg(csys):
     return [float(v) for v in np.hypot(*pixel_steps(csys))]
 
 
-_ARCSEC = {"deg": 3600.0, "degree": 3600.0, "degrees": 3600.0, "arcmin": 60.0, "arcsec": 1.0, "arcsecs": 1.0, "arcseconds": 1.0}
+_ARCSEC = {
+    "deg": 3600.0, "degree": 3600.0, "degrees": 3600.0, "rad": math.degrees(1) * 3600,
+    "arcmin": 60.0, "arcsec": 1.0, "arcsecs": 1.0, "arcseconds": 1.0,
+}
 
 
 def pointing(header):
@@ -762,16 +765,18 @@ def _said_of_the_sun(ia_tool):
         kept = {key.upper(): value for key, value in (ia_tool.miscinfo() or {}).items()}
         said = {key: kept[key] for key in ("SIMPLVER", "RECENTRE", "PIPELINE") if key in kept}
         lines = [str(line) for line in ia_tool.history(False) if "SolarViewer" in line]
-    except Exception as e:
+        own = own_sun({**said, "HISTORY": lines})
+    except Exception as e:  # (it can have a list under such a name)
         logger.info("What an image says beside its coordinates cannot be read: %s", e)
         return {}
-    own = own_sun({**said, "HISTORY": lines})
-    return said if own.for_the_earth else {"RADESYS": "GCRS"} if own.aberration else {}
+    if not own.aberration and not own.for_the_earth:
+        return {}
+    return said if own.whose == "the pipeline" else {"RADESYS": "GCRS"}  # (as SolarViewer had it)
 
 
 def with_said(record, other):
-    """The coordsys ``record`` of a CASA image, with what is in ``other``, another one of it,
-    and in none that a coordsys tool gives: _said_of_the_sun."""
+    """The coordsys ``record`` of a CASA image with what the image says of the Sun in its RA/Dec
+    (_said_of_the_sun), which casa_info has put into ``other`` and no coordsys tool knows."""
     return dict(record, said=other["said"]) if other.get("said") else record
 
 

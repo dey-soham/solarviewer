@@ -134,8 +134,12 @@ it all the same, and their headers tell: `own_sun()` knows GCRS, what SolarViewe
 up to 1.4 wrote, and three pipelines (SIMPL, P-AIRCARS, MeerSOLAR) that have the
 Sun where it would be for the Earth's centre, most of them on the reference pixel.
 One that does the same belongs there too. `layer_geometry.turn_to_2000()` goes from
-an image's own RA/Dec to J2000. `tests/test_one_sun.py` takes an image of each kind
-through every part of the program that asks where the Sun is.
+an image's own RA/Dec to J2000. What SolarViewer did to a file, `left_by_earlier()`
+reads from its HISTORY, step by step: each conversion and each move writes a line
+with the version in it, which no version up to 1.4 did, nor in ORIGIN. A new way of
+making such files needs a line of that kind, and one of `EARLIER` or `KINDS` in
+`tests/test_one_sun.py`, which takes an image of each kind through every part of
+the program that asks where the Sun is.
 
 **Images on one another.** Where the pixels of one image lie in another,
 whatever their coordinates and wherever they were seen from, is worked out by

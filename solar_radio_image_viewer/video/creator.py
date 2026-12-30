@@ -41,6 +41,7 @@ from ..processing.differences import WORDS, in_words, saved_difference
 from ..processing.fits_io import casa_observation_date, fits_image_path, is_casa_image
 from ..processing.image_meta import fits_header, observation_time
 from ..processing.instruments import image_source
+from ..processing.layer_geometry import radec_system
 from ..processing.planes import cube_of, image_planes
 from ..processing.plot_style import (
     DEFAULT_PLOT_SETTINGS,
@@ -682,7 +683,7 @@ def _label_axes(ax, header, wcs, shape, region_origin):
         ax.set_ylabel("Pixel Y")
         return
 
-    label_sky_axes(ax, str(header.get("CUNIT1") or "arcsec").lower())
+    label_sky_axes(ax, str(header.get("CUNIT1") or "arcsec").lower(), radec_system(header))
 
 
 def _frame_title(path, header, options, frame_idx, drawing=None, compared=None):

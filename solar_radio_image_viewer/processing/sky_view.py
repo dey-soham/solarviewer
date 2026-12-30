@@ -83,9 +83,9 @@ def in_degrees(wcs):
     return bool(wcs.pixel_shape) and max(np.multiply(wcs.pixel_shape, pixel_scales(wcs))) > WIDE_FIELD
 
 
-def axis_names(kind, unit="arcsec"):
+def axis_names(kind, unit="arcsec", system="J2000"):
     """What the two sky axes of an image are called, by the ``kind`` of the
-    first (its CTYPE); ``unit``: of its Solar X/Y."""
+    first (its CTYPE); ``unit``: of its Solar X/Y, ``system``: of its RA/Dec."""
     kind = str(kind).upper()
     if kind.startswith(("HPLN", "SOLAR")):
         names = "Solar X", "Solar Y"
@@ -95,21 +95,24 @@ def axis_names(kind, unit="arcsec"):
     elif kind.startswith("GLON"):
         return "Galactic longitude", "Galactic latitude"
     else:
-        return "Right Ascension (J2000)", "Declination (J2000)"
+        # (those of ICRS are J2000's to 0.02 arcsec, and are called so in the figures of all versions)
+        year = "B1950" if system == "B1950" else "J2000"
+        return f"Right Ascension ({year})", f"Declination ({year})"
     return tuple(f"{name} ({unit})" for name in names) if unit in ("arcsec", "arcmin", "deg") else names
 
 
-def label_sky_axes(ax, unit="arcsec"):
+def label_sky_axes(ax, unit="arcsec", system="J2000"):
     """Write at the axes of the WCSAxes ``ax`` what they are, and their tick
     labels: right ascension in hours, Solar X/Y in plain arcseconds (or
     degrees: ``in_degrees``), each no more precise than its ticks are apart,
-    whatever the zoom. ``unit``: of Solar X/Y that are mere numbers to the WCS."""
+    whatever the zoom. ``unit``: of Solar X/Y that are mere numbers to the WCS;
+    ``system``: what the RA/Dec are of (layer_geometry.radec_system)."""
     import astropy.units as u
 
     kind = str(ax.wcs.wcs.ctype[0]).upper()
     if kind.startswith("HPL"):
         unit = "deg" if in_degrees(ax.wcs) else "arcsec"
-    for coord, name in zip(ax.coords, axis_names(kind, unit)):
+    for coord, name in zip(ax.coords, axis_names(kind, unit, system)):
         # (by the axis, wherever it stands: declination is along the bottom of an
         # image turned on its side. For set_xlabel all ticks are worked out anew)
         coord.set_axislabel(name)

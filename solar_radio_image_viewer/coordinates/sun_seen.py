@@ -96,8 +96,10 @@ def sun_seen(path, header, record, when):
         if len(_strides) >= _MOST_SITES:
             _strides.pop(next(iter(_strides)))
         ends = (when - into, when - into + timedelta(seconds=_STRIDE_S))
-        site = {name: header.get(name) for name in SITE_KEYS} if header else {}  # (without a word on RA/Dec: in J2000)
-        _strides[key] = suns_seen([(path, site, record, end) for end in ends])
+        # (only what says where the telescope was: without a word on its RA/Dec, an image is in J2000)
+        site = {name: header.get(name) for name in SITE_KEYS} if header else {}
+        its = {name: part for name, part in (record or {}).items() if name.startswith("telescope")}
+        _strides[key] = suns_seen([(path, site, its, end) for end in ends])
     first, last = _strides[key]
     if first is None or last is None:
         return None

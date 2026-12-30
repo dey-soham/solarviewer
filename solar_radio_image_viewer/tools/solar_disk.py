@@ -20,6 +20,9 @@ from ..utils.reasons import why_failed
 
 logger = logging.getLogger(__name__)
 
+# Of an image that a version until 1.4 converted from RA/Dec
+BESIDE = "In this file the Sun is up to 20″ beside that: an earlier version converted it. Convert the image again.\n"
+
 
 def _find_the_sun(header, path):
     with suppress(ValueError):  # (the image has no coordinates, or none that can be used)
@@ -57,6 +60,8 @@ class SolarDiskMixin:
         return known[2]
 
     def _find_sun(self):
+        from ..coordinates.observer import day_alone, left_by_earlier, own_sun, radec_of, sun_axes, sun_radec
+
         self._refresh_metadata_cache()
         header = self._cached_fits_header or {}
         wcs = self._get_wcs_object(self._cached_fits_flag, header, self._cached_csys, self._cached_summary)
@@ -76,13 +81,12 @@ class SolarDiskMixin:
                 world = list(self.current_wcs.referencevalue()["numeric"])
                 world[:2] = 0.0, 0.0
                 centre = tuple(float(v) for v in self.current_wcs.topixel(world)["numeric"][:2])
-                return centre, diameter, f"The Sun's centre is at Solar X = Y = 0\n{size}"
+                beside = BESIDE if left_by_earlier(header)[0] else ""
+                return centre, diameter, f"The Sun's centre is at Solar X = Y = 0\n{beside}{size}"
             if wcs is None:
                 return None, diameter, NO_COORDINATES
             if when is None:
                 return None, None, no_date
-            from ..coordinates.observer import day_alone, own_sun, radec_of, sun_axes, sun_radec
-
             if day_alone(header):
                 return None, diameter, "the image gives the day of its observation, but not the time"
             # (as the telescope saw it, so that the disk is where the Solar
@@ -90,11 +94,11 @@ class SolarDiskMixin:
             ra, dec = radec_of(sun_axes(self.imagename, header, when)[0])
             centre = tuple(float(v) for v in wcs.wcs_world2pix(ra, dec, 0))
             place = f"Sun RA {ra:.4f}°, Dec {dec:.4f}°".replace("-", "−")
-            own = own_sun(header or header_of_record(self._cached_csys_record))
+            own = own_sun(header or header_of_record(self._cached_csys_record), when)
             if own.on_reference and math.dist(centre, wcs.wcs.crpix[:2] - 1) < 0.01:
-                return centre, diameter, f"{place}: at the reference pixel, where the pipeline has it\n{size}"
+                return centre, diameter, f"{place}: at the reference pixel, where {own.whose} has it\n{size}"
             seen_from = "" if own.for_the_earth else sun_radec(self.imagename, header, when)[2]
-            whose = ", as the pipeline has it" if own.for_the_earth else ""
+            whose = f", as {own.whose} has it" if own.for_the_earth else ""
             return centre, diameter, f"{place} (seen from {seen_from or 'the centre of the Earth'}{whose})\n{size}"
         except Exception as e:
             logger.warning(f"The Sun on {self.imagename}: {e}")

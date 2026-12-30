@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton
 
 from ..dialogs.form import readable_number
 from ..processing.image_meta import channel_width, exposure_time, header_of_record, header_time, utc_time
+from ..processing.layer_geometry import radec_system
 from ..processing.maps import beam_shape
 from ..processing.sky_view import in_sixtieths
 from ..processing.sun_of_image import ask_for_the_sun, sun_of
@@ -94,11 +95,13 @@ def scaled(value, *steps):
     return Fact(readable_number(value / size, 4), unit, f"{value / size:.9g}")
 
 
-def sky_place(ra, dec):
+def sky_place(ra, dec, system="J2000"):
     """Where that is, in degrees, as the page Measure has a place, and in plain
-    characters."""
+    characters with the ``system``; ("", "") for None."""
+    if ra is None:
+        return "", ""
     text = f"{in_sixtieths(ra % 360 / 15, 1, 'hms')} {'−' if dec < 0 else ''}{in_sixtieths(abs(dec), 0, '°′″')}"
-    return text, f"J2000 {text.replace('−', '-').translate(str.maketrans('°′″', 'dms'))}"
+    return text, f"{system} {text.replace('−', '-').translate(str.maketrans('°′″', 'dms'))}"
 
 
 def across(*angles):
@@ -253,10 +256,12 @@ class SunFacts(_LaterOn):
             return
         self.why_not.hide()
         self.table.show()
-        place = sky_place(sun.ra, sun.dec) if sun.ra is not None else ("", "")
+        # (its place is that of the picture, as under the pointer)
+        pane = self._pane
+        place = sky_place(sun.own_ra, sun.own_dec, radec_system(pane._cached_fits_header, pane._cached_csys_record))
         seen = f"As {sun.seen_from} saw it" if sun.seen_from else "As seen from the middle of the Earth"
         if (sun.own_ra, sun.own_dec) != (sun.ra, sun.dec):
-            seen += f", in J2000. The RA and Dec of this image have it at {sky_place(sun.own_ra, sun.own_dec)[0]}"
+            seen = f"Where this image has it. {seen}, it was at {sky_place(sun.ra, sun.dec)[0]} (J2000)"
         degrees = ".0f" if asked[2] else ".2f"  # (in a day P goes by a third of a degree)
         self.table.say("Centre", place[0], taken=place[1], about=seen)
         self.table.say("Distance", f"{sun.distance:.4f}", "au", f"{sun.distance:.9g}")

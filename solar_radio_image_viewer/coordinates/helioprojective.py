@@ -58,6 +58,7 @@ from ..version import __version__
 from .observer import (  # noqa: F401  (they were here: old imports still find them)
     KNOWN_OBSERVATORIES,
     OBSERVER_KEYS,
+    ORIGIN,
     RADEC_HISTORY,
     SUN_KEYS,
     _observer_from_header,
@@ -319,7 +320,7 @@ def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_
     solar_header["TELESCOP"] = telescope
     solar_header["INSTRUME"] = header.get("INSTRUME", "Unknown")
     solar_header["OBJECT"] = "Sun"
-    solar_header["ORIGIN"] = "Solar Radio Image Viewer"
+    solar_header["ORIGIN"] = f"{ORIGIN} {__version__}"
     if frequency is not None:
         solar_header["FREQ"] = frequency
         solar_header["FREQUNIT"] = "Hz"

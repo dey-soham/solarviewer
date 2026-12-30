@@ -474,6 +474,7 @@ class PageHeader(_CanvasBar):
     def _set_step(self, step):
         super()._set_step(step)
         self._arrange()
+        self._needs[step] = self._need()  # (its parts stand closer by now: else fit() finds another each time, without end)
 
     def _need(self):
         """Whole, it needs what it does with a difference or a composite, too: where

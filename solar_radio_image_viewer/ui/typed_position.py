@@ -9,8 +9,9 @@ from ..ui.widgets import with_point
 
 _NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 # Between the two coordinates of a position pasted as one text (a comma between
-# digits may be the decimal sign), and the frame that may be named before them
-_BETWEEN = re.compile(r"\s*[;\t]\s*|,\s+|,(?=[+-]|\d+[:hd°])|(?<=[\d.smd″\"])\s+(?=[+-])")
+# digits may be the decimal sign; without one the second begins with its sign, or
+# with its degrees after a time), and the frame that may be named before them
+_BETWEEN = re.compile(r"\s*[;\t]\s*|,\s+|,(?=[+-]|\d+[:hd°])|(?<=[\d.smd″\"])\s+(?=[+-])|(?<=s)\s+(?=\d+[d°])")
 _FRAME = re.compile(r"\s*(J2000|ICRS|FK5)\s+", re.IGNORECASE)
 # Nothing on an image is so far from 0 or so large: "1e400" is infinite, and an
 # outline that goes to 1e40 is two wedges over the picture, as Qt paints it

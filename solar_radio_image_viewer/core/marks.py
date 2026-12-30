@@ -210,9 +210,11 @@ def _image_of(view):
     header = {key: value for key, value in view.header.items() if key and isinstance(value, (str, int, float))}
     # (of its HISTORY, which can be long, what tells where the Sun is in it)
     header["HISTORY"] = [str(line) for line in view.header.get("HISTORY") or [] if "SolarViewer" in str(line)]
+    # (by these an earlier version tells a FITS file, of which it asks for more than a CASA image has)
+    axes = {} if "NAXIS1" in header else {key: header.pop(key) for key in ("CTYPE1", "CTYPE2") if key in header}
     return {
         "pixels": list(view.shape), "frame": view.kind, "wcs": dict(view.wcs.to_header(relax=True)), "header": header,
-        "path": view.path, "along": bool(view.along),
+        "axes": axes, "path": view.path, "along": bool(view.along),
     }
 
 
@@ -222,7 +224,8 @@ def _view_of(image):
 
     limits = (0.0, 1.0), (0.0, 1.0)
     return KeptView(
-        tuple(image["pixels"]), *limits, False, image["frame"], WCS(image["wcs"], naxis=2), image["header"], another=True,
+        tuple(image["pixels"]), *limits, False, image["frame"], WCS(image["wcs"], naxis=2),
+        {**image["header"], **image.get("axes", {})}, another=True,
         path=image.get("path") or "", along=bool(image.get("along")),
     )
 

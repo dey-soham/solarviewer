@@ -334,12 +334,16 @@ def radec_system(header, record=None):
     return "B1950" if system.startswith(("FK4", "B1950")) or not system and equinox == 1950 else "J2000"
 
 
+# What an image can say of its RA/Dec that is known here (RADESYS)
+_KNOWN = ("", "ICRS", "GCRS", "J2000", "FK5", "FK4", "FK4-NO-E")
+
+
 def to_j2000(wcs, when):
     """The matrix that makes RA/Dec of the year 2000 of those of ``wcs``, an
     image taken at ``when``; None if they are that (old images can be of
     1950). ValueError for others."""
     system, equinox = str(wcs.wcs.radesys).strip().upper(), wcs.wcs.equinox
-    if system not in ("", "ICRS", "GCRS", "J2000", "FK5", "FK4", "FK4-NO-E"):
+    if system not in _KNOWN:
         raise ValueError(f"The RA/Dec of the image are in {system}, not in J2000, ICRS or B1950")
     if system in ("ICRS", "GCRS", "J2000") or not equinox > 1000 or (system, equinox) == ("FK5", 2000):  # (AIPS has 0 for none)
         return None
@@ -395,14 +399,16 @@ def points_to(header):
 def turn_to_2000(header, when, sun=None):
     """The matrix that makes such RA/Dec (of_2000) of those of the image with
     the FITS ``header``, taken at ``when``; None if they are that, or not known
-    to be others. ValueError as from to_j2000. ``sun`` is the direction of the
-    Sun's centre then, in J2000, for who took the image, where that is known."""
+    to be others (what they are said to be may be a word that nobody else has).
+    ``sun`` is the direction of the Sun's centre then, in J2000, for who took
+    the image, where that is known."""
     if header_frame(header) != "radec":
         return None
     from ..coordinates.observer import direction_of, own_sun, sun_radec, without_aberration
     from ..coordinates.sky_grid import sky_wcs
 
-    own, turn = own_sun(header), None if says_2000(header) else to_j2000(sky_wcs(header), when)
+    plain = says_2000(header) or _system(header)[0] not in _KNOWN
+    own, turn = own_sun(header, when), None if plain else to_j2000(sky_wcs(header), when)
     if when is None or not any(own):
         return turn
     from astropy.time import Time

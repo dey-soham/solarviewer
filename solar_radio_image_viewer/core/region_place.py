@@ -217,7 +217,7 @@ class RegionPlace(QWidget):
             if frame == "solar":
                 lon, lat = ((v + 180) % 360 - 180 for v in (lon, lat))
                 lon, lat = lon * 3600, lat * 3600
-            texts = f"{lon:.{decimals}f}", f"{lat:.{decimals}f}"
+            texts = tuple(f"{round(v, decimals) + 0.0:.{decimals}f}" for v in (lon, lat))  # (no "-0")
         for label, field, name in zip(self._labels, self.fields, NAMES[frame]):
             label.setText(name)
             field.setAccessibleName(name)

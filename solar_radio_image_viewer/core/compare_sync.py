@@ -165,8 +165,8 @@ def _image_key(pane):
 
 
 def _outline(pane, per_edge=16):
-    """Sky positions (lon, lat arrays in degrees, NaN off the sphere) along
-    the border of ``pane``'s image and at its centre."""
+    """Sky positions (lon, lat arrays in degrees, NaN off the sphere; as to_world has them)
+    along the border of ``pane``'s image and at its centre."""
     _ax, wcs = _axes_wcs(pane)
     width, height = pane.current_image_data.shape[:2]
     xs = np.linspace(-0.5, width - 0.5, per_edge)
@@ -176,7 +176,9 @@ def _outline(pane, per_edge=16):
     sx, sy = _unit_scales(wcs)
     with np.errstate(all="ignore"):
         lon, lat = wcs.pixel_to_world_values(x, y)
-    return np.asarray(lon, dtype=float) * sx, np.asarray(lat, dtype=float) * sy
+        lon, lat = np.asarray(lon, dtype=float) * sx, np.asarray(lat, dtype=float) * sy
+        turn = _to_2000(pane, wcs)
+        return (lon, lat) if turn is None else turned(lon, lat, turn)
 
 
 def _lands_in(source, target):
@@ -186,6 +188,9 @@ def _lands_in(source, target):
     width, height = target.current_image_data.shape[:2]
     sx, sy = _unit_scales(wcs)
     with np.errstate(all="ignore"):
+        turn = _to_2000(target, wcs)
+        if turn is not None:
+            lon, lat = turned(lon, lat, turn.T)
         x, y = wcs.world_to_pixel_values(lon / sx, lat / sy)
         inside = (x >= -0.5) & (x <= width - 0.5) & (y >= -0.5) & (y <= height - 0.5)
     return bool(np.any(inside))

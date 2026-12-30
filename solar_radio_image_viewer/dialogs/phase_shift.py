@@ -648,7 +648,10 @@ class PhaseShiftDialog(BatchWindow):
             self.sun_page.say_place("Solar X 0″, Solar Y 0″")
             return
         place = f"RA {shift['true_ra'] % 360:.4f}°, Dec {shift['true_dec']:.4f}°".replace("-", "−")
-        self.sun_page.say_place(place, "" if shift["assumed"] else f"as seen from {shift['seen_from'] or 'the centre of the Earth'}")
+        if shift["assumed"]:
+            self.sun_page.say_place(place)
+        else:
+            self.sun_page.say_place(f"{place} (J2000)", f"as seen from {shift['seen_from'] or 'the centre of the Earth'}")
 
     def verb(self, files):
         return f"{self.VERB} in {counted(len(files), 'image')}" if len(files) > 1 else self.VERB

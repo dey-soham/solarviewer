@@ -32,7 +32,7 @@ from astropy.io import fits
 from astropy.time import Time
 
 from ..processing.fits_io import readable_image_path
-from ..processing.image_meta import casa_info, casa_info_kept, header_of_record, header_time, utc_time
+from ..processing.image_meta import casa_info, casa_info_kept, header_frame, header_of_record, header_time, utc_time
 
 logger = logging.getLogger(__name__)
 
@@ -47,11 +47,13 @@ def IA():
 KNOWN_OBSERVATORIES = ("LOFAR", "MWA", "MEERKAT", "GMRT", "UGMRT")
 # What a file written here says of how it came to its RA/Dec: with the version since 2.0
 RADEC_HISTORY = "Converted from Helioprojective to RA/Dec with SolarViewer"
-_CAME_TO_ITS_RADEC = re.compile(
-    r"(?:Converted from Helioprojective to RA/Dec|Phase cent(?:re|er) shifted) (?:with|by) SolarViewer "
-    r"(\d|\(rotated|\(ephemeris)"
+ORIGIN = "Solar Radio Image Viewer"  # of its files in Solar XY: with the version since 2.0, too
+# What it did to an image, in the words of the HISTORY of its files: converted it to the one or the other, or moved the Sun
+_STEP = re.compile(
+    r"Converted to [Hh]elioprojective (?P<solar>coordinates|with SolarViewer \d)|"
+    r"Converted from Helioprojective to RA/Dec (?P<radec>(?:by|with) SolarViewer (?:\d|\(rotated))|"
+    r"Phase cent(?:re|er) shifted with SolarViewer (?P<moved>\d|\(ephemeris)"
 )
-_CAME_TO_SOLAR_XY = re.compile(r"Converted to [Hh]elioprojective (with|coordinates)")  # (this one until 1.4)
 OBSERVER_KEYS = ("HGLN_OBS", "HGLT_OBS", "DSUN_OBS")
 _ECLIPTIC_KEYS = ("HAEX_OBS", "HAEY_OBS", "HAEZ_OBS")
 _CARRINGTON_KEYS = ("CRLN_OBS", "CRLT_OBS", "DSUN_OBS")
@@ -233,22 +235,19 @@ def _telescope_name(header, casa_name):
     return None
 
 
-def _last_history(header):
-    """The last thousand lines of the HISTORY in the FITS ``header``: CASA
-    writes twenty or so at each step, and astropy takes a millisecond for 100."""
-    return [str(line) for line in header.get("HISTORY", [])[-1000:]]
-
-
-def _last_said(header, words):
-    """What the last line of the HISTORY that the pattern ``words`` finds has
-    for its group, "" if none."""
-    return ([found[1] for line in _last_history(header) if (found := words.search(line))] or [""])[-1]
+def _history(header):
+    """The lines of the HISTORY in the FITS ``header``. CASA writes twenty or so at each step: there
+    can be thousands, for which astropy takes half as long by the cards as by the keyword."""
+    if isinstance(header, fits.Header):
+        return [str(card.value) for card in header.cards if card.keyword == "HISTORY"]
+    lines = header.get("HISTORY") or ()
+    return lines.split("\n") if isinstance(lines, str) else [str(line) for line in lines]
 
 
 def names_its_observer(header):
     """Whether the image with ``header`` is one convert_hpc_to_radec wrote:
     it is as its observer saw it, wherever its telescope is."""
-    return any(RADEC_HISTORY in line for line in _last_history(header))
+    return any(RADEC_HISTORY in line for line in _history(header))
 
 
 def _seen_from(fits_file, header, obstime):
@@ -411,6 +410,28 @@ def solar_axes(observer, obstime):
     return np.stack([centre, np.cross(centre, north), north], axis=-2)
 
 
+def left_by_earlier(header):
+    """What the versions up to 1.4 have left in the file with the FITS ``header``: whether its places are
+    20 arcsec beside where they belong, and what SolarViewer did to it, step by step: [("solar", "radec" or
+    "moved", how it says so)].
+
+    Those versions took all RA/Dec to have the aberration of light in them. So those have it that they made of
+    Solar XY, or moved the Sun in; and an image in RA/Dec without it came to a Solar X that is too small. There and
+    back is right again, as is an image in Solar XY that the Sun was moved in."""
+    steps = [(found.lastgroup, found[found.lastgroup]) for line in _history(header) if (found := _STEP.search(line))]
+    converted = [to for to, _how in steps if to != "moved"]
+    solar = converted[0] == "radec" if converted else header_frame(header) == "solar"
+    # (1.0 to 1.3 left no HISTORY in an image of two axes)
+    beside = solar and "solar" not in converted and str(header.get("ORIGIN")).strip() == ORIGIN
+    for to, how in steps:
+        early = not how[-1].isdigit()
+        if to == "moved":
+            beside = early and not solar
+        elif (to == "solar") != solar:  # (they told of each plane of a cube, and then of the cube)
+            beside, solar = early and not beside, not solar
+    return beside, steps
+
+
 class OwnSun(NamedTuple):
     """How the RA/Dec of an image have the Sun, where that is not as in a catalogue of J2000,
     seen from its telescope."""
@@ -418,14 +439,16 @@ class OwnSun(NamedTuple):
     aberration: bool = False  # with the aberration of light: as much as 20.5 arcsec further on
     for_the_earth: bool = False  # as the Earth's centre would see it, up to 9 arcsec beside
     on_reference: bool = False  # its centre is on the reference pixel, whatever has it there
+    whose: str = ""  # who reckoned it for the Earth's centre
 
 
-def own_sun(header):
-    """The :class:`OwnSun` of the image with the FITS ``header``. What says J2000 or ICRS
-    may have it otherwise all the same:
+def own_sun(header, when=None):
+    """The :class:`OwnSun` of the image with the FITS ``header``, taken at ``when``. What says
+    J2000 or ICRS may have it otherwise all the same:
 
     - the files that SolarViewer up to 1.4 converted from Solar XY, or moved the Sun in to
-      where it had it then: their HISTORY tells, by its last line on it;
+      where it had it then (left_by_earlier). 1.0 had it for the Earth's centre, and so had 1.2
+      where it moved it, in the words of 1.3 and 1.4: the reference pixel tells, given ``when``;
     - the images of pipelines that calibrate the Sun to be where they reckon it, for the
       Earth's centre, and move it to the reference pixel: SIMPL of LOFAR (by astropy's
       get_body; RECENTRE is what it went by, "none" if it moved nothing), P-AIRCARS of MWA
@@ -433,15 +456,30 @@ def own_sun(header):
       until SolarViewer has moved the Sun in such a file."""
     if str(header.get("RADESYS") or header.get("RADECSYS")).strip().upper() == "GCRS":
         return OwnSun(aberration=True)
-    said = _last_said(header, _CAME_TO_ITS_RADEC)
-    if said:
-        return OwnSun(aberration=said in ("(rotated", "(ephemeris"))
+    beside, steps = left_by_earlier(header)
+    how = [how for to, how in steps if to != "solar"]
+    if how:
+        if how[-1].startswith("by"):
+            return OwnSun(beside, True, whose="SolarViewer 1.0")
+        if beside and "ephemeris" in how[-1] and when is not None and _points_to_the_sun(header, when):
+            return OwnSun(True, True, True, "SolarViewer 1.2")
+        return OwnSun(aberration=beside)
     if "SIMPLVER" in header:
-        return OwnSun(True, True, str(header.get("RECENTRE") or "none").strip().lower() != "none")
+        return OwnSun(True, True, str(header.get("RECENTRE") or "none").strip().lower() != "none", "the pipeline")
     pipeline = str(header.get("PIPELINE") or "").strip().upper()
     if pipeline in ("P-AIRCARS", "MEERSOLAR"):
-        return OwnSun(pipeline == "P-AIRCARS", True, True)
+        return OwnSun(pipeline == "P-AIRCARS", True, True, "the pipeline")
     return OwnSun()
+
+
+def _points_to_the_sun(header, when, axes=None):
+    """Whether the reference pixel of the image with the FITS ``header`` is, within an arcsecond, where
+    astropy's get_sun has the Sun ``when`` it was taken: for the Earth's centre, with the aberration of
+    light. ``axes``: those that made the image's Solar XY of RA/Dec."""
+    from ..processing.layer_geometry import _for_the_earth, points_to
+
+    there = points_to(header)
+    return (there if axes is None else there @ axes) @ _for_the_earth(Time(when), True) > np.cos(np.deg2rad(1 / 3600))
 
 
 def without_aberration(direction, obstime):
@@ -458,11 +496,17 @@ def axes_of_solar_xy(header, obstime):
     """The Sun's axes (see solar_axes) for the observer of an image in Solar XY,
     by its FITS ``header``: they make RA/Dec of its places. A file that SolarViewer
     up to 1.4 made of an image in RA/Dec has a Solar X that is 20 arcsec too small,
-    as the aberration was not in that image: it goes back to the RA/Dec it had."""
+    as the aberration was not in that image: it goes back to the RA/Dec it had. (Of an
+    image that has the Sun on its reference pixel, as a pipeline's, to J2000: there it was.)"""
+    from ..processing.layer_geometry import _for_the_earth, least_turn
+
     axes = solar_axes(_observer_from_header(header, obstime), obstime)
-    if _last_said(header, _CAME_TO_SOLAR_XY) != "coordinates" or own_sun(header).aberration:
+    if not left_by_earlier(header)[0]:
         return axes
-    return axes @ without_aberration(axes[0], obstime)
+    before = axes @ without_aberration(axes[0], obstime)
+    if _points_to_the_sun(header, obstime, before):
+        return before @ least_turn(axes[0], _for_the_earth(obstime, True))
+    return before
 
 
 # In an image in Solar XY: where the one in RA/Dec that it was made of has the Sun, if that is not its place in J2000
@@ -546,18 +590,19 @@ def sun_axes(image, header, obstime):
 
 
 def _said_by_casa(image):
-    """What a FITS header would say of the RA/Dec of the CASA ``image``, {} if that is
-    not known. (On a thread beside the main one only of an image that was opened before.)"""
+    """What a FITS header would say of the RA/Dec of the CASA ``image``, {} without one. On a thread
+    beside the main one a process asks (see _by_casa), but of an image that was opened before."""
+    from ..processing.planes import cube_of
+
     if not image:
         return {}
-    try:
-        info = casa_info_kept(image)
-        if info is None and threading.current_thread() is threading.main_thread():
-            info = casa_info(image)
-        return header_of_record(info.csys_record) if info is not None else {}
-    except Exception as e:
-        logger.info("What %s says of its RA/Dec is not known: %s", image, e)
-        return {}
+    image = cube_of(image)[0]
+    info = casa_info_kept(image)
+    if info is None and threading.current_thread() is not threading.main_thread():
+        from ..processing.series_pool import series_pool
+
+        return series_pool.submit(__name__, "_said_by_casa", image).result()
+    return header_of_record((casa_info(image) if info is None else info).csys_record)
 
 
 def _sun_for(image, header, obstime):

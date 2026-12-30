@@ -19,6 +19,7 @@ from ..processing.norms import difference_norm, stretch_norm
 from ..processing.image_meta import axis_units, beam_in_pixels, casa_info, fits_header
 from ..processing.image_meta import header_time, pixel_steps, pixel_turn, plane_frequency, record_time
 from ..processing.instruments import image_source
+from ..processing.layer_geometry import radec_system
 from ..processing.planes import header_of, info_of
 from ..processing.stokes import product_title
 from ..processing.differences import Words, in_words
@@ -1026,7 +1027,7 @@ class RenderingMixin(ScreenPlotMixin):
                     interpolation=interpolation,
                 )
                 self.image_plot = im
-                label_sky_axes(ax, self._solar_unit(fits_flag, header, csys_record))
+                label_sky_axes(ax, self._solar_unit(fits_flag, header, csys_record), radec_system(header, csys_record))
                 if (
                     hasattr(self, "show_grid_checkbox")
                     and self.show_grid_checkbox.isChecked()

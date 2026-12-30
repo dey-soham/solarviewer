@@ -173,6 +173,13 @@ def _mended_card(card):
     return fits.Card("COMMENT", line[:72])
 
 
+def _beyond_ascii(path, size):
+    """Whether the header, the first ``size`` bytes of the FITS file ``path``, has letters that
+    the standard does not allow (ö, °, µ). astropy reads a ? for each, CASA ends the process."""
+    with (gzip.open if _is_gzipped(path) else open)(path, "rb") as file:
+        return not file.read(size).isascii()
+
+
 def readable_image_path(path, gunzip=True):
     """Return a path whose image data is in the primary HDU of a plain FITS file.
 
@@ -222,7 +229,7 @@ def _resolve(path, stat, gunzip=True):
             index = _image_hdu_index(hdul)
             first = hdul[0].header
             image, mended = index is None and first.get("NAXIS", 0) >= 2, mend_header(first)
-            anew = image and (mended or bool(standard_axes(first)))
+            anew = image and (mended or bool(standard_axes(first)) or _beyond_ascii(path, hdul.fileinfo(0)["datLoc"]))
             if image and (first["BITPIX"] == 64 or _sky_order(first)):
                 index = 0  # (its pixels are written anew as well)
             if index is None and not anew and not (gunzip and image and _is_gzipped(path)):

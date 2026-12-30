@@ -23,7 +23,7 @@ from matplotlib.patheffects import withStroke
 from matplotlib.text import Annotation, Text
 
 from ..processing.fits_io import _image_hdu_index, is_fits, sky_axes_first
-from ..processing.image_meta import casa_info, pixel_steps, sky_axes
+from ..processing.image_meta import casa_info, header_of_record, pixel_steps, sky_axes
 from ..processing.norms import HistEqNorm
 from ..processing.planes import place_of
 from ..processing.plot_style import drawable
@@ -380,7 +380,7 @@ class _Script:
         if not radius or drawing.current_wcs is None:
             return
         shape = drawing.current_image_data.shape
-        header = drawing._cached_fits_header if drawing._cached_fits_flag else None
+        header = drawing._cached_fits_header if drawing._cached_fits_flag else header_of_record(drawing._cached_csys_record)
         x, y = sun_pixel(drawing.current_wcs, shape, header) or (shape[0] / 2, shape[1] / 2)
         steps = pixel_steps(drawing.current_wcs) * 60
         (along_x, both), (_, along_y) = steps.T @ steps

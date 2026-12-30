@@ -572,10 +572,7 @@ class SolarPhaseCenter:
                 print(f"Warning: the image's phase centre is taken for the Sun's position: {result['assumed']}")
                 result["true_ra"] = radeg
                 result["true_dec"] = decdeg
-        try:
-            result["true_pix"] = _pixel_at(header, result["true_ra"], result["true_dec"])
-        except Exception as e:  # (an image without coordinates)
-            print(f"Which pixel is at the true position is not known: {e}")
+        result["true_pix"] = _pixel_at(header, result["true_ra"], result["true_dec"])
 
         # Step 2: Find APPARENT solar position using image-based methods
         apparent_ra = None
@@ -947,13 +944,13 @@ def main():
         "--ra",
         type=float,
         default=None,
-        help="RA of the Sun's centre in degrees, with --dec: instead of looking for it in the image",
+        help="RA of the Sun's centre in degrees (J2000), with --dec: instead of looking for it in the image",
     )
     parser.add_argument(
         "--dec",
         type=float,
         default=None,
-        help="Dec of the Sun's centre in degrees",
+        help="Dec of the Sun's centre in degrees (J2000)",
     )
     parser.add_argument(
         "--apply_to_ms",

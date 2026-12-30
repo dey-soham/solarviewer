@@ -67,7 +67,7 @@ def sun_of(path, when, day_alone=False):
 def _sun_of(path, _signature, when, day_alone):
     from astropy.time import Time
 
-    from ..coordinates.observer import find_telescope, radec_of, sun_axes, sun_radec
+    from ..coordinates.observer import find_telescope, own_axes, radec_of, sun_axes, sun_radec
     from ..coordinates.sun_globe import AU_M, R_SUN_M, globe_seen, meridian_zero, position_angle, sun_radius
 
     header = image_header(path) if is_fits(path) else {}
@@ -78,7 +78,7 @@ def _sun_of(path, _signature, when, day_alone):
     if not day_alone:
         find_telescope(path, header)
         ra, dec, seen_from = sun_radec(path, header, when)
-        own = radec_of(sun_axes(path, header, when)[0])
+        own = radec_of(own_axes(sun_axes(path, header, when), header)[0])  # (of one in Solar XY, too)
     return SunThen(
         ra, dec, *own, seen_from or "",
         globe.distance * R_SUN_M / AU_M,
