@@ -8,6 +8,7 @@ import time
 
 import numpy as np
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 from PyQt5.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
 from PyQt5.QtGui import QColor, QCursor, QImage, QPainter, QPalette, QRegion
@@ -194,6 +195,11 @@ class _ImageCanvas(FigureCanvas):
         something on it is painted anew.)"""
         self._draw_idle()  # (if it is to be drawn)
         if not hasattr(self, "renderer"):
+            # (Nothing was drawn yet, but it is this widget that says it paints all of itself:
+            # till then it has the colour that the figure will have)
+            painter = QPainter(self)
+            painter.fillRect(event.rect(), QColor(to_hex(self.figure.get_facecolor())))
+            painter.end()
             return
         drawn = self.renderer.buffer_rgba()
         high, wide = drawn.shape[:2]

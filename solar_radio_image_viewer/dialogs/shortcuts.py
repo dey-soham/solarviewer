@@ -130,8 +130,9 @@ class ShortcutsDialog(QDialog):
         for number, row in enumerate(rows):
             caps, label = key_caps(row.keys), QLabel(row.text)
             label.setWordWrap(True)
+            label.setMinimumHeight(caps.HEIGHT)
             grid.addWidget(caps, number, 0, Qt.AlignTop)
-            grid.addWidget(label, number, 1)
+            grid.addWidget(label, number, 1, Qt.AlignTop)  # (beside the first line of the keys, where they take two)
             words = " ".join([*row.keys, row.text]).lower(), row.more.lower()
             whole = {key.lower() for key in row.keys} | {part.lower() for key in row.keys for part in key_parts(key)}
             shown.append(((caps, label), words, whole))

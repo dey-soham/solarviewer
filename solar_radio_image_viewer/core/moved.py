@@ -527,6 +527,9 @@ IN_1_3 = tuple(Moved(key, name, place, {one.key: one.now for one in MOVED}[key])
 NOT_AS_BEFORE = {
     "pan-keys": "While the whole image is shown, Left and Right go to the image before and after, Up and Down to the next frequency.",
     "range-keep": "It finds one range that suits all images. To keep the numbers of this one, press Enter in Min or Max first.",
+    "play-range": "It is off at first: each image of a movie has its own range. On, one range suits all images. To play them "
+    "in the range of the first, as before, press Enter in Min or Max, then play.",
+    "zoom-1deg": "Zoom to 1° here, of the right click, takes two steps now: Centre here, on a right click, and then this.",
 }
 
 # What else they were known by, to look for them with: what was in their menus and lists
@@ -538,7 +541,7 @@ KNOWN_BY = {
     "preset-suvi": "94 Å 131 Å 171 Å 195 Å 284 Å 304 Å",
     "annotate-circles": "1 R☉ 1.5 R☉ 2 R☉ 2.5 R☉ 3 R☉ 5 R☉ 10 R☉",
     "stokes-more": "derived L Lfrac Vfrac Q/I U/I U/V PANG",
-    "zoom-1deg": "1°×1°",
+    "zoom-1deg": "1°×1° zoom to 1° here",
     "stretch": "linear sqrt log arcsinh power zscale histeq histogram eq. equalize equalization",
     "connect": "not connected ssh", "updates": "update available", "annotate-edit": "edit text properties",
     **dict.fromkeys(("previous-file", "next-file"), "directory"),
