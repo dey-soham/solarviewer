@@ -167,6 +167,7 @@ ROLES = {
     # Lists, rows, text
     "NavList": "a QListWidget of the sections of a window, in a Sidebar",
     "KeyValue": "a QTableWidget of names and values, on the ground it lies on",
+    "EventTable": "a QTableWidget of what happened, its figures at the right of their columns (noaa_events/widgets.py)",
     "FileList": "a QTreeView of files, its rows painted by their delegate",
     "RowList": "a QListView of things to go to, its rows painted by their delegate (ui/row_list.py)",
     "Console": "a QPlainTextEdit of log text, monospace",
@@ -1609,6 +1610,13 @@ def _lists(p):
     }}
     QHeaderView::down-arrow {{
         image: {_arrow('chevron-down', p['text_2'])};
+    }}
+    /* (its columns of figures end where their titles do, and the arrow of the sorted one is clear of the title) */
+    QTableWidget#EventTable QHeaderView::section:horizontal {{
+        padding-right: {SPACE_S + 3}px;
+    }}
+    QTableWidget#EventTable QHeaderView::up-arrow, QTableWidget#EventTable QHeaderView::down-arrow {{
+        margin: 0px -6px;
     }}
     /* (Qt's file window asks for its titles at the top) */
     QFileDialog QHeaderView::section:horizontal {{
