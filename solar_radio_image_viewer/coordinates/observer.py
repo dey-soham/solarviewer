@@ -55,8 +55,9 @@ _STEP = re.compile(
     r"Converted from Helioprojective to RA/Dec (?P<radec>(?:by|with) SolarViewer (?:\d|\(rotated))|"
     r"Phase cent(?:re|er) shifted with SolarViewer (?P<moved>\d|\(ephemeris)"
 )
-# The folders that SIMPL has WSClean work in, whose command is in the HISTORY of its images
-_SIMPL = re.compile(r"/simpl_\d+_\d+|/chunks/T\d+_F[\d.]+/img/")
+# The folders that SIMPL has WSClean work in, whose command is in the HISTORY of its images: those of
+# the last round, and those of the rounds before it (img_c0), which say nothing else of SIMPL
+_SIMPL = re.compile(r"/simpl_\d+_\d+|/chunks/T\d+_F[\d.]+/img(?:_c\d+)?/")
 OBSERVER_KEYS = ("HGLN_OBS", "HGLT_OBS", "DSUN_OBS")
 _ECLIPTIC_KEYS = ("HAEX_OBS", "HAEY_OBS", "HAEZ_OBS")
 _CARRINGTON_KEYS = ("CRLN_OBS", "CRLT_OBS", "DSUN_OBS")
@@ -174,6 +175,14 @@ def in_space(site, times):
     return SkyCoord(GCRS(CartesianRepresentation(place.T, unit=u.m), obstime=times))
 
 
+def angles_of(place, obstime):
+    """The OBSERVER_KEYS of who was at ``place`` (as in_space has it) at ``obstime``."""
+    from sunpy.coordinates import HeliographicStonyhurst
+
+    place = place.transform_to(HeliographicStonyhurst(obstime=obstime))
+    return [float(place.lon.deg), float(place.lat.deg), float(place.radius.to_value(u.m))]
+
+
 def observer_angles(header, obstime):
     """Where the observer of the image with the FITS ``header``, taken at
     ``obstime``, was, if it says: its OBSERVER_KEYS (Stonyhurst's longitude and
@@ -197,11 +206,8 @@ def observer_angles(header, obstime):
         return angles
     ecliptic, carrington = numbers(_ECLIPTIC_KEYS, np.linalg.norm), numbers(_CARRINGTON_KEYS)
     if ecliptic:
-        from sunpy.coordinates import HeliographicStonyhurst
-
         place = SkyCoord(CartesianRepresentation(*ecliptic, unit=u.m), frame=HeliocentricMeanEcliptic(obstime=obstime))
-        place = place.transform_to(HeliographicStonyhurst(obstime=obstime))
-        return [float(place.lon.deg), float(place.lat.deg), float(place.radius.to_value(u.m))]
+        return angles_of(place, obstime)
     if angles or not carrington:
         return angles
     from sunpy.coordinates import sun
@@ -437,12 +443,15 @@ def left_by_earlier(header):
 
     The versions up to 1.4 took all RA/Dec to have the aberration of light in them. So it is in those that they made
     of true Solar XY, or moved the Sun in: AS_SEEN. An image that came with others got a Solar XY that is up to 20
-    arcsec beside, and there and back it was AS_IT_CAME. Those since then write true Solar XY, and RA/Dec OF_2000."""
+    arcsec beside, and there and back it was AS_IT_CAME. Those since then write true Solar XY, and RA/Dec OF_2000.
+
+    1.0 to 1.3 left no word of it in an image of two axes that they took to Solar XY, but their ORIGIN. CASA puts its own
+    in the place of that, but keeps the FREQUNIT that they gave the image, and that no other program does."""
     steps = [(found.lastgroup, found[found.lastgroup]) for line in _history(header) if (found := _STEP.search(line))]
     converted = [to for to, _how in steps if to != "moved"]
     solar = converted[0] == "radec" if converted else header_frame(header) == "solar"
-    # (1.0 to 1.3 left no HISTORY in an image of two axes)
-    lost = "solar" not in converted and str(header.get("ORIGIN")).strip() == ORIGIN
+    origin = str(header.get("ORIGIN")).strip()
+    lost = "solar" not in converted and (origin == ORIGIN or origin.startswith("CASA") and "FREQUNIT" in header)
     kind = AS_SEEN if solar and not lost else AS_IT_CAME
     for to, how in steps:
         since, solar = how[-1].isdigit(), solar if to == "moved" else to == "solar"
@@ -476,7 +485,8 @@ def own_sun(header, when=None):
       where it moved it, in the words of 1.3 and 1.4: the reference pixel tells;
     - the images of pipelines that calibrate the Sun to be where they reckon it, for the
       Earth's centre, and move it to the reference pixel: SIMPL of LOFAR (by astropy's
-      get_body; RECENTRE is what it went by, "none" if it moved nothing), P-AIRCARS of MWA
+      get_body; RECENTRE is what it went by, "none" if it moved nothing, as in the rounds
+      before the last, whose images have no word of it), P-AIRCARS of MWA
       (get_sun) and MeerSOLAR of MeerKAT (Horizons, without the aberration). That holds
       until SolarViewer has moved the Sun in such a file."""
     if str(header.get("RADESYS") or header.get("RADECSYS")).strip().upper() == "GCRS":
@@ -491,7 +501,7 @@ def own_sun(header, when=None):
         if kind == AS_IT_CAME and _came_from_a_pipeline(header, steps, when):
             return OwnSun(True, True, whose="the pipeline")
         return OwnSun(aberration=kind == AS_SEEN)
-    if "SIMPLVER" in header:
+    if "SIMPLVER" in header or _SIMPL.search("".join(_history(header))):
         return OwnSun(True, True, str(header.get("RECENTRE") or "none").strip().lower() != "none", "the pipeline")
     pipeline = str(header.get("PIPELINE") or "").strip().upper()
     if pipeline in ("P-AIRCARS", "MEERSOLAR"):

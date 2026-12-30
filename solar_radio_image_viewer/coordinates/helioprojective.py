@@ -63,6 +63,7 @@ from .observer import (  # noqa: F401  (they were here: old imports still find t
     SUN_KEYS,
     _observer_from_header,
     _seen_from,
+    angles_of,
     axes_of_solar_xy,
     extract_telescope_position,
     get_Earthlocation,
@@ -546,9 +547,9 @@ def convert_hpc_to_radec(
     for key in _KEPT_KEYS:
         if key in header:
             radec_header[key] = header[key]
-    angles = observer_angles(header, obstime)
-    if angles is not None:  # (of SDO and SOHO too, which give their place in other ways)
-        radec_header.update(zip(OBSERVER_KEYS, angles))
+    # (of SDO and SOHO too, which give their place in other ways; without a word it is the Earth's centre, as above)
+    angles = observer_angles(header, obstime) or angles_of(in_space(None, obstime), obstime)
+    radec_header.update(zip(OBSERVER_KEYS, angles))
     radec_header["DATE-OBS"] = header_time(header)
     beam = _beam(header)
     if beam is not None:

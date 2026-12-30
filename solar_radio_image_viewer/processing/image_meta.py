@@ -769,7 +769,8 @@ def _said_of_the_sun(ia_tool):
         logger.info("What an image says beside its coordinates cannot be read: %s", e)
         return {}
     # (it can have a list under such a name)
-    said = {key: kept[key] for key in ("SIMPLVER", "RECENTRE", "PIPELINE") if isinstance(kept.get(key), (str, int, float))}
+    words = "SIMPLVER", "RECENTRE", "PIPELINE", "FREQUNIT"
+    said = {key: kept[key] for key in words if isinstance(kept.get(key), (str, int, float))}
     return dict(said, HISTORY=history, ORIGIN="CASA") if history else said
 
 
