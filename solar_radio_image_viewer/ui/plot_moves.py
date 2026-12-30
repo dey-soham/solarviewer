@@ -126,9 +126,9 @@ class PlotMoves(QObject):
     # -------------------------------------------------------- what it shows
     def begin(self):
         """The figure shows something else: this is the whole of it now."""
+        self.cancel()  # (there is nothing left to drag)
         self._soon.stop()
         self._settle.stop()
-        self._drag = None
         self._views.clear()
         self._drawn = _as_it_is(self.canvas.figure)
         self._whole = self._now(ax for ax in self.canvas.figure.axes if ax.get_visible() and ax.get_navigate())
@@ -293,9 +293,10 @@ class PlotMoves(QObject):
             self._follow(ax)
 
     def _on_press(self, event):
+        if self._drag is not None:
+            return  # (a second button, while the first is down)
         ax = event.inaxes if event.inaxes in self._whole else None
         if event.button == 1 and event.dblclick and ax is not None:
-            self._drag = None
             self._remember()
             farther = "shift" in getattr(event, "modifiers", ())
             self._zoom(ax, DOUBLE_CLICK_ZOOM if farther else 1 / DOUBLE_CLICK_ZOOM, (event.xdata, event.ydata))
