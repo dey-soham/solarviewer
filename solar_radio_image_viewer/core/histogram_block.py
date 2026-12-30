@@ -100,6 +100,8 @@ class HistogramBlock(HistogramFiles, Section):
         *_, unit = self._of = (
             pane.current_image_data, region.shape, region.corners, region.angle, region.name, pane.value_unit()
         )  # fmt: skip
+        if self.histogram is not None and self.plot.moves.moving:  # (somebody moves it while the images play)
+            self.span.span = None if self.plot.view == self.histogram.whole else self.plot.view
         if self._unit not in (None, unit):  # (of a ratio, say: what was given means nothing there)
             self.span.span = None
         self._unit = unit
@@ -139,7 +141,8 @@ class HistogramBlock(HistogramFiles, Section):
         self._pane.show_histogram(False)
 
     def open_large(self):
-        self.count_now()
+        if not self.ready():
+            return None
         window = RegionHistogram(
             self._pane, self.histogram, self.words(), self.span.span, self.logarithmic.isChecked()
         )

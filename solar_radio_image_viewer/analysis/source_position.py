@@ -374,17 +374,18 @@ class SourcePositionPage(CurvesPage):
             lines[key] = fit_line(curve.positions[shown], values[shown])
         return {key: line for key, line in lines.items() if line is not None}
 
-    def _line_curve(self, line, curve):
-        """``line`` in the colour of ``curve``, over the points it is through."""
-        shown = curve.positions[curve.inside(*self.plot.view)][np.isfinite(curve.between(*self.plot.view))]
-        x = shown[[0, -1]]
+    def _line_curve(self, line, track, curve):
+        """``line`` in the colour of ``curve``, over the points it is through: while somebody
+        zooms, there may be none of them in view."""
+        shown = self._part(track)
+        x = curve.positions[shown][np.isfinite(curve.values[shown])][[0, -1]]
         return Curve("", curve.colour, x, line.at(x), dashed=curve.dashed, dotted=False)
 
     def _shown(self, entries, lines=None):
         curves = []
-        for key, _region, _track, curve in entries:
+        for key, _region, track, curve in entries:
             if key not in self.hidden:
-                curves += [curve] + ([self._line_curve(lines[key], curve)] if lines and key in lines else [])
+                curves += [curve] + ([self._line_curve(lines[key], track, curve)] if lines and key in lines else [])
         return tuple(curves)
 
     def _slope_text(self, line, region):
