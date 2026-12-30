@@ -758,20 +758,19 @@ def record_time(csys_record):
 
 def _said_of_the_sun(ia_tool):
     """What a CASA image has kept of the header of the FITS file it was made of that says
-    where the Sun is in its RA/Dec, in the words of a header (observer.own_sun); {} if nothing."""
-    from ..coordinates.observer import own_sun
+    where the Sun is in its RA/Dec (observer.own_sun), as the header of the file has it that
+    CASA would make of it; {} if nothing."""
+    from ..coordinates.observer import telling
 
     try:
         kept = {key.upper(): value for key, value in (ia_tool.miscinfo() or {}).items()}
-        said = {key: kept[key] for key in ("SIMPLVER", "RECENTRE", "PIPELINE") if key in kept}
-        lines = [str(line) for line in ia_tool.history(False) if "SolarViewer" in line]
-        own = own_sun({**said, "HISTORY": lines})
-    except Exception as e:  # (it can have a list under such a name)
+        history = telling({"HISTORY": list(ia_tool.history(False))})
+    except Exception as e:
         logger.info("What an image says beside its coordinates cannot be read: %s", e)
         return {}
-    if not own.aberration and not own.for_the_earth:
-        return {}
-    return said if own.whose == "the pipeline" else {"RADESYS": "GCRS"}  # (as SolarViewer had it)
+    # (it can have a list under such a name)
+    said = {key: kept[key] for key in ("SIMPLVER", "RECENTRE", "PIPELINE") if isinstance(kept.get(key), (str, int, float))}
+    return dict(said, HISTORY=history, ORIGIN="CASA") if history else said
 
 
 def with_said(record, other):

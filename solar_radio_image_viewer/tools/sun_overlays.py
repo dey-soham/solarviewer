@@ -13,7 +13,7 @@ import numpy as np
 
 from ..coordinates.sun_globe import compass_at, from_observer, globe_on, meridian_zero, no_frame, north_of
 from ..processing.dependencies import NO_COORDINATES
-from ..processing.image_meta import header_time, pixel_scales_deg
+from ..processing.image_meta import header_of_record, header_time, pixel_scales_deg
 from ..processing.sky_view import wcs_kind
 from ..processing.sun_artists import ScaleBar, SunGrid, remove_from
 from .disk_switch import DiskSwitchMixin
@@ -67,8 +67,9 @@ class SunOverlaysMixin(DiskSwitchMixin):
         key = self.imagename, self.current_wcs, self.sun_grid_style["frame"]
         known = self._globe_found
         if known is None or known[0] != key[0] or known[1] is not key[1] or known[2] != key[2]:
-            header = self._cached_fits_header or {}
-            when = self._observed_at(header)
+            when = self._observed_at(self._cached_fits_header or {})
+            # (what a CASA image says is known: it can be gone by now)
+            header = self._cached_fits_header or header_of_record(self._cached_csys_record)
             globe, place = globe_on(self.imagename, header, when, self._cached_wcs_obj)
             zero = meridian_zero(globe, when) if key[2] == "carrington" else 0.0
             known = self._globe_found = (*key, (globe, place, zero))

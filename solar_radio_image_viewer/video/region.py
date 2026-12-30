@@ -356,13 +356,13 @@ def _way(one, header, on_surface=True):
     seen from elsewhere, to the same place on its surface or, if not ``on_surface``,
     to the same Solar X and Y. A function of arrays of pixels xs and ys, or None
     (sky_view.marks_map)."""
-    from ..coordinates.observer import names_its_observer
+    from ..coordinates.observer import was_in_solar_xy
     from ..coordinates.sky_grid import sky_wcs
 
     own = fits_header(one.file)
     before, now = sky_wcs(own), sky_wcs(header)
     # (two that were converted can differ by a pixel or two in their size)
-    turned = one.with_sun or names_its_observer(own)
+    turned = one.with_sun or was_in_solar_xy(own)
     view = KeptView(
         (own["NAXIS1"], own["NAXIS2"]), None, None, turned, wcs_kind(before), before, own, turns=bool(one.along)
     )
