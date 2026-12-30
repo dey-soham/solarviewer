@@ -2,7 +2,8 @@
 First steps: seven cards on the window as it is, one after the other, each beside the
 thing it is about. Round that is a ring, and all else but the picture is a little darker.
 The window goes on working under it, so that what a card asks for can be done at once:
-then the next card comes. Next and "Skip the rest" are on every card as well.
+then the card says, with a tick, what that changed. Next goes on, and "Skip the rest" is
+on every card as well.
 
 A few times a second the window is looked at: where the things are, and what of them
 is another than when the card came. So nothing in the window needs to know of these
@@ -18,7 +19,9 @@ import logging
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QKeyEvent, QPainter, QPainterPath, QPen, QPolygonF
-from PyQt5.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import (
+    QAbstractButton, QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+)
 
 from ..processing.example_data import is_made_up
 from ..tools.image_stats import FLUX
@@ -28,6 +31,7 @@ from .controls import Glide, Section
 from .focus_ring import keys_in_use
 from .icons import IconLabel
 from .popups import paint_card, paint_shadow
+from .product_names import product_words
 from .styles import RADIUS_LG, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager
 from .widgets import foot_buttons, link_button
 
@@ -35,7 +39,6 @@ logger = logging.getLogger(__name__)
 
 WIDTH = 320  # of a card, in pixels
 LOOK_MS = 120  # from one look at the window to the next
-SETTLES_MS = 1100  # from what was done to the next card: long enough to see what it did
 RING_MS = 260  # the way of ring and card from one thing to the next
 DARKER = 0.6  # than under a shadow, as a part of that: how dark is what is not meant
 EDGE = SPACE_M  # from a card to its ring, and to the window's edge
@@ -98,7 +101,6 @@ class Step:
     side = "below"  # of the thing: where the card stands if there is room for it
     at_end = False  # of that side, and not where it begins
     apart = 6  # pixels from the thing to its ring
-    goes_on = True  # by itself, once what it asks for is done
     main = "Next"  # the word of its main button
 
     def wanted(self, now):
@@ -114,8 +116,9 @@ class Step:
         return QRect()
 
     def spare(self, now):
-        """What else the card is not to hide, a QRect, empty for nothing."""
-        return QRect()
+        """What else the card is not to hide, a QRect, empty for nothing: of what the
+        panel has it is the picture with its bar, where one sees what was changed."""
+        return now.place(now.pane.canvas) if self.side == "left" else QRect()
 
     def titled(self, now):
         return self.title
@@ -131,12 +134,17 @@ class Step:
         """What is another once that is done."""
         return None
 
+    def did(self, now, was):
+        """What that changed, for the line with the tick; ``was`` is the state before
+        it. "": what the card asked for stays there."""
+        return ""
+
     def of(self, now):
         """What the state is of: it begins anew with another."""
         return now.pane, now.view()
 
     def goes_on_now(self, now):
-        """Whether it is being done at this moment: the next card waits for the end."""
+        """Whether it is being done at this moment: the tick waits for the end."""
         return False
 
     def made_way(self, window):
@@ -201,13 +209,21 @@ class WhatYouSee(Step):
         pane = now.pane
         # (what the image does not say enough for is greyed)
         if pane.tb_btn.current_label() == "Jy/beam" and not pane.why_not_in("k"):
-            return "Press K: the values are temperatures then"
+            return "Click K, beside Jy/beam: the values are temperatures then"
         if pane.hpc_btn.current_label() == "RA/Dec" and not pane.why_not_in("solar"):
-            return "Press Solar XY: the Sun's middle is at 0"
+            return "Click Solar XY: the Sun's middle is at 0"
         return ""
 
     def state(self, now):
         return now.view()[1:]
+
+    def did(self, now, was):
+        stokes, unit, coordinates = self.state(now)
+        if unit != was[1]:
+            return f"The bar beside the picture is in {unit} now"
+        if coordinates != was[2]:
+            return f"The axes of the picture are in {coordinates} now"
+        return f"The picture shows {product_words(stokes)} now"
 
     def of(self, now):
         return now.pane, now.path
@@ -238,14 +254,17 @@ class RangeAndColours(Step):
         )
 
     def asks(self, now):
-        return "Press 1–99%, or drag an end of the bar"
+        return "Click 1–99%, or drag an end of the bar"
 
     def state(self, now):
+        # (the range that is shown, not one that is still being typed)
         pane = now.pane
-        return (
-            pane.vmin_entry.text(), pane.vmax_entry.text(), pane.cmap_combo.currentText(),
-            pane.stretch_combo.currentText(), pane.gamma_slider.value(),
-        )
+        return pane._range_written, pane.cmap_combo.currentText(), pane.stretch_combo.currentText(), pane.gamma_slider.value()
+
+    def did(self, now, was):
+        if self.state(now)[0] != was[0]:
+            return "The bar beside the picture has the new range now"
+        return "The picture and the bar beside it have the new colours now"
 
 
 class OnThePicture(Step):
@@ -290,14 +309,22 @@ class OnThePicture(Step):
     def state(self, now):
         return tuple(row.switch.isChecked() for row in self._rows(now))
 
+    def did(self, now, was):
+        for row, before in zip(self._rows(now), was):
+            is_on = row.switch.isChecked()
+            if is_on and not before and row.switch is now.pane.show_solar_disk_checkbox:
+                return "The circle on the picture is the Sun's edge"
+            if is_on != before:
+                return f"{'On' if is_on else 'Off'} the picture now: {row.label.text()}"
+        return ""
+
 
 class RegionAndNumbers(Step):
     """Here one thing leads to the next on the same card: the tool, the picture, the
-    numbers. Those are to be read, so it waits."""
+    numbers."""
 
     title = "A region and its numbers"
     apart = 2  # (the tools stand 4 apart)
-    goes_on = False
 
     def _drawn(self, now):
         return bool(now.pane.regions)
@@ -350,12 +377,16 @@ class RegionAndNumbers(Step):
             # (with Keep drawing the tool is in the hand still: a drag in it draws another one)
             return "Drag the region by its edge to another place" if self._in_hand(now) else "Drag the region to another place"
         if self._in_hand(now):
-            burst = "the burst, at the upper right" if is_made_up(now.pane.current_header) else "something bright"
+            made_up = is_made_up(now.pane.current_header)
+            burst = "the bright spot outside the Sun's edge" if made_up else "something bright"
             return f"Drag from corner to corner, round {burst}"
-        return "Press Region"
+        return "Click Region"
 
     def state(self, now):
         return [region.corners for region in now.pane.regions]
+
+    def did(self, now, was):
+        return "The numbers have followed"
 
     def of(self, now):
         return now.pane, self._drawn(now), self._in_hand(now)
@@ -390,6 +421,9 @@ class ThroughTime(Step):
         # (playing too: the first time a second or two go by before the next image comes)
         return now.path, now.pane.plane, now.player.playing
 
+    def did(self, now, was):
+        return f"The mark on the curve is at this {now.pane.timeline.kind} now"
+
     def of(self, now):
         return now.pane
 
@@ -413,7 +447,7 @@ class Save(Step):
         )
 
     def asks(self, now):
-        return "Press Save: it shows the figure first"
+        return "Click Save: it shows the figure first"
 
     def state(self, now):
         return self._dialogs
@@ -428,7 +462,6 @@ class Save(Step):
 class FindACommand(Step):
     title = "Find a command"
     apart = 3  # (it stands in the menu bar)
-    goes_on = False
     main = "Done"
 
     def __init__(self):
@@ -692,7 +725,8 @@ class FirstSteps(QObject):
         self.step = None  # the one whose card is up
         self._next_up = self._steps[0]  # the one that an image goes on with
         self._of = self._was = None  # what its state is of, and that state as the card came
-        self._done, self._asked = False, ""  # and what the card asked for till then
+        self._done, self._did = False, ""  # whether it is another, and what that changed
+        self._asked, self._ticked = "", False  # what the card asked for till then, and whether it has the tick
         self._made_way = False  # for a dialog
         self._new = False  # the card came just now
         self._resized = False  # the window was, since the last look
@@ -702,7 +736,6 @@ class FirstSteps(QObject):
         self.card.back.clicked.connect(self.go_back)
         self.card.skip.clicked.connect(self.end)
         self.card.key_left.connect(self._to_the_picture)
-        self._settles = QTimer(self, singleShot=True, interval=SETTLES_MS, timeout=self._go_on_by_itself)
         self._looks = QTimer(self, interval=LOOK_MS, timeout=self.look)
         window.installEventFilter(self)
         self._looks.start()
@@ -731,19 +764,12 @@ class FirstSteps(QObject):
         if before:
             self._go_to(before[-1], now)
 
-    def _go_on_by_itself(self):
-        if self._made_way or is_busy() or _hand_at_work():
-            self._settles.start()  # (not before what goes on is over)
-        else:
-            self.go_on()
-
     def _go_to(self, step, now):
-        self._settles.stop()
-        self.step, self._done, self._new = step, False, True
+        self.step, self._done, self._ticked, self._new = step, False, False, True
         if step is not self._begin:
             self._next_up = step
         step.bring_up(now)
-        self._of, self._was = step.of(now), step.state(now)
+        self._of, self._was, self._asked = step.of(now), step.state(now), step.asks(now)
         self.look()
 
     def _to_the_picture(self, event):
@@ -756,7 +782,6 @@ class FirstSteps(QObject):
     def end(self):
         """Take it all away."""
         self._looks.stop()
-        self._settles.stop()
         self._window.removeEventFilter(self)
         has_keys = self.card.isAncestorOf(QApplication.focusWidget() or self._window)
         for part in (self.card, self._shade):
@@ -812,18 +837,15 @@ class FirstSteps(QObject):
         return in_front or self._window.command_palette is not None
 
     def _see_what_is_done(self, now):
+        if is_busy():
+            return  # (the picture does not show it yet)
         step = self.step
         of, state = step.of(now), step.state(now)
         if of != self._of:
-            self._of, self._was = of, state
-            self._done = False
-            self._settles.stop()
+            self._of, self._was, self._done = of, state, False
         elif state != self._was:
+            self._did = step.did(now, self._was)
             self._was, self._done = state, True
-            if step.goes_on:
-                self._settles.start()
-        elif self._settles.isActive() and step.goes_on_now(now):
-            self._settles.start()
 
     def _show(self, now):
         step, steps = self.step, self._wanted(now)
@@ -832,12 +854,12 @@ class FirstSteps(QObject):
             ring = ring.adjusted(-apart, -apart, apart, apart) & self._window.rect().adjusted(1, 1, -1, -1)
         numbered = step in steps
         done = self._done and not step.goes_on_now(now)
-        if not done:
+        if not done and not is_busy():
             self._asked = step.asks(now)
         self.card.say(
             step.titled(now),
             f"{steps.index(step) + 1} of {len(steps)}" if numbered else "",
-            step.says(now), self._asked, done, step.more(now), step.main,
+            step.says(now), done and self._did or self._asked, done, step.more(now), step.main,
         )
         self.card.back.setVisible(numbered and step is not steps[0])
         self.card.skip.setVisible(step is not steps[-1])
@@ -850,11 +872,14 @@ class FirstSteps(QObject):
             if part.isHidden():
                 part.show()
                 part.raise_()
-        if self._new:
-            self._new = False
-            if keys_in_use():
-                self._window.setAttribute(Qt.WA_KeyboardFocusChange)  # (so that the ring of the keys shows)
-                self.card.next.setFocus(Qt.TabFocusReason)
+        # The card has the keys as it comes, and again once what it asks for was done with
+        # them: at a button, or at the picture (in a field or a list one may go on)
+        had, just_done = self._window.focusWidget(), done and not self._ticked
+        done_there = isinstance(had, QAbstractButton) or had is now.pane.canvas
+        if (self._new or just_done and done_there) and keys_in_use():
+            self._window.setAttribute(Qt.WA_KeyboardFocusChange)  # (so that the ring of the keys shows)
+            self.card.next.setFocus(Qt.TabFocusReason)
+        self._new, self._ticked = False, done
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.Resize and not sip.isdeleted(self):
