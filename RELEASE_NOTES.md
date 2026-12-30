@@ -130,6 +130,11 @@
 *   **When Something Goes Wrong**, the window says first what is still there, and after a crash it offers **Restore what was open**. **Help > Report a problem…** shows the whole report, and you can change it: SolarViewer sends nothing by itself.
 *   **Opening a Session** leaves what is open where it is. Its images come in new tabs, unless you choose **Replace what is open**.
 
+### Speed
+*   **Going Through Images** in K or in Solar XY takes less than half the time: each image is converted first and drawn once. It was read, drawn as it is in the file, converted, and drawn again.
+*   **What You Do Most** is quicker than in 1.4. On one laptop the next image took 0.18 s in place of 0.23, a new range 0.08 in place of 0.12, a second image beside the first 0.5 in place of 1.1, and the other theme with three tabs open 0.6 in place of 1.8.
+*   **Cards and Windows** that were open before come back at once: Get data in 0.01 s in place of 0.14.
+
 ### Put Right
 *   **Contour Levels in K** were multiplied again at each step to the next image. They stay as you typed them. In **Save video** a range and levels that you typed are converted with the unit; they kept their numbers.
 *   **An Image Without a Time** among others had the time of the one before it. It says **No time** now, and has the name of its file in **All images**.
