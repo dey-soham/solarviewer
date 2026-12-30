@@ -105,6 +105,12 @@ def _clock_in_strip(time, strip, place):
     return whole if clock and whole.startswith(clock) else clock
 
 
+def clock_on_screen(pane):
+    """The time of the day of the image on the screen of ``pane``, with the digits of its strip."""
+    line = pane.timeline
+    return _clock_in_strip(pane.image_on_screen()[2], line.strip, line.place_on_screen())
+
+
 def shorter_forms(first):
     """The line ``first`` in ever less room: its frequency rounded, without
     "UTC", its times alone, the first of them."""

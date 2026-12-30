@@ -5,7 +5,7 @@ then copied, and a page on GitHub opens to paste it into. SolarViewer sends noth
 """
 
 from PyQt5.QtCore import Qt, QUrl
-from PyQt5.QtGui import QDesktopServices
+from PyQt5.QtGui import QDesktopServices, QTextCursor
 from PyQt5.QtWidgets import QApplication, QDialogButtonBox, QPlainTextEdit
 
 from ..core.places import menu_path
@@ -32,12 +32,6 @@ class ReportDialog(SnugDialog):
         closes_with_its_key(self)
         self.path = path
         self.status = Statement()
-        self.status.say(
-            "Report a problem",
-            "SolarViewer sends nothing by itself. This text is copied, and a page on GitHub opens to paste it into. "
-            "It may name files of yours: take out what others should not see.",
-            "info",
-        )
         self.body.addWidget(self.status)
 
         self.words = QPlainTextEdit()
@@ -61,12 +55,38 @@ class ReportDialog(SnugDialog):
         box, buttons = button_bar(
             primary=("Copy and open GitHub", self.copy),
             secondary=("Cancel", self.reject),
-            extras=[("Show in folder", lambda: show_in_folder(path))] if path else [],
+            extras=[("Show in folder", self._show_in_folder)],
         )
         self.copy_button, self.close_button = buttons["Copy and open GitHub"], buttons["Cancel"]
-        self.button_box = box
+        self.folder_button, self.button_box = buttons["Show in folder"], box
+        if not path:
+            box.removeButton(self.folder_button)  # (one that is only hidden comes back as the box lays them out)
         self.layout().addWidget(box)
+        self._say_what_it_does()
         self.words.setFocus()
+
+    def _say_what_it_does(self):
+        self.status.say(
+            "Report a problem",
+            "SolarViewer sends nothing by itself. This text is copied, and a page on GitHub opens to paste it into. "
+            "It may name files of yours: take out what others should not see.",
+            "info",
+        )
+
+    def _show_in_folder(self):
+        show_in_folder(self.path)
+
+    def take_along(self, adds, path):
+        """An error came while this is open: what is known of it goes with it, before the rest."""
+        if path:
+            self.path = path
+            self.button_box.addButton(self.folder_button, QDialogButtonBox.ResetRole)
+            self.folder_button.show()
+        self.added.moveCursor(QTextCursor.Start)
+        self.added.insertPlainText(f"{scrub(adds).strip()}\n\n")
+        self.added.moveCursor(QTextCursor.Start)
+        self._say_what_it_does()
+        self._offer(copied=False)
 
     def text(self):
         """All of it, as it is pasted."""
@@ -82,18 +102,22 @@ class ReportDialog(SnugDialog):
             if opened else f"The page could not be opened. Paste it into a new issue at {NEW_ISSUE}",
             "success" if opened else "warning",
         )
-        # Closing is what is left to do: it takes the place of the main button
-        for button, text, look, place in (
-            (self.copy_button, "Copy it again", "GhostButton", QDialogButtonBox.RejectRole),
-            (self.close_button, "Close", "PrimaryButton", QDialogButtonBox.AcceptRole),
+        self._offer(copied=True)
+        self.close_button.setFocus()
+
+    def _offer(self, copied):
+        """The buttons: once it is ``copied`` closing is what is left to do, and takes the
+        place of the main button."""
+        for button, text, main in (
+            (self.copy_button, "Copy it again" if copied else "Copy and open GitHub", not copied),
+            (self.close_button, "Close" if copied else "Cancel", copied),
         ):
             self.button_box.removeButton(button)
             button.setText(text)
-            set_role(button, look)
-            self.button_box.addButton(button, place)
+            set_role(button, "PrimaryButton" if main else "GhostButton")
+            self.button_box.addButton(button, QDialogButtonBox.AcceptRole if main else QDialogButtonBox.RejectRole)
             button.show()
-        self.close_button.setDefault(True)
-        self.close_button.setFocus()
+            button.setDefault(main)
 
 
 def report_problem(parent):
@@ -104,10 +128,13 @@ def report_problem(parent):
     return report(parent, LogConsole.get_instance().for_report())
 
 
-def report(parent, adds, path=None):
-    """Show the report over ``parent``, which goes on: one at a time."""
+def report(parent, adds, path=None, error=False):
+    """Show the report over ``parent``, which goes on: one at a time. What is known of an
+    ``error`` goes into one that is open already, too."""
     there = parent.findChild(ReportDialog, options=Qt.FindDirectChildrenOnly) if parent is not None else None
     if there is not None:
+        if error:
+            there.take_along(adds, path)
         bring_forward(there)
         return there
     dialog = ReportDialog(adds, parent, path)

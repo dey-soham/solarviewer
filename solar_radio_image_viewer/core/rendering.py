@@ -529,8 +529,8 @@ class RenderingMixin(ScreenPlotMixin):
             cmap = self.cmap_combo.currentText() if hasattr(self, "cmap_combo") else "viridis"
             self.plot_image(vmin, vmax, stretch, cmap, self._current_gamma())
         if self.window():
-            name = MODES[mode][0]
-            self.show_status_message(f"Radial filter: {name.lower() if mode != 'off' else 'off'}")
+            way = "off" if mode == "off" else MODES[mode][0]
+            self.show_status_message(f"Even out the fall-off with distance: {way}")
 
     def on_radial_filter_changed(self, index):
         """The page Display's choice of a radial filter."""
