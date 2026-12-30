@@ -116,9 +116,11 @@ class Step:
         return QRect()
 
     def spare(self, now):
-        """What else the card is not to hide, a QRect, empty for nothing: of what the
-        panel has it is the picture with its bar, where one sees what was changed."""
-        return now.place(now.pane.canvas) if self.side == "left" else QRect()
+        """What else the card is not to hide, a QRect, empty for nothing: of what the panel
+        has it is all beside the panel, where one sees on the picture what was changed."""
+        if self.side != "left":
+            return QRect()
+        return QRect(0, 0, now.place(now.page.inspector).left(), now.window.height())
 
     def titled(self, now):
         return self.title
