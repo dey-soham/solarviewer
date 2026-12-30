@@ -135,20 +135,25 @@ def stop_width(font):
     return QFontMetrics(font).horizontalAdvance(STOP) + 1 + 2 * STOP_MARGIN
 
 
-def pill_rect(window, text, font, above=PILL_ABOVE_BOTTOM, stops=False):
-    """Where the pill saying ``text`` goes in a window (or a part of one) of
-    size ``window`` (width, height): in the middle, and ``above`` its foot.
-    ``stops``: with its button."""
-    room = max(PILL_MIN_WIDTH, min(PILL_MAX_WIDTH, window[0] - 2 * PILL_BESIDE))
-    wanted = (
+def pill_width(text, font, stops=False):
+    """How wide the pill is that says the whole of ``text``; ``stops``: with its button."""
+    wide = (
         QFontMetrics(font).horizontalAdvance(text) + 3  # (it rounds down, as for each of its parts: one would be shortened)
         + 2 * PILL_MARGIN
         + PILL_RING
         + PILL_GAP
     )
     if stops:
-        wanted += PILL_APART + stop_width(font) - (PILL_MARGIN - (PILL_HEIGHT - STOP_HEIGHT) // 2)
-    width = max(PILL_MIN_WIDTH, min(room, wanted))
+        wide += PILL_APART + stop_width(font) - (PILL_MARGIN - (PILL_HEIGHT - STOP_HEIGHT) // 2)
+    return wide
+
+
+def pill_rect(window, text, font, above=PILL_ABOVE_BOTTOM, stops=False):
+    """Where the pill saying ``text`` goes in a window (or a part of one) of
+    size ``window`` (width, height): in the middle, and ``above`` its foot.
+    ``stops``: with its button."""
+    room = max(PILL_MIN_WIDTH, min(PILL_MAX_WIDTH, window[0] - 2 * PILL_BESIDE))
+    width = max(PILL_MIN_WIDTH, min(room, pill_width(text, font, stops)))
     return QRect(
         (window[0] - width) // 2,
         max(0, window[1] - PILL_HEIGHT - above),
@@ -170,7 +175,7 @@ class PillWords:
     as in the process that draws it meanwhile."""
 
     def __init__(self):
-        self.label = self.far = ""
+        self.label = self.far = self._count = ""
         self.fraction = None
         self.stops = False  # whether its button is there
         self._widest = ""  # (the figures change, and the pill stays where it is)
@@ -179,7 +184,7 @@ class PillWords:
         if label != self.label:
             self._widest = ""
         self.label, self.stops = label, stops
-        self.far = pill_text("", done, total, left)
+        self.far, self._count = pill_text("", done, total, left), pill_text("", done, total)
         self.fraction = (done or 0) / total if total else None
         self._widest = max(self._widest, pill_text("", total, total, left), key=len)
 
@@ -187,12 +192,18 @@ class PillWords:
     def text(self):
         return "  ".join(filter(None, (self.label, self.far)))
 
+    @property
+    def _longest(self):
+        return "  ".join(filter(None, (self.label, self._widest)))
+
     def place(self, room, font, above):
         """Where the pill goes in ``room``, a (width, height): see pill_rect."""
-        return pill_rect(room, "  ".join(filter(None, (self.label, self._widest))), font, above, self.stops)
+        return pill_rect(room, self._longest, font, above, self.stops)
 
     def paint(self, painter, width, font, colours, stop, opacity):
-        paint_pill(painter, width, self.label, self.far, font, spin_now(), colours, self.fraction, stop, opacity)
+        """(In a narrow place how long it still takes is left out before what goes on is shortened.)"""
+        far = self.far if pill_width(self._longest, font, self.stops) <= width else self._count
+        paint_pill(painter, width, self.label, far, font, spin_now(), colours, self.fraction, stop, opacity)
 
 
 def paint_pill(painter, width, label, far, font, spin, colours, fraction=None, stop="", opacity=1.0):
