@@ -78,14 +78,15 @@ class Notice(QFrame):
         window.installEventFilter(self)
 
     # ----------------------------------------------------------- what it says
-    def say(self, text, *notes, path="", link=None, tone="success"):
+    def say(self, text, *notes, path="", link=None, tone="success", stays=False):
         """``text`` on a line, the ``path`` of the file it is about on another,
         with "Show in folder", then the ``notes``. ``link`` is (a verb, what it
-        does) in the place of that. An "error" stays until it is closed."""
+        does) in the place of that. An "error" stays until it is closed, and so does
+        what is said to be there as long as that (``stays``)."""
         notes = list(filter(None, notes))
         if path and link is None:
             link = "Show in folder", lambda: show_in_folder(path)
-        self._stays = None if tone == "error" else STAYS_MS + READ_MS * len(notes)
+        self._stays = None if stays or tone == "error" else STAYS_MS + READ_MS * len(notes)
         self._icon.show_icon(TONE_ICONS[tone], ink=tone)
         self.text.setFullText(text)
         self.path.setFullText(told_path(path))
