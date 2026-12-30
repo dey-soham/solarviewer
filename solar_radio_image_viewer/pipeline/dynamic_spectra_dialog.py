@@ -3402,7 +3402,10 @@ class DynamicSpectraDialog(WorkWindow):
         if block is not None:
             block.set_open(True, remember=False)
         field.setFocus(Qt.OtherFocusReason)
-        QTimer.singleShot(FOLD_MS + 50, lambda: self.settings.ensureWidgetVisible(note if note.isVisible() else field))
+        later = QTimer(self, singleShot=True)  # (a child: it goes with the window)
+        later.timeout.connect(lambda: self.settings.ensureWidgetVisible(note if note.isVisible() else field))
+        later.timeout.connect(later.deleteLater)
+        later.start(FOLD_MS + 50)
 
     def _clear_problem(self, *_):
         for key, (field, note, _block) in self._fields.items():
