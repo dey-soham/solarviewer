@@ -103,6 +103,8 @@ ALSO = (
 # What 1.3 gave wrong, for whoever measured with it
 CHANGED = (
     "Solar X in images in RA/Dec that CASA or WSClean made: 20″ too small, in 1.4 as well, and in the files converted from them",
+    "Positions on the Sun in images of the pipelines SIMPL and P-AIRCARS: up to 9″ off, in those of MeerSOLAR up to 29″",
+    "The solar disk, the grid and light curves of images in RA/Dec of 1950: 0.7° beside the Sun",
     "Positions in images with a roll of their own (HMI, SOHO, STEREO) after a conversion between RA/Dec and Solar XY",
     "Gaussian fits in Solar XY: the position angle, and with it the size without the blur of the beam. The flux of Stokes Q, U and V "
     "was 0",

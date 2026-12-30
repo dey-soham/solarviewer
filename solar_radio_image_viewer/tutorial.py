@@ -371,8 +371,8 @@ SECTIONS = (
             "**RA/Dec** is the place on the sky. **Solar XY** is the place on the Sun, in seconds of arc from the "
             "middle of its disk, with solar north up. The image has to say when it was taken, and by which telescope.",
             "Its time and its telescope say where the middle of the disk was on the sky. An image that a pipeline has "
-            "centred on the Sun (SIMPL, P-AIRCARS, MeerSOLAR) has it at the pixel whose place its header gives, the "
-            "reference pixel. The settings of **Solar disk** say which of the two holds for yours ([[on-the-picture]]).",
+            "centred on the Sun (SIMPL, P-AIRCARS, MeerSOLAR) has it at the reference pixel (CRPIX1 and CRPIX2 in its "
+            "header). The settings of **Solar disk** say which of the two holds for yours ([[on-the-picture]]).",
         )),
         Heading("Under the pointer"),
         Para("The line at the foot of the window has the place and the value under the pointer. A right click on the "
