@@ -925,9 +925,18 @@ def _originals_to_keep(keep_originals, output_dir):
         Downloader.to_stay = True
 
 
+def _was_there(path):
+    """Whether the file ``path``, which a download has used, was in the folder
+    before and is to stay (``_originals_to_keep``)."""
+    from .transfers import Downloader
+
+    return Downloader.to_stay is not True and os.path.basename(path) in Downloader.to_stay
+
+
 def _unpack_archives(paths, output_dir):
     """FITS files inside any tar archives among ``paths`` (MDI arrives that
-    way) moved next to the others; the archives are removed."""
+    way) moved next to the others; the archives are removed, but for one that
+    was there before."""
     from .transfers import Downloader
 
     out = []
@@ -945,7 +954,8 @@ def _unpack_archives(paths, output_dir):
                         shutil.copyfileobj(src, dst)
                     Downloader.brought(target)
                     out.append(target)
-            os.remove(p)
+            if not _was_there(p):
+                os.remove(p)
         except Exception as e:
             print(f"Warning: could not unpack {os.path.basename(p)}: {e}")
             out.append(p)
@@ -967,7 +977,7 @@ def _fits_extension(paths):
         try:
             with fits.open(p):
                 pass
-            if Downloader.to_stay is not True and os.path.basename(p) in Downloader.to_stay:
+            if _was_there(p):
                 with whole_file(p + ".fits") as unfinished:
                     shutil.copyfile(p, unfinished)
             else:
