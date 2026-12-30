@@ -82,7 +82,7 @@ def prefer_ipv4(host):
     try:
         infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
     except OSError:
-        _tried.pop(host, None)  # (another that asked meanwhile may have been here)
+        _tried.pop(host, None)  # (another thread may have found the same)
         return False
     v6 = [i for i in infos if i[0] == socket.AF_INET6]
     v4 = [i for i in infos if i[0] == socket.AF_INET]
