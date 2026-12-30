@@ -729,9 +729,8 @@ class EventTable(QTableWidget):
             words = QFontMetrics(text_font(FONT_CAPTION, "medium"))  # (as the stylesheet has them)
             for col in range(self.columnCount()):
                 label = self.horizontalHeaderItem(col).text()
-                header.resizeSection(
-                    col, max(self.sizeHintForColumn(col), words.horizontalAdvance(label) + 2 * SPACE_S + SPACE_XS)
-                )
+                padding = 2 * (SPACE_S + 3)
+                header.resizeSection(col, max(self.sizeHintForColumn(col), words.horizontalAdvance(label) + padding))
         spare = self.viewport().width() - header.length()
         for col in self.give_way:
             if spare < 0 and header.sectionSize(col) > GIVE_WAY_WIDTH:

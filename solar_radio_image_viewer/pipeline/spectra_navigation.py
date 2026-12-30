@@ -71,12 +71,26 @@ class SpectraNavigationMixin:
     # -------------------------- Paging & Navigation -----------------------------
     def _show_nav_mode(self):
         """The mode switch, and only the mode's controls."""
-        value = {"Full": "Full Spectrum", "Windowed": "Windowed", "Range": "Time Range"}[self._nav_mode]
-        self._modeButtons[value].setChecked(True)
+        self._light_mode()
         for widget, mode in ((self.pagesWidget, "Windowed"), (self.rangeWidget, "Range")):
             if self._nav_mode != mode and widget.isAncestorOf(self.focusWidget() or self):
                 self.canvas.graphics_widget.setFocus()  # (not to the next box, which would take the letter keys)
             widget.setVisible(self._nav_mode == mode)
+
+    def _light_mode(self):
+        """The part shown is lit in the time bar; "Whole file" not while the plot is zoomed
+        in, and a press on it shows all again."""
+        shown = {"Full": "Full Spectrum", "Windowed": "Windowed", "Range": "Time Range"}[self._nav_mode]
+        lit = self._nav_mode != "Full" or self.canvas.in_view() is None
+        group = self._modeButtons[shown].group()
+        group.setExclusive(False)  # (else one of them is always on)
+        for value, button in self._modeButtons.items():
+            button.setChecked(lit and value == shown)
+        group.setExclusive(True)
+
+    def _show_whole_file(self):
+        if self._nav_mode == "Full":
+            self.canvas.view.show_whole()
 
     def _updateNavigationStats(self):
         """Calculate total pages and update UI labels."""

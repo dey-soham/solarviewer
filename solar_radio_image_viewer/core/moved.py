@@ -480,11 +480,11 @@ IN_1_3 = tuple(Moved(key, name, place, {one.key: one.now for one in MOVED}[key])
 
 # What does something else now than under its old name, and the way to have what it did
 NOT_AS_BEFORE = {
+    "play-range": "It is off at first: each image of a movie has its own range. On, one range suits all images. To play them "
+    "in the range of the first, as before, press Enter in one of the two fields of the range, then play.",
+    "zoom-1deg": "Zoom to 1° here, of the right click, takes two steps now: Centre here, on a right click, and then this.",
     "pan-keys": "While the whole image is shown, Left and Right go to the image before and after, Up and Down to the next frequency.",
     "range-keep": "It finds one range that suits all images. To keep the numbers of this one, press Enter in Min or Max first.",
-    "play-range": "It is off at first: each image of a movie has its own range. On, one range suits all images. To play them "
-    "in the range of the first, as before, press Enter in Min or Max, then play.",
-    "zoom-1deg": "Zoom to 1° here, of the right click, takes two steps now: Centre here, on a right click, and then this.",
 }
 
 # What else they were known by, to look for them with: what was in their menus and lists
