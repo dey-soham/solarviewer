@@ -133,7 +133,9 @@ class NoiseBox(Section):
             where = next((words for band, words in BANDS.items() if note.endswith(band)), "")
             place = (
                 f"{where} of the image: the box has too few pixels with a value" if where
-                else "in the box at the foot of the image" if usual else "in the box you have placed"
+                else "in the box you have placed" if not usual
+                else "in the box at the foot of the turned image, which holds another part of the sky"
+                if pane.converted_to()[0] else "in the box at the foot of the image"
             )
             self.said.setText(f"{readable_number(noise, 6)} {pane.value_unit()}".rstrip() + f", measured {place}")
         self.usual_link.setVisible(not usual)

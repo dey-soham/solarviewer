@@ -74,7 +74,8 @@ class ImageStatsMixin:
     Host attributes/methods used:
 
     ``_cached_csys``, ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
-    ``_cached_summary``, ``can_be_reduced``, ``centre_view``, ``close_overview``, ``contour_layers``, ``current_image_data``,
+    ``_cached_summary``, ``can_be_reduced``, ``centre_view``, ``close_overview``, ``contour_layers``,
+    ``converted_to``, ``current_image_data``,
     ``current_rms_box``, ``difference_title``, ``_downsample``, ``downsample_status``,
     ``_get_wcs_object``, ``image_info_label``, ``image_kind``, ``image_peak_link``,
     ``image_stats_table``, ``_nav_axes``, ``noise_box``, ``on_visualization_changed``, ``page``,
@@ -121,7 +122,8 @@ class ImageStatsMixin:
 
         width, height = data.shape
         size, blank = f"{width:,} × {height:,} px", data.size - measured
-        self._measured_size = size + pixels_left_out(self) + (f", {blank:,} blank" if blank else "")
+        empty = "outside the image or blank" if self.converted_to()[0] else "blank"  # (its corners, once it is turned)
+        self._measured_size = size + pixels_left_out(self) + (f", {blank:,} {empty}" if blank else "")
         self.say_what_is_measured()
         self.show_image_summary(size)
         step = getattr(self, "_downsample", 1) or 1
