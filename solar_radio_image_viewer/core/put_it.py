@@ -3,6 +3,9 @@ An image of another instrument than the one on screen does not take its place.
 
 Opened with Open… or dropped, it has a tab of its own, with a line over it that
 puts it on top of the other, beside it or in its place, or leaves it there.
+
+Nor do the example and an image of the user's own take each other's place once
+something is marked on the one on screen: that would go along to the other.
 """
 
 import os
@@ -11,6 +14,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton
 
+from ..processing.example_data import is_of_example
 from ..processing.image_meta import image_header, plane_frequency
 from ..processing.instruments import detect_instrument
 from ..ui.background import Cancelled, run_in_thread
@@ -47,6 +51,15 @@ def is_of_another(pane, path):
     except (Cancelled, OSError, ValueError, KeyError):  # (opening it says what is wrong)
         return False
     return new != _instrument(pane.current_header or {}, pane.source_path(), pane.image_frequency())
+
+
+def would_take_marks_along(pane, path):
+    """Whether something is marked on the image that is alone on the page of ``pane``,
+    and of that and the image ``path`` one is of the example, the other the user's own."""
+    page = getattr(pane, "page", None)
+    if page is None or len(page.panes) > 1 or pane.current_image_data is None:
+        return False
+    return is_of_example(pane.source_path()) != is_of_example(path) and pane.has_marks()
 
 
 class PutIt(QFrame):
