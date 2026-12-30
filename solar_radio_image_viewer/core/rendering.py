@@ -1263,7 +1263,8 @@ class RenderingMixin(ScreenPlotMixin):
             self._cached_fits_flag, self._cached_fits_header or {}, self._cached_csys, self._cached_summary
         ))
         # (a composite is another picture than the one image it is made around)
-        of = "composite" if self.shown_composite() is not None else self.difference_title()
+        of = "" if self.compared is None else in_words(self.compared).title
+        of = "composite" if self.shown_composite() is not None else of
         plane = f"plane {self.plane}" if self.plane_count > 1 else ""
         title = " ".join(filter(None, [self.source_path(), plane, of]))
         return {"title": title, "colorbar_label": self.display_unit(), "xlabel": frame, "ylabel": frame}

@@ -236,7 +236,8 @@ class Banner(QFrame):
 
 class FaultsOf(Banner):
     """The banner of a window that shows one thing after another, ``shown()``: what it
-    says went wrong with one of them goes with that (``follow``)."""
+    says went wrong with one of them goes with that (``follow``). That it was not saved
+    stays said, without the way out, which would save the next one."""
 
     def __init__(self, shown, parent=None):
         super().__init__(parent)
@@ -248,8 +249,9 @@ class FaultsOf(Banner):
 
     def follow(self):
         """Something else may be shown now."""
-        if self.about not in ("", KEEPING) and not self.isHidden() and self._shown() != self._of:
-            self.hide()
+        if self.about in ("", KEEPING) or self.isHidden() or self._shown() == self._of:
+            return
+        (self.link if self.about == SAVING else self).hide()
 
 
 def job_bar(parent=None):
