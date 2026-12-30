@@ -19,7 +19,7 @@
 *   **More Room for the Image**: It takes 37% of a window of 1440 × 900 pixels, 28% before, and stands still while you step, zoom or play. Its time and frequency are in the line over it, not in a title on the picture; saved figures have their title as before.
 *   **Tools at the Left**, with their names: Move, Region, Ruler, Profile and Annotate, and under them the zoom. After a region is drawn the mouse moves the image again, unless **Keep drawing** is on, on the card of the tool.
 *   **Pages at the Right**: Display, Measure, Time and Info, and Images while there are several in the picture. The panel can be made wider, or put away with I.
-*   **The Strip Under the Image** has every image of the folder in time, with the light curve and a mark on the brightest. A strong burst no longer flattens the rest of the curve.
+*   **The Strip Under the Picture** has every image of the folder in time, with the light curve and a mark on the brightest. A strong burst no longer flattens the rest of the curve.
 *   **On the Picture**: The solar limb is dashed, grids are quieter, and contours, regions and the beam have a thin dark edge that shows them on every colormap. With **Move** chosen, the pointer says what a line is. This is the screen alone: figures are drawn as before.
 *   **Full Screen** (F11) shows the picture alone, with its time, frequency and day beside it.
 *   **Tabs** are there from the second image on, and say time and frequency. A click with the right button on a recent file opens it in a tab of its own. The window opens as large as it was closed.
@@ -39,7 +39,7 @@
 
 ### How an Image Looks
 *   **Colours**: The list of colormaps has a search and shows each on the image while you go through it. The looks of AIA, HMI, LASCO and others are in the same list.
-*   **Range**: The buttons are Full, 1–99% and 0.1–99.9%, and **More** has the others. The one you choose holds for the next image, too. **Same range for all images** is one switch in place of three, and finds a range that suits them all. To have the numbers of one image for all, press Enter in Min or Max, or **Keep** under the switch.
+*   **Range**: The buttons are Full, 1–99% and 0.1–99.9%, and **More** has the others. The one you choose holds for the next image, too. **Same range for all images** is one switch in place of three, and finds a range that suits them all. To have the numbers of one image for all, press Enter in one of the two fields, or **Keep** under the switch.
 *   **EUV Images** open brighter: between 1% and 99.7% of the values above 0, and not up to the brightest pixel.
 *   **K and Solar XY** are grey for an image that lacks what they need, a beam, a frequency, a time or a telescope, and say which. They could be pressed and ended in an error.
 *   **What Lies on the Picture** has a row each: beam, solar disk, solar grid, coordinate grid, contours and scale bar. The settings of each are a card beside its switch that acts at once; Esc takes back what was changed.
@@ -153,11 +153,14 @@
 *   **Fast Load** changed two things that it should leave alone: the noise box came back a pixel beside its place, and a fraction (Lfrac, Vfrac) was saved with some pixels more than without it.
 *   **Headers With an Odd Line** are read, as AIA images of level 1 have them: such an image had no time and no place on the Sun. A LASCO image whose history has tabs can be shown in RA/Dec.
 *   **A Number Still Being Typed** as Max, Min or Gamma counts for what Ctrl+S saves. The one before it was saved.
+*   **A Region With Nothing to Fit**, blank or all of one value, says so at once. The fit ran for up to 19 seconds there.
 *   **A Range Typed in the Dynamic Spectrum Viewer** was taken for the next file as well, which could be all black.
 *   **A File That Does Not Open**: It is said what is wrong with it: cut short, and by how much; still being written; empty; or a web page that was saved under the name of an image.
 *   **Folders**: One link that leads round in a circle, or into a folder that is closed to you, no longer keeps the images beside it from opening; hidden files that macOS leaves on a disc (`._name.fits`) are not taken for images; and a CASA image can be saved as FITS where the name of a folder has brackets.
 
 ## Version 1.4.0
+
+The names below are those of 1.4: **Help > Where is it now?** has the new ones.
 
 *   **New**: composite images, a timeline that plays a folder with its light curve, the planes of a cube, difference images, time series and dynamic spectra of the images, a Sun grid and other overlays, an export window for figures, an overview of a folder, sessions and a command palette.
 *   **Put right**: numbers and positions that 1.3 gave wrong. Read the next four sections if you measured with it.

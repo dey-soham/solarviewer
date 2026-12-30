@@ -52,6 +52,7 @@ from ..ui.looks import DIFFERENCE_RANGE, usual_look
 from ..ui.qt_exit import before_qt_exit
 from ..utils.memory import give_memory_back
 from ..utils.saved_settings import saved
+from ..utils.words import listed
 from .presets import detect_instrument, get_preset, resolve_cmap
 
 logger = logging.getLogger(__name__)
@@ -81,6 +82,7 @@ BRIEF_S = 0.5  # steps that go on for longer: the numbers of the pane's own imag
 CALM_MS = 300  # after the last change of the look, or of the view, a movie goes on
 PAUSE_MS = 20  # between the parts of what is prepared while a pane rests
 LONG_MS = 800  # waiting for an image for longer than this is said
+NAMED = 3  # of more images that steps went past at once the rest are counted
 
 # What the user works, among the widgets: the rest can be pressed without effect
 WORKED = (
@@ -256,6 +258,15 @@ def _size(picture):
 def _passed_over(name, picture):
     """What the status bar says of an image that cannot be shown."""
     return f"Passed over {name}: {picture.left_out}"
+
+
+def _all_passed_over(said):
+    """The same of all those that steps went past before they rested: ``said`` has the
+    name of each, and what is said of it alone."""
+    if len(said) == 1:
+        return next(iter(said.values()))
+    more = [f"{len(said) - NAMED:,} more"] if len(said) > NAMED else []
+    return f"Passed over {len(said):,} images that cannot be shown: {listed([*said][:NAMED] + more)}"
 
 
 pictures = PictureStore()
@@ -460,7 +471,7 @@ class Player(QObject):
         self._asked = {}  # job -> the place its picture was asked for in this drag
         self._went = -math.inf  # when the user last went to another image
         self._passed_over = set()  # files said not to open
-        self._to_say = ""  # of one that steps went past, once they rest
+        self._to_say = {}  # of those that steps went past, once they rest: name -> what is said of it alone
         self._settling = False
         self._closed = False
         self._watching = False
@@ -495,7 +506,7 @@ class Player(QObject):
                 return f"{why}: , and . step through the {pane.planes().kind.lower()}s of the cube"
             if pane.timeline.several_frequencies:
                 return f"{why} at this frequency: Alt+Up and Alt+Down go to the others"
-            return why
+            return "“Which files…” leaves no other image to play" if pane.files_chosen() else why
         return ""
 
     def toggle(self):
@@ -844,7 +855,8 @@ class Player(QObject):
             if step not in self._passed_over:
                 self._passed_over.add(step)
                 source = self.source(pane)
-                self._to_say = _passed_over(source.name(step), pictures.get(source.job(step, held)))
+                name = source.name(step)
+                self._to_say[name] = _passed_over(name, pictures.get(source.job(step, held)))
 
     def _show_steps(self, frame):
         """The panes show pictures, pane -> (step, picture, held), and go over
@@ -1138,9 +1150,9 @@ class Player(QObject):
             self._rest.start()  # (in the middle of something else)
             return
         self.settle()
-        pane, message, self._to_say = self._page.active_pane, self._to_say, ""
-        if message and pane is not None:
-            pane.show_status_message(message, flush=False)
+        pane, past, self._to_say = self._page.active_pane, self._to_say, {}
+        if past and pane is not None:
+            pane.show_status_message(_all_passed_over(past), flush=False)
 
     def _go_over(self, wanted):
         """The panes go over to other images: ``wanted`` is pane -> (step,
