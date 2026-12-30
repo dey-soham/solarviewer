@@ -96,9 +96,18 @@ class OfPage(OfImages):
     def __init__(self, pane, places):
         self.pane, self.places = pane, places
         self.choices = Choices.last(self.setting)
+        # (while one picture has the room of all, that is what one sees, and what is proposed)
+        self._one_seen = pane.page.enlarged is not None
+        self._alone = self._one_seen or self.choices.alone
 
     def several(self):
-        return len(self.places) > 1 and not self.choices.alone
+        return len(self.places) > 1 and not self._alone
+
+    def take(self, alone):
+        """It is of one picture, or of the whole page: kept for a page that is seen whole."""
+        self._alone = alone
+        if not self._one_seen:
+            self.choices.alone = alone
 
     def panes(self):
         if not self.several():
@@ -188,7 +197,8 @@ class ExportFigureDialog(FigureWindow):
             options.append((False, "This image", "The image of the picture that is chosen"))
             count = len(self.of_page.places)
             if count > 1:
-                options.append((True, f"All {count} pictures", "The images of the page as one figure"))
+                every = "Both pictures" if count == 2 else f"All {count} pictures"
+                options.append((True, every, "The images of the page as one figure"))
         if self.of_chosen is not None:
             count = len(self.of_chosen.images)
             options.append((CHOSEN, f"{count} chosen", f"The {count} images chosen among all images"))
@@ -202,7 +212,7 @@ class ExportFigureDialog(FigureWindow):
     def _choose_what(self, what):
         self.of = self.of_chosen if what is CHOSEN else self.of_page
         if what is not CHOSEN:
-            self.choices.alone = not what
+            self.of_page.take(alone=not what)
         self._show_choices()
         self._draw_page_soon()
 
