@@ -891,9 +891,8 @@ class PaneTimeline(QObject):
         if self._player is not None:
             self._player.steps_changed(self._pane)
             self._pane.page.series_changed()
-            if self.strip.decimals != digits:  # (what is said of a difference has as many)
-                self._pane.say_what_is_shown()
-                self._pane.page.pane_changed(self._pane)
+            if self.strip.decimals != digits:
+                self._pane.digits_changed()
         self._show_player()
         self.renew_curve()
         track.look_again()
