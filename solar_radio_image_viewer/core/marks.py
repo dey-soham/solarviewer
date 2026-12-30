@@ -397,6 +397,10 @@ class MarksMixin:
         marks += [_Points(ends, ("x1", "y1", "x2", "y2")) for ends in (self._ruler_ends, self._profile_cut) if ends]
         return marks + ([_Line(self.distance_line)] if self.distance_line is not None else [])
 
+    def has_marks(self):
+        """Whether anything is marked on the image."""
+        return bool(self._all_marks())
+
     def marks_note(self):
         """What to say of what is not on the image shown, "" if all is."""
         away = [mark for mark in self._all_marks() if mark.away]

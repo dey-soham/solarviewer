@@ -64,6 +64,11 @@ def example_folder():
     return Path.home() / ".solarviewer" / "example"
 
 
+def is_of_example(path):
+    """Whether the file ``path`` is one of those that make_example() keeps there."""
+    return bool(path) and Path(example_folder()) in Path(path).parents
+
+
 def is_made_up(header):
     """Whether an image with this FITS ``header`` is one of the example, or was made
     of one (converted to Solar X/Y, say, which keeps the telescope's name)."""
