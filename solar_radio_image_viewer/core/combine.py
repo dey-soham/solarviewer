@@ -32,13 +32,15 @@ from ..processing.combine_choices import (
 from ..processing.companions import HERE, Away, look
 from ..processing.composite_choices import Open, Shown, choices, layers_of, listed_clocks
 from ..processing.composite_sorting import kind_of
+from ..processing.composite_words import in_words
 from ..processing.differences import Difference
+from ..processing.image_meta import image_header, offset_text
 from ..processing.instruments import short_name
 from ..processing.nearest import nearest_to
 from ..processing.planes import plane_to_show
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import say_image_needed
-from ..ui.messages import THE_PICTURE, clear_fault, fault
+from ..ui.messages import THE_PICTURE, clear_fault, fault, toast
 from ..ui.open_image import choose_folder, choose_image, choose_images
 from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
@@ -51,6 +53,7 @@ from .session import Files
 logger = logging.getLogger(__name__)
 
 SOON = 0.15  # seconds the card waits at most for what is around the image: mostly that is known by then
+MOMENT = 60  # seconds: images of two instruments that are no further apart are of one moment
 PART = "main/combine_part", COMPOSITE  # the setting: from which part of the card something was made last
 
 
@@ -563,12 +566,18 @@ class CombineMixin:
         was, path = self.composite, self.nearest_in_its_folder(path)
         if path:
             self.composite_with([path])
-        return not self._gone() and self.composite is not None and self.composite is not was
+        done = not self._gone() and self.composite is not None and self.composite is not was
+        if done:
+            self._look_for_nearer(path)
+        return done
 
     def put_beside(self, path):
         """The same in a pane beside this one."""
         path = self.nearest_in_its_folder(path)
-        return bool(path) and bool(self.window().open_beside(self, [Placed(path)]))
+        done = bool(path) and bool(self.window().open_beside(self, [Placed(path)]))
+        if done:
+            self._look_for_nearer(path)
+        return done
 
     def nearest_in_its_folder(self, path):
         """The image of the folder of ``path`` that is nearest in time to that of the
@@ -579,6 +588,40 @@ class CombineMixin:
         except Cancelled:
             self.show_status_message("Stopped: nothing was changed")
             return ""
+
+    def _look_for_nearer(self, path):
+        """The image ``path`` was put with that of the pane, as near in time as its folder
+        has one. If that is not of the same moment, the pane's own folder may have one that
+        is: it is looked for on a thread, and offered."""
+        own, when = os.path.abspath(self.source_path()), self._time_of_image()
+        if when is None or self._is_remote_mode:  # (beside the copy of a server's image are none of its folder)
+            return
+
+        def nearer():
+            taken = HERE.frames([path])[0].time
+            if taken is None or abs((taken - when).total_seconds()) <= MOMENT:
+                return None
+            found = nearest_to(taken, own)
+            if found.path == own or found.time is None or 2 * abs(found.time - taken) > abs(when - taken):
+                return None
+            return short_name(image_header(path), path) or "The other image", taken, found
+
+        from ..ui.download_parts import ask_in_background
+
+        ask_in_background((own, path), nearer, lambda _asked, answer: self._offer_nearer(own, when, answer))
+
+    def _offer_nearer(self, own, when, answer):
+        """Say what _look_for_nearer has found, unless the pane has gone on meanwhile."""
+        if not isinstance(answer, tuple) or self._gone() or os.path.abspath(self.source_path()) != own:
+            return
+        name, taken, found = answer
+        clock = listed_clocks(found.time)[0]
+        apart = offset_text((found.time - taken).total_seconds())[1:]
+        toast(
+            self, f"{name} was taken {in_words(offset_text((taken - when).total_seconds()))} than this image",
+            f"The image of {clock} in this folder is {f'{apart} from it' if apart else 'of its very moment'}",
+            link=(f"Go to {clock}", lambda: None if self._gone() else self.go_to_file(found.path)), tone="warning",
+        )
 
     def _gone(self):
         return sip.isdeleted(self) or self.page.closed

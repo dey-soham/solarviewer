@@ -62,7 +62,7 @@ class PutIt(QFrame):
         row = QHBoxLayout(self)
         row.setContentsMargins(SPACE_L, 6, 6, 6)
         row.setSpacing(SPACE_XS)
-        words = QLabel("Put it")
+        words = self._words = QLabel()
         words.setObjectName("Label")
         row.addWidget(words)
         row.addSpacing(SPACE_S)
@@ -102,9 +102,10 @@ class PutIt(QFrame):
         if not self._stands():
             self.leave()
             return
-        name = what_is_shown(self._other).first
+        name = self._name = what_is_shown(self._other).first
         for button in self.buttons:
             button.setToolTip(button.property("tip").format(name))
+        self._place()
 
     def _stands(self):
         other = self._other
@@ -128,8 +129,14 @@ class PutIt(QFrame):
         return False
 
     def _place(self):
-        self.adjustSize()
-        self.move(max(0, (self.parentWidget().width() - self.width()) // 2), EDGE)
+        """In the middle at the top; it names the other image where there is room for that."""
+        room = self.parentWidget().width()
+        for words in (f"Put it with {self._name}", "Put it"):
+            self._words.setText(words)
+            self.adjustSize()
+            if self.width() <= room - 2 * EDGE:
+                break
+        self.move(max(0, (room - self.width()) // 2), EDGE)
         self.raise_()
 
     # -------------------------------------------------------- what it does
