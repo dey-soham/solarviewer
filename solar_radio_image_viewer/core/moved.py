@@ -225,8 +225,8 @@ MOVED = tuple(Moved(*one) for one in (
     ("stretch", "Stretch", "Bar over the image", "stretch"),
     ("range-histogram", "Histogram with two handles", "Inspector > Display > Intensity range",
      Now("The histogram of the values", RANGE, "levels")),
-    ("range-min", "Min", "Inspector > Display > Intensity range", Now("Min", RANGE, "vmin_entry")),
-    ("range-max", "Max", "Inspector > Display > Intensity range", Now("Max", RANGE, "vmax_entry")),
+    ("range-min", "Min", "Inspector > Display > Intensity range", Now("Lowest value", RANGE, "vmin_entry")),
+    ("range-max", "Max", "Inspector > Display > Intensity range", Now("Highest value", RANGE, "vmax_entry")),
     ("gamma", "Gamma", "Inspector > Display > Intensity range", Now("Gamma", COLOURS, "gamma_entry")),
     ("range-auto", "Auto", "Inspector > Display > Intensity range", "full range"),
     ("range-1-99", "1–99%", "Inspector > Display > Intensity range", "range 1-99"),
@@ -481,7 +481,7 @@ IN_1_3 = tuple(Moved(key, name, place, {one.key: one.now for one in MOVED}[key])
 # What does something else now than under its old name, and the way to have what it did
 NOT_AS_BEFORE = {
     "pan-keys": "While the whole image is shown, Left and Right go to the image before and after, Up and Down to the next frequency.",
-    "range-keep": "It finds one range that suits all images. To keep the numbers of this one, press Enter in Min or Max first.",
+    "range-keep": "It finds one range that suits all images. To keep the numbers of this one, press Enter in one of its two fields first.",
 }
 
 # What else they were known by, to look for them with: what was in their menus and lists
@@ -704,7 +704,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Colormap, Stretch, Gamma", f"{CREATE_VIDEO} > Display", "Colormap, Stretch, Gamma", f"{VIDEO} > Colours"),
     ("Show colorbar", f"{CREATE_VIDEO} > Display", "Colorbar", f"{VIDEO} > Around the image"),
     ("Display presets (Auto min/max, AIA 171Å preset, HMI preset)", f"{CREATE_VIDEO} > Display", "Range, Colormap", f"{VIDEO} > Colours"),
-    ("Reference image", f"{CREATE_VIDEO} > Display", "By hand, Min, Max", f"{VIDEO} > Colours (the image is the one in the preview)"),
+    ("Reference image", f"{CREATE_VIDEO} > Display", "By hand, Lowest value, Highest value", f"{VIDEO} > Colours (the image is the one in the preview)"),
     ("Range scaling (Fixed range, Auto per frame, Global auto)", f"{CREATE_VIDEO} > Display", "Brightness", VIDEO),
     ("Values (Min, Max), Percentiles", f"{CREATE_VIDEO} > Display", "Range", f"{VIDEO} > Colours"),
     ("Difference (Running, Base)", f"{CREATE_VIDEO} > Display", "Minus the image before, Minus the first image", f"{VIDEO} > Difference"),

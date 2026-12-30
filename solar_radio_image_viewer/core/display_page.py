@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..dialogs.form import readable_number
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ..tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
 from ..ui.controls import RestOfChoice, Section, Switch, show_state
@@ -48,6 +49,9 @@ from .radial_filter import MODES
 RANGE_PRESETS = ("minmax", "p1_99", "p01_999")
 MORE_RANGES = {"above_0": "Above 0", "p5_95": "5–95%", "median_rms": "± 3σ", ZSCALE: "ZScale"}
 MORE_RANGES_TIP = "Other rules: 5–95%, the median and the noise, ZScale"
+# What the two fields of the range are for
+LOWEST_TIP = "The lowest value: it and all below it have the first colour"
+HIGHEST_TIP = "The highest value: it and all above it have the last colour"
 # The stretches that have a gamma: Linear is Power with a gamma of 1
 WITH_GAMMA = ("linear", "power")
 GAMMA_STEPS = 20  # of the slider, to a gamma of 1
@@ -225,17 +229,17 @@ class DisplayPageMixin:
         self.radial_combo.view().setRowHidden(0, True)  # ("Off", which is the switch's)
         # (its longest entry asked for more than the inspector has)
         self.radial_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.radial_combo.setAccessibleName("Radial filter")
+        self.radial_combo.setAccessibleName("How the fall-off is evened out")
         self.radial_combo.setToolTip(
             "How the fall-off is evened out: divided by the median brightness at each distance from the Sun, "
-            "in standard deviations from it, or from a background that varies round the Sun too"
+            "in standard deviations (σ) from it, or from a background that varies round the Sun too"
         )
         self.radial_combo.currentIndexChanged.connect(self.on_radial_filter_changed)
         self._radial_used = list(MODES).index("nrgf")  # what the switch turns on: the one that was on last
         self.radial_row = QWidget()
         rows = _rows_of(self.radial_row, SPACE_S)
         rows.addWidget(self.radial_switch)
-        self.filter_row = field_row("Radial filter", self.radial_combo)
+        self.filter_row = field_row("How", self.radial_combo)
         rows.addWidget(self.filter_row)
         self.radial_row.hide()
         section.body.addWidget(self.radial_row)
@@ -244,8 +248,9 @@ class DisplayPageMixin:
         # stray light) can be taken away; there for such files
         self.background_checkbox = Switch("Subtract background")
         self.background_checkbox.setToolTip(
-            "Draw the image less the background stored with it (NRL's monthly minimum: the F corona, "
-            "stray light and the quietest K corona), which leaves the K corona. "
+            "Takes away what hardly changes in a month, as it is stored with the image (NRL's monthly minimum): sunlight "
+            "that dust scatters (the F corona), stray light, and the quietest part of the K corona, which is light "
+            "scattered by electrons. Streamers and mass ejections are left. "
             "Values and statistics keep the total brightness."
         )
         self.background_checkbox.toggled.connect(self.on_background_toggled)
@@ -390,7 +395,7 @@ class DisplayPageMixin:
 
     def update_gamma_slider_state(self):
         """What does nothing is not there, or grey: ZScale finds its own range in
-        the image, whatever Min and Max say, and without an image there is nothing
+        the image, whatever the two fields say, and without an image there is nothing
         to set."""
         stretch = self.stretch_combo.currentText()
         loaded = self.current_image_data is not None
@@ -404,15 +409,27 @@ class DisplayPageMixin:
                 "above 1 subdues it. A double-click sets it back to 1, which is Linear"
                 if has_gamma else "Only Linear and Power have a gamma"
             )
-        uses_range = loaded and stretch != ZSCALE
-        note = f"Not used by {stretch_name(ZSCALE)}: it finds its own range in the image." if loaded else NO_IMAGE
-        for widget, tip in self._range_controls.items():
-            widget.setEnabled(uses_range)
-            widget.setToolTip(tip if uses_range else f"{note}\n\n{tip}")
+        for widget in self._range_controls:
+            widget.setEnabled(loaded and stretch != ZSCALE)
+        self._say_range_controls()
         for button, tip in self._range_buttons.items():
             button.setEnabled(loaded)
             button.setToolTip(tip if loaded else f"{NO_IMAGE}\n\n{tip}")
         self._light_the_rule()
+
+    def _say_range_controls(self):
+        """The tooltips of what sets the range: what each part is for, and first why it cannot now."""
+        note = NO_IMAGE if self.current_image_data is None else (
+            f"Not used by {stretch_name(ZSCALE)}: it finds its own range in the image."
+            if self.stretch_combo.currentText() == ZSCALE else "")
+        for widget, tip in self._range_controls.items():
+            widget.setToolTip(f"{note}\n\n{tip}" if note else tip)
+
+    def say_range_in_full(self, vmin, vmax):
+        """The two ends in the tooltips of their fields, which have room for six figures."""
+        for entry, tip, value in ((self.vmin_entry, LOWEST_TIP, vmin), (self.vmax_entry, HIGHEST_TIP, vmax)):
+            self._range_controls[entry] = f"{tip}\n{readable_number(value, 10)}"
+        self._say_range_controls()
 
     # -------------------------------------------------------------- the range
     def _range_section(self, page):
@@ -441,11 +458,11 @@ class DisplayPageMixin:
         section.body.addWidget(self.levels)
 
         self.vmin_entry = QLineEdit("0.0")
-        self.vmin_entry.setAccessibleName("Min")
-        self.vmin_entry.setToolTip("The value drawn in the lowest colour, and all below it")
+        self.vmin_entry.setAccessibleName("Lowest value")
+        self.vmin_entry.setToolTip(LOWEST_TIP)
         self.vmax_entry = QLineEdit("1.0")
-        self.vmax_entry.setAccessibleName("Max")
-        self.vmax_entry.setToolTip("The value drawn in the highest colour, and all above it")
+        self.vmax_entry.setAccessibleName("Highest value")
+        self.vmax_entry.setToolTip(HIGHEST_TIP)
         to_label = QLabel("to")
         to_label.setObjectName("Label")
         fields = QHBoxLayout()
@@ -519,7 +536,7 @@ class DisplayPageMixin:
         if (self.vmin_entry.text(), self.vmax_entry.text()) == self._range_written:
             return
         shown = getattr(self, "_last_norm_params", None)
-        for index, (name, entry) in enumerate((("Min", self.vmin_entry), ("Max", self.vmax_entry))):
+        for index, (name, entry) in enumerate((("lowest", self.vmin_entry), ("highest", self.vmax_entry))):
             try:
                 value = float(entry.text())
             except ValueError:
@@ -531,7 +548,7 @@ class DisplayPageMixin:
             typed = entry.text().strip()
             self.show_range(shown[0], shown[1])
             self.show_status_message(
-                f"{name} must be a number{f' (not “{typed}”)' if typed else ''}: the range is unchanged"
+                f"The {name} value must be a number{f' (not “{typed}”)' if typed else ''}: the range is unchanged"
             )
             return
         turned = float(self.vmin_entry.text()) > float(self.vmax_entry.text())
@@ -540,7 +557,8 @@ class DisplayPageMixin:
         self.update_display()
         if turned and self.current_image_data is not None:
             self.show_status_message(
-                f"Min was above Max: the range is {self.vmin_entry.text()} to {self.vmax_entry.text()}"
+                "The lowest value was above the highest: the range is "
+                + " to ".join(readable_number(float(entry.text()), 10) for entry in (self.vmin_entry, self.vmax_entry))
             )
 
     def _on_levels_grabbed(self):

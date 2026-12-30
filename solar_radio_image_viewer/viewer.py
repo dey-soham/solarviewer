@@ -963,12 +963,12 @@ class SolarRadioImageTab(
         return vmin_val, vmax_val
 
     def show_range(self, vmin_val, vmax_val):
-        """Write the display range into the Min/Max boxes, showing each start."""
+        """Write the display range into its two fields, showing each start."""
         for entry, value in ((self.vmin_entry, vmin_val), (self.vmax_entry, vmax_val)):
             entry.setText(to_type_over(value))
             # A long number would otherwise show its end, hiding sign and digits
             entry.setCursorPosition(0)
-            entry.setToolTip(f"{value:.10g}")
+        self.say_range_in_full(vmin_val, vmax_val)
         self._range_written = self.vmin_entry.text(), self.vmax_entry.text()
 
     def _typed(self, entry, name, unit, used, empty=math.nan):

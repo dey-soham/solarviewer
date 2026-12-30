@@ -134,9 +134,9 @@ def _strip_above(ax, gap_pt, height_pt):
 
 # What the pill and Cancel dialog say of a filter being worked out
 RADIAL_LABELS = {
-    "ratio": "Dividing by the radial median…",
-    "nrgf": "Working out the radial filter (NRGF)…",
-    "fnrgf": "Working out the radial filter (FNRGF)…",
+    "ratio": "Dividing by the median at each distance…",
+    "nrgf": "Evening out the fall-off (NRGF)…",
+    "fnrgf": "Evening out the fall-off (FNRGF)…",
 }
 NO_BACKGROUND = "The background in {} cannot be read"
 
@@ -529,8 +529,9 @@ class RenderingMixin(ScreenPlotMixin):
             cmap = self.cmap_combo.currentText() if hasattr(self, "cmap_combo") else "viridis"
             self.plot_image(vmin, vmax, stretch, cmap, self._current_gamma())
         if self.window():
-            name = MODES[mode][0]
-            self.show_status_message(f"Radial filter: {name.lower() if mode != 'off' else 'off'}")
+            self.show_status_message(
+                "Fall-off as in the image" if mode == "off" else f"Fall-off evened out: {clause(MODES[mode][0])}"
+            )
 
     def on_radial_filter_changed(self, index):
         """The page Display's choice of a radial filter."""
