@@ -70,7 +70,7 @@ _NAME_TAKEN = {
 }
 # What libraries make of the same faults, which leave out the number
 _IN_WORDS = (
-    ("No space left on device|Not enough space on disk|Disk quota exceeded", FULL),
+    (r"No space left on device|Not enough space on disk|Disk quota exceeded|^\d+ requested and \d+ written$", FULL),  # (numpy's, the last)
     ("^Permission denied|^RegularFileIO: .*Permission denied", NO_READING),  # (the second is casacore's)
     ("^No such file or directory", GONE),
     ("^timed out$", NO_ANSWER),
@@ -85,7 +85,7 @@ _IN_WORDS = (
 )
 # Those that begin a sentence and have no capital in the middle of one (names keep theirs)
 _WORDS = re.compile(
-    r"(A|All|An|Another|Any|Both|Cannot|Choose|Could|Each|Files?|From|How|In|It|Its|Less|More|None|No|Not|Nothing|One|"
+    r"(A|All|An|Another|Any|Both|Cannot|Choose|Could|Each|Every|Files?|From|How|In|It|Its|Less|More|None|No|Not|Nothing|One|"
     r"Only|Several|Some|That|The|Their|There|These|This|Those|Too|Two|What|When|Where|Which|With|Without|You|Your)\b"
 )
 

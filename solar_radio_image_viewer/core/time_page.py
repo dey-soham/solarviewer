@@ -198,7 +198,10 @@ class TimePageMixin:
         # From when to when they go: two links, to the first and to the last
         self._to_label, self._zone_label = QLabel("to"), QLabel("UTC")
         self._to_label.setContentsMargins(SPACE_XS, 0, 0, 0)  # (as beside a link that does not begin the line)
-        lines.addLayout(self._line(self._first_file_btn, self._to_label, self._last_file_btn, self._zone_label, apart=0))
+        self._ends_line, ends = QWidget(), (self._first_file_btn, self._to_label, self._last_file_btn, self._zone_label)
+        self._ends_line.setLayout(self._line(*ends, apart=0))
+        self._ends_line.layout().setContentsMargins(0, 0, 0, 0)
+        lines.addWidget(self._ends_line)
         self._highest_label = FittingLabel(mode=Qt.ElideRight, least=12)
         self.highest_button = link_button("Go there", self._go_to_highest, flush=True)
         self._highest_line = QWidget()
@@ -322,6 +325,8 @@ class TimePageMixin:
             button.setText(strip.when_in_short(place) if named and strip.has_name(place) else f"{word} {kind}")
         self._to_label.setText("to" if named else "·")
         self._zone_label.setVisible(named and strip.timed)
+        alone = count == 1 and line.place_on_screen() == 0  # (neither a first nor a last, and no curve)
+        self._ends_line.setVisible(not alone)
 
         highest, word = track.highest, line.highest_word
         self.highest_button.setVisible(highest >= 0)
@@ -332,7 +337,7 @@ class TimePageMixin:
         else:
             self._highest_label.setTexts(f"{word}: being measured" if line.measures else "")
         self.offer_highest()
-        self._highest_line.setVisible(not line.on_server)  # (of theirs there is no curve)
+        self._highest_line.setVisible(not (alone or line.on_server))  # (of theirs there is no curve)
 
         self.follow_switch.setChecked(line.following)
         why_not = line.why_not_follow()
