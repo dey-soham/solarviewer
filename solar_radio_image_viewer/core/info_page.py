@@ -386,7 +386,7 @@ class InfoPageMixin:
             found["Date"] = Fact(day_text(f"{when:%Y-%m-%d}"), taken=f"{when:%Y-%m-%d}")
         if isinstance(when, datetime):
             found["Time"] = moment(when)
-            for name, keys in (("Mid-exposure", ("T_OBS", "DATE-AVG")), ("End", ("DATE-END", "DATE_END"))):
+            for name, keys in (("Mid-exposure", ("T_OBS", "DATE-AVG", "DATE-MID")), ("End", ("DATE-END", "DATE_END"))):
                 other = _time_at(header, keys)
                 if other is not None and other > when:
                     found[name] = moment(other)

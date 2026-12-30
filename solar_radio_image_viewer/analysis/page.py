@@ -15,7 +15,7 @@ from typing import Callable, NamedTuple, Optional
 import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import QPoint, QRect, QSettings, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PyQt5.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -52,6 +52,7 @@ from ..utils.saved_settings import saved
 from ..version import __version__
 from .measuring import NUMBERS, images
 from .output import Column, write_csv
+from .plot import key_pen
 from .speeds import RSUN
 
 SHOWN_CSV = FileKind("CSV files, the quantity shown", (".csv",))
@@ -259,11 +260,7 @@ def _line_icon(curve):
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.Antialiasing)
-    pen = QPen(QColor(curve.colour), 2.4)
-    pen.setCapStyle(Qt.FlatCap if curve.dashed else Qt.RoundCap)
-    if curve.dashed:
-        pen.setDashPattern([2, 1.2])
-    painter.setPen(pen)
+    painter.setPen(key_pen(curve))
     painter.drawLine(2, 7, 16, 7)
     painter.end()
     return QIcon(pixmap)
