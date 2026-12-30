@@ -71,6 +71,14 @@ def notice_of(widget):
     return window._toast
 
 
+def settle_notice(widget):
+    """The notice of the window ``widget`` is in, if there is one, takes its place again:
+    something came over that, or is gone."""
+    notice = getattr(widget.window(), "_toast", None)
+    if notice is not None:
+        notice.settle_soon()
+
+
 def toast(widget, text, *notes, path="", link=None, tone="success", stays=False):
     """Say ``text`` over the foot of the picture of the window ``widget`` is
     in, or of the window, for a few seconds. ``path`` is the file it is about,

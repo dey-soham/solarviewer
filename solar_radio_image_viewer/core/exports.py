@@ -508,9 +508,10 @@ class ExportsMixin:
 
     def _image_area(self):
         """Where on the window the image is that was saved; all of them while there are
-        several side by side: one is narrower than what is said there."""
+        several side by side: one is narrower than what is said there. Not where one of
+        them shows All images: what is said would lie over the buttons at its foot."""
         tab = self.tab_widget.currentWidget()
-        if tab is not None and tab.page.layout_size > 1:
+        if tab is not None and tab.page.layout_size > 1 and not any(pane.overview_open() for pane in tab.page.panes):
             return self.activity_area()
         return getattr(tab, "_canvas_stack", None) or self
 

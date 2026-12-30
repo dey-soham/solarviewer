@@ -97,6 +97,7 @@ class CompositeLayersMixin:
     _undo_at = None  # the image on screen when Undo was offered for a change of the composite
     _image_size = ""  # what the Image block says of the size of the image
     _stokes_held = False  # the Stokes products are greyed for the composite
+    _taken_apart = None  # the composite whose last other image was taken out: put in again it is as it was
     _composite_state = False, False, False  # is there one, is it on screen, in the place of the image: as last told
     _beam_lent = False  # the Beam switch works for the beams of the composite alone
 
@@ -596,6 +597,7 @@ class CompositeLayersMixin:
         )
         beside = any(pane is not self and pane.source_path() == path for pane in self.images_beside())
         alone = ": it stays beside this image" if beside else ": one image is left"  # (as the page Images has it)
+        self._taken_apart = None if left else composite
         self._change_with_undo(left or None, said or f"{name} taken out" + ("" if left else alone))
 
     def _why_it_stays(self, number):
