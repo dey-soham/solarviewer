@@ -177,7 +177,7 @@ class FolderText(FittedText):
                 shown = elided_path(metrics, text, room - metrics.horizontalAdvance(f"\u00a0· {aside}" if aside else ""))
                 if aside and not shown.endswith(os.path.basename(text)):
                     shown = elided_path(metrics, text, room - metrics.horizontalAdvance("\u00a0·"))
-            self.setToolTip(as_typed(text) if "…" in shown and shown != text else "")
+            self.setToolTip("" if shown.replace("\n", " ") == text else as_typed(text))
             return shown
 
         self.say(shortened, [(aside, tone)], palette)
