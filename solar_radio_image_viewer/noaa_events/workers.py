@@ -24,6 +24,7 @@ from PyQt5.QtGui import QImage, QImageReader
 from . import noaa_events as ne
 
 from ..processing.temp_files import session_folder
+from ..processing.workers import on_threads
 from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
 from ..ui.saving import why_not_written
 from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience, plain_reason, refused
@@ -194,33 +195,6 @@ def _asked_now(path):
         os.utime(path)
     except OSError as e:
         logger.info("Could not mark %s: %s", path, e)
-
-
-def on_threads(work, items, width):
-    """``work(item)`` of each of ``items``, ``width`` at a time, the results in
-    their order. As a pool would, but on daemon threads: Python joins a pool's
-    threads when it exits, and a stalled host would hold the quit up for its
-    timeout. The first failure comes out here, when the others have ended."""
-    items = list(items)
-    results = [None] * len(items)
-    failures = []
-    turns = iter(range(len(items)))  # (next() on it is safe across the threads)
-
-    def worker():
-        for index in turns:
-            try:
-                results[index] = work(items[index])
-            except BaseException as e:  # Stopped is one
-                failures.append(e)
-
-    threads = [threading.Thread(target=worker, daemon=True) for _ in range(min(width, len(items)))]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    if failures:
-        raise failures[0]
-    return results
 
 
 class Stopped(BaseException):
