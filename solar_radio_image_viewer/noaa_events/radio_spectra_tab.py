@@ -1832,7 +1832,7 @@ class RadioSpectraTabMixin:
     def _on_no_data_file(self, detail):
         if self._spectrum_file is not None:
             self.leave_data_file()
-            fault(self, "The file of the spectrum could not be written", detail)
+            fault(self, "The file of the spectrum could not be written", detail, about="data")
 
     def spectrum_menu(self, source, position):
         self.menu_of_spectrum(source).exec_(position)

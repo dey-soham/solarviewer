@@ -13,7 +13,7 @@ from ..processing.example_data import FREQUENCIES, example_folder, is_of_example
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.empty_canvas import EmptyCanvas, Recent, Small, Start, about_file, picture_of
 from ..ui.file_facts import facts_of, folder_text, joined
-from ..ui.messages import fault, toast
+from ..ui.messages import THE_IMAGE, fault, toast
 from ..ui.recent_files import remember_image
 from ..ui.saving import not_written
 from .places import COMMANDS
@@ -185,7 +185,7 @@ class StartPageMixin:
         except Cancelled:
             return
         except OSError as e:
-            fault(self, "The example could not be made", not_written(e.filename or example_folder(), e))
+            fault(self, "The example could not be made", not_written(e.filename or example_folder(), e), about=THE_IMAGE)
             return
         remember_image(example.spectrum)
         window = self.window()

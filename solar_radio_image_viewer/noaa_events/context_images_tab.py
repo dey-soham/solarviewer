@@ -1262,7 +1262,10 @@ class ContextImagesTabMixin:
     def _on_images_lookup_failed(self, when, detail):
         self._leave_images_lookup()
         logger.warning("The images at %s could not be looked up: %s", when, detail)
-        fault(self, f"The images at {when:%H:%M} could not be looked up", detail, ("Try again", self.show_images_at_cursor))
+        fault(
+            self, f"The images at {when:%H:%M} could not be looked up", detail,
+            ("Try again", self.show_images_at_cursor), about="images_at",
+        )
 
     def leave_image_downloads(self):
         """Forget the images under way and waiting (the labels they were for

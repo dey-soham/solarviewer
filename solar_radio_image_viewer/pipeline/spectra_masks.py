@@ -13,7 +13,7 @@ from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtWidgets import QFileDialog
 
 from ..ui.activity import track_thread
-from ..ui.messages import fault, not_saved, toast
+from ..ui.messages import A_MASKS_FILE, clear_fault, fault, not_saved, toast
 from ..ui.saving import save_folder
 from ..utils.words import counted, listed
 from .rfi_flagging import FILL_METHODS, channels_alone, of_a_front, why_no_edges
@@ -215,12 +215,13 @@ class SpectraMasksMixin:
                     if abs(freqs[c] - mhz) <= tolerance:
                         channels.add(c)
         except OSError as e:
-            fault(self, f"{name} could not be read", e, ("Load others…", self.loadMasks))
+            fault(self, f"{name} could not be read", e, ("Load others…", self.loadMasks), about=A_MASKS_FILE)
             return
         except (AttributeError, KeyError, TypeError, ValueError) as e:
             logger.warning("%s has no masks: %r", fileName, e)
-            fault(self, f"{name} is not a file made with Save masks", link=("Load others…", self.loadMasks))
+            fault(self, f"{name} is not a file made with Save masks", link=("Load others…", self.loadMasks), about=A_MASKS_FILE)
             return
+        clear_fault(self, A_MASKS_FILE)
         if not masks and not channels and not keeps:
             self.statusBar().showMessage(
                 f"Nothing in {name} falls on this file: its times or frequencies are others", 8000
