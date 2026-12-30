@@ -195,8 +195,9 @@ is collected on the GUI thread alone (`ui/garbage.py`): do not call
 `gc.collect()` on another one, where PyQt5 can crash over it.
 A pool of worker processes is ended with `processing/workers.stop_at_once()`:
 Python otherwise waits for its running job before the program can end. It waits
-for the threads of a `ThreadPoolExecutor` in the same way: what they ask a disk
-or a server goes through `processing/workers.on_threads()` instead. What
+for the threads of a `ThreadPoolExecutor` in the same way: several threads that
+ask a disk or an archive are started with `processing/workers.on_threads()`
+instead (those that ask a server over SSH end with its connection). What
 waits in an event loop of its own asks `ui/qt_exit.closed_by_interrupt()`, for
 Ctrl+C in the terminal. At a start that ends the program at once: what is
 written then and nothing could use cut short (CASA's tables, Matplotlib's list
