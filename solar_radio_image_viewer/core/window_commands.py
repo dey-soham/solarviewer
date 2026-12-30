@@ -82,7 +82,6 @@ ALSO = {
 # ... and what is in another window
 ALSO_THERE = {
     "Drift": "rate speed velocity of a burst type ii iii", "Speed (F)": "drift rate velocity of a burst", "By antenna": "bad flagged",
-    "Images": "radio images of a day",
 }
 # What stands before the names in these places (or one of them), that do not say themselves what they are of
 OF = {
@@ -333,19 +332,20 @@ def _of_what_is_shown(window, entries):
     there = {  # (the stretch Histogram is not that of a region)
         text.rstrip("…") for entry in entries if entry.place != "Stretch" for text in (entry.text, entry.name)}
     places = {(entry.text.rstrip("…"), entry.place) for entry in entries}
-    rows = {}  # by what it is called and where it is now: [(it, the names it had), ...]
+    rows = {}  # by what it is called and where it is now: [(it, the names it had, those of them that are its own), ...]
     for row in BEFORE:
         things = row.one_by_one if isinstance(row.now, Now) else ()
         for one, names in things:
             # (one of several is still that of its place: the disk on every picture is not that on this one)
             name = one.new_name if len(things) == 1 else _with_what_it_is_of(one)
             if one.window or name.rstrip("…") not in there and (one.new_name.rstrip("…"), one.new_place) not in places:
-                rows.setdefault((one.new_name, one.new_place.removesuffix(": …")), []).append((one, names))  # (in a card's menu or on it)
+                own = names[1:] or names if len(things) > 1 else names  # (the first is that of its whole row)
+                rows.setdefault((one.new_name, one.new_place.removesuffix(": …")), []).append((one, names, own))  # (in a card's menu or on it)
     return [
         Entry(_with_what_it_is_of(one), one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
-              also=" ".join((*(name for _one, names in of_it for name in _as_typed(names)), KNOWN_BY.get(one.key, "").lower(),
+              also=" ".join((*(name for _one, _names, own in of_it for name in _as_typed(own)), KNOWN_BY.get(one.key, "").lower(),
                              ALSO_THERE.get(one.new_name, "") if one.window else "")),
-              first=FIRST.get(one.new_name, ()), once=tuple(name for then, names in of_it for name in _once(then, names)),
+              first=FIRST.get(one.new_name, ()), once=tuple(name for then, names, _own in of_it for name in _once(then, names)),
               was=one.place.lower(), name=one.new_name, shows=True, elsewhere=bool(one.window))
         for of_it in rows.values() for one in (of_it[0][0],)
     ]
@@ -357,7 +357,7 @@ def _with_what_it_is_of(one):
     of = next((of for place, of in OF.items() if f"{one.new_place}{BETWEEN}{name}".startswith(place)), "")
     if not of or of.lower().rstrip("s") in name.lower():
         return name
-    return f"{of}: {name[0].lower() if name[1].islower() else name[0]}{name[1:]}"
+    return f"{of}: {name[0].lower() if name[1:2].islower() else name[0]}{name[1:]}"
 
 
 # ------------------------------------------------------- a menu that is a choice
