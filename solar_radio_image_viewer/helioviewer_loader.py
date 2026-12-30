@@ -114,8 +114,9 @@ def server_said(data: bytes) -> str:
 
 
 def plain_error(e: Exception) -> str:
-    """What went wrong with a frame, as a sentence for the window."""
-    return "Stopped" if isinstance(e, Stopped) else hv.plain_error(e, "The image could not be loaded")
+    """What went wrong with a frame, as a sentence for the window; what the disk did
+    not do is the end of one, after "This image could not be fetched"."""
+    return "Stopped" if isinstance(e, Stopped) else hv.plain_error(e, "" if isinstance(e, OSError) else "The image could not be loaded")
 
 
 def fetch(frame, cache: Optional[FrameCache], stopped: Optional[threading.Event] = None, download=download):
