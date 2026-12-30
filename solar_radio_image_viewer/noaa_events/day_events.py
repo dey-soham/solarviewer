@@ -121,12 +121,21 @@ def _frequency_text(event):
     return value
 
 
+def _with_power(text):
+    """"8.3 × 10⁻³" of a list's "8.3E-03", with its digits; any other ``text`` as it is."""
+    found = re.fullmatch(r"(\d+(?:\.\d+)?)E([-+]?\d+)", text)
+    if found is None:
+        return text
+    digits, power = found.group(1), int(found.group(2))
+    return f"{digits} × 10{superscript(power)}" if power else digits
+
+
 def _class_and_detail(event):
     """The class the event's record gives it, and the rest of what it says. A
     burst at one frequency has a peak flux and no class."""
     first, *rest = event.particulars.split() or [""]
     if event.event_type == "XRA":
-        rest = [f"{rest[0]} J/m²"] if rest else []
+        rest = [f"{_with_power(rest[0])} J/m²"] if rest else []
     elif event.event_type in ("RBR", "RNS"):
         return "—", " ".join([f"{grouped(int(first))} sfu" if first.isdigit() else first, *rest]) or "—"
     elif event.event_type == "RSP" and first.startswith("II/") and rest and rest[0].isdigit():

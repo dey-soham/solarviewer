@@ -146,6 +146,34 @@ def stop_at_once(executor):
     remove_files_of({process.pid for process in processes}.__contains__)
 
 
+def on_threads(work, items, width):
+    """``work(item)`` of each of ``items``, ``width`` at a time, the results in
+    their order. As a pool would, but on daemon threads: Python joins a pool's
+    threads when it exits, and a stalled host would hold the quit up for its
+    timeout, a slow disk until all it was to be asked is answered. The first
+    failure comes out here, when the others have ended."""
+    items = list(items)
+    results = [None] * len(items)
+    failures = []
+    turns = iter(range(len(items)))  # (next() on it is safe across the threads)
+
+    def worker():
+        for index in turns:
+            try:
+                results[index] = work(items[index])
+            except BaseException as e:  # (noaa_events.workers.Stopped is one)
+                failures.append(e)
+
+    threads = [threading.Thread(target=worker, daemon=True) for _ in range(min(width, len(items)))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    if failures:
+        raise failures[0]
+    return results
+
+
 def jobs_started(jobs):
     """For ``jobs`` jobs of a pool, the id of the process that began each, by
     :func:`job_starts`; 0 for one that is still waiting, and below 0 for one that

@@ -61,11 +61,14 @@ class HistogramPlot(PaintedPlot):
     def show_nothing(self, why):
         self._histogram = self._bars = None
         self._nothing = why
+        self.moves.cancel()  # (there is nothing left to drag)
         self.point_at(None)
         self.update()
 
     # ------------------------------------------ what moves it (ui/plot_moves.py)
     def look_at(self, low, high):
+        if self._histogram is None:
+            return  # (chosen in the menu, which was open as an image came that is blank there)
         if self._histogram.values.size <= AT_ONCE:
             width = np.diff(self._bars.edges[:2])
             self._bars = self._histogram.bars_over(self._bars, (low, high))
@@ -75,7 +78,8 @@ class HistogramPlot(PaintedPlot):
         self.point_at(self._pointer)
 
     def _come_to_rest(self):
-        self.taken.emit(None if self.view == self._histogram.whole else self.view)
+        if self._histogram is not None:  # (what was moved a moment ago may be gone: the next image is blank there)
+            self.taken.emit(None if self.view == self._histogram.whole else self.view)
 
     def ground(self):
         return self._axes()[0] if self._bars is not None else QRectF()
@@ -235,7 +239,8 @@ class HistogramPlot(PaintedPlot):
         the part of all that they are, from where to where the bar goes)."""
         count = int(self._bars.counts[self._over])
         first, last = (readable_number(float(edge)) for edge in self._bars.edges[self._over:self._over + 2])
-        part = f" ({100 * count / self._histogram.values.size:.2g}%)" if count else ""
+        part = 100 * count / self._histogram.values.size
+        part = f" ({readable_number(part, 2 if part < 99.5 else 4, powers=False)}%)" if count else ""  # (99.7% are not all)
         return f"{count:,}", f"{'pixel' if count == 1 else 'pixels'}{part}", true_minus(f"{first} to {last}")
 
     def _paint_reading(self, painter, palette, box, most):

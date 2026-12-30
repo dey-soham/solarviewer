@@ -230,7 +230,8 @@ class ConvertFiles(BatchWindow):
             self._say_of_all(self.frame_note, self._by_number(
                 "The image does not say where on the sky it is", "The images do not say where on the sky they are"))
             return
-        now = frames.pop() if len(frames) == 1 else None
+        known = frames - {None}  # (of one without coordinates the table says that)
+        now = known.pop() if len(known) == 1 else None
         said = "In Solar XY the north of the Sun is up" if now else "Now in RA/Dec or in Solar XY"
         if self.makes_casa_images():
             said = "A CASA image is always in RA/Dec"

@@ -1472,7 +1472,10 @@ class SolarRadioImageViewerApp(
         images, clear of the timeline and the bar under them."""
         tabs = getattr(self, "tab_widget", None)
         page = tabs.currentPage() if tabs is not None else None
-        return page._grid_host if page is not None else None
+        if page is None:
+            return None
+        alone = page.active_pane if page.layout_size == 1 else None
+        return alone._canvas_stack if alone is not None and alone.overview_open() else page._grid_host
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
