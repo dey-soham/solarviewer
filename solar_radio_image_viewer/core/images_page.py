@@ -80,6 +80,9 @@ class OneOf(QWidget):
         self._current = self._current or widget
         self.layout().addWidget(holder)
 
+    def currentWidget(self):
+        return self._current
+
     def setCurrentWidget(self, widget):
         if widget is not self._current:
             before, self._current = self._current, widget
@@ -428,6 +431,10 @@ class ImagesPage(QWidget):
         self.composites = OneOf()  # the LayersBlock of each pane
         layout.addWidget(self.composites)
         layout.addStretch()
+
+    def layouts_of_blocks(self):
+        """Those that hold what is on it, but for its own: of one of the two that is in sight."""
+        return [block.layout() for block in (self.panes, self.composites.currentWidget()) if block is not None]
 
     def way(self):
         """How the images are looked at now."""

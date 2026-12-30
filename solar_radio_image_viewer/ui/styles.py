@@ -1784,7 +1784,6 @@ def _panes(p):
     }}
     QFrame#EmptySlot {{
         background-color: {p['canvas']};
-        border: 1px dashed {p['edge']};
         border-radius: {RADIUS}px;
     }}
 """
