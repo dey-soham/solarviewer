@@ -178,7 +178,8 @@ def what_is_shown(pane):
             which = words.clocks.rpartition(" ")[2] or "another image"  # (its time, as it stands behind the other)
             kind = f"{kind} {'the first image' if from_first else which}"
         sign = f" {SIGNS[compared.kind]} "
-        of_what = [part.replace(f" {WORDS[compared.kind]} ", sign) for part in of_what if part != words.times]
+        times = in_words(compared).times  # (as the title has them)
+        of_what = [part.replace(f" {WORDS[compared.kind]} ", sign) for part in of_what if part != times]
         first = [words.clocks or clock, *of_what]
     elif clock:
         first = [clock, *(of_what or [name])]  # (one whose header says no frequency goes by its name)
