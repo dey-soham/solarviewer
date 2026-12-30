@@ -294,6 +294,7 @@ class DownloadSide(WorkSide):
         self._log_path = ""
         self._log_lines = []
         self._fetched = self._processed = self._total = 0
+        self._transferred = False  # whether all that the archive sends is here, which can be less than all there is
         self._unit = ("file", "files")  # what the running download counts
         self._waiting_for = ""  # what a download with no figures yet is waiting for
         self._coming = 0, 0  # bytes that are here of the files on their way, and of how many (0: not known)
@@ -789,6 +790,7 @@ class DownloadSide(WorkSide):
         self.files = []
         self._stopping = False
         self._fetched = self._processed = 0
+        self._transferred = False
         self._waiting_for, self._coming = "", (0, 0)
         self._total = self._estimate.get("units") or self._estimate.get("files") or 0
         self._started = time.time()
@@ -928,11 +930,13 @@ class DownloadSide(WorkSide):
         self.progress_said.setText(said)
         self.progress_said.setVisible(bool(said))
         if self._phase == "running":
-            making = total and self._fetched >= total
+            making = self._making() if total and (self._fetched >= total or self._transferred) else ""
             if not self._stopping:
-                self.job_says(self._making() if making and self._making() else "Downloading")
-            if self._fetched or self._processed:  # (at 0 of 13 it would look stuck)
-                self.progress(self._processed if making else self._fetched, total)
+                self.job_says(making or "Downloading")
+            if making:
+                self.progress(self._processed, self._fetched)
+            elif self._fetched:  # (at 0 of 13 it would look stuck)
+                self.progress(self._fetched, total)
             elif part is not None:
                 self.foot.job.progress(int(1000 * part), 1000, f"{100 * part:.0f}%")
         self.changed.emit()
