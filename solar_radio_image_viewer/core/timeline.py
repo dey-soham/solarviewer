@@ -1008,13 +1008,16 @@ class PaneTimeline(QObject):
     def folder_looked_at(self, why_not):
         """The folder was listed again, or could not be: ``why_not`` ("is not there"). One that is
         followed is followed on: it may be on a disk of the network, which comes back."""
-        if not self.following or why_not == self._away:
+        if not self.following:
+            return
+        if not why_not and (self._away or self._watch.lost):  # (one made anew at once was never seen to be away)
+            self._watch.look_again()
+        if why_not == self._away:
             return
         self._away, folder = why_not, self._pane._folder_name()
         if why_not:
             said = f"The folder {folder} {why_not} at the moment: images written into it are added once it is back"
         else:
-            self._watch.look_again()
             said = f"The folder {folder} is back: images written into it are added as they come"
         self._say_note()
         if self._pane.isVisible():  # (it comes by itself: of a tab behind it would stand over what is said of the one in front)

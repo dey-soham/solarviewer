@@ -3,6 +3,9 @@ An image of another instrument than the one on screen does not take its place.
 
 Opened with Open… or dropped, it has a tab of its own, with a line over it that
 puts it on top of the other, beside it or in its place, or leaves it there.
+
+Nor do the example and an image of the user's own take each other's place once
+something is marked on the one on screen: that would go along to the other.
 """
 
 import os
@@ -11,6 +14,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton
 
+from ..processing.example_data import is_of_example
 from ..processing.image_meta import image_header, plane_frequency
 from ..processing.instruments import detect_instrument
 from ..ui.background import Cancelled, run_in_thread
@@ -49,6 +53,15 @@ def is_of_another(pane, path):
     return new != _instrument(pane.current_header or {}, pane.source_path(), pane.image_frequency())
 
 
+def would_take_marks_along(pane, path):
+    """Whether something is marked on the image that is alone on the page of ``pane``,
+    and of that and the image ``path`` one is of the example, the other the user's own."""
+    page = getattr(pane, "page", None)
+    if page is None or len(page.panes) > 1 or pane.current_image_data is None:
+        return False
+    return is_of_example(pane.source_path()) != is_of_example(path) and pane.has_marks()
+
+
 class PutIt(QFrame):
     """The line over the image of ``pane``, which came in a tab of its own
     because of the one in ``other``. It goes with what one does next: another
@@ -62,7 +75,7 @@ class PutIt(QFrame):
         row = QHBoxLayout(self)
         row.setContentsMargins(SPACE_L, 6, 6, 6)
         row.setSpacing(SPACE_XS)
-        words = QLabel("Put it")
+        words = self._words = QLabel()
         words.setObjectName("Label")
         row.addWidget(words)
         row.addSpacing(SPACE_S)
@@ -102,9 +115,10 @@ class PutIt(QFrame):
         if not self._stands():
             self.leave()
             return
-        name = what_is_shown(self._other).first
+        name = self._name = what_is_shown(self._other).first
         for button in self.buttons:
             button.setToolTip(button.property("tip").format(name))
+        self._place()
 
     def _stands(self):
         other = self._other
@@ -128,8 +142,14 @@ class PutIt(QFrame):
         return False
 
     def _place(self):
-        self.adjustSize()
-        self.move(max(0, (self.parentWidget().width() - self.width()) // 2), EDGE)
+        """In the middle at the top; it names the other image where there is room for that."""
+        room = self.parentWidget().width()
+        for words in (f"Put it with {self._name}", "Put it"):
+            self._words.setText(words)
+            self.adjustSize()
+            if self.width() <= room - 2 * EDGE:
+                break
+        self.move(max(0, (room - self.width()) // 2), EDGE)
         self.raise_()
 
     # -------------------------------------------------------- what it does

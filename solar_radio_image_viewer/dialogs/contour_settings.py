@@ -198,9 +198,15 @@ def offer_open_images(viewer, under, take, ask_file):
     if not elsewhere:
         ask_file()
         return
-    menu = QMenu(under)
+    menu, offered = QMenu(under), set()
     for image in elsewhere[:12]:
         name = image_words(image.path)[0]
+        if of_another_image(image.path, new_contour_layer(), viewer.source_path())["follows"]:
+            # (which is drawn then, and it may not be the one that is open)
+            name = f"{facts_of(image.path).source} · the nearest in time"
+            if (name, os.path.dirname(image.path)) in offered:
+                continue
+            offered.add((name, os.path.dirname(image.path)))
         menu.addAction(as_typed(name)).triggered.connect(lambda _=False, path=image.path: take(path))
     menu.addSeparator()
     menu.addAction("Choose a file…").triggered.connect(lambda: ask_file())
@@ -593,18 +599,18 @@ class ContourSettingsDialog(LiveWindow):
         same = sorted(map(abs, layer["neg_levels"])) == sorted(layer["pos_levels"])
         dashes = self.neg_linestyle_combo.currentText().lower()
         self.blocks["below"].set_aside(
-            "None" if not layer["neg_levels"]
-            else f"The same, {dashes}" if same
+            "none" if not layer["neg_levels"]
+            else f"the same, {dashes}" if same
             else level_words(dict(layer, pos_levels=[]), of="")
         )
         used = layer["level_type"] == "sigma" or uses_rms(layer["stokes"])
         self.blocks["noise"].setVisible(used)
-        self.blocks["noise"].set_aside("The image's box" if layer["use_default_rms_region"] else "A box of its own")
-        self.blocks["key"].set_aside(self.legend_loc_combo.currentText() if self.options["show_legend"] else "Not shown")
+        self.blocks["noise"].set_aside("the image's box" if layer["use_default_rms_region"] else "a box of its own")
+        self.blocks["key"].set_aside(self.legend_loc_combo.currentText().lower() if self.options["show_legend"] else "not shown")
         drawing = [
-            words for words, on in (("All of them", self.options["show_full_extent"]), ("faster", self.options["downsample"])) if on
+            words for words, on in (("all of them", self.options["show_full_extent"]), ("faster", self.options["downsample"])) if on
         ]
-        self.blocks["drawing"].set_aside(", ".join(drawing) or "Near the image")
+        self.blocks["drawing"].set_aside(", ".join(drawing) or "near the image")
 
     def _offered(self):
         model = self.stokes_combo.model()

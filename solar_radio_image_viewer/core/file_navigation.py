@@ -45,6 +45,7 @@ from ..utils.reasons import because, clause, why_failed
 from ..utils.words import counted
 from .finding import OR, how_chosen, lets_through
 from .places import menu_path
+from .put_it import would_take_marks_along
 from .region_commands import REGIONS, is_region_file
 from .session import SESSION, SUFFIX
 
@@ -509,6 +510,9 @@ class FileNavigationMixin:
         local file picked in the remote browser, ``is_remote`` False), then
         step through that folder. Returns what on_visualization_changed
         does (True once shown)."""
+        if would_take_marks_along(self, local_path):  # (in a new tab then, as the window's open_path has it)
+            pane = main_window.add_new_tab(os.path.basename(local_path))
+            return pane.show_remote_image(main_window, local_path, is_remote, folder)
         if not is_remote:
             return self.open_image_path(local_path)
         source = main_window.remote_cache.remote_source(local_path)
@@ -1241,7 +1245,9 @@ class FileNavigationMixin:
             self._say_of_step(why)
             return
         forward = kind in ("next", "last")
-        folder = self._folder_name()
+        folder, chosen = self._folder_name(), self.files_chosen()
+        if chosen:  # (the folder can have others)
+            folder += f", of those {how_chosen(chosen)}"
         if self._places_ahead(kind):
             why = (
                 f"No image {'after' if forward else 'before'} this one in {folder}: only "

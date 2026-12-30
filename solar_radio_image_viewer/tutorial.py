@@ -282,8 +282,8 @@ SECTIONS = (
             "and so is one that seems broken.",
             "**By time and frequency** has a row for each frequency and a column for each time: what drifts is a "
             "diagonal.",
-            "With **Same range for all images** their brightness can be compared. Without it each has a range of its "
-            "own.",
+            "With **Same range for all images** (page Display) their brightness can be compared. Without it each has a "
+            "range of its own.",
         )),
         Heading("Go on with some of them"),
         Para("Drag over the pictures, or click with `Ctrl`, to select several. What can be done with them stands under "
@@ -837,6 +837,7 @@ SECTIONS = (
             "**Amplitude**, **Phase** or **Both** (`T`, `B`), **Over frequency**, **Over time**, **By antenna**, or as a "
             "**Waterfall** (`1` to `4`).",
             "`[` and `]` turn the pages of the antennas, and `Ctrl+F` finds one by its name.",
+            "With **One scale for all** every antenna has the same scale: one that is unlike the others is seen at once.",
             "The plots zoom and move as the images do.",
         )),
         Heading("Log files"),

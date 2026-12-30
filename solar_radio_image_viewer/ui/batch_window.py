@@ -945,11 +945,11 @@ class BatchWindow(WorkWindow):
 
     def _done(self):
         made, failed = counted(len(self.made_images), *FILES), len(self._failed)
-        self.files_page.say("Done", made, self._facts)
+        self.files_page.say("Done", f"{len(self.made_images):,} of {counted(self._total, *FILES)}" if failed else made, self._facts)
         path = self.made_images[0] if len(self.made_images) == 1 else os.path.dirname(self.made_images[0])
         folders = len(set(map(os.path.dirname, self.made_images)))  # (the first of them stands beside it)
         said = f"{made} saved in {folders} folders" if folders > 1 else f"{made} saved"
-        self.finish(said, path, ("Open in a new tab", self.open_result) if hasattr(self.parent(), "open_path") else None)
+        self.finish(said, path, self.way_on())
         if failed:
             them = base(self._left[0][0][0]) if failed == 1 else f"{failed:,} of the {self._total:,} files"
             self.banner.say(self._could_not(them), "warning", self._again())
@@ -995,6 +995,10 @@ class BatchWindow(WorkWindow):
         self._begin(self._worker, [task for task, _row in left], lines)
 
     # -------------------------------------------------------------- what it has made
+    def way_on(self):
+        """What the accented button does once the run is over, (a verb, what it does), or None."""
+        return ("Open in a new tab", self.open_result) if hasattr(self.parent(), "open_path") else None
+
     def open_result(self):
         """Open the first image the run made in a new tab of the main window."""
         self.open_in_viewer(self.made_images[0])
