@@ -29,8 +29,9 @@ def _least_width(layout):
             width, any_shown = _least_width(inner)
             if not any_shown:
                 continue
-        else:
-            continue  # (a stretch)
+        else:  # (a stretch needs nothing, a space all of its width, whatever is beside it)
+            total += item.minimumSize().width()
+            continue
         total += width
         shown += 1
     return total + max(0, shown - 1) * max(0, layout.spacing()), shown > 0
