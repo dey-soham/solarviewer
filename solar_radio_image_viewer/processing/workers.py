@@ -148,7 +148,8 @@ def stop_at_once(executor):
 
 def jobs_started(jobs):
     """For ``jobs`` jobs of a pool, the id of the process that began each, by
-    :func:`job_starts`; 0 for one that is still waiting."""
+    :func:`job_starts`; 0 for one that is still waiting, and below 0 for one that
+    is done, by :func:`job_ends`."""
     return process_context().Array("q", max(1, jobs), lock=False)
 
 
@@ -157,6 +158,13 @@ def job_starts(job):
     ends in the middle of it, of which the pool says nothing."""
     if _started is not None:
         _started[job] = os.getpid()
+
+
+def job_ends(job):
+    """Run in a job of a pool once its work is done: what it returns is still on its
+    way, and is lost if the pool is stopped now."""
+    if _started is not None:
+        _started[job] = -os.getpid()
 
 
 def start_worker(started=None):
