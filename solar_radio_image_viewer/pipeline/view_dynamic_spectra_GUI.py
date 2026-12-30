@@ -1276,7 +1276,7 @@ class MainWindow(
         self._redisplay()
         self.statusBar().showMessage(
             "Averaging off" if binning == (1, 1)
-            else f"Averaged: every {binning[0]} time samples × {binning[1]} channels", 5000
+            else f"Averaged: every {counted(binning[0], 'time sample')} × {counted(binning[1], 'channel')}", 5000
         )
 
     def _apply_set(self):
