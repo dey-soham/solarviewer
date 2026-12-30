@@ -26,6 +26,7 @@ _depth = 0
 _activities = []  # one for each begin_busy() still open
 _waits = 0  # how many parts of some work are waited for, with the events handled
 _shows = 0  # how many have the events handled once, for what they changed to be seen
+_questions = 0  # to how many whoever asked has not got the answer yet
 AGAIN_MS = 50  # so often what waits for the end of some work, or for the user, looks whether that goes on
 
 
@@ -129,9 +130,22 @@ def is_busy():
     return _depth > 0 or _waits > 0
 
 
+@contextmanager
+def asking():
+    """The ``with`` block asks the user something, in a window of its own, and is_asking until
+    it has the answer: with the window gone, but not yet the answer there, a timer that is
+    due would bring another image, which would be saved under the name of the one before."""
+    global _questions
+    _questions += 1
+    try:
+        yield
+    finally:
+        _questions -= 1
+
+
 def is_asking():
     """Whether a window is open that the user has to answer, or to close, first."""
-    return QApplication.activeModalWidget() is not None
+    return _questions > 0 or QApplication.activeModalWidget() is not None
 
 
 def hands_off():

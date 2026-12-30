@@ -40,6 +40,7 @@ from ..processing.workers import reason
 from ..tools.converted_view import copies_stay
 from ..ui.background import Cancelled, on_thread, run_in_background, run_in_thread, wait_for
 from ..ui.beside import Beside
+from ..ui.busy import asking
 from ..ui.errors import ask, say_image_needed, say_region_needed
 from ..ui.messages import NOT_SAVED, SAVING, THE_IMAGE, fault, toast
 from ..ui.product_names import product_name, product_words
@@ -428,7 +429,8 @@ class ExportsMixin:
         filters = [f"{kind.name} ({' '.join(f'*{e}' for e in kind.extensions)})" for kind in kinds]
         start, proposed = os.path.join(save_folder(tab.source_folder()), name), os.path.splitext(name)[1]
         while True:
-            path, chosen = QFileDialog.getSaveFileName(parent, title, start, ";;".join([*filters, "All files (*)"]))
+            with asking():
+                path, chosen = QFileDialog.getSaveFileName(parent, title, start, ";;".join([*filters, "All files (*)"]))
             if not path:
                 return None, None
             remember_folder(path)
