@@ -834,7 +834,7 @@ class ContextImagesTabMixin:
         self.more_lookup.found.connect(self._on_more_found)
         self.more_lookup.failed.connect(lambda _message: self._leave_more_lookup())
         self.more_lookup.finished.connect(lambda lookup=self.more_lookup: self._on_more_ended(lookup))
-        self.begin_job("images_more", f"Finding {len(layers)} more images…", self._leave_more_lookup)
+        self.begin_job("images_more", f"Finding {counted(len(layers), 'more image')}…", self._leave_more_lookup)
         self.more_lookup.start()
 
     def _on_more_ended(self, lookup):
