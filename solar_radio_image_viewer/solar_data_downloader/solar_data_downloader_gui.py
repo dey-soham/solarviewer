@@ -1659,7 +1659,7 @@ class SolarSide(DownloadSide):
             message, status = f"{m.group(1)}: {m.group(2)}", "not prepared"
         self._note_trouble(whole)
         self._render_progress()
-        self._log(message, status, whole=whole)
+        self._log(message.replace("...", "…"), status, whole=whole)  # (the terminal's dots: as elsewhere in the window)
 
     def _note_trouble(self, message):
         """What a line of the download says went wrong, for its end."""

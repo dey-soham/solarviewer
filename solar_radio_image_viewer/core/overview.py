@@ -51,7 +51,7 @@ from ..ui.widgets import as_typed, empty_note, empty_page, link_button, more_but
 from ..utils.saved_settings import saved
 from ..utils.words import counted
 from .figure_toolbar import _CanvasBar
-from .finding import OR, how_chosen
+from .finding import OR, how_chosen, none_left
 from .folder_watch import POLL_MS
 from .image_range import SAME_RANGE_WORDS, VANISHES
 from .overview_deeds import DeedsMixin
@@ -699,9 +699,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
     def _why_none(self):
         """What is said in the place of the pictures if there are none."""
         chosen = self._pane.files_chosen()
-        if not chosen:
-            return "The images of this folder are gone"
-        return "The images chosen are gone" if OR in chosen else f"No image is {how_chosen(chosen)}"
+        return none_left(chosen) if chosen else "The images of this folder are gone"
 
     def _tell_title(self):
         """Which images these are: how many, of which frequency, and from when to when."""
