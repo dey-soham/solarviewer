@@ -20,7 +20,7 @@ from matplotlib.ticker import ScalarFormatter
 from matplotlib.transforms import ScaledTranslation
 
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS, ground_is_dark, title_height
-from ..processing.sky_view import wcs_kind
+from ..processing.sky_view import in_degrees, pixel_scales, wcs_kind
 from ..processing.sun_artists import LABEL_PT, casing, shade
 from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS, palette_for, theme_manager
 from ..ui.widgets import short_power
@@ -39,6 +39,7 @@ STRIP_GAP, STRIP_HEIGHT = 5, 6  # of that over the image of a pane among others
 # The widest number there is as a rule at the left of an image, by its sky, and
 # beside its colorbar: a wider one pushes the name of the axis out
 WIDEST = {"radec": "−00°00′", "solar": "−0000", None: "0000"}
+FAR, WIDEST_FAR = 10_000, "−00000"  # so many arcseconds from the middle of the Sun it has a digit more
 WIDEST_VALUE = "−0,000"
 
 # How loud it is what lies over the image, the louder the more it says of the
@@ -97,6 +98,16 @@ def _width_of(text, points):
     from matplotlib.font_manager import FontProperties
 
     return RendererAgg(1, 1, 144).get_text_width_height_descent(text, FontProperties(size=points), False)[0] / 2
+
+
+def _widest_number(wcs):
+    """The widest number at the left of an image with this ``wcs``, as a rule. (By all of the
+    image, not by what is seen of it: the name of the axis stays where it is.)"""
+    kind = wcs_kind(wcs)
+    if kind == "solar" and wcs.pixel_shape and not in_degrees(wcs):
+        if max(np.multiply(wcs.pixel_shape, pixel_scales(wcs))) * 3600 >= 2 * FAR:
+            return WIDEST_FAR
+    return WIDEST[kind]
 
 
 def as_in_window(number):
@@ -215,9 +226,9 @@ class ScreenPlotMixin:
         axes = self.figure.axes[0] if self.figure.axes else None
         number, name = style["axis_tick_fontsize"], style["axis_label_fontsize"]
         value, unit = style["colorbar_tick_fontsize"], style["colorbar_label_fontsize"]
-        kind = wcs_kind(getattr(axes, "wcs", None))
+        widest = _widest_number(getattr(axes, "wcs", None))
         tick = _out(style) + TICK_GAP
-        across = tick + _width_of(WIDEST[kind], number) + NAME_GAP + LINE * name / 2
+        across = tick + _width_of(widest, number) + NAME_GAP + LINE * name / 2
         down = tick + LINE * number + LINE * name / 2
         beside = BAR_GAP + BAR_WIDTH + tick + _width_of(WIDEST_VALUE, value) + NAME_GAP + LINE * unit / 2
         return (

@@ -10,13 +10,11 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QApplication,
     QDialog,
-    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -26,7 +24,8 @@ from ..ui.controls import Switch
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import as_search_field
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL
-from ..ui.widgets import button_bar, dialog_layout, empty_note, key_caps, key_parts, link_button, rule
+from ..ui.widgets import ScrollPage, button_bar, empty_note, key_caps, key_parts, link_button
+from ..ui.work_window import layout_with_foot
 
 TEXT_WIDTH = 250  # pixels: what a key does is given at least so much room
 
@@ -45,7 +44,7 @@ class ShortcutsDialog(QDialog):
         self._groups = []  # (group box, its title, its rows as (widgets, (words, more words), keys))
         self._side_by_side = None
 
-        layout = dialog_layout(self)
+        layout, foot = layout_with_foot(self)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Find a key or what it does: zoom, region, Ctrl+S…")
         self.search.setToolTip("Keeps the shortcuts with all these words, or with this key. Esc empties it")
@@ -83,14 +82,10 @@ class ShortcutsDialog(QDialog):
             self._boxes[filled >= half].append(self._group(title, rows))
             filled += len(rows) + 2
 
-        self._scroll = QScrollArea()
-        self._scroll.setWidgetResizable(True)
-        self._scroll.setFrameShape(QFrame.NoFrame)
-        self._scroll.setWidget(content)
+        self._scroll = ScrollPage(content, fades=True)
+        self._scroll.setFocusPolicy(Qt.StrongFocus)  # (the keys turn the page)
         layout.addWidget(self._scroll, 1)
 
-        layout.addWidget(rule())
-        foot = QHBoxLayout()
         if card is not None:
             shown, show = card
             self.on_picture = Switch("A few of them on the picture")
@@ -103,7 +98,6 @@ class ShortcutsDialog(QDialog):
         buttons["Copy"].setToolTip("Put all of them on the clipboard: a table, where you paste it into a document")
         buttons["Print…"].setToolTip("Print all of them, or save them as a PDF file")
         foot.addWidget(box)
-        layout.addLayout(foot)
 
         # The keys' column is as wide as the widest keys, in every group, so
         # that what they do lines up
@@ -115,7 +109,7 @@ class ShortcutsDialog(QDialog):
         for group, _, _ in self._groups:
             group.layout().setColumnMinimumWidth(0, keys_width)
         self._column_width = keys_width + TEXT_WIDTH + SPACE_L
-        self.setMinimumSize(max(self._column_width + 4 * SPACE_M, layout.minimumSize().width()), 320)
+        self.setMinimumSize(max(self._column_width + 4 * SPACE_M, self.layout().minimumSize().width()), 320)
         fit_to_screen(self, 2 * self._column_width + 5 * SPACE_L, 760)
         self.search.setFocus()
 
