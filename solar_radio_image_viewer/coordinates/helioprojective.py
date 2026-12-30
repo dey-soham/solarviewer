@@ -44,7 +44,7 @@ except ImportError:
 from ..processing.fits_io import history_line, is_fits, readable_image_path
 from ..processing.image_meta import casa_info, header_time, plane_frequency
 from ..processing.image_parts import take_stokes, with_stokes_axis, write_plane
-from ..processing.layer_geometry import to_j2000
+from ..processing.layer_geometry import turn_to_2000
 from ..processing.temp_files import session_folder
 from ..processing.stokes import (
     fits_stokes_axis,
@@ -54,13 +54,14 @@ from ..processing.stokes import (
     stokes_product,
     uses_rms,
 )
+from ..version import __version__
 from .observer import (  # noqa: F401  (they were here: old imports still find them)
     KNOWN_OBSERVATORIES,
     OBSERVER_KEYS,
     RADEC_HISTORY,
-    _at_rest,
     _observer_from_header,
     _seen_from,
+    axes_of_solar_xy,
     extract_telescope_position,
     get_Earthlocation,
     image_time,
@@ -234,13 +235,13 @@ def convert_to_hpc_planes(
         ]
 
     obstime = image_time(header)
-    equinox = to_j2000(source, obstime)
+    turn = turn_to_2000(header, obstime)
     observer, telescope = _observer_of(
         fits_file, header, obstime, lat, long, height, observatory
     )
     axes = solar_axes(observer, obstime)
-    if equinox is not None:
-        axes = axes @ equinox  # (in the RA/Dec of the image: those of 1950, of an old one)
+    if turn is not None:
+        axes = axes @ turn  # (in the RA/Dec of the image: those of 1950, of an old one)
     # The new image's reference is the image's own, where it is on the Sun's sky
     reference = turned(*source.wcs.crval[[source.wcs.lng, source.wcs.lat]], axes)
     grid, shape = north_up(source, products[0].shape, axes, ("HPLN-TAN", "HPLT-TAN"), reference)
@@ -331,7 +332,9 @@ def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_
         solar_header["BMAJ"], solar_header["BMIN"], angle = beam
         solar_header["BPA"] = angle - north_angle  # (from the north of the image's frame)
     _go_on(solar_header, header)
-    solar_header.add_history(f"Converted to helioprojective coordinates on {Time.now().isot}")
+    # (the version tells: up to 1.4, Solar X was 20 arcsec too small, by the aberration of light. To the minute, a
+    # line of HISTORY has room for it)
+    solar_header.add_history(f"Converted to helioprojective with SolarViewer {__version__} on {Time.now().isot[:16]}")
     return solar_header
 
 
@@ -526,7 +529,7 @@ def convert_hpc_to_radec(
     obstime = image_time(header)
     # The Sun as the image's observer saw it: 8 arcsec from where the Earth's
     # centre does, for a telescope on the ground with the Sun low
-    axes = solar_axes(_observer_from_header(header, obstime), obstime)
+    axes = axes_of_solar_xy(header, obstime)
     north_angle = solar_north_angle(axes)
     grid, shape = north_up(
         source, data.shape[-2:], axes.T, ("RA---SIN", "DEC--SIN"), radec_of(axes[0])
@@ -559,7 +562,7 @@ def convert_hpc_to_radec(
     radec_header["RADESYS"] = "ICRS"
     radec_header["EQUINOX"] = 2000.0
     _go_on(radec_header, header)
-    radec_header.add_history(f"{RADEC_HISTORY} (rotated {-north_angle:.2f} deg)")
+    radec_header.add_history(f"{RADEC_HISTORY} {__version__} (rotated {-north_angle:.2f} deg)")
     fits.writeto(
         output_fits_file,
         np.reshape(planes, (*data.shape[:-2], *planes[0].shape)),

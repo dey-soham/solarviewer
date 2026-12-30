@@ -209,29 +209,14 @@ def other_frame(lon, lat, kind, header):
     helioprojective image's: its time, and its observer if it names one
     (else the Earth's centre), as the conversion of the image itself takes
     them (coordinates/helioprojective.py)."""
-    import astropy.units as u
-    from astropy.coordinates import GCRS, SkyCoord
-    from sunpy.coordinates import Helioprojective, sun
+    from ..coordinates.observer import axes_of_solar_xy, image_time
+    from ..coordinates.sky_grid import turned
 
-    from ..coordinates.observer import _observer_from_header, image_time
-
-    obstime = image_time(header)
-    observer = _observer_from_header(header, obstime)
-    if observer is not None:
-        radec = GCRS(obstime=obstime, obsgeoloc=observer.cartesian.without_differentials())
-        distance = observer.hcrs.distance
-    else:
-        observer = "earth"
-        radec = GCRS(obstime=obstime)
-        distance = sun.earth_distance(obstime)
-    solar = Helioprojective(obstime=obstime, observer=observer)
-    # At the Sun's distance: both frames look from the observer, so the
-    # direction is the same at any, and a position needs one to be moved
+    axes = axes_of_solar_xy(header, image_time(header))
     if kind == "radec":
-        point = SkyCoord(lon * u.deg, lat * u.deg, distance=distance, frame=radec).transform_to(solar)
-        return np.asarray(point.Tx.deg, dtype=float), np.asarray(point.Ty.deg, dtype=float)
-    point = SkyCoord(lon * u.deg, lat * u.deg, distance=distance, frame=solar).transform_to(radec)
-    return np.asarray(point.ra.deg, dtype=float), np.asarray(point.dec.deg, dtype=float)
+        return turned(lon, lat, axes)
+    ra, dec = turned(lon, lat, axes.T)
+    return ra % 360, dec
 
 
 def _whole(view):
@@ -248,14 +233,11 @@ def _equinox(header):
     """What makes RA/Dec of the year 2000 of those of the image with the FITS
     ``header`` (see layer_geometry), None if they are that: those of an old
     image are of 1950. Without a header (a CASA image) they are taken to be it."""
-    from ..coordinates.sky_grid import sky_wcs
-    from .image_meta import header_frame, header_time, utc_time
-    from .layer_geometry import to_j2000
+    from .image_meta import header_time, utc_time
+    from .layer_geometry import turn_to_2000
 
-    if not header or header_frame(header) != "radec":
-        return None
     try:
-        return to_j2000(sky_wcs(header), utc_time(header_time(header)))
+        return turn_to_2000(header, utc_time(header_time(header)))
     except ValueError:  # (of the day, say, in which nothing here is converted)
         return None
 

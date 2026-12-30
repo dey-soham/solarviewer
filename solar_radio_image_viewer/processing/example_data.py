@@ -24,7 +24,8 @@ import numpy as np
 
 from .plasma import LIGHT_KM_S, R_SUN_KM, emission_height
 
-VERSION = 1  # of what is written: files of another version are written anew
+VERSION = 2  # of what is written: files of another version are written anew
+NOISE = 1  # begins the random numbers: every version has the same noise
 MADE_UP = "Made-up example"  # what the headers name as the telescope, and the titles say
 
 FREQUENCIES = 60.0, 80.0, 110.0  # MHz: of the images
@@ -32,7 +33,7 @@ BEGINS = datetime(2024, 6, 21, 12, 0, 0)  # UTC
 COUNT = 24  # images at each frequency, a second apart
 SHOWN_FIRST = 110.0, 7  # the frequency, and which of its images: the burst begins there
 PIXELS, PIXEL = 176, 30.0  # along a side, and arcsec
-RIGHT_ASCENSION, DECLINATION = 90.2848, 23.4345  # degrees (J2000): the Sun's centre then, from LOFAR
+RIGHT_ASCENSION, DECLINATION = 90.2907, 23.4345  # degrees (J2000): the Sun's centre then, from LOFAR
 SITE = 3825154.0, 460579.3, 5066001.5  # metres from the Earth's centre: LOFAR's core (OBSGEO-X, -Y, -Z)
 SUN_RADIUS = 15.73  # arcmin, on that day
 
@@ -237,7 +238,7 @@ def one_image():
     """The values of the image to begin with, computed at once and written nowhere: for
     a small picture of what a colormap or a stretch makes of an image."""
     mhz, number = SHOWN_FIRST
-    values = _Telescope(mhz).image(float(number), np.random.default_rng(VERSION))[0]
+    values = _Telescope(mhz).image(float(number), np.random.default_rng(NOISE))[0]
     values.setflags(write=False)  # (the same one is given out each time)
     return values
 
@@ -246,7 +247,7 @@ def _write_images(mhz, folder):
     from astropy.io import fits
 
     telescope, paths = _Telescope(mhz), []
-    generator = np.random.default_rng([VERSION, round(mhz)])
+    generator = np.random.default_rng([NOISE, round(mhz)])
     for number in range(COUNT):
         when = BEGINS + timedelta(seconds=number)
         image = telescope.image(float(number), generator)
@@ -269,7 +270,7 @@ def _write_spectrum(folder):
     some = np.linspace(mhz[0], mhz[-1], 9)
     quiet = np.interp(mhz, some, [quiet_flux(each) for each in some])
     flux = (quiet[:, None] + np.array([burst_flux(each, seconds) for each in mhz])) / SFU
-    generator = np.random.default_rng([VERSION, 0])
+    generator = np.random.default_rng([NOISE, 0])
     flux *= 1 + 0.02 * generator.standard_normal(flux.shape)
     for channel, strength in DISTURBED.items():
         nearest = int(np.argmin(np.abs(mhz - channel)))

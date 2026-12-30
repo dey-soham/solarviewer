@@ -46,7 +46,6 @@ if __name__ == "__main__":
 sys.path.insert(0, str(HERE.parent))
 
 import numpy as np
-from astropy.coordinates import get_sun
 from astropy.io import fits
 from astropy.time import Time
 
@@ -95,18 +94,20 @@ def write_images(folder):
     """A folder of images for each frequency."""
     from sunpy.coordinates.sun import P
 
+    from solar_radio_image_viewer.coordinates.observer import radec_of, solar_axes
+
     north, east = (np.mgrid[0:SIZE, 0:SIZE] - (SIZE - 1) / 2) * PIXEL  # of the Sun's centre
     east = -east
     for second in range(IMAGES):
         when = START + timedelta(seconds=second)
-        centre, turn = get_sun(Time(when)), P(when).to_value("rad")
+        (ra, dec), turn = radec_of(solar_axes(None, Time(when))[0]), P(when).to_value("rad")
         x, y = north * np.sin(turn) - east * np.cos(turn), east * np.sin(turn) + north * np.cos(turn)
         for mhz in FREQUENCIES:
             pixels, beam = sun_at(mhz, second, x, y)
             header = fits.Header({
                 "BUNIT": "JY/BEAM", "BMAJ": beam[0] / 3600, "BMIN": beam[1] / 3600, "BPA": 24.0, "EQUINOX": 2000.0,
-                "CTYPE1": "RA---SIN", "CRPIX1": (SIZE + 1) / 2, "CRVAL1": centre.ra.deg, "CDELT1": -PIXEL / 3600,
-                "CTYPE2": "DEC--SIN", "CRPIX2": (SIZE + 1) / 2, "CRVAL2": centre.dec.deg, "CDELT2": PIXEL / 3600,
+                "CTYPE1": "RA---SIN", "CRPIX1": (SIZE + 1) / 2, "CRVAL1": ra, "CDELT1": -PIXEL / 3600,
+                "CTYPE2": "DEC--SIN", "CRPIX2": (SIZE + 1) / 2, "CRVAL2": dec, "CDELT2": PIXEL / 3600,
                 "CTYPE3": "FREQ", "CRPIX3": 1.0, "CRVAL3": mhz * 1e6, "CDELT3": 2e5, "CUNIT3": "Hz",
                 "CTYPE4": "STOKES", "CRPIX4": 1.0, "CRVAL4": 1.0, "CDELT4": 1.0, "CUNIT1": "deg", "CUNIT2": "deg",
                 "DATE-OBS": f"{when:%Y-%m-%dT%H:%M:%S}", "ORIGIN": "Simulated",

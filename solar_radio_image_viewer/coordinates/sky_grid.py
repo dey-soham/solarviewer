@@ -71,7 +71,7 @@ def turned(lon, lat, turn):
     """The position (degrees) in the frame ``turn`` makes of the one of
     (lon, lat), the longitude within 180 degrees of 0."""
     lon, lat = np.deg2rad(lon), np.deg2rad(lat)
-    x, y, z = turn @ np.array([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)])
+    x, y, z = np.tensordot(turn, [np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)], 1)
     return np.rad2deg(np.arctan2(y, x)), np.rad2deg(np.arctan2(z, np.hypot(x, y)))
 
 

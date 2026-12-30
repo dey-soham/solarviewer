@@ -64,17 +64,16 @@ def solar_disk_pixels(header, image=None):
 
     As in the main window: the centre is helioprojective (0, 0), or the
     Sun's RA/Dec at the observation time as the image's telescope saw it
-    (``observer.sun_radec``), and the radius the Sun's apparent radius at
+    (``observer.sun_axes``), and the radius the Sun's apparent radius at
     that time (``sun_globe.sun_radius``).
     """
     when, wcs = _when_and_wcs(header)
     if coordinate_type(header) == "hpc":
         x, y = wcs.wcs_world2pix(0.0, 0.0, 0)
     else:
-        from ..coordinates.observer import sun_radec
+        from ..coordinates.observer import radec_of, sun_axes
 
-        ra, dec, _ = sun_radec(image, header, when)
-        x, y = wcs.wcs_world2pix(ra, dec, 0)
+        x, y = wcs.wcs_world2pix(*radec_of(sun_axes(image, header, when)[0]), 0)
     radius = sun_radius(header, when) / _pixel_scale_deg(wcs)
     if not np.isfinite([x, y, radius]).all():
         raise ValueError("the Sun is not in this image's field of view")

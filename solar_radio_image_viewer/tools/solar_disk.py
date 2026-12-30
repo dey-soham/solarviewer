@@ -81,14 +81,15 @@ class SolarDiskMixin:
                 return None, diameter, NO_COORDINATES
             if when is None:
                 return None, None, no_date
-            from ..coordinates.observer import day_alone, sun_radec
+            from ..coordinates.observer import day_alone, radec_of, sun_axes, sun_radec
 
             if day_alone(header):
                 return None, diameter, "the image gives the day of its observation, but not the time"
             # (as the telescope saw it, so that the disk is where the Solar
             # XY view of this image has its (0, 0))
+            own = radec_of(sun_axes(self.imagename, header, when)[0])
+            centre = tuple(float(v) for v in wcs.wcs_world2pix(*own, 0))
             ra, dec, seen_from = sun_radec(self.imagename, header, when)
-            centre = tuple(float(v) for v in wcs.wcs_world2pix(ra, dec, 0))
             seen_from = seen_from or "the centre of the Earth"
             place = f"Sun RA {ra:.4f}°, Dec {dec:.4f}°".replace("-", "−")
             return centre, diameter, f"{place} (seen from {seen_from})\n{size}"

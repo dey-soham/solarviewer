@@ -21,10 +21,11 @@ from ..processing.fits_io import as_fits, image_stem, named_as_fits, readable_im
 from ..processing.image_meta import casa_info, header_frame, header_time, record_time, utc_time
 from ..processing.casa_tasks import run_casa_task
 from ..processing.image_parts import STORAGE_KEYS, stokes_place, take_stokes
-from ..processing.layer_geometry import to_j2000
+from ..processing.layer_geometry import turn_to_2000
 from ..processing.outputs import complete, output_name
 from ..processing.stokes import StokesUnavailable, fits_stokes_axis, fits_stokes_labels, read_planes
 from ..processing.sun_shift import unlike
+from ..version import __version__
 from . import sun_centre
 from .observer import day_alone
 from .sky_grid import sky_wcs, turned
@@ -104,11 +105,9 @@ def _with_the_sun(header, data):
 def _in_2000(header, ra, dec, back=False):
     """The position (ra, dec), in degrees, of the image with the FITS
     ``header`` in RA/Dec of the year 2000, in which the Sun's is known: the
-    same but in an old image, whose RA/Dec are those of 1950. ``back``: the
-    position in 2000 in those of the image."""
-    if header_frame(header) != "radec":
-        return ra, dec
-    turn = to_j2000(sky_wcs(header), utc_time(header_time(header)))
+    same but in an old image, whose RA/Dec are those of 1950, say. ``back``:
+    the position in 2000 in those of the image."""
+    turn = turn_to_2000(header, utc_time(header_time(header)))
     if turn is None:
         return ra, dec
     ra, dec = turned(ra, dec, turn.T if back else turn)
@@ -142,13 +141,14 @@ def write_shifted(imagename, outfile, shift, stokes=None, centre=False):
         if stokes is not None:
             header, data = take_stokes(header, data, stokes)
         ra, dec = float(shift["true_ra"]), float(shift["true_dec"])
-        own = _in_2000(header, ra, dec, back=True)
         x, y = shift.get("apparent_pix_x"), shift.get("apparent_pix_y")
         if x is None or y is None:
-            x, y = WCS(header).celestial.all_world2pix(*own, 0)
+            x, y = WCS(header).celestial.all_world2pix(*_in_2000(header, ra, dec, back=True), 0)
+        # (first: a file of 1.4's has the aberration of light in its RA/Dec no more, then)
+        header.add_history(f"Phase centre shifted with SolarViewer {__version__} (ephemeris-based)")
+        own = _in_2000(header, ra, dec, back=True)
         header["CRPIX1"], header["CRPIX2"] = float(x) + 1, float(y) + 1  # (FITS counts from 1)
         header["CRVAL1"], header["CRVAL2"] = own
-        header.add_history("Phase centre shifted with SolarViewer (ephemeris-based)")
         header.add_history(f"True solar RA={ra:.6f} deg, DEC={dec:.6f} deg")
         header.add_history(f"Apparent pixel position (0-based): ({x:.2f}, {y:.2f})")
         if centre:

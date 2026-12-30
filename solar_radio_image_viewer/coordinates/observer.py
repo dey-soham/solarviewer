@@ -13,6 +13,7 @@ window imports this module.
 
 import logging
 import os
+import re
 import threading
 from concurrent.futures import BrokenExecutor, CancelledError
 
@@ -20,11 +21,11 @@ import astropy.units as u
 import numpy as np
 from astropy.coordinates import (
     GCRS,
-    CartesianDifferential,
     CartesianRepresentation,
     EarthLocation,
     HeliocentricMeanEcliptic,
     SkyCoord,
+    get_body_barycentric_posvel,
 )
 from astropy.io import fits
 from astropy.time import Time
@@ -43,14 +44,21 @@ def IA():
 
 
 KNOWN_OBSERVATORIES = ("LOFAR", "MWA", "MEERKAT", "GMRT", "UGMRT")
+# What a file written here says of how it came to its RA/Dec: with the version since 2.0
 RADEC_HISTORY = "Converted from Helioprojective to RA/Dec with SolarViewer"
+_CAME_TO_ITS_RADEC = re.compile(
+    r"(?:Converted from Helioprojective to RA/Dec|Phase cent(?:re|er) shifted) (?:with|by) SolarViewer "
+    r"(\d|\(rotated|\(ephemeris)"
+)
+_CAME_TO_SOLAR_XY = re.compile(r"Converted to [Hh]elioprojective (with|coordinates)")  # (this one until 1.4)
 OBSERVER_KEYS = ("HGLN_OBS", "HGLT_OBS", "DSUN_OBS")
 _ECLIPTIC_KEYS = ("HAEX_OBS", "HAEY_OBS", "HAEZ_OBS")
 _CARRINGTON_KEYS = ("CRLN_OBS", "CRLT_OBS", "DSUN_OBS")
 _SUN_RADIUS = 6.957e8  # metres
 _SDO_AWAY = 0.03  # degrees: its orbit is within 0.017 of the Earth, as the Sun sees it
 _OLD_CARRINGTON = 0.0819  # degrees that Carrington's longitude is too high by in the headers of SDO's first years
-EARTH_TURNS = 7.292115e-5  # radians a second
+_POLE = 286.13, 63.87  # degrees: the RA and Dec (J2000) that the Sun's north points to (IAU 2015, sunpy's too)
+_LIGHT = 299792458.0  # metres a second
 
 
 def _header_site(header):
@@ -147,9 +155,9 @@ def image_time(header):
 def in_space(site, times):
     """Where the ``site`` on the Earth (an EarthLocation; None: the Earth's
     centre) is at ``times`` (a Time, of one time or several): a SkyCoord in
-    GCRS, with its velocity. EarthLocation.get_gcrs reads the table of the
-    Earth's rotation first, up to a second in each process: this takes UTC for
-    UT1 instead, up to 400 m or 0.0006 arcsec of where the Sun is."""
+    GCRS. EarthLocation.get_gcrs reads the table of the Earth's rotation
+    first, up to a second in each process: this takes UTC for UT1 instead, up
+    to 400 m or 0.0006 arcsec of where the Sun is."""
     import erfa
 
     tt = times.tt.jd1, times.tt.jd2
@@ -157,18 +165,7 @@ def in_space(site, times):
     earth = erfa.rz(erfa.gst06(times.utc.jd1, times.utc.jd2, *tt, sky), sky)
     place = np.zeros(3) if site is None else np.array([axis.to_value(u.m) for axis in site.geocentric])
     place = place @ earth  # (the inverse turn of each time)
-    speed = np.cross(EARTH_TURNS * earth[..., 2, :], place)
-    moving = CartesianDifferential(speed.T, unit=u.m / u.s)
-    return SkyCoord(GCRS(CartesianRepresentation(place.T, unit=u.m, differentials=moving), obstime=times))
-
-
-def _at_rest(position, obstime):
-    """``position`` (of a GCRS frame) as an observer, without a velocity:
-    only a telescope's site gives one."""
-    return SkyCoord(
-        position.with_differentials(CartesianDifferential([0, 0, 0] * u.km / u.s)),
-        frame=GCRS(obstime=obstime),
-    )
+    return SkyCoord(GCRS(CartesianRepresentation(place.T, unit=u.m), obstime=times))
 
 
 def observer_angles(header, obstime):
@@ -221,7 +218,7 @@ def _observer_from_header(header, obstime):
 
     lon, lat, distance = angles
     observer = SkyCoord(lon * u.deg, lat * u.deg, distance * u.m, frame=HeliographicStonyhurst(obstime=obstime))
-    return _at_rest(observer.transform_to(GCRS(obstime=obstime)).cartesian, obstime)
+    return observer.transform_to(GCRS(obstime=obstime))
 
 
 def _telescope_name(header, casa_name):
@@ -235,10 +232,22 @@ def _telescope_name(header, casa_name):
     return None
 
 
+def _last_history(header):
+    """The last thousand lines of the HISTORY in the FITS ``header``: CASA
+    writes twenty or so at each step, and astropy takes a millisecond for 100."""
+    return [str(line) for line in header.get("HISTORY", [])[-1000:]]
+
+
+def _last_said(header, words):
+    """What the last line of the HISTORY that the pattern ``words`` finds has
+    for its group, "" if none."""
+    return ([found[1] for line in _last_history(header) if (found := words.search(line))] or [""])[-1]
+
+
 def names_its_observer(header):
     """Whether the image with ``header`` is one convert_hpc_to_radec wrote:
     it is as its observer saw it, wherever its telescope is."""
-    return any(RADEC_HISTORY in str(line) for line in header.get("HISTORY", []))
+    return any(RADEC_HISTORY in line for line in _last_history(header))
 
 
 def _seen_from(fits_file, header, obstime):
@@ -280,7 +289,7 @@ def telescope_site(fits_file, header):
     """Where the telescope of the image was, an EarthLocation, and its name
     (None for an image that names none). Raises RuntimeError for an image
     that does not say."""
-    lat, long, height, named = _casa_telescope(readable_image_path(fits_file))
+    lat, long, height, named = _casa_telescope(readable_image_path(fits_file)) if fits_file else [None] * 4
     # (the places kept here are of these observatories only; any other is
     # still named in what is returned, so the Solar X/Y file keeps its name)
     observatory = named if str(named).upper() in KNOWN_OBSERVATORIES else None
@@ -291,6 +300,8 @@ def telescope_site(fits_file, header):
         # never has. It is what CASA writes in them when it exports to FITS.
         POS = EarthLocation.from_geodetic(lon=long, lat=lat, height=height)
         logger.info("No telescope position in the header of %s: using CASA's (%s, %s, %.0f m)", fits_file, lat, long, height)
+    if POS is None:
+        POS = site_in_header(header)  # (CASA, which does not know GCRS, says nothing of an image in it)
     if POS is None:
         raise RuntimeError(NO_SITE)
     return POS, observatory or _telescope_name(header, named)
@@ -317,6 +328,8 @@ def _telescope_of(fits_file, header):
     """``telescope_site``, once for all images whose headers say the same of
     their telescope, and for each CASA image: CASA opens the image for it,
     unless its header says well enough where that was."""
+    if not fits_file:
+        return telescope_site(None, header)  # (not kept: of the image itself CASA may know more)
     if header:
         said = tuple(str(header.get(name)) for name in SITE_KEYS)
     else:
@@ -370,46 +383,74 @@ def site_in_header(header):
     return _header_site(header)
 
 
+def from_the_sun(observer):
+    """Where ``observer`` (a place in GCRS, or several) is from the Sun's
+    centre, in metres along the axes of RA/Dec: [..., 3]."""
+    return np.moveaxis(observer.hcrs.cartesian.xyz.to_value(u.m), 0, -1)
+
+
 def solar_axes(observer, obstime):
     """Where the Sun's centre, the Sun's west and its north are at ``obstime``
     for ``observer`` (a place in GCRS; None: the Earth's centre): three unit
     vectors in RA/Dec, the rows of the matrix that makes a direction in
     Solar X/Y (x towards the Sun, y west, z north) of one in RA/Dec. Several
-    times, with a place for each, take little longer than one: a matrix each."""
-    from sunpy.coordinates import Helioprojective
+    times, with a place for each, take little longer than one: a matrix each.
 
-    if observer is None:
-        observer = in_space(None, obstime)
-    times = np.atleast_1d(obstime)
-    count = len(times)
-    twice = np.tile(np.arange(count), 2)
-    observer, times = np.atleast_1d(observer)[twice], times[twice]
-    # The centre and a point north of it (at the Sun's distance: a position
-    # needs one to be moved to the other frame)
-    points = SkyCoord(
-        np.zeros(2 * count) * u.deg,
-        np.repeat([0, 0.1], count) * u.deg,
-        distance=observer.hcrs.distance,
-        frame=Helioprojective(observer=observer, obstime=times),
-    ).transform_to(
-        GCRS(
-            obstime=times,
-            obsgeoloc=observer.cartesian.without_differentials(),
-            obsgeovel=observer.velocity.to_cartesian(),
-        )
-    )
-    centre, north = points.represent_as("unitspherical").to_cartesian().xyz.value.T.reshape(2, count, 3)
-    north = north - np.sum(north * centre, axis=1, keepdims=True) * centre
-    north /= np.linalg.norm(north, axis=1, keepdims=True)
+    They are those of images in J2000 or ICRS, in which a source is where it is
+    seen from an Earth at rest: CASA and WSClean take the aberration of light
+    out in the baselines. (It is in GCRS, and in astropy's get_sun, and moves the
+    Sun by 20.5 arcsec: see without_aberration.) What the Sun moves in the 8
+    minutes that its light takes, 0.01 arcsec, is left out."""
+    centre = -from_the_sun(in_space(None, obstime) if observer is None else observer)
+    centre /= np.linalg.norm(centre, axis=-1, keepdims=True)
+    pole = direction_of(*_POLE)
+    north = pole - np.sum(centre * pole, axis=-1, keepdims=True) * centre
+    north /= np.linalg.norm(north, axis=-1, keepdims=True)
     # (north up, west is to the right: against the sense of RA)
-    axes = np.stack([centre, np.cross(centre, north), north], axis=1)
-    return axes[0] if obstime.isscalar else axes
+    return np.stack([centre, np.cross(centre, north), north], axis=-2)
+
+
+def has_aberration(header):
+    """Whether the aberration of light is in the RA/Dec of the image with the
+    FITS ``header``. It is in GCRS; and in the files that SolarViewer up to 1.4
+    converted from Solar XY, or moved the Sun in to where it had it then, though
+    they have ICRS or J2000 in them: their HISTORY tells, by its last line on it."""
+    if str(header.get("RADESYS") or header.get("RADECSYS")).strip().upper() == "GCRS":
+        return True
+    return _last_said(header, _CAME_TO_ITS_RADEC) in ("(rotated", "(ephemeris")
+
+
+def without_aberration(direction, obstime):
+    """The matrix that takes the aberration of light out of RA/Dec near the
+    ``direction`` (a unit vector) at ``obstime``: everything there is seen up to
+    20.5 arcsec further on in the direction the Earth goes in, and turned back."""
+    from scipy.spatial.transform import Rotation
+
+    going = get_body_barycentric_posvel("earth", obstime)[1].xyz.to_value(u.m / u.s) / _LIGHT
+    return Rotation.from_rotvec(np.cross(going, direction)).as_matrix()
+
+
+def axes_of_solar_xy(header, obstime):
+    """The Sun's axes (see solar_axes) for the observer of an image in Solar XY,
+    by its FITS ``header``: they make RA/Dec of its places. A file that SolarViewer
+    up to 1.4 made of an image in RA/Dec has a Solar X that is 20 arcsec too small,
+    as the aberration was not in that image: it goes back to the RA/Dec it had."""
+    axes = solar_axes(_observer_from_header(header, obstime), obstime)
+    if _last_said(header, _CAME_TO_SOLAR_XY) != "coordinates" or has_aberration(header):
+        return axes
+    return axes @ without_aberration(axes[0], obstime)
 
 
 def radec_of(direction):
     """RA and Dec, in degrees, of a direction given as a vector."""
     x, y, z = direction
     return float(np.rad2deg(np.arctan2(y, x)) % 360), float(np.rad2deg(np.arctan2(z, np.hypot(x, y))))
+
+
+def direction_of(ra, dec):
+    """The direction at ``ra`` and ``dec``, in degrees, as a unit vector."""
+    ra, dec = np.deg2rad(ra), np.deg2rad(dec)
+    return np.array([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)])
 
 
 def solar_north_angle(axes):
@@ -447,43 +488,40 @@ def sun_radec(image, header, obstime):
     It is the Sun as ``convert_to_hpc`` has it: seen from the telescope the
     image names (``_seen_from``), the direction that conversion makes
     Solar X = Y = 0. For an image that does not say where the telescope was
-    (the conversion refuses it), or without a path, it is the Sun seen from
-    the Earth's centre, and the name is None."""
+    (the conversion refuses it) it is the Sun seen from the Earth's centre,
+    and the name is None. Without a path the header alone can say it. The RA
+    and Dec are of J2000, whatever those of the image are (``sun_axes`` for these)."""
     return _sun_for(image, header, obstime)[0]
 
 
 def sun_axes(image, header, obstime):
-    """The Sun's axes in RA/Dec (see solar_axes) for the image that
-    ``sun_radec`` gives the Sun's centre for, whose arguments these are."""
-    axes = _sun_for(image, header, obstime)[1]
-    return solar_axes(None, obstime) if axes is None else axes
+    """The Sun's axes (see solar_axes) for the image that ``sun_radec`` gives
+    the Sun's centre for, whose arguments these are: in the image's own RA/Dec,
+    to go to its pixels with (layer_geometry.turn_to_2000)."""
+    from ..processing.layer_geometry import turn_to_2000
+
+    axes, turn = _sun_for(image, header, obstime)[1], turn_to_2000(header or {}, obstime)
+    return axes if turn is None else axes @ turn
 
 
 def _sun_for(image, header, obstime):
-    """(sun_radec's answer, the axes it is from: None for the Sun seen from
-    the Earth's centre)."""
+    """(sun_radec's answer, the axes it is from)."""
     from ..processing.planes import cube_of
 
     try:
         image, _plane = cube_of(image)  # (the plane of a cube is not a file)
         key = (os.path.abspath(image), os.path.getmtime(image), obstime.isot)
     except (OSError, TypeError):
-        key = None
+        image = key = None
     if key in _sun_seen:
         return _sun_seen[key]
-    axes = None
-    if key is not None:
-        try:
-            axes, name = _quietly(_axes_seen, image, header if header is not None else {}, obstime)
-        except Exception as e:
-            logger.info("The Sun as seen from the Earth's centre for %s: %s", image, e)
-    if axes is None:
-        from astropy.coordinates import get_sun
-
-        sun = get_sun(obstime)
-        answer = (float(sun.ra.deg), float(sun.dec.deg), None), None
-    else:
-        answer = (*radec_of(axes[0]), name or "the telescope"), axes
+    try:
+        axes, name = _quietly(_axes_seen, image, header if header is not None else {}, obstime)
+        name = name or "the telescope"
+    except Exception as e:
+        logger.info("The Sun as seen from the Earth's centre for %s: %s", image, e)
+        axes, name = solar_axes(None, obstime), None
+    answer = (*radec_of(axes[0]), name), axes
     if key is not None:
         _keep(_sun_seen, key, answer)
     return answer

@@ -125,6 +125,12 @@ long. The logarithmic stretch is `processing/norms.log_norm()`, not Matplotlib's
 `LogNorm`. What a worker process keeps for the next image goes 30 s after its
 last job (`processing/series_pool._let_go()`).
 
+**Where the Sun is** in an image in RA/Dec is said by
+`coordinates/observer.sun_axes()`, and for many images at once by
+`sun_seen.suns_seen()`: in the image's own RA/Dec, where a catalogue would have
+it. Nothing else may: astropy's `get_sun()` and its GCRS have the aberration of
+light in them, which is not in images, and are 20″ beside these.
+
 **Images on one another.** Where the pixels of one image lie in another,
 whatever their coordinates and wherever they were seen from, is worked out by
 `processing/layer_geometry.py` alone, never by converting a file. Several

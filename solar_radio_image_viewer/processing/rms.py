@@ -9,7 +9,7 @@ import numpy as np
 from .dependencies import IA
 from .fits_io import readable_image_path
 from .image_data import default_rms_box
-from .image_meta import axis_degrees, casa_obs_time, header_frame, pixel_steps, sky_axes
+from .image_meta import axis_degrees, casa_obs_time, header_frame, header_of_record, pixel_steps, sky_axes
 from .regions import statistics
 from .stokes import casa_stokes_labels, plane_index, rms_in_box
 
@@ -140,15 +140,13 @@ def sun_pixel(csys, shape, header=None):
         if header_frame(header or {}) == "solar" or "SOLAR-X" in [str(name) for name in csys.names()]:
             world[0] = world[1] = 0.0  # helioprojective: the Sun is the origin
         else:
-            from astropy.coordinates import get_sun
-
-            from ..coordinates.observer import image_time
+            from ..coordinates.observer import image_time, radec_of, sun_axes
 
             obs_time = casa_obs_time(csys.epoch()) if header is None else image_time(header)
             if obs_time is None:
                 return None
-            sun = get_sun(obs_time)
-            world[:2] = (v / unit for v, unit in zip((sun.ra.deg, sun.dec.deg), axis_degrees(csys)))
+            sun = sun_axes(None, header or header_of_record(csys.torecord()), obs_time)[0]
+            world[:2] = (v / unit for v, unit in zip(radec_of(sun), axis_degrees(csys)))
         x, y = csys.topixel(world)["numeric"][:2]
     except Exception:
         return None

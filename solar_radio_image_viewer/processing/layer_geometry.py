@@ -29,7 +29,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from .image_meta import casa_obs_time, header_time, utc_time
+from .image_meta import casa_obs_time, header_frame, header_time, utc_time
 from .sky_view import unit_scales
 
 logger = logging.getLogger(__name__)
@@ -81,7 +81,7 @@ class Place:
         self.kind = kind  # "radec" or "solar" (Solar X/Y)
         self.shape = int(shape[0]), int(shape[1])  # (nx, ny)
         self.observer = observer  # None if it is not known
-        self.sun = sun  # observer.solar_axes, for an image in RA/Dec whose Sun is known
+        self.sun = sun  # observer.solar_axes in its RA/Dec (of 2000), for an image in these whose Sun is known
         self.equinox = equinox  # makes RA/Dec of 2000 of the image's own, None if they are that
         self.why = why  # why the Sun is not known, as the end of "The image ..."
         self.taken = taken  # (by which observatory, whether the image says itself where that was)
@@ -214,8 +214,10 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     header does not; without it the Sun is then as seen from the Earth's
     centre, up to 9 arcsec away. Raises ValueError, saying why in words, for an
     image that is in neither RA/Dec nor Solar X/Y."""
+    from astropy.time import Time
     from astropy.wcs import WcsError
 
+    from ..coordinates.observer import has_aberration, without_aberration
     from ..coordinates.sky_grid import sky_wcs
 
     try:
@@ -241,6 +243,8 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     if when is None:
         return Place(wcs, "radec", shape, equinox=equinox, why="does not say when it was taken")
     sun, observer = _sun_of(header, record, path, when)
+    if has_aberration(header):  # (not so ``equinox``: the RA/Dec in a region file are those of this image)
+        sun = sun @ without_aberration(sun[0], Time(when))
     place = Place(wcs, "radec", shape, observer, sun, equinox)
     if place.points_at @ sun[0] < math.cos(math.radians(NEAR_THE_SUN)):
         return Place(wcs, "radec", shape, equinox=equinox, why="is not of the Sun")
@@ -309,15 +313,20 @@ def _wcs_of(numbers):
     return wcs
 
 
+def _system(header):
+    """What the FITS ``header`` says of its RA/Dec: (their system, their equinox)."""
+    system = header.get("RADESYS") or header.get("RADECSYS")
+    return str(system or "").strip().upper(), header.get("EQUINOX") or header.get("EPOCH")
+
+
 def radec_system(header, record=None):
     """What papers and CASA call the system of an image's RA/Dec, by its
     ``header`` or a CASA image's coordsys ``record``: "J2000", "ICRS", "B1950"."""
     if header:
-        system, equinox = header.get("RADESYS") or header.get("RADECSYS"), header.get("EQUINOX") or header.get("EPOCH")
+        system, equinox = _system(header)
     else:
         sky = next((part for name, part in (record or {}).items() if name.startswith("direction")), {})
-        system, equinox = sky.get("system"), None
-    system = str(system or "").strip().upper()
+        system, equinox = str(sky.get("system") or "").strip().upper(), None
     if system == "ICRS":
         return system
     return "B1950" if system.startswith(("FK4", "B1950")) or not system and equinox == 1950 else "J2000"
@@ -350,6 +359,37 @@ def to_j2000(wcs, when):
         return np.array([middle, along, np.cross(middle, along)])
 
     return axes(points.icrs).T @ axes(points)
+
+
+def of_2000(header):
+    """Whether the RA/Dec of the image with the FITS ``header`` are of the year
+    2000 and without the aberration of light, as CASA has them and nearly all
+    images do: at a glance (their WCS takes 4 ms)."""
+    from ..coordinates.observer import has_aberration
+
+    system, equinox = _system(header)
+    return system in ("", "ICRS", "J2000", "FK5") and equinox in (None, 2000) and not has_aberration(header)
+
+
+def turn_to_2000(header, when):
+    """The matrix that makes such RA/Dec (of_2000) of those of the image with
+    the FITS ``header``, taken at ``when``; None if they are that, or not known
+    to be others. ValueError as from to_j2000."""
+    if header_frame(header) != "radec" or of_2000(header):
+        return None
+    from astropy.time import Time
+
+    from ..coordinates.observer import direction_of, has_aberration, without_aberration
+    from ..coordinates.sky_grid import sky_wcs
+
+    wcs = sky_wcs(header)
+    turn = to_j2000(wcs, when)
+    if when is None or not has_aberration(header):
+        return turn
+    middle = direction_of(*wcs.wcs.crval[[wcs.wcs.lng, wcs.wcs.lat]])
+    if turn is None:
+        return without_aberration(middle, Time(when))
+    return without_aberration(turn @ middle, Time(when)) @ turn
 
 
 def _named_observer(header):
@@ -447,21 +487,12 @@ def _sun_in_hour(hour, site):
     from astropy.time import Time
     from sunpy.coordinates import HeliographicStonyhurst
 
-    from ..coordinates.observer import in_space
-    from ..coordinates.sun_seen import suns_from
+    from ..coordinates.observer import in_space, solar_axes
 
     times = Time((hour + np.linspace(0, 1, _NODES)) * _HOUR, format="unix")
     observer = in_space(EarthLocation.from_geocentric(*site, unit=u.m) if site else None, times)
-    axes = []
-    for sun in suns_from(observer, times):
-        towards = _unit(*np.radians([sun.ra, sun.dec]))
-        east = np.cross([0, 0, 1], towards)
-        east /= np.linalg.norm(east)
-        turn = math.radians(sun.north)
-        north = np.cross(towards, east) * math.cos(turn) + east * math.sin(turn)
-        axes.append([towards, np.cross(towards, north), north])
     place = observer.transform_to(HeliographicStonyhurst(obstime=times))
-    return np.array(axes), np.column_stack([place.lon.rad, place.lat.rad, place.radius.to_value(u.m)])
+    return solar_axes(observer, times), np.column_stack([place.lon.rad, place.lat.rad, place.radius.to_value(u.m)])
 
 
 # ------------------------------------------------------- from one to the other

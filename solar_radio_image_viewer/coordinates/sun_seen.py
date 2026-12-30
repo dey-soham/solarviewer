@@ -1,6 +1,6 @@
 """The Sun in many images at once, each as the telescope of its image saw it.
 
-``observer.sun_radec`` says where the Sun's centre was for one image.
+``observer.sun_axes`` says where the Sun's centre was for one image.
 ``suns_seen`` says it for a batch in about the time of one, the same to the
 last digit, and with it which way the Sun's north pole pointed. From the
 two, ``solar_xy`` gives positions on the sky as Solar X/Y. ``axes_from``
@@ -16,17 +16,20 @@ from typing import NamedTuple
 
 import astropy.units as u
 import numpy as np
-from astropy.coordinates import GCRS, SkyCoord
 from astropy.time import Time
 
+from ..processing.layer_geometry import of_2000, turn_to_2000
 from .observer import (
     SITE_KEYS,
     _quietly,
     _seen_from,
+    from_the_sun,
     in_space,
     names_its_observer,
+    radec_of,
     site_in_header,
     solar_axes,
+    solar_north_angle,
     telescope_site,
 )
 from .sun_globe import R_SUN_M
@@ -40,14 +43,12 @@ _STRIDE_S = 600
 _strides = {}  # (where it was seen from, the start of a stride) -> its SunSeen then and at the end
 _STRIDES_A_DAY = 86400 // _STRIDE_S
 _axes = {}  # (a telescope's place, a stride) -> the Sun's axes at the four times about it
-# How far north of the Sun's centre the point is that shows which way north is
-_NORTH_ARCSEC = 900.0
 
 
 class SunSeen(NamedTuple):
     """The Sun on the sky, as an image's telescope saw it (degrees)."""
 
-    ra: float  # of its centre, as observer.sun_radec gives it
+    ra: float  # of its centre, in the image's own RA/Dec, as observer.sun_axes gives it
     dec: float
     north: float  # the position angle of its north pole, from north through east
     radius: float  # its apparent one
@@ -60,7 +61,7 @@ def suns_seen(images):
     (used for a CASA image only) and its time, a datetime in UTC. None for an
     image it cannot be worked out for.
 
-    The centre is that of ``observer.sun_radec``: seen from the telescope the
+    The centre is that of ``observer.sun_axes``: seen from the telescope the
     image names, else from the Earth's centre. It opens an image with CASA
     only to find a telescope it has not met yet."""
     together = {}  # where they were seen from -> their places in ``images``
@@ -86,7 +87,7 @@ def sun_seen(path, header, record, when):
     """The :class:`SunSeen` of one image, given as to ``suns_seen``, or None:
     for images that come one at a time. Those of a series share the work,
     which is done for the start and the end of the ten minutes they are in."""
-    if names_its_observer(header):
+    if names_its_observer(header) or not of_2000(header):
         return suns_seen([(path, header, record, when)])[0]
     into = timedelta(seconds=(when.minute * 60 + when.second) % _STRIDE_S, microseconds=when.microsecond)
     key = (_telescope(header, record), when - into)
@@ -150,52 +151,18 @@ def _group_seen(images):
     times = Time([when for _path, _header, _record, when in images], scale="utc")
     path, header, record, _when = images[0]
     if names_its_observer(header):
-        observer, _name = _quietly(_seen_from, path, header, times[0])
-        return suns_from(observer.reshape(1), times)
-    site = site_of(path, header, record)
-    if site is not None:
-        return suns_from(in_space(site, times), times)
-
-    from astropy.coordinates import get_sun
-
-    seen = suns_from(in_space(None, times), times)
-    sun = get_sun(times)  # (the centre as sun_radec has it then)
-    return [
-        SunSeen(float(ra), float(dec), one.north, one.radius, placed=False)
-        for ra, dec, one in zip(sun.ra.deg, sun.dec.deg, seen)
-    ]
-
-
-def suns_from(observer, times):
-    """The SunSeen at each of ``times`` for ``observer``, a SkyCoord in GCRS
-    with a position for each time."""
-    from sunpy.coordinates import Helioprojective
-
-    count = len(times)
-    twice = np.tile(np.arange(count), 2)  # the Sun's centres, then points north of them
-    observer, times = observer[twice], times[twice]
-    points = SkyCoord(
-        np.zeros(2 * count) * u.arcsec,
-        np.repeat([0.0, _NORTH_ARCSEC], count) * u.arcsec,
-        frame=Helioprojective(observer=observer, obstime=times),
-    ).transform_to(
-        GCRS(
-            obstime=times,
-            obsgeoloc=observer.cartesian.without_differentials(),
-            obsgeovel=observer.velocity.to_cartesian(),
-        )
-    )
-    east, north = _offsets(
-        points.ra.rad[:count], points.dec.rad[:count], points.ra.rad[count:], points.dec.rad[count:]
-    )[:2]
+        placed, observer = True, _quietly(_seen_from, path, header, times[0])[0].reshape(1)
+    else:
+        site = site_of(path, header, record)
+        placed, observer = site is not None, in_space(site, times)
     # (what is seen in the middle of the disk is a radius nearer than the Sun's centre)
-    radii = np.degrees(np.arcsin(R_SUN_M / (points.distance.to_value(u.m)[:count] + R_SUN_M)))
-    return [
-        SunSeen(float(ra), float(dec), float(angle), float(radius))
-        for ra, dec, angle, radius in zip(
-            points.ra.deg[:count], points.dec.deg[:count], np.degrees(np.arctan2(east, north)), radii
-        )
-    ]
+    radii = np.degrees(np.arcsin(R_SUN_M / np.linalg.norm(from_the_sun(observer), axis=-1)))
+    suns = []
+    for axes, radius, (_path, header, _record, when) in zip(solar_axes(observer, times), radii, images):
+        turn = turn_to_2000(header, when)
+        axes = axes if turn is None else axes @ turn
+        suns.append(SunSeen(*radec_of(axes[0]), solar_north_angle(axes), float(radius), placed))
+    return suns
 
 
 def axes_of(sun):
