@@ -1103,7 +1103,7 @@ def _broken(files, results, options, beside=None, executor=None, progress=None):
     for it: from one of the few to the next a burst can well come and go."""
     if not options.get("range_rule"):
         return None
-    from ..core.light_curve import standing_out
+    from ..core.light_curve import STANDS_OUT, standing_out
     from ..ui.timeline import EPOCH
 
     def peaks(results):
@@ -1115,7 +1115,16 @@ def _broken(files, results, options, beside=None, executor=None, progress=None):
     most, taken = np.full((2, len(files), 3), np.nan)  # of each the image before it, its own, and that after it
     most[:, 1] = peaks(results)
     taken[:, 1] = seconds(options.get("frame_times") or _by_worker(executor, file_times, files))
-    seem = standing_out(most[:, 1], np.ones(len(files), bool)) if beside else ()
+    seem = []
+    if beside:
+        seem = [*standing_out(most[:, 1], np.ones(len(files), bool))]
+        # (which says it neither of the first and the last, nor of any where there are fewer than five)
+        size = np.abs(most[:, 1])
+        for place in range(len(files)) if len(files) < 5 else (0, len(files) - 1):
+            others = np.delete(size, place)
+            others = others[np.isfinite(others)]
+            if files[place] in beside and others.size and size[place] > STANDS_OUT * np.median(others):
+                seem.append(place)
     if seem:
         paths, at = [path for place in seem for path in beside[files[place]]], np.ix_(seem, (0, 2))
         others = options.get("difference_files")
