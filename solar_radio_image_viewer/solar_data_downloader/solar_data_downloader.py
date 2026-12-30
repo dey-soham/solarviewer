@@ -954,7 +954,9 @@ def _unpack_archives(paths, output_dir):
 
 def _fits_extension(paths):
     """Downloaded files renamed to end in .fits when they are FITS files
-    without an extension (SDAC's EIT level 0 files)."""
+    without an extension (SDAC's EIT level 0 files). One that is to stay, for
+    it was in the folder before, is copied: it keeps its name, and what is
+    prepared makes way."""
     from .transfers import Downloader
 
     out = []
@@ -965,7 +967,11 @@ def _fits_extension(paths):
         try:
             with fits.open(p):
                 pass
-            os.rename(p, p + ".fits")
+            if Downloader.to_stay is not True and os.path.basename(p) in Downloader.to_stay:
+                with whole_file(p + ".fits") as unfinished:
+                    shutil.copyfile(p, unfinished)
+            else:
+                os.rename(p, p + ".fits")
             Downloader.brought(p + ".fits")
             out.append(p + ".fits")
         except Exception:

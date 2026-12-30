@@ -39,7 +39,7 @@ from ..processing.temp_files import folder_beside, remove_abandoned, session_fol
 from ..processing.workers import reason
 from ..tools.converted_view import copies_stay
 from ..ui.background import Cancelled, on_thread, run_in_background, run_in_thread, wait_for
-from ..ui.beside import Beside
+from ..ui.beside import Beside, going_on
 from ..ui.busy import asking
 from ..ui.errors import ask, say_image_needed, say_region_needed
 from ..ui.messages import NOT_SAVED, SAVING, THE_IMAGE, fault, toast
@@ -449,23 +449,28 @@ class ExportsMixin:
             if not path.lower().endswith((*also, *(e for kind in kinds for e in kind.extensions))):
                 # (not by os.path.splitext: a name may have dots, sun_110.74MHz)
                 path += how.extensions[0]
-            taken = ""
+            taken, why = "", "What is saved cannot take its place."
             if os.path.realpath(path) == os.path.realpath(tab.source_path()):
                 taken = f"{_name(path)} is the image itself"
             elif os.path.isdir(path) and not is_casa_image(path):
                 taken = f"There is a folder called {_name(path)}"
+            elif any(one.path == path for one in going_on(self)):  # (it is not there yet: nobody else asks)
+                taken, why = f"{_name(path)} is being saved", "Take another name, or wait until that is done."
             if taken:
-                if not ask_another_name(parent, taken, "What is saved cannot take its place."):
+                if not ask_another_name(parent, taken, why):
                     return None, None
             # The dialog has asked about a file of the name typed, not about a
             # CASA image, which is a folder
             elif not os.path.lexists(path) or (path == typed and not os.path.isdir(path)) or may_replace(parent, path):
                 return path, how
 
-    def _save_beside(self, tab, path, again, what, write, *notes):
+    def _save_beside(self, tab, path, again, what, write, *notes, frame=None):
         """``write()``, run on a thread, writes ``path`` of ``tab``'s image: say then that
         this, ``what``, is saved, with the ``notes``, or that it is not and why. ``again()``
-        saves it elsewhere, as long as the image is there."""
+        saves it elsewhere, as long as the image is there. Not so if the file it is read from
+        (for that sky ``frame``) was written again while the user was asked where."""
+        if not self._still_in_file(tab, frame):
+            return
         of, name, release = _of(tab), _name(path), copies_stay()
 
         def ended(future):
@@ -475,7 +480,7 @@ class ExportsMixin:
                 future.result()
                 self._saved(what, path, *notes)
 
-        Beside(self, f"Saving {name}…", f"{name} is being saved", write, ended)
+        Beside(self, f"Saving {name}…", f"{name} is being saved", write, ended, path)
 
     def _saving(self, tab, path, again, parent=None):
         """While ``path``, of ``tab``'s image, is saved: say so, in the window
@@ -502,8 +507,11 @@ class ExportsMixin:
         toast(self, f"{what} saved", *notes, path=path)
 
     def _image_area(self):
-        """Where on the window the image is that was saved."""
+        """Where on the window the image is that was saved; all of them while there are
+        several side by side: one is narrower than what is said there."""
         tab = self.tab_widget.currentWidget()
+        if tab is not None and tab.page.layout_size > 1:
+            return self.activity_area()
         return getattr(tab, "_canvas_stack", None) or self
 
     # ------------------------------------------------------------ the figure
@@ -678,7 +686,9 @@ class ExportsMixin:
                     fits = os.path.abspath(readable_image_path(source))
                     _casa_export(self, f"{label}…", "importfits", "imagename", path, fitsimage=fits, overwrite=True)
 
-        self._save_beside(tab, path, self.export_as_casa_image, "CASA image", write, note, _all_planes(tab, alone))
+        self._save_beside(
+            tab, path, self.export_as_casa_image, "CASA image", write, note, _all_planes(tab, alone), frame="radec"
+        )
 
     def export_plane(self):
         """File > Save image data > This channel of the cube…: the one shown,
@@ -801,7 +811,7 @@ class ExportsMixin:
         ]
         shown = ", ".join(filter(None, [product_name(product), tab.plane_shown().label]))
         note = f"It holds what is shown ({shown}), not the other {' and '.join(others)}." if others else ""
-        self._save_beside(tab, path, self.export_as_hpc_fits, "FITS file in Solar XY", write, note)
+        self._save_beside(tab, path, self.export_as_hpc_fits, "FITS file in Solar XY", write, note, frame="solar")
 
     def _writes_from_file(self, tab, product):
         """What writes the ``product`` of the file ``tab`` shows a view of, in the unit it

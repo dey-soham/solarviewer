@@ -334,6 +334,7 @@ class SourceFits(QObject):
         """The process has ended with what it ``found``."""
         if task is not self._task:
             return
+        region = next((one for one in self._pane.regions if one.key == self._key), None)
         fit, self._task, self._key = self._fits[self._key], None, None
         _running.discard(task)
         if isinstance(found, Exception):
@@ -351,6 +352,10 @@ class SourceFits(QObject):
         else:
             fit.numbers = found["results"]
             self._look_at(fit)
+            if region is not None:
+                from ..core.fit_block import log_source  # (which has the words of a fit from here)
+
+                log_source(self._pane, region, fit)
         self.changed.emit()
         self._soon.start(0)
 

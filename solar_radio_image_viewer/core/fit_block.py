@@ -259,43 +259,67 @@ class FitBlock(Section):
         toast(self, f"The source in {self._region.name} copied")
 
     def lines(self):
-        pane, fit, found = self._pane, self._fit, self._fit.numbers
-        stokes = fit.product or pane.stokes_combo.currentText()
-        ground = "a constant background" if fit.background else "no background"
-        rows = [("Flux density", "flux", "flux_err", "Jy"), ("Peak", "peak_flux", "peak_err", found.get("peak_unit", ""))]
-        numbers = [(name, found.get(key), found.get(error), unit) for name, key, error, unit in rows]
-        lon, lat = (math.degrees(found[key]) for key in ("ra_rad", "dec_rad"))
-        errors = [found.get(key) for key in ("ra_err_arcsec", "dec_err_arcsec")]
-        if pane._is_already_hpc():
-            numbers += [("Solar X", ((lon + 180) % 360 - 180) * 3600, errors[0], "arcsec"), ("Solar Y", lat * 3600, errors[1], "arcsec")]
-        else:
-            system = radec_system(pane._cached_fits_header, pane._cached_csys_record)
-            # (imfit's error is one on the sky, not of the RA)
-            wider = 3600 * math.cos(math.radians(lat))
-            numbers += [
-                (f"RA ({system})", lon % 360, errors[0] and errors[0] / wider, "deg"),
-                (f"Dec ({system})", lat, errors[1] and errors[1] / 3600, "deg"),
-            ]
-        for what, major, minor, angle in (
-            ("as seen", "major", "minor", "pa"), ("without the blur", "deconv_major", "deconv_minor", "deconv_pa")
-        ):
-            for name, key, unit in (("Length", major, "arcsec"), ("Width", minor, "arcsec"), ("Angle", angle, "deg")):
-                value = found.get(key, found.get(f"{key}_{unit}"))
-                numbers.append((f"{name}, {what}", value, found.get(f"{key}_err"), unit))
-        unit = found.get("peak_unit", "")
-        numbers += [("Background", found.get("offset"), found.get("offset_err"), unit), ("Left over, RMS", fit.left, None, unit)]
-        if fit.ellipse:
-            numbers += [(name, at, None, "pixel") for name, at in zip(("X", "Y"), fit.ellipse[0])]
-        beam = beam_shape(pane.psf)
-        if beam is not None:
-            numbers += [(f"Beam, {name}", value, None, unit) for name, value, unit in zip(
-                ("length", "width", "angle"), beam, ("arcsec", "arcsec", "deg")
-            )]
-        return [
-            f"Source in {self._region.name} of {pane.shown_title()}, {product_words(stokes)}: a 2D Gaussian on {ground}",
-            "Quantity\tValue\tError\tUnit",
-            *(
-                "\t".join((name, f"{value:.9g}", f"{error:.3g}" if error else "", unit)).rstrip()
-                for name, value, error, unit in numbers if value is not None and np.isfinite(value)
-            ),
+        return source_lines(self._pane, self._region, self._fit)
+
+
+def source_lines(pane, region, fit):
+    """What was found in ``region``: a line of what it is of, and one for each number,
+    its name, its value, its error and its unit, which a spreadsheet takes as cells."""
+    found, stokes = fit.numbers, fit.product or pane.stokes_combo.currentText()
+    ground = "a constant background" if fit.background else "no background"
+    rows = [("Flux density", "flux", "flux_err", "Jy"), ("Peak", "peak_flux", "peak_err", found.get("peak_unit", ""))]
+    numbers = [(name, found.get(key), found.get(error), unit) for name, key, error, unit in rows]
+    lon, lat = (math.degrees(found[key]) for key in ("ra_rad", "dec_rad"))
+    errors = [found.get(key) for key in ("ra_err_arcsec", "dec_err_arcsec")]
+    if pane._is_already_hpc():
+        numbers += [("Solar X", ((lon + 180) % 360 - 180) * 3600, errors[0], "arcsec"), ("Solar Y", lat * 3600, errors[1], "arcsec")]
+    else:
+        system = radec_system(pane._cached_fits_header, pane._cached_csys_record)
+        # (imfit's error is one on the sky, not of the RA)
+        wider = 3600 * math.cos(math.radians(lat))
+        numbers += [
+            (f"RA ({system})", lon % 360, errors[0] and errors[0] / wider, "deg"),
+            (f"Dec ({system})", lat, errors[1] and errors[1] / 3600, "deg"),
         ]
+    for what, major, minor, angle in (
+        ("as seen", "major", "minor", "pa"), ("without the blur", "deconv_major", "deconv_minor", "deconv_pa")
+    ):
+        for name, key, unit in (("Length", major, "arcsec"), ("Width", minor, "arcsec"), ("Angle", angle, "deg")):
+            value = found.get(key, found.get(f"{key}_{unit}"))
+            numbers.append((f"{name}, {what}", value, found.get(f"{key}_err"), unit))
+    unit = found.get("peak_unit", "")
+    numbers += [("Background", found.get("offset"), found.get("offset_err"), unit), ("Left over, RMS", fit.left, None, unit)]
+    if fit.ellipse:
+        numbers += [(name, at, None, "pixel") for name, at in zip(("X", "Y"), fit.ellipse[0])]
+    beam = beam_shape(pane.psf)
+    if beam is not None:
+        numbers += [(f"Beam, {name}", value, None, unit) for name, value, unit in zip(
+            ("length", "width", "angle"), beam, ("arcsec", "arcsec", "deg")
+        )]
+    return [
+        f"Source in {region.name} of {pane.shown_title()}, {product_words(stokes)}: a 2D Gaussian on {ground}",
+        "Quantity\tValue\tError\tUnit",
+        *(
+            "\t".join((name, f"{value:.9g}", f"{error:.3g}" if error else "", unit)).rstrip()
+            for name, value, error, unit in numbers if value is not None and np.isfinite(value)
+        ),
+    ]
+
+
+def log_source(pane, region, fit):
+    """The same as a table in Messages of SolarViewer, where that of one image stands
+    under that of the other."""
+    head, _names, *rows = source_lines(pane, region, fit)
+    print("\n" + "=" * 70)
+    print(f"  {head}")
+    if pane.observation_time:
+        print(f"  {pane.observation_time} UTC")
+    print("=" * 70)
+    if not fit.settled:
+        print(f"  {NOT_SETTLED}")
+    for row in rows:
+        name, value, error, unit = (*row.split("\t"), "", "")[:4]
+        print(f"  {name:<26} {value:>16} {error and f'± {error}':>12} {unit}".rstrip())
+    if not pane._is_already_hpc():
+        print("  {:<26} {} {}".format("RA, Dec", *(plain for _text, _sign, plain in FitBlock._place(fit.numbers, False))))
+    print("=" * 70 + "\n")
