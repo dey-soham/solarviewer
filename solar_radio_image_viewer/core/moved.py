@@ -513,6 +513,7 @@ CONVERTERS = "Convert units, Convert image format, Transform coordinates"
 CONTOURS, DISK, BEAM, GRID = (
     f"{ON_PICTURE}, the mark of {overlay}" for overlay in ("Contours", "Solar disk", "Beam", "Coordinate grid"))
 ALL_OF_CONTOURS = f"{CONTOURS} > All settings…"
+INTERFERENCE = f"{SPECTRUM} > Clean > Interference settings…"
 _ROWS = {
     CONTOURS: "show_contours_checkbox", DISK: "show_solar_disk_checkbox", BEAM: "show_beam_checkbox", GRID: "show_grid_checkbox"}
 
@@ -548,6 +549,13 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Average", f"{VIEWER} > Display", "Times, Channels", f"{SPECTRUM} > Averaging and axis"),
     ("RFI flagging, Auto-flag page", f"{VIEWER} > Clean", "Remove interference", f"{SPECTRUM} > Clean"),
     ("RFI flagging: Settings…", f"{VIEWER} > Clean", "Interference settings…", f"{SPECTRUM} > Clean"),
+    ("Spikes and narrow lines (ConvRFI), Sharp edges too, Faint lasting narrowband RFI (SumThreshold)", f"{VIEWER} > RFI flagging: Settings…",
+     "Spikes and narrow lines, Sharp edges, Faint lines that last", f"{INTERFERENCE} > What counts as interference"),
+    ("Fill gaps between flags, Whole channel if flagged over, Whole time if flagged over", f"{VIEWER} > RFI flagging: Settings…",
+     "Gaps of up to, Channels with more than, Times with more than", f"{INTERFERENCE} > What goes with it"),
+    ("Flagged pixels (Fill, Reach)", f"{VIEWER} > RFI flagging: Settings…", "Fill with, As far as", f"{INTERFERENCE} > In its place"),
+    ("Flags as a tint over the data, Each channel's flagged share", f"{VIEWER} > RFI flagging: Settings…",
+     "Mark it, but leave it in, How much of each channel", f"{INTERFERENCE} > On the plot"),
     ("Background (Whole file, Page, Divide, Subtract)", f"{VIEWER} > Clean", "Remove the background",
      f"{SPECTRUM} > Clean; how: its Steps, at the right"),
     ("Extend to all pages", f"{VIEWER} > Clean > Masks", "Hide at all times", f"{SPECTRUM} > Clean > Steps, at the right"),
@@ -660,17 +668,19 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
      f"{GET_IMAGES} > Prepare for SolarViewer"),
     ("Normalise to counts/s", f"{SOLAR_DATA} > Options", "Counts per second", f"{GET_IMAGES} > Prepare for SolarViewer"),
     ("Keep downloaded files", f"{SOLAR_DATA} > Options", "Keep the files as downloaded, too", f"{GET_IMAGES} > Prepare for SolarViewer"),
-    ("Save to", f"{SOLAR_DATA}, {RADIO_SPECTRA}", "Save in", GET_IMAGES),
-    ("Run in background", f"{SOLAR_DATA}, {RADIO_SPECTRA}", "Continue in the background", f"{GET_IMAGES}, while it downloads"),
+    ("Save to", SOLAR_DATA, "Save in", GET_IMAGES),
+    ("Run in background", SOLAR_DATA, "Continue in the background", f"{GET_IMAGES}, while it downloads"),
     ("Opens in SolarViewer when done", SOLAR_DATA, "Open when done", f"{GET_IMAGES}, its foot"),
+    ("Show folder, Open in SolarViewer", SOLAR_DATA, "Show in folder, Open", f"{GET_IMAGES}, once it is done"),
+    ("Save to", RADIO_SPECTRA, "Save in", GET_SPECTRA),
     ("Opens in Dynamic Spectrum Viewer when done", RADIO_SPECTRA, "Open when done", f"{GET_SPECTRA}, its foot"),
-    ("Show folder, Open in SolarViewer, Open spectrum", f"{SOLAR_DATA}, {RADIO_SPECTRA}", "Show in folder, Open",
-     f"{GET_IMAGES}, once it is done"),
+    ("Run in background, Show folder, Open spectrum", RADIO_SPECTRA, "Continue in the background, Show in folder, Open",
+     f"{GET_SPECTRA}, its foot"),
     ("Source", RADIO_SPECTRA, "Source, Station", GET_SPECTRA),
     ("Time range, Whole day", RADIO_SPECTRA, "Range, Whole day", GET_SPECTRA),
     ("Processing (Clean the spectrum), Options", RADIO_SPECTRA, "Processing", GET_SPECTRA),
     ("Flag bad channels", f"{RADIO_SPECTRA} > Options", "Fill in bad channels", f"{GET_SPECTRA} > Processing"),
-    ("Flag calibration periods", f"{RADIO_SPECTRA} > Options", "Blank the spectra of the daily calibrations", f"{GET_SPECTRA} > Processing"),
+    ("Flag calibration periods", f"{RADIO_SPECTRA} > Options", "Leave out the calibrations", f"{GET_SPECTRA} > Processing"),
     ("Divide by each channel's median", f"{RADIO_SPECTRA} > Options", "Divide by each channel's median", f"{GET_SPECTRA} > Processing"),
     ("Use its observing day", RADIO_SPECTRA, "Take its observing day", f"{GET_SPECTRA}, where a time has no data"),
 
@@ -687,6 +697,8 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Overlay (Ctrl+click another instrument)", BROWSER, "Lay over it", f"{SUN_IMAGES} > Second instrument"),
     ("Save frame", BROWSER, "Picture…", f"{SUN_IMAGES} > Save", "Ctrl+S"),
     ("Export…", BROWSER, "Movie…, Every image as a picture…", f"{SUN_IMAGES} > Save", "Ctrl+E"),
+    ("Time stamp, Overlays as shown, Apply difference", f"{BROWSER} > Export…",
+     "Name and time, What is drawn on the picture, The difference that is shown", f"{SUN_IMAGES} > Save > Movie…"),
     ("Save FITS…, Science-data script (sunpy/VSO)…", f"{BROWSER} > Use in viewer", "FITS file…, Script for the science data (SunPy)…",
      f"{SUN_IMAGES} > Save"),
     ("Copy Helioviewer link", BROWSER, "Copy the link to helioviewer.org", f"{SUN_IMAGES} > Save"),

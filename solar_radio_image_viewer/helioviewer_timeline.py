@@ -22,7 +22,7 @@ from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
 
 from . import helioviewer_api as hv
 from .helioviewer_data import FAILED, LOADING, READY
-from .noaa_events.day_axis import EDGE_TIP, GUTTER, LINK_INSET, Band, DayAxis, flare_size
+from .noaa_events.day_axis import EDGE_TIP, GUTTER, LINK_INSET, Band, DayAxis, flare_size, paint_flare
 from .ui.painted_plot import paint_part
 from .ui.plot_window import how_to_go_about
 from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, text_font, theme_manager, themed
@@ -433,7 +433,7 @@ class FrameBand(Band):
         left, right = self.axis.x_of(self.axis.start, self), self.axis.x_of(self.axis.end, self)
         bottom = self.height() - 2
         self._paint_ruler(painter, palette, left, right, bottom)
-        y = self.RULER
+        y, names = self.RULER, []
         for name in self.lanes():
             painter.setFont(text_font(FONT_CAPTION))
             painter.setPen(QColor(palette["text_3"]))
@@ -446,12 +446,12 @@ class FrameBand(Band):
             if name == "Images":
                 self._paint_frames(painter, palette, y, left, right)
             elif name == "X-ray":
-                self._paint_flares(painter, palette, y, left, right)
+                names = self._paint_flares(painter, palette, y, left, right)
             else:
                 self._paint_mark(painter, palette, y, left, right)
             painter.restore()
             y += self.LANE + 2
-        self._paint_cursor(painter, palette, left, right)
+        self._paint_cursor(painter, palette, left, right, names)
         part = self.axis.moves.part_on(self)
         if part is not None:
             box = QRectF(left, self.RULER - 2, right - left, bottom - self.RULER + 2)
@@ -604,6 +604,7 @@ class FrameBand(Band):
         painter.drawText(box, Qt.AlignVCenter, text)
 
     def _paint_flares(self, painter, palette, y, left, right):
+        """Returns where their names are."""
         height = self.LANE
         if not self.flares:
             painter.setFont(text_font(FONT_CAPTION))
@@ -611,7 +612,7 @@ class FrameBand(Band):
             text = metrics.elidedText(self._events_note or NO_FLARES, Qt.ElideRight, int(right - left))
             # (not in the middle: there the line of the image shown goes through it)
             self._say(painter, palette, QRectF(left, y, metrics.horizontalAdvance(text), height), text, "text_3")
-            return
+            return []
         spots = []  # (x0, x1, label)
         for start, peak, end, label, _tip in self.flares:
             begin_h, end_h = self.axis.hours_of(start), self.axis.hours_of(end)
@@ -619,20 +620,17 @@ class FrameBand(Band):
                 continue
             x0 = self.axis.x_of(begin_h, self)
             x1 = max(self.axis.x_of(end_h, self), x0 + 3)
-            painter.fillRect(QRectF(x0, y + 2, x1 - x0, height - 4), QColor(palette["warning_soft"]))
-            if peak is not None:
-                x = self.axis.x_of(self.axis.hours_of(peak), self)
-                painter.setPen(QPen(QColor(palette["warning"]), 1.5))
-                painter.drawLine(QPointF(x, y + 1), QPointF(x, y + height - 1))
+            at_peak = None if peak is None else self.axis.x_of(self.axis.hours_of(peak), self)
+            paint_flare(painter, x0, x1, at_peak, y, height, palette["warning"], palette["warning"])
             spots.append((x0, x1, label))
-        self._paint_labels(painter, palette, spots, y, height, left, right)
+        return self._paint_labels(painter, palette, spots, y, height, left, right)
 
     def _paint_labels(self, painter, palette, spots, y, height, left, right):
         """The largest flare is labelled first; then the rest, in time order,
-        where the bars and the labels before leave room."""
+        where the bars and the labels before leave room. Returns where they are."""
         painter.setFont(text_font(FONT_CAPTION))
         metrics = painter.fontMetrics()
-        taken = [(x0, x1) for x0, x1, _label in spots]
+        taken, names = [(x0, x1) for x0, x1, _label in spots], []
         for spot in sorted(spots, key=lambda spot: -flare_size(spot[2])):
             x0, x1, label = spot
             if not label:
@@ -644,7 +642,9 @@ class FrameBand(Band):
             if place is None:
                 continue
             taken.append(place)
-            self._say(painter, palette, QRectF(place[0], y, width, height), label, "text")
+            names.append(QRectF(place[0], y, width, height))
+            self._say(painter, palette, names[-1], label, "text")
+        return names
 
     def _cursor_label(self):
         """The observed time of the frame shown, or where the cursor is."""

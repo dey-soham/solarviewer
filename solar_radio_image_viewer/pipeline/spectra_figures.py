@@ -174,12 +174,13 @@ class _Times(Locator):
     chooses them."""
 
     ROOM, ROOM_OF_MINUTES = 60, 48  # points from one to the next, at least: "13:05:00", "13:05"
+    step = 1.0  # seconds from one to the next
 
     def __call__(self):
         ends = sorted(self.axis.get_view_interval())
         low, high = ((x - DAY0) * 86400 for x in ends)
         points = max(self.axis.axes.get_window_extent().width * 72 / self.axis.axes.figure.dpi, 1)
-        step = time_step(low, high, points, self.ROOM, self.ROOM_OF_MINUTES, self._room_of)
+        step = self.step = time_step(low, high, points, self.ROOM, self.ROOM_OF_MINUTES, self._room_of)
         # (Matplotlib drops one that is the last digit of a number outside)
         return (DAY0 + round_times(low, high, step) / 86400).clip(*ends)
 
@@ -191,12 +192,10 @@ class _Times(Locator):
 
 
 class _TimeNames(Formatter):
-    """What stands at round times, wherever they are."""
+    """What stands at _Times, wherever they are, and if there is only one."""
 
     def format_ticks(self, values):
-        times = [(x - DAY0) * 86400 for x in values]
-        apart = float(np.diff(times).min()) if len(times) > 1 else 1.0
-        return time_texts(times, float(f"{apart:.3g}"))  # (days are good to a millionth of a second)
+        return time_texts([(x - DAY0) * 86400 for x in values], self.axis.get_major_locator().step)
 
     def __call__(self, x, pos=None):
         return self.format_ticks([x])[0]

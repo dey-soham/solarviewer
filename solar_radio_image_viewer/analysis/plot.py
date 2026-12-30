@@ -235,6 +235,7 @@ class Marks(QWidget):
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         self._plot = plot
         self._picture = None  # of the plot
+        self._named = []  # where the names of the curves stand on it
         plot.scene().changed.connect(self.draw_anew)
         self.mark, self.mark_text = None, ""
         self.reading = self.pointer = self.chosen = None
@@ -338,8 +339,9 @@ class Marks(QWidget):
 
     def _paint_names(self, painter):
         """The name of each curve beside it."""
-        font = text_font(FONT_CAPTION, "medium")
+        font, self._named = text_font(FONT_CAPTION, "medium"), []
         for curve, box in self.names(font):
+            self._named.append(box)
             path = QPainterPath()
             path.addText(box.left(), box.top() + QFontMetricsF(font).ascent(), font, curve.name)
             painter.setOpacity(PALE if self._plot.pointed_out not in (None, curve) else 1)
@@ -414,11 +416,20 @@ class Marks(QWidget):
         for x in (sharp(left), sharp(right)):
             painter.drawLine(QPointF(x, ground.top()), QPointF(x, ground.bottom()))
 
+    def _upright(self, painter, x, ground):
+        """A line at ``x`` from the top to the foot, which goes behind the names of the curves."""
+        top = ground.top() + 1
+        for box in sorted(self._named, key=QRectF.top):
+            if box.left() - self.HALO <= x <= box.right() + self.HALO:
+                painter.drawLine(QPointF(x, top), QPointF(x, box.top()))
+                top = box.bottom()
+        painter.drawLine(QPointF(x, top), QPointF(x, ground.bottom()))
+
     def _paint_mark(self, painter, palette, ground):
         """As the timeline marks the image on screen."""
         x = sharp(self._plot._screen(self.mark).x())
         painter.setPen(QPen(QColor(palette["text"]), 1))
-        painter.drawLine(QPointF(x, ground.top() + 1), QPointF(x, ground.bottom()))
+        self._upright(painter, x, ground)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(palette["text"]))
         painter.drawEllipse(QPointF(x, ground.bottom()), self.KNOB, self.KNOB)
@@ -444,7 +455,7 @@ class Marks(QWidget):
         line = QColor(palette["text"])
         line.setAlphaF(0.3)  # (the mark is the stronger one)
         painter.setPen(QPen(line, 1))
-        painter.drawLine(QPointF(sharp(x), ground.top()), QPointF(sharp(x), ground.bottom()))
+        self._upright(painter, sharp(x), ground)
         for curve, value, _text in reversed(reading.lines):  # (the first on top, as the curves are)
             height = float(plot._heights(np.array([value]))[0])
             if math.isfinite(height):

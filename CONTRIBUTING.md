@@ -176,8 +176,11 @@ copy, a program) on a thread through `run_in_thread()`: the window keeps
 drawing, and work that takes more than a second shows a card whose Stop ends
 it. Handle `Cancelled`. Work that knows how far it is says so there
 (`wait_for(…, so_far=…)`): no wait has a dialog of its own. Process jobs are
-module-level functions without Qt (from `processing/` or `coordinates/`). Work
-that must stay on the GUI thread (drawing, building windows) goes in
+module-level functions without Qt (from `processing/` or `coordinates/`). What
+the window need not wait for, such as saving an image, goes on beside it
+(`ui/beside.Beside`): a function without Qt, on a thread, that waits for its
+parts with the same calls and is told beforehand all that it is to know of the
+window. Work that must stay on the GUI thread (drawing, building windows) goes in
 `ui/busy.busy("Drawing…", self)`, which gives the wait cursor and a pill saying
 what is happening; a small process of its own (`ui/indicator.py`) keeps the pill
 moving while the GUI thread is held up. For work in a QThread use
@@ -191,7 +194,9 @@ the application when the object is deleted while the thread still runs. Garbage
 is collected on the GUI thread alone (`ui/garbage.py`): do not call
 `gc.collect()` on another one, where PyQt5 can crash over it.
 A pool of worker processes is ended with `processing/workers.stop_at_once()`:
-Python otherwise waits for its running job before the program can end. What
+Python otherwise waits for its running job before the program can end. It waits
+for the threads of a `ThreadPoolExecutor` in the same way: what they ask a disk
+or a server goes through `processing/workers.on_threads()` instead. What
 waits in an event loop of its own asks `ui/qt_exit.closed_by_interrupt()`, for
 Ctrl+C in the terminal. At a start that ends the program at once: what is
 written then and nothing could use cut short (CASA's tables, Matplotlib's list
@@ -263,7 +268,7 @@ server that is not there long before, and `once_more(ask, …)` asks one that hu
 up a second time. A downloader calls `prefer_ipv4(host)` first, as there are
 networks whose IPv6 leads nowhere. Files by FTP come from `FtpServer`: Python's
 own does not understand what a phone's network makes of an answer. Several
-archives are asked side by side (`noaa_events/workers.on_threads()`).
+archives are asked side by side (`processing/workers.on_threads()`).
 
 **Servers.** Each answer of a server takes as long as the way there and back, on
 a slow connection half a second, and SFTP needs several of them to list a folder
