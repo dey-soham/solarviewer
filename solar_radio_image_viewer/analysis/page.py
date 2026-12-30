@@ -15,11 +15,10 @@ from typing import Callable, NamedTuple, Optional
 import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import QPoint, QRect, QSettings, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PyQt5.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QButtonGroup,
     QCheckBox,
-    QComboBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -41,6 +40,7 @@ from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
 from ..ui.controls import Section, Switch, show_state
+from ..ui.download_parts import SteadyCombo
 from ..ui.geometry import bring_forward
 from ..ui.plot_window import how_to_go_about
 from ..ui.product_names import product_words
@@ -52,6 +52,7 @@ from ..utils.saved_settings import saved
 from ..version import __version__
 from .measuring import NUMBERS, images
 from .output import Column, write_csv
+from .plot import key_pen
 from .speeds import RSUN
 
 SHOWN_CSV = FileKind("CSV files, the quantity shown", (".csv",))
@@ -229,10 +230,10 @@ def scale_choice(linear, logarithmic, chosen):
 
 
 def one_of(names, tip=""):
-    """A list to choose from as wide as its place, however long its texts are:
-    ``names`` are (text, what it stands for, its tooltip) of each."""
-    box = QComboBox()
-    box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    """A list to choose from as wide as its place, however long its texts are (one that
+    has no room there ends in "…"): ``names`` are (text, what it stands for, its tooltip)
+    of each."""
+    box = SteadyCombo("")
     box.setMinimumContentsLength(8)
     box.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
     box.setProperty("tight", True)  # (its words go as far as the arrow)
@@ -259,11 +260,7 @@ def _line_icon(curve):
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.Antialiasing)
-    pen = QPen(QColor(curve.colour), 2.4)
-    pen.setCapStyle(Qt.FlatCap if curve.dashed else Qt.RoundCap)
-    if curve.dashed:
-        pen.setDashPattern([2, 1.2])
-    painter.setPen(pen)
+    painter.setPen(key_pen(curve))
     painter.drawLine(2, 7, 16, 7)
     painter.end()
     return QIcon(pixmap)

@@ -610,6 +610,11 @@ class DisplayPageMixin:
             pass
         elif self.range_by_hand:
             said, tip = "By hand", "These values were set by hand, by none of the rules below"
+            if not alone and not self.range_locked:
+                planes = self.planes()
+                kind = "image" if len(planes) < 2 or planes.in_time else planes.kind.lower()
+                said += f", for this {kind}"
+                tip += f". A movie keeps them; the next {kind} you go to has its own range again, unless “{SAME_RANGE_WORDS}” is on"
         elif self.range_fixed:
             said, tip = "Fixed", "The usual range of this kind of image, by none of the rules below"
         self.range_state_label.setText(said)

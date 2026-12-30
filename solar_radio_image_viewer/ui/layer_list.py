@@ -453,7 +453,8 @@ class LayersBlock(QWidget):
         self.levels.changed.connect(self._take_levels)
         self.levels_row = field_row("Lines at, %", self.levels)
         self.levels_name = self.levels_row.findChild(QLabel)
-        for row in (self.meaning, self.ways, self.scale_row, self.floor_row, self.levels_row):
+        # (the note, which has more lines the one way than the other, under the buttons: they stay where they are)
+        for row in (self.ways, self.meaning, self.scale_row, self.floor_row, self.levels_row):
             section.body.addWidget(row)
         return section
 

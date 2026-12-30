@@ -691,7 +691,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         was_there = self.grid.cells.holds(self.grid.current)
         self.grid.arrange(numbers, self._picture_size(), headings, named)
         self._find_all_ranges()
-        self._one_range_part.want(bool(numbers.size))
+        self._offer_one_range()
         if self.empty:
             self._none.setText(self._why_none())
         self._say_left_out(self._pane.timeline.left_out if table is None else [])
@@ -850,6 +850,12 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         """The images are in one range now, or in one each; or what that is found by may be another."""
         show_state(self._one_range, self._pane.range_locked)
         self.follow()
+
+    def _offer_one_range(self):
+        """The switch is here while the inspector is away, whose page Display has it."""
+        wanted = not self.empty and self._pane.page.inspector.isHidden()
+        if wanted != self._one_range_part.wanted:
+            self._one_range_part.want(wanted)
 
     def _tell_ranges(self):
         """In which range they are; and where the quiet Sun cannot be seen in it what shows it."""
@@ -1078,6 +1084,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._offer_one_range()  # (the inspector has come, or gone)
         if self._foot.isHidden() == self._has_foot():
             self._show_foot()
         self._suit_size(SETTLE_MS)
