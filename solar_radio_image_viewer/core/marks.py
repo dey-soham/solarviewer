@@ -8,6 +8,8 @@ placed in pixels of the image shown. When the pane shows another image, or its
 own in other coordinates, each goes where it lies on that (processing/sky_view.py).
 In Solar XY it goes straight from the image it was put on, however many steps ago
 that was (``_Home``), and so does the zoom: round and round a series nothing adds up.
+So it does past the images of another spacecraft: what is off the Sun's limb has no
+one place on these.
 
 What has no place there, as the far side of the Sun for another spacecraft, is
 taken off the image, and has with it from then on where it was on the last image
@@ -219,10 +221,10 @@ def _image_of(view):
     }
 
 
-def _is_that_of(view, onto):
-    """Whether the image that ``onto`` is of (MarksMixin._move_marks) is that of ``view``, shown again."""
-    there = onto.keywords
-    return (tuple(view.shape), view.kind, view.header) == (tuple(there["shape"]), wcs_kind(there["wcs"]), there["header"] or {})
+def _from_elsewhere(view, onto):
+    """Whether the image of ``view`` was taken from another place in space than the
+    one that ``onto`` is of (MarksMixin._move_marks)."""
+    return two_places(view.header, onto.keywords["header"] or {}) is not None
 
 
 def _view_of(image):
@@ -483,28 +485,30 @@ class MarksMixin:
         of ``view``, the one before. In Solar XY what was put on an image before that,
         and only steps have moved since, goes from there: from image to image a
         little would add up, round and round a series. (In RA/Dec the pixels stay
-        the same, wherever the Sun is.) On that image itself it is as it was put, in
-        RA/Dec too: from another spacecraft's, what is off the limb would come back
-        beside its place, or not at all. What has no place there leaves the image;
+        the same, wherever the Sun is.) So it does in RA/Dec if only that of ``view`` was
+        taken from another place in space: from there, what is off the limb would come
+        back beside its place, or not at all. What has no place there leaves the image;
         returns that."""
         if move is None:
+            if view is not None and view.another and view.kind == "radec":
+                self._homes = {}  # (it stays at its pixels, and goes on from there)
             return []
         homes, self._homes, lost, groups = self._homes, {}, [], {}
         step = view is not None and onto is not None and view.another and self.marks_asked() is None
         solar = step and view.kind == wcs_kind(onto.keywords["wcs"]) == "solar"
-        its_own = {id(home.view): _is_that_of(home.view, onto) for home in homes.values()} if step else {}
+        views = {id(one): one for one in (view, *(home.view for home in homes.values()))}
+        elsewhere = {key: step and _from_elsewhere(one, onto) for key, one in views.items()}
         for mark in marks:
             home = homes.get(id(mark.of)) if step else None
-            if home is None or home.here != mark.place or not (solar or its_own[id(home.view)]) or view.along and not home.view.along:
+            if home is None or home.here != mark.place or not (solar or elsewhere[id(view)] and not elsewhere[id(home.view)]):
                 home = _Home(view, mark.place)
+            elif view.along and not home.view.along or view.turns and home.view.kind != "solar":
+                home = _Home(view, mark.place)  # (it turns on with the Sun from there)
             groups.setdefault(id(home.view), []).append((mark, home))
         moves = {}  # (all are known before the first mark goes: one may not be)
         for key, ((_mark, home), *_others) in groups.items():
             first = home.view
-            if its_own.get(key):
-                moves[key] = None
-            else:
-                moves[key] = move if first is view else onto(self._on_to(first._replace(another=True, turned=view.turned)))
+            moves[key] = move if first is view else onto(self._on_to(first._replace(another=True, turned=view.turned)))
         for key, group in groups.items():
             for mark, home in group:
                 mark.put(home.place)
@@ -512,10 +516,20 @@ class MarksMixin:
             away = _away(group[0][1].view, onto) if gone else None
             for mark in gone:
                 mark.leave(away)
-            if step:
+            if solar or elsewhere[key]:
                 self._homes.update((id(mark.of), home._replace(here=mark.place)) for mark, home in group if not mark.away)
             lost += gone
         return lost
+
+    def homes_of(self, annotations):
+        """The _Homes of these ``annotations``, for homes_go_over."""
+        return [self._homes[id(one)] for one in annotations if id(one) in self._homes]
+
+    def homes_go_over(self, homes):
+        """Copies have taken the place of marks that had these ``homes`` (an undo): what
+        is where one of those was has its home."""
+        marks = self._all_marks()
+        self._homes = {**self._homes, **{id(mark.of): home for home in homes for mark in marks if home.here == mark.place}}
 
     def _those_back(self, waiting, onto):
         """The marks ``waiting`` go where they are on the image that ``onto`` is of,
@@ -529,15 +543,16 @@ class MarksMixin:
                 image = away["image"]
                 if id(image) not in moves:
                     view = _view_of(image)
-                    moves[id(image)] = view, onto(self._on_to(view))
-                view, move = moves[id(image)]
+                    kept = view.kind == wcs_kind(onto.keywords["wcs"]) == "solar" or _from_elsewhere(view, onto)
+                    moves[id(image)] = view, onto(self._on_to(view)), kept
+                view, move, kept = moves[id(image)]
                 mark.come_back()
                 home = _Home(view, mark.place)
                 if _go([mark], move):
                     mark.leave({name: value for name, value in away.items() if name != "was"})
                     continue
                 back.append(mark)
-                if view.kind == wcs_kind(onto.keywords["wcs"]) == "solar":
+                if kept:
                     self._homes = {**self._homes, id(mark.of): home._replace(here=mark.place)}
             except (KeyError, TypeError, ValueError) as e:  # (it says no time, or a session has it wrong)
                 logger.info("%s stays off the image: %s", mark.name, e)
@@ -547,5 +562,5 @@ class MarksMixin:
 def _away(view, onto):
     """What something has with it that was marked on the image of ``view``, and
     is not on the one that ``onto`` is of."""
-    behind = two_places(view.header, onto.keywords["header"] or {}) is not None
+    behind = _from_elsewhere(view, onto)
     return {"why": "behind the Sun on this image" if behind else "off the sky of this image", "image": _image_of(view)}
