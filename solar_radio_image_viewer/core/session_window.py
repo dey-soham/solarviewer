@@ -343,7 +343,8 @@ class SessionsMixin:
         """Open ``images``, [(path, the range it is to be in, or None)], in the
         panes of a new tab, each shown as ``pane`` shows its own, but by itself
         where that is in a composite. ``rule``: how the ranges were found (a
-        pane's range_rule), None if they were set by hand."""
+        pane's range_rule), None if they were set by hand. Returns their page, None if
+        none opened."""
         files = Files()
         state, states = self._pane_state(pane, files), []
         state.pop("composite", None)
@@ -355,7 +356,7 @@ class SessionsMixin:
                 planes, number = plane_to_show(path, state["plane"]["number"], state["plane"]["of"])
                 own["plane"] = {"number": number, "of": len(planes)}
             states.append({**state, **own})
-        self.show_side_by_side(states, files)
+        return self.show_side_by_side(states, files)
 
     def show_side_by_side(self, states, files):
         """Open the images of ``states``, a pane's entry in a session each, beside one
