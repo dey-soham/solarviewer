@@ -12,6 +12,7 @@ are done.
 """
 
 import os
+import re
 import shutil
 from functools import partial
 from typing import NamedTuple, Optional
@@ -143,11 +144,24 @@ class FittedText(LinkText):
                 words[-1] += in_colour("\u00a0·", palette["text_3"])
                 whole = metrics.horizontalAdvance(said) <= room  # (else it takes several lines)
                 words.append(in_colour(said.replace(" ", "\u00a0") if whole else said, palette[tone or "text_3"]))
-        self.setText(" ".join(words))
+        self.setText(" ".join(words).replace("\n", "<br>"))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._write()
+
+
+_FOLDER = re.compile(r"(?<!\S)(~|[A-Za-z]:)?[/\\].*?(?= is a file, not a folder$|$)")
+
+
+def with_short_path(said, metrics, room):
+    """``said``, why nothing can be written into a folder. If that is too long for a line of
+    so many pixels, the path in it has a line to itself, shortened to it (``elided_path``)."""
+    path = _FOLDER.search(said)
+    if path is None or metrics.horizontalAdvance(said) <= room:
+        return said
+    lines = said[:path.start()].strip(), elided_path(metrics, path.group(), room), said[path.end():].strip()
+    return "\n".join(filter(None, lines))
 
 
 class FolderText(FittedText):
@@ -157,12 +171,13 @@ class FolderText(FittedText):
 
     def say_folder(self, text, aside, tone, palette):
         def shortened(metrics, room):
-            shown = text
-            if aside or not tone:  # (else that is a sentence)
+            if tone and not aside:
+                shown = with_short_path(text, metrics, room)
+            else:
                 shown = elided_path(metrics, text, room - metrics.horizontalAdvance(f"\u00a0· {aside}" if aside else ""))
                 if aside and not shown.endswith(os.path.basename(text)):
                     shown = elided_path(metrics, text, room - metrics.horizontalAdvance("\u00a0·"))
-            self.setToolTip("" if shown == text else as_typed(text))
+            self.setToolTip("" if shown.replace("\n", " ") == text else as_typed(text))
             return shown
 
         self.say(shortened, [(aside, tone)], palette)
@@ -949,7 +964,7 @@ class BatchWindow(WorkWindow):
         self._left = left
         self.made_images = [line.output for line in lines if line.state == MADE]
         self.main_button.setText(self.AGAIN)
-        if runner.aborted:
+        if any(line.state == WAITS for line in lines):  # (else it was stopped as it ended)
             self._stopped()
         elif self.made_images:
             self._done()
