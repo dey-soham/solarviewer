@@ -94,7 +94,7 @@ class SolarDiskMixin:
             if own.on_reference and math.dist(centre, wcs.wcs.crpix[:2] - 1) < 0.01:
                 return centre, diameter, f"{place}: at the reference pixel, where the pipeline has it\n{size}"
             seen_from = "" if own.for_the_earth else sun_radec(self.imagename, header, when)[2]
-            whose = ", where the pipeline has it" if own.for_the_earth else ""
+            whose = ", as the pipeline has it" if own.for_the_earth else ""
             return centre, diameter, f"{place} (seen from {seen_from or 'the centre of the Earth'}{whose})\n{size}"
         except Exception as e:
             logger.warning(f"The Sun on {self.imagename}: {e}")
