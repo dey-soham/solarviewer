@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QShortcut,
     QStackedWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -32,7 +33,7 @@ from PyQt5.QtWidgets import (
 from ..processing.plot_style import clear_figure
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
-from ..ui.controls import RestOfChoice
+from ..ui.controls import RestOfChoice, Switch
 from ..ui.empty_canvas import Small, Start
 from ..ui.file_viewer import FileViewer
 from ..ui.icons import as_search_field
@@ -56,7 +57,7 @@ LAST_FOLDER = "caltable/last_folder"  # (setting) where Open… starts
 GRIDS = (None, 1, 2, 3, 4, 5)  # antennas beside and under each other on a page; None: as many as fit
 FIND_MS = 250  # what is typed is looked for once the typing rests
 SETTLE_MS = 150  # after the last change of its size a page is laid out for it
-NARROW = 780  # pixels: without this width { and } alone go to the first and the last page
+NARROW = 780  # pixels: without this width { and } alone go to the first and the last page, + and - closer and farther
 BOTH = (plots.AMPLITUDE, plots.PHASE)
 ABOUT = (
     "A calibration table holds the gains with which CASA corrects each antenna: how much too strong "
@@ -286,6 +287,10 @@ class VisualizationApp(FileViewer):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._place_choosers()
+        narrow = self.width() < NARROW
+        self.scale_switch.setText("One scale" if narrow else "One scale for all")
+        for button in self.zoom_track.findChildren(QToolButton)[1:3]:  # (out and in: the wheel does that, and the keys)
+            button.setVisible(not narrow)
         if self.table is not None:
             self._show_pager()
 
@@ -321,6 +326,13 @@ class VisualizationApp(FileViewer):
         self.grid_combo.currentIndexChanged.connect(lambda at: self._show_grid(GRIDS[at]))
         pages.addSpacing(SPACE_S)
         pages.addWidget(self.grid_combo)
+        self.scale_switch = Switch("One scale for all")
+        self.scale_switch.setToolTip(
+            "The same scale for all antennas, on every page: one that is unlike the others is seen at once"
+        )
+        self.scale_switch.toggled.connect(lambda _on: self.redraw())
+        pages.addSpacing(SPACE_M)
+        pages.addWidget(self.scale_switch)
         row.addWidget(self.pager)
         row.addStretch()
 
@@ -476,7 +488,9 @@ class VisualizationApp(FileViewer):
         if not (way.all_windows and self._all_windows):
             windows = [windows[self._window]]
         together = way.times == "all" or way.times == "any" and self._all_times and len(self.table.times) > 1
-        return plots.Choice(windows, None if together else self._solution, self.quantities, self.shape(), self.page)
+        return plots.Choice(
+            windows, None if together else self._solution, self.quantities, self.shape(), self.page, self.scale_switch.isChecked(),
+        )
 
     def shape(self):
         """The rows and columns of a page of antennas."""
@@ -689,6 +703,7 @@ class VisualizationApp(FileViewer):
         ):
             button.setVisible(there and pages > 1)
             button.setEnabled(can)
+        self.scale_switch.setVisible(count > 1)
 
     def _follow_view(self):
         """The buttons that zoom, for the view as it is."""

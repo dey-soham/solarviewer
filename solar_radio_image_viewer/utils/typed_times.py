@@ -68,5 +68,12 @@ def typed_time(text):
         )
     if found[4]:
         ahead = timedelta(hours=int(found[5]), minutes=int(found[6]))
+        # (A time zone needs the day of its time, which it may change: a field would move its own on each time it is
+        # read. And behind a minus it stands only where a program wrote the time, with a "T" or the seconds, and if
+        # it is one: "2023-03-10 08:00-09:00" is a range)
+        written_out = "T" in text.upper() or named < timedelta(minutes=1)
+        real = ahead <= timedelta(hours=12) and found[6] in ("00", "30")
+        if day is None or found[4] == "-" and not (written_out and real):
+            return None
         clock -= ahead if found[4] == "+" else -ahead
     return Typed(day, clock, named)

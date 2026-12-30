@@ -525,13 +525,14 @@ class ImageRangeMixin:
     # to; None: each has the usual one of its kind (usual_range)
     range_chosen = None
 
-    # (the rule, the folder, low, high) of the image on screen as the switch was turned on
+    # What the range of the image on screen was of as the switch was turned on (_range_is_of), and its (low, high)
     _range_before = None
 
     def log_offer(self):
         """A row under the switch: a way to see the quiet images while they vanish in
-        the range of all, and one to have the range that this image had by itself for
-        all of them, as long as the one found for all is in its place."""
+        the range of all, and one to have the range that the image had by itself, as
+        the switch was turned on, for all of them, as long as the one found for all is
+        in its place."""
         self._log_offer = row = QWidget()
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -555,7 +556,8 @@ class ImageRangeMixin:
             low, high = before
             self._keep_link.setText(f"Keep {readable_number(low, 3)} to {readable_number(high, 3)}")
             self._keep_link.setToolTip(
-                f"{self.range_words(low, high)}, which this image had by itself, for all of them")
+                f"For all of them {self.range_words(low, high)}: "
+                "the range of the image that was shown when the switch was turned on")
         self._keep_link.setVisible(before is not None)
         self._log_link.setVisible(vanish)
         self._vanish_label.setVisible(vanish and before is None)  # (there is no room for all three)
@@ -564,18 +566,22 @@ class ImageRangeMixin:
     def _note_range(self, on):
         """One range is for all from now on, or none is: what the image has by itself."""
         shown = self._shown_display() if on and self.range_rule is not None else None
-        self._range_before = shown and (self.range_rule, self.source_folder(), *shown[1:])
+        self._range_before = shown and (self._range_is_of(shown), shown[1:])
+
+    def _range_is_of(self, shown):
+        """What the numbers of a range are of, that of the display ``shown`` (a
+        _shown_display): the rule, the folder, the Stokes product and the unit."""
+        return self.range_rule, self.source_folder(), shown[0]
 
     def _range_to_keep(self):
         """(low, high) that the image had before one range was for all, None once it
-        has them again, or another rule or folder was chosen."""
+        has them again, or while they are of something else than what is shown: found
+        by another rule, of another folder or Stokes product, or in another unit."""
         shown = self._shown_display()
         if self._range_before is None or shown is None or not self.range_locked:
             return None
-        rule, folder, *before = self._range_before
-        if (rule, folder) != (self.range_rule, self.source_folder()) or _alike(before, shown[1:]):
-            return None
-        return before
+        of, before = self._range_before
+        return None if of != self._range_is_of(shown) or _alike(before, shown[1:]) else before
 
     def _keep_range_before(self):
         low, high = self._range_to_keep() or self._shown_display()[1:]

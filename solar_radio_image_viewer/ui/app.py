@@ -19,7 +19,7 @@ from contextlib import contextmanager
 
 from PyQt5.QtCore import QLocale, QSettings, Qt, qInstallMessageHandler
 from PyQt5.QtGui import QColor, QPalette
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt5.QtWidgets import QApplication, QScrollBar, QWidget
 
 from .. import NO_CASA_LOOK, configure_casa
 from ..processing.casa_data import LOOK_FOR_NEWER
@@ -350,7 +350,10 @@ def _change_sheet(app, sheet):
     widget its look once for itself and once more for each widget it lies in,
     9,000 times for a window with one image. With the old one taken off first, it
     goes over them once for that and once for the new one."""
-    own = [widget for widget in app.allWidgets() if widget.testAttribute(Qt.WA_SetStyle)]
+    everything = app.allWidgets()
+    own = [widget for widget in everything if widget.testAttribute(Qt.WA_SetStyle)]
+    # (With no sheet the rows are lower, and a list that is scrolled down loses its place)
+    scrolled = [(bar, bar.value()) for bar in everything if isinstance(bar, QScrollBar) and bar.value()]
     # (With no sheet anywhere Qt forgets to be told when a widget goes that was just made, and
     # looks for it with the next one, which ends the process: so one widget keeps a sheet)
     keeper = QWidget()
@@ -359,6 +362,9 @@ def _change_sheet(app, sheet):
     app.setStyleSheet(sheet)
     for widget in own:  # (what has a style of its own, as a menu, comes under the sheet only with it)
         widget.setStyle(widget.style())
+    for bar, value in scrolled:
+        bar.setMaximum(max(value, bar.maximum()))
+        bar.setValue(value)
 
 
 def apply_theme(app=None):

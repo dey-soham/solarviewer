@@ -157,16 +157,20 @@ def open_beside(opener, path, frame, name, say):
     Y (a radio image in RA/Dec is turned to it: the frame would else stand
     askew beside it). A radio image that is shown whole goes to the Sun, and
     the frame with it: its field is many Suns wide, and both were specks. The
-    pane, or None."""
+    pane, or None: then the radio image is as it was, in its own frame and with
+    all the room."""
     pane = pane_of(opener)
     page = pane.page
-    whole = shows_all(pane)
+    whole, sky = shows_all(pane), pane._view_kind()[0]
     if pane.show_view(frame="solar", quiet=True) is None:
         say("Stopped: the frame was not opened")
         return None
     before = list(page.panes)
-    loaded = page.open_in_new_pane(str(path))
+    with page.places_for(1):
+        loaded = page.open_in_new_pane(str(path))
     if not loaded:
+        if not page.closed:
+            pane.show_view(frame=sky, quiet=True)
         say(_not_opened(loaded, path))
         return None
     new = next((p for p in page.panes if p not in before), page.active_pane)
