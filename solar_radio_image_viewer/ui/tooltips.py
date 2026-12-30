@@ -27,7 +27,7 @@ from typing import NamedTuple
 from PyQt5.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PyQt5.QtGui import QColor, QCursor, QPainter, QTextLayout, QTextOption
 from PyQt5.QtWidgets import (
-    QAbstractButton, QAbstractItemView, QLabel, QLineEdit, QMenu, QTabBar, QToolButton, QWidget,
+    QAbstractButton, QAbstractItemView, QHeaderView, QLabel, QLineEdit, QMenu, QTabBar, QToolButton, QWidget,
 )
 
 from . import geometry
@@ -285,6 +285,11 @@ def _called(control):
 
 def _written_on(control, mouse):
     """All that is written on what the tooltip is about, however little of it there is room for."""
+    if isinstance(control, QHeaderView):  # (its indexAt() is closed to Python where Qt made it)
+        place = control.viewport().mapFromGlobal(mouse)
+        section = control.logicalIndexAt(place)
+        model = control.model()
+        return "" if section < 0 or model is None else str(model.headerData(section, control.orientation()) or "")
     if isinstance(control, QAbstractItemView):
         return str(control.indexAt(control.viewport().mapFromGlobal(mouse)).data() or "")
     if isinstance(control, QTabBar):
@@ -300,7 +305,7 @@ def _offered(control, mouse):
     if isinstance(control, QMenu):
         action = control.actionAt(control.mapFromGlobal(mouse))
         return action is None or action.isEnabled()
-    if isinstance(control, QAbstractItemView):
+    if isinstance(control, QAbstractItemView) and not isinstance(control, QHeaderView):
         index = control.indexAt(control.viewport().mapFromGlobal(mouse))
         return not index.isValid() or bool(index.flags() & Qt.ItemIsEnabled)
     if isinstance(control, QLabel) and control.buddy() is not None:  # (the name beside a field)
