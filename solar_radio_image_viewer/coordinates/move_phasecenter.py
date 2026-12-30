@@ -124,11 +124,16 @@ def _check_like(header, shift):
         raise ValueError("Its pixels are not as large as those of the reference image")
 
 
-def _pixel_at(header, ra, dec):
+def _pixel_at(header, ra, dec, needed=False):
     """The pixel (x, y), from 0, of the FITS image with ``header`` that is at (ra, dec) of
-    2000, or at that Solar X and Y; None if the image has none there."""
+    2000, or at that Solar X and Y. If the image has none there: None, or ValueError where
+    it is ``needed``."""
     x, y = sky_wcs(header).all_world2pix(*_in_2000(header, ra, dec, back=True), 0)
-    return (float(x), float(y)) if np.isfinite([x, y]).all() else None
+    if np.isfinite([x, y]).all():
+        return float(x), float(y)
+    if needed:
+        raise ValueError("The image has no pixel at that place in the sky")
+    return None
 
 
 def _where_it_belongs(header, shift):
@@ -158,13 +163,15 @@ def write_shifted(imagename, outfile, shift, stokes=None, centre=False):
         header, data = hdul[0].header, hdul[0].data
         if shift.get("grid") is not None:
             _check_like(header, shift)
+        elif header_frame(header) == "solar":  # (a place in RA and Dec was given)
+            raise ValueError("It is in Solar XY, not in RA/Dec")
         place = None if stokes is None else stokes_place(header, stokes)
         if stokes is not None:
             header, data = take_stokes(header, data, stokes)
         ra, dec = _where_it_belongs(header, shift)
         x, y = shift.get("apparent_pix_x"), shift.get("apparent_pix_y")
         if x is None or y is None:
-            x, y = _pixel_at(header, ra, dec)
+            x, y = _pixel_at(header, ra, dec, needed=True)
         # (first: a file of 1.4's has the aberration of light in its RA/Dec no more, then)
         header.add_history(f"Phase centre shifted with SolarViewer {__version__} (ephemeris-based)")
         header["CRPIX1"], header["CRPIX2"] = float(x) + 1, float(y) + 1  # (FITS counts from 1)
@@ -716,7 +723,7 @@ class SolarPhaseCenter:
         with as_fits(imagename, f"{imagename}.wcs.fits") as path:
             header = fits.getheader(path)
         if x is None or y is None:
-            x, y = _pixel_at(header, ra, dec)
+            x, y = _pixel_at(header, ra, dec, needed=True)
         ra, dec = _in_2000(header, ra, dec, back=True)
         # CASA counts pixels from 0, and its CRVAL is in radians
         for key, value in (
@@ -944,7 +951,8 @@ def main():
         "--ra",
         type=float,
         default=None,
-        help="RA of the Sun's centre in degrees (J2000), with --dec: instead of looking for it in the image",
+        help="RA of the Sun's centre in degrees (J2000), with --dec: instead of looking for it in the image. "
+        "An image keeps its coordinates then: its reference pixel is put at that place",
     )
     parser.add_argument(
         "--dec",

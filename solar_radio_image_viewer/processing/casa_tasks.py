@@ -143,6 +143,7 @@ class CasaTask:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                errors="replace",  # (CASA prints what is in the header, in whatever letters)
                 cwd=folder,
                 env=own_environment(MPLBACKEND="Agg", **{_IN_TASK: str(os.getpid())}),
                 start_new_session=_IN_TASK not in os.environ,
