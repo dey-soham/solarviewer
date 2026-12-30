@@ -12,7 +12,7 @@ from ..processing.contour_layers import forget_loaded
 from ..processing.layer_geometry import radec_system
 from ..processing.regions import STATISTICS, statistics
 from ..processing.rms import noise_box
-from ..processing.sky_view import plain_position, position_text
+from ..processing.sky_view import plain_position, position_text, wcs_kind
 from ..processing.stokes import uses_rms
 from ..ui.busy import busy
 from ..ui.errors import RADIO_NEEDED, say_image_needed
@@ -74,14 +74,13 @@ class ImageStatsMixin:
     Host attributes/methods used:
 
     ``_cached_csys``, ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
-    ``_cached_summary``, ``can_be_reduced``, ``centre_view``, ``close_overview``, ``contour_layers``,
-    ``converted_to``, ``current_image_data``,
+    ``_cached_summary``, ``can_be_reduced``, ``centre_view``, ``close_overview``, ``contour_layers``, ``current_image_data``,
     ``current_rms_box``, ``difference_title``, ``_downsample``, ``downsample_status``,
-    ``_get_wcs_object``, ``image_info_label``, ``image_kind``, ``image_peak_link``,
-    ``image_stats_table``, ``_nav_axes``, ``noise_box``, ``on_visualization_changed``, ``page``,
+    ``_get_wcs_object``, ``image_info_label``, ``image_kind``, ``image_peak_link``, ``imagename``,
+    ``image_stats_table``, ``native_view``, ``_nav_axes``, ``noise_box``, ``on_visualization_changed``, ``page``,
     ``plane_shown``, ``_refresh_metadata_cache``, ``_region_layer``, ``region_peak_link``,
-    ``resolution_block``, ``selected_region``, ``show_image_summary``, ``show_status_message``, ``show_words``, ``value_unit``,
-    ``_view_target``
+    ``resolution_block``, ``selected_region``, ``show_image_summary``, ``show_status_message``, ``show_words``, ``source_path``,
+    ``value_unit``, ``_view_target``
     """
 
     image_statistics = {}  # the values of IMAGE_STATISTICS by their names, of the image shown
@@ -122,7 +121,7 @@ class ImageStatsMixin:
 
         width, height = data.shape
         size, blank = f"{width:,} × {height:,} px", data.size - measured
-        empty = "outside the image or blank" if self.converted_to()[0] else "blank"  # (its corners, once it is turned)
+        empty = "outside the image or blank" if self.is_turned() else "blank"  # (its corners, once it is turned)
         self._measured_size = size + pixels_left_out(self) + (f", {blank:,} {empty}" if blank else "")
         self.say_what_is_measured()
         self.show_image_summary(size)
@@ -171,6 +170,12 @@ class ImageStatsMixin:
         self._refresh_metadata_cache()
         header = self._cached_fits_header or {}
         return self._get_wcs_object(self._cached_fits_flag, header, self._cached_csys, self._cached_summary)
+
+    def is_turned(self):
+        """Whether the image that was read is in another sky frame than its file. It may not
+        be drawn yet: ``converted_to`` tells of the one that is."""
+        own = self.native_view[0] if self.native_view and self.source_path() != self.imagename else None
+        return own is not None and wcs_kind(self.pixel_wcs()) != own
 
     def place_text(self, x, y):
         """Where the pixel (``x``, ``y``) is: on the sky, or in the image."""
