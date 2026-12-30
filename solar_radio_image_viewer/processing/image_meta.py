@@ -76,6 +76,10 @@ def casa_obs_time(csys):
     return Time(mjd, ahead / 86400, format="mjd", scale=scale).utc
 
 
+FRAMES = {"solar": "Solar XY", "radec": "RA/Dec"}
+NO_SKY = "The image has no sky coordinates"  # (neither of these)
+
+
 def header_frame(header):
     """What the sky axes of a FITS ``header`` are in: "solar" (Solar X/Y),
     "radec" or None."""
