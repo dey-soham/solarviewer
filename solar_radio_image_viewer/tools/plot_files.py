@@ -21,6 +21,10 @@ class PlotFiles:
 
     kind = ""
 
+    def ready(self):
+        """Whether there is something to take along; what was changed a moment ago is in it then."""
+        return True
+
     def table(self):
         """(the lines over the table in a file, its columns [(the name in a file, the title for
         a spreadsheet, the numbers)])."""
@@ -47,6 +51,8 @@ class PlotFiles:
 
     def save_numbers(self):
         """The table, as a CSV file."""
+        if not self.ready():
+            return
         head, columns = self.table()
         path, _ = ask_save_path(
             self.window(), f"Save the {self.kind}", f"{self.file_stem()}.csv", "CSV files (*.csv)", ".csv"
@@ -68,7 +74,8 @@ class PlotFiles:
         """The plot as it is in view, in the window of every figure."""
         from ..dialogs.figure_window import save_plot  # (with the first figure: it takes a while to load)
 
-        save_plot(self.window(), self.as_figure(), self.file_stem())
+        if self.ready():
+            save_plot(self.window(), self.as_figure(), self.file_stem())
 
     def copy_picture(self):
         """The plot as it is seen, with the ground that it stands on."""
@@ -84,6 +91,8 @@ class PlotFiles:
     def show_plot_menu(self, at, plot):
         """What can be done with the ``plot``, at that place of it. It stands on a card: the
         keys are those of the window round it."""
+        if plot.ground().isEmpty():
+            return  # (it says why there is none)
         menu = QMenu(plot)
         add_moves(menu, plot.moves, keys=False)
         add_files(menu, self.copy_picture, self.save_figure, self.copy_numbers, self.save_numbers, keys=False)
