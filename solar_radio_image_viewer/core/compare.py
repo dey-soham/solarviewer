@@ -778,7 +778,7 @@ class ImagePage(QWidget):
         self.sharing_tool = False  # (a pane is giving the others its tool)
         self.tool_card = None  # of the tool in the hand (core/tool_card.py)
         self.put_line = None  # of an image that came beside one of another instrument (core/put_it.py)
-        self.undo_offered = None  # (the notice with Undo, what it says of the last change)
+        self.undo_offered = None  # (the notice with Undo or Redo, what it says of the last change)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
