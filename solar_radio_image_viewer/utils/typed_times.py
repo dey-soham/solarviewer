@@ -68,5 +68,10 @@ def typed_time(text):
         )
     if found[4]:
         ahead = timedelta(hours=int(found[5]), minutes=int(found[6]))
+        # ("08:00-09:00" is a range, and "2023-0310" a day that lacks a hyphen: behind a minus stands a time
+        # zone only where a program wrote the time, with its day and a "T" or the seconds, and if it is one)
+        written_out = day is not None and ("T" in text.upper() or named < timedelta(minutes=1))
+        if found[4] == "-" and not (written_out and ahead <= timedelta(hours=12) and found[6] in ("00", "30")):
+            return None
         clock -= ahead if found[4] == "+" else -ahead
     return Typed(day, clock, named)
