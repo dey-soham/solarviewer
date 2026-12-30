@@ -8,7 +8,7 @@ import posixpath
 
 from PyQt5.QtWidgets import QButtonGroup, QComboBox, QLabel, QLineEdit, QPushButton
 
-from ...core.file_navigation import _own_pattern
+from ...core.file_navigation import pattern_in
 from ...processing.planes import cube_of
 from ...processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ...ui.activity import ActivityLabel
@@ -291,24 +291,14 @@ class ImagesMixin:
             self.preview_input_files()
 
     def _show_folder(self, folder):
-        """The video is of the images of ``folder``."""
+        """The video is of the images of ``folder``: of those that Files names, if there are any."""
         self.input_directory_edit.setText(folder)
-        self._suggest_pattern(folder)
+        self.input_pattern_edit.setText(pattern_in(folder, self.input_pattern_edit.text().strip()))
 
     def _suggest_pattern(self, folder):
-        """Without any Files said, they are those named as the first image in
-        ``folder``."""
-        if self.input_pattern_edit.text().strip():
-            return
-        try:
-            names = sorted(os.listdir(folder))
-        except OSError:
-            return  # (the preview says why)
-        for extension in (".fits", ".fts", ".fit", ".fits.gz", ".fits.fz", ".image"):
-            name = next((name for name in names if name.lower().endswith(extension)), None)
-            if name:
-                self.input_pattern_edit.setText(_own_pattern(name))
-                return
+        """Without any Files said, they are those named as the images in ``folder``."""
+        if not self.input_pattern_edit.text().strip():
+            self.input_pattern_edit.setText(pattern_in(folder))
 
     def preview_input_files(self):
         """Find the images and preview them: reads the folder again, on the
