@@ -2081,8 +2081,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             gap = max(self.step_seconds() or 0, source.cadence)
             count = max(1, int((end - start).total_seconds() // gap))
             many = f"About {counted(count, 'image')}"
-        often = f", one every {cadence_text(gap)}" if count > 1 else ""
-        said = f"{many}{often}, {megabytes(count, view.width, view.height)}"
+        said = f"{many}, one every {cadence_text(gap)}, {megabytes(count, view.width, view.height)}"
         if self.movie:  # (its strip says it)
             block.tell("")
             self._say_strip()
