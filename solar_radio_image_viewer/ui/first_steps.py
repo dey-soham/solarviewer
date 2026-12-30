@@ -386,7 +386,7 @@ class RegionAndNumbers(Step):
         return [region.corners for region in now.pane.regions]
 
     def did(self, now, was):
-        return "The numbers have followed"
+        return "The numbers have followed" if len(now.pane.regions) <= len(was) else "The numbers are of the new region now"
 
     def of(self, now):
         return now.pane, self._drawn(now), self._in_hand(now)
@@ -726,7 +726,7 @@ class FirstSteps(QObject):
         self._next_up = self._steps[0]  # the one that an image goes on with
         self._of = self._was = None  # what its state is of, and that state as the card came
         self._done, self._did = False, ""  # whether it is another, and what that changed
-        self._asked, self._ticked = "", False  # what the card asked for till then, and whether it has the tick
+        self._ticked = False  # whether the card shows that
         self._made_way = False  # for a dialog
         self._new = False  # the card came just now
         self._resized = False  # the window was, since the last look
@@ -769,7 +769,7 @@ class FirstSteps(QObject):
         if step is not self._begin:
             self._next_up = step
         step.bring_up(now)
-        self._of, self._was, self._asked = step.of(now), step.state(now), step.asks(now)
+        self._of, self._was = step.of(now), step.state(now)
         self.look()
 
     def _to_the_picture(self, event):
@@ -853,14 +853,14 @@ class FirstSteps(QObject):
         if not ring.isEmpty():
             ring = ring.adjusted(-apart, -apart, apart, apart) & self._window.rect().adjusted(1, 1, -1, -1)
         numbered = step in steps
-        done = self._done and not step.goes_on_now(now)
-        if not done and not is_busy():
-            self._asked = step.asks(now)
-        self.card.say(
-            step.titled(now),
-            f"{steps.index(step) + 1} of {len(steps)}" if numbered else "",
-            step.says(now), done and self._did or self._asked, done, step.more(now), step.main,
-        )
+        done = self._ticked
+        if self._new or not is_busy():  # (while the window is at it, the card goes on asking for it)
+            done = self._done and not step.goes_on_now(now)
+            self.card.say(
+                step.titled(now),
+                f"{steps.index(step) + 1} of {len(steps)}" if numbered else "",
+                step.says(now), done and self._did or step.asks(now), done, step.more(now), step.main,
+            )
         self.card.back.setVisible(numbered and step is not steps[0])
         self.card.skip.setVisible(step is not steps[-1])
         self._shade.setGeometry(self._window.rect())
