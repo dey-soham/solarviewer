@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ...processing.companions import FREQUENCY
 from ...ui.batch import processes_at_once
 from ...ui.recent_files import in_own_cache
 from ...ui.saving import NOT_IN_NAMES, SHORTER, save_folder, told_path
@@ -292,8 +293,9 @@ class FileMixin:
                 of = os.path.splitext(os.path.basename(self.single_image_edit.text().strip()))[0]
             else:
                 of = os.path.basename(self.input_directory_edit.text().strip().rstrip("/"))
-            number, _, unit = plan.source.partition(" ")
-            says_it = unit == "MHz" and number in of  # (the folder has the frequency in its name)
+            (number, _, unit), said = plan.source.partition(" "), FREQUENCY.search(of)
+            # (the folder has the frequency in its name, in whichever digits: FREQ_058.978MHz)
+            says_it = unit == "MHz" and (number in of or said is not None and f"{float(said[1]):.2f}" == number)
             stokes = self.stokes_combo.currentText()
             parts = [of, "" if says_it else plan.source, "" if stokes == "I" else f"Stokes {stokes}"]
         parts += [of_times(plan.updates.get("frame_times") or plan.span), self._difference_said()]

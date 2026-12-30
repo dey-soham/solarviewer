@@ -11,7 +11,6 @@ those of the differences until the next one.
 """
 
 import os
-from contextlib import contextmanager
 from typing import NamedTuple, Optional
 
 from PyQt5.QtCore import QSettings, QTimer
@@ -22,7 +21,6 @@ from ..processing.image_meta import file_signature
 from ..processing.image_parts import write_shown
 from ..processing.radial_filter import range_through
 from ..processing.ranges import about_no_change
-from ..processing.temp_files import session_folder
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed
@@ -71,15 +69,16 @@ class DifferenceMixin:
     ``apply_auto_range``, ``_arriving``, ``background_subtracted``,
     ``cmap_combo``, ``compared_on_screen``, ``_current_gamma``,
     ``current_image_data``, ``current_rms_box``, ``_file_base_dir``,
-    ``_file_filter_pattern``, ``_file_list``,
+    ``_file_filter_pattern``, ``_file_list``, ``image_facts_block``,
     ``imagename``, ``_is_remote_mode``, ``_load_remote_file``,
     ``_loaded_sun_limit``, ``_loaded_threshold``, ``_looks``,
     ``_notes_shown``, ``on_visualization_changed``, ``open_combine_card``,
-    ``own_preset``, ``place_in_list``,
+    ``own_preset``, ``page``, ``place_in_list``,
     ``_place_of``, ``plane``, ``plane_count``, ``planes``,
     ``_plane_read``, ``plot_from_controls``, ``_prefetch_neighbour_files``,
     ``radial_filter``, ``range_by_hand``, ``range_chosen``, ``range_key``, ``range_locked``, ``range_rule``,
-    ``noise_box_in_full``, ``_remote_base_dir``, ``_server_connection``, ``_server_image``,
+    ``noise_box_in_full``, ``_remote_base_dir``, ``say_what_is_measured``, ``say_what_is_shown``,
+    ``_server_connection``, ``_server_image``,
     ``set_background_subtraction``, ``_set_look``, ``set_radial_filter``,
     ``show_range``, ``show_range_preset``, ``show_status_message``,
     ``_show_new_image``, ``_shown_display``, ``timeline``,
@@ -336,11 +335,18 @@ class DifferenceMixin:
     # ----------------------------------------------------- what is said of it
     def difference_title(self):
         """What the difference shown is, in words: "2023-03-10 13:25:05.6
-        minus 13:25:00.3 UTC". "" of the image itself."""
-        if self.compared is None:
-            return ""
-        words = in_words(self.compared)
-        return " · ".join(filter(None, [words.times, words.frequencies, words.planes, words.files]))
+        minus 13:25:00.3 UTC", or with the digits that the strip has. "" of the
+        image itself."""
+        return "" if self.compared is None else in_words(self.compared, self.timeline.strip.decimals).title
+
+    def digits_changed(self):
+        """The strip has other digits of a second now, as it knows when each image was
+        taken: what says the times of the image, or those of a difference, has them too."""
+        self.say_what_is_shown()
+        if self.compared is not None:
+            self.say_what_is_measured()
+            self.image_facts_block.refresh()
+        self.page.pane_changed(self)
 
     def difference_name(self):
         """What it is, for a sentence of it: "difference" or "ratio"."""
@@ -395,7 +401,14 @@ class DifferenceMixin:
     def write_difference(self, outfile):
         """Write the difference shown, all its pixels, to the FITS file
         ``outfile``; a worker process does. Raises Cancelled."""
-        run_in_background(self, f"Saving {os.path.basename(outfile)}…", *self.writer_of_difference(outfile))
+        self.writes_difference()(outfile)
+
+    def writes_difference(self):
+        """What writes the difference shown now to the FITS file it is given."""
+        function, image, _outfile, *more = self.writer_of_difference("")
+        return lambda outfile: run_in_background(
+            self, f"Saving {os.path.basename(outfile)}…", function, image, outfile, *more
+        )
 
     def writer_of_difference(self, outfile):
         """The function that writes it, and its arguments."""
@@ -411,17 +424,20 @@ class DifferenceMixin:
             Against(self.difference, self.compared.other.path, source=self._source_of(self.imagename, self.plane)),
         )
 
-    @contextmanager
-    def image_file(self):
-        """The file of the image shown, for what works on a file: the tab's
-        own, or of a difference one of that, gone afterwards."""
+    def makes_file(self):
+        """What gives, for the folder it is given, the file of the image shown now, for what
+        works on a file: the tab's own, or of a difference one of that, made there."""
         if self.compared is None:
-            yield self.imagename
-            return
-        with session_folder("export") as folder:
+            own = self.imagename
+            return lambda folder: own
+        write = self.writes_difference()
+
+        def make(folder):
             path = os.path.join(folder, "difference.fits")
-            self.write_difference(path)
-            yield path
+            write(path)
+            return path
+
+        return make
 
     # ------------------------------------------------------------- its look
     def is_ratio(self):

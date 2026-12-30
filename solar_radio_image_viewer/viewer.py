@@ -109,6 +109,7 @@ from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
+from .ui.beside import going_on
 from .ui.busy import busy, delete_after_work, is_asking, is_busy, is_showing, show_now, waiting
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE, NO_CASA
@@ -141,6 +142,7 @@ EMPTY_TAB = "New tab"  # what one without an image is called
 OPENS_AT = QSize(1680, 1050)  # the first time, on a screen with room for it
 LEAST = QSize(960, 560)  # what the header, the tools and the inspector need: half of a common screen
 WINDOW = "windows/main"  # the setting that has its size and place
+STOPPING_S = 3  # so long the window waits at most, to close, for an image that is being saved to be given up
 
 
 def _preload_display_modules():
@@ -1518,7 +1520,9 @@ class SolarRadioImageViewerApp(
         Whether they have all gone: one making a video closes only once that
         has stopped, and this window then closes after it."""
         self._closing_after = []
-        others, working, work = [], [], []
+        others, working = [], []
+        own = going_on(self)  # (an image is being saved)
+        work = [f"{one.says}." for one in own]
         for window in QApplication.topLevelWidgets():
             if window.windowType() not in (Qt.Window, Qt.Dialog) or isinstance(window, SolarRadioImageViewerApp):
                 continue
@@ -1536,6 +1540,10 @@ class SolarRadioImageViewerApp(
             "Keep it open",
         ):
             return False
+        for one in own:
+            one.stop()
+        for one in own:
+            one.wait(STOPPING_S)  # (nothing half-written stays)
         for window in working:
             if hasattr(window, "stop_work"):
                 window.stop_work()

@@ -86,6 +86,7 @@ class ImageStatsMixin:
     image_statistics = {}  # the values of IMAGE_STATISTICS by their names, of the image shown
     _peak_shown = None  # whose peak is marked on the picture: "image", "region" or None
     _image_peak = None  # the pixel (x, y) of the image's highest value
+    _measured_size = ""  # how many pixels it has, and which of them were left out
 
     def show_image_stats(self):
         """Show the image's statistics, and the noise in its box."""
@@ -120,17 +121,18 @@ class ImageStatsMixin:
 
         width, height = data.shape
         size, blank = f"{width:,} × {height:,} px", data.size - measured
-        what = [self.plane_shown().label, self.difference_title()]  # (of a cube, of a difference)
-        self.image_info_label.setText(
-            "".join(f"{line}\n" for line in what if line)
-            + size
-            + pixels_left_out(self)
-            + (f", {blank:,} blank" if blank else "")
-        )
+        self._measured_size = size + pixels_left_out(self) + (f", {blank:,} blank" if blank else "")
+        self.say_what_is_measured()
         self.show_image_summary(size)
         step = getattr(self, "_downsample", 1) or 1
         self.downsample_status.setText(f"1/{step} resolution" if step > 1 else "")
         self.resolution_block.setVisible(self.can_be_reduced())
+
+    def say_what_is_measured(self):
+        """Over the numbers of the image: which plane of a cube it is, and what a
+        difference is one of, and its size."""
+        what = [self.plane_shown().label, self.difference_title(), self._measured_size]
+        self.image_info_label.setText("\n".join(filter(None, what)))
 
     def say_numbers(self, table):
         """The numbers of the image that ``table`` has rows for."""
