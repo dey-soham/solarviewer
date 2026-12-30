@@ -71,7 +71,7 @@ _NAME_TAKEN = {
 # What libraries make of the same faults, which leave out the number
 _IN_WORDS = (
     (r"No space left on device|Not enough space on disk|Disk quota exceeded|^\d+ requested and \d+ written$", FULL),  # (numpy's, the last)
-    ("^Permission denied", NO_READING),
+    ("^Permission denied|^RegularFileIO: .*Permission denied", NO_READING),  # (the second is casacore's)
     ("^No such file or directory", GONE),
     ("^timed out$", NO_ANSWER),
     ("Name or service not known|name resolution|nodename nor servname|getaddrinfo failed|^Network is unreachable", OFFLINE),
@@ -228,6 +228,8 @@ def why_failed(error, writing=None):
         return NO_MEMORY
     if isinstance(error, TimeoutError):
         return NO_ANSWER
+    if isinstance(error, EOFError) and not str(error):  # (paramiko's; a file that ends too early has words)
+        return BROKE_OFF
     if isinstance(error, UnicodeDecodeError):
         return "it is not text"
     if isinstance(error, ModuleNotFoundError) and error.name:

@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """
-Solar Context Module - Provides solar activity context data.
+The archives behind the window Solar activity: what the Sun and the space around the Earth
+did on a day.
 
-Submodules:
-- active_regions: NOAA Active Region data
-- realtime_data: Real-time solar wind, Kp index, F10.7 flux
-- cme_alerts: CME data from NASA DONKI
+- ``active_regions``: NOAA's active regions
+- ``realtime_data``: the Kp index and the F10.7 flux
+- ``cme_alerts``: coronal mass ejections, of NASA's DONKI
+- ``day_records``: the day's other records: protons, Dst, the solar wind, lists
+  of flares, features, the forecast
+- ``context_images``, ``radio_images``: images of the Sun of a date
+- ``archives``: what the archives have in common
 """
 
 from .active_regions import (

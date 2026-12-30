@@ -3,6 +3,7 @@ Which of a few levels are drawn, those of contours for one: a small chip for
 each, with a ground while it is, and a "+" at the end to type others.
 """
 
+import math
 import re
 
 from PyQt5.QtCore import QEvent, QRegExp, Qt, pyqtSignal
@@ -105,7 +106,8 @@ class LevelChips(QWidget):
         self._field.setFocus()
 
     def _take(self):
-        typed = {self._level_of(float(number.replace("−", "-"))) for number in _NUMBER.findall(self._field.text())}
+        numbers = (float(number.replace("−", "-")) for number in _NUMBER.findall(self._field.text()))
+        typed = {self._level_of(number) for number in numbers if math.isfinite(number)}  # ("1e400" is not)
         levels, usual = self.levels(), set(self._chips)
         self._put_field_away()
         if typed - set(levels):
@@ -114,7 +116,7 @@ class LevelChips(QWidget):
 
     def _finished(self):
         """The key of a command (Ctrl+S) leaves the field where it is: what was typed
-        counts for that (core.menus.take_what_is_typed)."""
+        counts for that (core.keys_home.take_what_is_typed)."""
         if self._field.hasFocus():  # (as the field is left, that comes before the click)
             self._take()
 
@@ -132,6 +134,14 @@ class LevelChips(QWidget):
             self._add.setFocus()
         self._place()
         self.updateGeometry()
+
+    def hideEvent(self, event):
+        """The card that this is on was put away, with a click beside it: what was typed
+        counts, as for whoever goes on in the card. (The keys go from the field then as
+        they do for its menu: that tells nothing.)"""
+        super().hideEvent(event)
+        if self.window().windowType() == Qt.Popup and not self.window().isVisible():
+            self._left()
 
     def eventFilter(self, watched, event):
         """Esc in the field leaves the field, not the card it is in; so does going

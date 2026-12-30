@@ -22,7 +22,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from .fits_io import _image_hdu_index, is_fits, mend_header, readable_image_path, sky_axes_first
+from .fits_io import _image_hdu_index, is_fits, mend_header, readable_image_path, sky_axes_first, why_not_read
 from .solar_axes import use_standard_axes
 
 logger = logging.getLogger(__name__)
@@ -461,13 +461,17 @@ def remember_fits_header(signature, header):
 def casa_info(imagename):
     """:class:`CasaInfo` for ``imagename``, opening the image only on a cache miss.
 
-    Raises whatever opening the image raises.
+    Raises whatever opening the image raises, or RuntimeError, as CASA does, with the
+    reason why nothing can be read of it.
     """
     signature = known_signature(imagename)
     info = _cache_get(_casa_infos, signature)
     if info is None:
         from .dependencies import IA
 
+        why, _advice = why_not_read(imagename)
+        if why:
+            raise RuntimeError(why)
         ia_tool = IA()
         ia_tool.open(readable_image_path(imagename))
         try:

@@ -361,7 +361,7 @@ def pane_caption(pane):
         clock = time.split(" ", 1)[1][:8]
     compared = pane.compared_on_screen()
     if compared is not None:
-        clock = in_words(compared).clocks or clock
+        clock = in_words(compared, pane.timeline.strip.decimals).clocks or clock
     if clock:
         words.append(clock)
     return " · ".join(words)
@@ -1955,9 +1955,10 @@ class ImagePage(QWidget):
         frequency is of."""
         if len(self.panes) != 1 or self.panes[0].shown_composite() is not None:
             return ""
-        compared = self.panes[0].compared_on_screen()
-        times = in_words(compared).clocks if compared is not None else ""
-        what, which = _parts(self.panes[0])
+        pane = self.panes[0]
+        compared = pane.compared_on_screen()
+        times = in_words(compared, pane.timeline.strip.decimals).clocks if compared is not None else ""
+        what, which = _parts(pane)
         return times or " · ".join(what if len(what) > 1 else what + which)
 
     # --------------------------------------------------------- lifetime

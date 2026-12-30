@@ -514,7 +514,8 @@ class DisplayPageMixin:
     def _on_range_typed(self):
         """A range typed in is no rule's. A box that holds no number
         goes back to the value shown, and the status bar says why. (Qt also
-        says a box was edited when the keyboard only passed through it.)"""
+        says a box was edited when the keyboard only passed through it, and as
+        it is left once more of one whose range was taken.)"""
         if (self.vmin_entry.text(), self.vmax_entry.text()) == self._range_written:
             return
         shown = getattr(self, "_last_norm_params", None)
@@ -535,6 +536,7 @@ class DisplayPageMixin:
             return
         turned = float(self.vmin_entry.text()) > float(self.vmax_entry.text())
         self.show_range_preset(None, by_hand=True)
+        self._range_written = self.vmin_entry.text(), self.vmax_entry.text()
         self.update_display()
         if turned and self.current_image_data is not None:
             self.show_status_message(

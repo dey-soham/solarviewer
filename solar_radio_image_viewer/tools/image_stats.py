@@ -149,14 +149,16 @@ class ImageStatsMixin:
         return self.number_lines(numbers, self._image_peak)
 
     def number_lines(self, numbers, peak_at):
-        """``numbers``, {key: value}, and where the highest value is: a line of
-        text each, its name, its value and its unit, which a spreadsheet takes as
-        cells."""
+        """``numbers``, {key: value}, and behind the highest value where that is: a
+        line of text each, its name, its value and its unit, which a spreadsheet
+        takes as cells."""
         unit = self.value_unit()
         units = {FLUX: "Jy", "Pos. DR": "", "Neg. DR": ""}
-        lines = [f"{NUMBERS[key][0]}\t{value:.9g}\t{units.get(key, unit)}".rstrip() for key, value in numbers.items()]
-        if peak_at is not None:
-            lines.append(f"{NUMBERS[PEAK_AT][0]}\t{self.plain_place(*peak_at)}")
+        lines = []
+        for key, value in numbers.items():
+            lines.append(f"{NUMBERS[key][0]}\t{value:.9g}\t{units.get(key, unit)}".rstrip())
+            if key == "Max" and peak_at is not None:
+                lines.append(f"{NUMBERS[PEAK_AT][0]}\t{self.plain_place(*peak_at)}")
         return lines
 
     # ------------------------------------------------------- the highest value

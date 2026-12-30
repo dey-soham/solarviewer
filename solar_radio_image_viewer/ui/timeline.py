@@ -1072,6 +1072,11 @@ class TimelineStrip(QFrame):
         """Whether it is known when each image was taken."""
         return self.track.times is not None and self._exact
 
+    @property
+    def decimals(self):
+        """Of a second, that the times of the images are said with."""
+        return self.track.decimals if self.timed else 0
+
     def set_playing(self, playing):
         if playing != self.playing:
             self.playing = playing
@@ -1149,7 +1154,7 @@ class TimelineStrip(QFrame):
         there = 0 <= index < self.track.count
         self.place_button.set_words(
             self._time_of(index) if there else "—",
-            self._place_text(index) if there else counted(self.track.count, "image"),
+            self._place_text(index) if there else counted(self.track.count, "image") if self.track.count else "",
         )
 
     def _time_of(self, index, own=True):

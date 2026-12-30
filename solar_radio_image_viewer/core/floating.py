@@ -88,10 +88,11 @@ class Floating(QFrame):
             area = self.pane._region_layer.axes_rect().toAlignedRect() & area
         return self.over_canvas(area) & uncovered(self.parentWidget())
 
-    def kept_in(self, corner):
-        """The upper left ``corner``, or the nearest with all of it in the page."""
-        host = uncovered(self.parentWidget())
-        right, foot = host.width() - SPACE_S - self.width(), host.height() - LEAST_FOOT - self.height()
+    def kept_in(self, corner, size=None):
+        """The upper left ``corner``, or the nearest with all of it in the page, in
+        its size or in another ``size``."""
+        host, size = uncovered(self.parentWidget()), size or self.size()
+        right, foot = host.width() - SPACE_S - size.width(), host.height() - LEAST_FOOT - size.height()
         return QPoint(max(SPACE_S, min(corner.x(), right)), max(SPACE_S, min(corner.y(), foot)))
 
     def free_place(self):

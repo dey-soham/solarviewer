@@ -9,6 +9,9 @@ has them after Enter in a field, too. What is typed into keeps them while one
 types, so do lists and tables, which have a use for them, and words of which some
 are selected, to be copied. Who came to a field with Tab stays there: the next Tab
 goes on from it.
+
+What is still being typed counts for whatever is asked for next, by a key, in a menu
+or with the mouse: take_what_is_typed().
 """
 
 from PyQt5 import sip
@@ -30,6 +33,19 @@ from ..ui.widgets import PathEdit
 
 # What has a use for the keys after a click on it
 KEEPS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView, CommandPalette)
+
+
+def take_what_is_typed():
+    """What is still being typed in a field counts, as if that was left, as Enter, Tab and
+    most clicks do. The key of a command (Ctrl+S) does not, nor does a click on a button that
+    leaves the keys where they are: what is saved then would be what it was before."""
+    field = QApplication.focusWidget()
+    if hasattr(field, "end_typing"):  # (a text on the picture, where its field is)
+        field.end_typing()
+    elif isinstance(field, QAbstractSpinBox):
+        field.interpretText()
+    elif isinstance(field, QLineEdit) and field.isModified():
+        field.editingFinished.emit()
 
 
 def _is_selected(widget):
@@ -74,7 +90,10 @@ class KeysHome(QObject):
 
     def eventFilter(self, watched, event):
         kind = event.type()
-        if kind == QEvent.MouseButtonRelease:
+        if kind == QEvent.MouseButtonPress:
+            if isinstance(watched, QWidget) and self._is_elsewhere(watched):
+                take_what_is_typed()
+        elif kind == QEvent.MouseButtonRelease:
             if isinstance(watched, QWidget) and self._is_ours(watched):
                 self._let_go(watched)
         elif kind == QEvent.Hide and watched is self._popup:
@@ -83,6 +102,14 @@ class KeysHome(QObject):
             event.accept()  # (Ctrl+C copies these words: elsewhere it copies the picture)
             return True
         return False
+
+    def _is_elsewhere(self, widget):
+        """Whether ``widget`` is in the window but neither what has the keys nor a part
+        of it (the arrows of a number), or what that is a part of."""
+        has = self._window.focusWidget()
+        return has is not None and widget.window() is self._window and not (
+            widget is has or has.isAncestorOf(widget) or widget.isAncestorOf(has)
+        )
 
     def _let_go(self, widget):
         """The mouse has let go of ``widget``: now the click does what it does. (A menu

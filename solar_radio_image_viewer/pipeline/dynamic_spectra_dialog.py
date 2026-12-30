@@ -2245,7 +2245,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.browse_action.setToolTip("Choose a folder or a Measurement Set on the server" if server
                                       else "Choose a folder of Measurement Sets, or some of them")
         self.output_action.setToolTip("Choose the folder on the server; the file keeps its name" if server
-                                      else "Choose the folder and the name")
+                                      else "Choose the name and the folder")
         self.data_edit.blockSignals(True)
         self.data_edit.setText(str(_get("last_data_server" if server else "last_data_local", "")))
         self.data_edit.blockSignals(False)

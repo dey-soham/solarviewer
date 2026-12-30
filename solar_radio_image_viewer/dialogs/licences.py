@@ -82,6 +82,7 @@ class LicencesDialog(QDialog):
         self.choice.chosen.connect(self.show_part)
         self.choice.layout().itemAt(0).widget().setChecked(True)
         self.show_part(0)
+        self.setMinimumSize(400, 320)
         self.resize(560, 480)
 
     def show_part(self, index):

@@ -12,10 +12,10 @@ from functools import partial
 
 from PyQt5.QtCore import QEvent, QObject, QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QActionGroup, QApplication, QLineEdit, QMenu, QMessageBox
+from PyQt5.QtWidgets import QAction, QActionGroup, QApplication, QMenu, QMessageBox
 
 from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
-from ..processing.dependencies import NO_COORDINATES
+from ..processing.dependencies import NO_SKY
 from ..processing.fits_io import IMAGE, SPECTRUM
 from ..processing.stokes import CORRELATIONS
 from ..tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
@@ -62,12 +62,14 @@ from ..ui.stretch_combo import STRETCHES, ZSCALE
 from ..ui.styles import theme_manager
 from ..ui.widgets import as_typed
 from ..utils.saved_settings import saved
+from ..utils.words import files_not_opened
 from .compare import INSPECTOR_SHOWN
 from .copying import AS_PYTHON
 from .difference import OVER, Difference
 from .file_navigation import what_to_open
 from .full_screen import HIDES
 from .image_range import SAME_RANGE_TIP
+from .keys_home import take_what_is_typed
 from .last_change import deed
 from .places import COMMANDS, DIFFERENCES, LAYOUTS, MENUS, ON_THE_PICTURE, window_keys
 from .pointing import bring_up
@@ -160,16 +162,6 @@ def _with_key(name):
     return f"{command.name}\t{shown_key(name)}" if own else command.name
 
 
-def take_what_is_typed():
-    """What is still being typed in a field counts, as if that was left: the
-    key of a command (Ctrl+S) does not leave it, as Enter, Tab or a click do."""
-    field = QApplication.focusWidget()
-    if isinstance(field, QAbstractSpinBox):
-        field.interpretText()
-    elif isinstance(field, QLineEdit) and field.isModified():
-        field.editingFinished.emit()
-
-
 def why_greyed(control):
     """Why a ``control`` of a pane (a button, a switch or an action) cannot act,
     as the last line of its tooltip has it; "" if it can."""
@@ -215,7 +207,7 @@ def all_in(menu):
 
 
 def _why_no_sky(pane):
-    return "" if pane.current_wcs is not None else NO_COORDINATES[:1].upper() + NO_COORDINATES[1:]
+    return "" if pane.current_wcs is not None else NO_SKY
 
 
 def _group_of_stokes(name):
@@ -529,7 +521,7 @@ class MenusMixin:
         self.create_there_act = self._add(
             self.server_menu, "create there", partial(self._launch_pipeline_tool, "create_dynamic_spectra"),
             "Make a dynamic spectrum from Measurement Sets that are on the server, without copying them")
-        self.other_server_act = self._add(
+        self._add(
             self.server_menu, "other server", partial(self.show_remote_connection_dialog, then_open=True),
             "Sign in to another server, in the place of this one")
         self.disconnect_remote_act = self._add(
@@ -829,7 +821,8 @@ class MenusMixin:
         add("annotate arrow", partial(self.annotate_with, "arrow"), "Drag from its tail to its head", IMAGE_NEEDED)
         self._heading(menu, "Regions")
         add("fit a source", self.fit_2d_gaussian,
-            "Fit a 2D Gaussian to the source in the selected region: its place, its size and its flux", REGION_NEEDED)
+            "Fit a 2D Gaussian to the source in the selected region: its place, its size and its flux", REGION_NEEDED,
+            why=lambda pane: pane.fits.why_not(pane.selected_region))
         add("delete", self.delete_selected, "Delete what is selected: a region, a measured line, annotations", IMAGE_NEEDED,
             words=self._words_of_delete, why=lambda pane: "" if self._selected(pane)[0] else SELECTED_NEEDED)
         add("delete regions", self.clear_regions, "Delete every region on this image", REGIONS_NEEDED)
@@ -1157,7 +1150,7 @@ class MenusMixin:
         several how many they are (or the ``title``), and a list behind that."""
         reasons = [reason for reason, _ in refused]
         if title is None:
-            title = "" if total == 1 else f"{len(refused):,} of {total:,} files could not be opened"
+            title = "" if total == 1 else files_not_opened(len(refused), total)
         if len(reasons) == 1:
             said = (title, reasons[0]) if title else (reasons[0], "")
             fault(self, *said, detail=refused[0][1], about=THE_IMAGE)

@@ -21,7 +21,7 @@ from astropy.io import fits
 from PyQt5.QtWidgets import QActionGroup, QDialog
 from PyQt5.QtCore import QSettings
 
-from ..processing.fits_io import mend_header
+from ..processing.fits_io import COMING, mend_header, what_is_wrong
 from ..processing.workers import DAMAGED
 from ..ui.activity import begin_activity, track_thread
 from ..ui.background import Cancelled, on_thread, wait_for
@@ -39,7 +39,7 @@ from ..ui.recent_files import (
     remember_spectrum,
 )
 from ..utils.own_process import own_environment
-from ..utils.reasons import because, capital, clause, ended, why_failed
+from ..utils.reasons import because, capital, clause, ended, together, why_failed
 from ..utils.sizes import progress_text, size_text
 from ..utils.words import told_path
 from .spectra_common import _RemoteRead, _local_block_stats, read_view
@@ -282,8 +282,12 @@ class NotASpectrum(ValueError):
     for the user."""
 
 
-def why_not_opened(name, error):
-    """What to tell the user when the file ``name`` could not be opened."""
+def why_not_opened(name, error, wrong=("", "")):
+    """What to tell the user when the file ``name`` could not be opened. ``wrong`` is what
+    its bytes tell of that, and what to do about it (what_is_wrong)."""
+    why, advice = wrong
+    if why:
+        return together(ended(because(f"{name} could not be opened", clause(why))), advice)
     if isinstance(error, NotASpectrum):
         return f"{name} cannot be shown as a dynamic spectrum: {error}."
     if isinstance(error, IsADirectoryError):
@@ -821,17 +825,20 @@ class SpectraFilesMixin:
         from ..remote.remote_fits import NotSliceable
 
         shown = os.path.basename(fileName.rstrip("/"))
-        opened = []
+        opened, wrong = [], ["", ""]
 
         def read(progress, cancelled):
-            hdul = remote.hdul if remote else open_local_spectrum(fileName)
-            opened.append(hdul)
             try:
+                hdul = remote.hdul if remote else open_local_spectrum(fileName)
+                opened.append(hdul)
                 result = self._read_file(hdul, progress)
                 if cancelled():
                     raise Cancelled()
-            except BaseException:
-                hdul.close()
+            except BaseException as e:
+                for one in opened:
+                    one.close()
+                if remote is None and not isinstance(e, Cancelled):
+                    wrong[:] = what_is_wrong(fileName)
                 raise
             return hdul, result
 
@@ -850,8 +857,10 @@ class SpectraFilesMixin:
                 forget_spectrum(fileName)
                 self.emptyCanvas.refresh()
             gone = remote is None and isinstance(e, FileNotFoundError)
+            again = "Try again", lambda: self.openFile(fileName)
             self.banner.say(
-                f"There is no {told_path(fileName)}" if gone else why_not_opened(shown, e), "error", ("Open another…", self.openFile)
+                f"There is no {told_path(fileName)}" if gone else why_not_opened(shown, e, wrong), "error",
+                again if COMING in wrong[0] else ("Open another…", self.openFile),
             )
             return
 

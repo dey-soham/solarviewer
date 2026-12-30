@@ -952,6 +952,7 @@ class HeaderDialog(QDialog):
         layout.addWidget(self._pages, 1)
         QShortcut(QKeySequence.Find, self, self._to_the_search)
         closes_with_its_key(self)
+        self.setMinimumSize(560, 320)  # (its name is to be read beside the field)
         fit_to_screen(self, 760, 560)
         self.search.setFocus()
 
