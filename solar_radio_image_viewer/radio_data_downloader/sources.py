@@ -310,7 +310,7 @@ class Ecallisto(Source):
             n, r = counts[name], len(receivers[name])
             text = counted(n, "file") + (f" · {r} receivers" if r > 1 else "")
             items.append((name, name, text, f"Receivers {', '.join(sorted(receivers[name]))}: the focus codes in the files' names"))
-        items.append(("Every station", self.every, f"{len(files):,} files", ""))
+        items.append(("Every station", self.every, counted(len(files), "file"), ""))
         return items, max(counts, key=lambda s: (counts[s], s))
 
     def _of(self, files, station):
