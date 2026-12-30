@@ -137,6 +137,11 @@ class SpectraMeasuredMixin:
     def onDriftMeasured(self, t1, f1, t2, f2):
         """A burst's beginning and end were clicked: its drift, and the speed and
         the height of its source in Newkirk's model."""
+        if t1 == t2:  # (straight down: that is no rate, and no speed)
+            self.canvas.forget_drift()
+            self._refresh_card()
+            self.statusBar().showMessage("Both ends are at the same time. Zoom in, and the burst has a slope to measure", 8000)
+            return
         if t2 < t1:  # (clicked the other way round)
             t1, f1, t2, f2 = t2, f2, t1, f1
         d = drift_rate(t1, f1, t2, f2)

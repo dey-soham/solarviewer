@@ -695,7 +695,7 @@ def rstn_spectrum(
         history.append("Processing: " + ", ".join(s for s in steps if s))
     write_spectrum(path, data, times, pieces[0][1], site, f"{site} Spectrograph", history,
                    bunit="relative" if bkg_sub else "arbitrary")
-    _say(progress, f"Wrote {os.path.basename(path)} ({len(times):,} times × {data.shape[1]:,} channels)")
+    _say(progress, f"Wrote {os.path.basename(path)} ({len(times):,} time steps × {data.shape[1]:,} channels)")
     left_files.make_way(raw_paths)
     return path
 
