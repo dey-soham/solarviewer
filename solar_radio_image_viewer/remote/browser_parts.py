@@ -53,7 +53,7 @@ def no_key(name):
     return name.replace("&", "&&")
 
 
-def elide_name(text, metrics, room, tells=(0, 0)):
+def elide_name(text, metrics, room, tells=(0, 0), keeps=0):
     """``text`` (a file name) cut short to ``room`` pixels with "…" near its
     start: names in one folder often share both ends ("SUN_TIME_…_FREQ_
     110.74MHz.fits") and differ in the middle, which an even middle cut
@@ -62,12 +62,17 @@ def elide_name(text, metrics, room, tells=(0, 0)):
     is shown from there: from where it differs from all of them, if what
     follows has room up to where it differs from those beside it, else from
     the latter; with the word before (of two times the hour, if they are of
-    one), or without where the room is too small for both."""
+    one), or without where the room is too small for both. Its first ``keeps``
+    letters stay before that, as long as there is room for them too ("tb_" of
+    a new file, by which its name is another than that of the image)."""
     if metrics.horizontalAdvance(text) <= room:
         return text
     head = metrics.elidedText(text, Qt.ElideRight, room // 4)
     if not head.endswith("…"):  # (too narrow for any head)
         head = "…"
+    first = f"{text[:keeps]}…"
+    if len(head) < len(first) and metrics.horizontalAdvance(first) <= room // 2:
+        head = first
     tail = metrics.elidedText(text, Qt.ElideLeft, room - metrics.horizontalAdvance(head[:-1]))
     places, starts = sorted(filter(None, set(tells))), []
     for at in places:
@@ -76,6 +81,12 @@ def elide_name(text, metrics, room, tells=(0, 0)):
     if not places or len(tail) > len(text) - starts[0]:
         return head[:-1] + tail
     ends = re.compile(r"[^\W_]*").match(text, places[-1]).end()
+    kept = [first + text[start:] for start in starts if start > keeps > 0]
+    for whole in kept:
+        if metrics.horizontalAdvance(whole) <= room:
+            return whole
+    if kept and metrics.horizontalAdvance(first + text[starts[-1]:ends] + "…") <= room:
+        return metrics.elidedText(kept[-1], Qt.ElideRight, room)
     for start in dict.fromkeys((*starts, places[-1])):
         left_out = "…" if start else ""
         shown = metrics.elidedText(left_out + text[start:], Qt.ElideRight, room)
