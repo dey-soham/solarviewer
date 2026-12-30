@@ -578,7 +578,7 @@ class DayBand(Band):
         self.update()
 
     def set_goes_text(self, text):
-        self.flux, self.goes_text = None, text
+        self.flux, self.goes_text, self._decades = None, text, None
         self.update()
 
     def set_protons(self, record):
