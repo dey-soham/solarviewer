@@ -16,7 +16,7 @@ or with the mouse: take_what_is_typed().
 
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QObject, Qt, QTimer
-from PyQt5.QtGui import QKeySequence, QMouseEvent
+from PyQt5.QtGui import QKeySequence, QMouseEvent, QWindow
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
@@ -73,6 +73,7 @@ class KeysHome(QObject):
         self._looks = False
         self._popup = None  # what a click has opened: the keys are its own until it goes
         self._had = None  # what had the keys as the mouse let go
+        self._pressed = False  # the mouse was pressed over a window: what is under it there hears of it next
         self._click = QTimer(self, singleShot=True, interval=0, timeout=self._clicked)  # until all that it does is done
         QApplication.instance().focusChanged.connect(self._follow)
 
@@ -92,7 +93,7 @@ class KeysHome(QObject):
         elif has is not None and self._click.isActive():  # (Qt went on to it, as the button clicked is gone or greyed)
             self.give_back()
             has = self._window.focusWidget()
-        away = picture is not None and has is not None and has is not picture
+        away = self._pressed or picture is not None and has is not None and has is not picture
         if away != self._looks:
             self._looks = away
             app = QApplication.instance()
@@ -101,11 +102,16 @@ class KeysHome(QObject):
     def eventFilter(self, watched, event):
         kind = event.type()
         if kind == QEvent.MouseButtonPress:
-            if isinstance(watched, QWidget) and self._is_elsewhere(watched):
-                held = QApplication.mouseButtons()
-                take_what_is_typed()
-                if held != Qt.NoButton and QApplication.mouseButtons() == Qt.NoButton:
-                    QApplication.postEvent(watched, _release_of(event))
+            if isinstance(watched, QWindow):
+                self._pressed = True
+            elif isinstance(watched, QWidget):
+                if self._is_elsewhere(watched):
+                    take_what_is_typed()
+                if self._pressed:
+                    if QApplication.mouseButtons() == Qt.NoButton:
+                        QApplication.postEvent(watched, _release_of(event))
+                    self._pressed = False
+                    self._follow(None, None)
         elif kind == QEvent.MouseButtonRelease:
             if isinstance(watched, QWidget) and self._is_ours(watched):
                 self._let_go(watched)

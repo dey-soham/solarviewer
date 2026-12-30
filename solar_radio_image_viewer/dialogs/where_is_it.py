@@ -9,7 +9,6 @@ from PyQt5.QtCore import QAbstractListModel, QEvent, QModelIndex, QRectF, QSize,
 from PyQt5.QtGui import QColor, QFontMetrics, QPainter
 from PyQt5.QtWidgets import (
     QDialog,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QListView,
@@ -28,7 +27,8 @@ from ..ui.geometry import bring_forward, fit_to_screen, go_aside
 from ..ui.icons import as_search_field
 from ..ui.item_delegates import draw_mark
 from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS_S, SPACE_M, SPACE_S, SPACE_XS, text_font, theme_manager
-from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note, link_button, rule
+from ..ui.widgets import ElidedLabel, FootFade, button_bar, empty_note, link_button, rule
+from ..ui.work_window import layout_with_foot
 
 ROW, HEADING = 44, 34  # pixels: two lines, and the words over some rows
 ARROW = 28  # the arrow between then and now, with the room round it
@@ -137,6 +137,18 @@ def columns(room):
     return QRectF(room.left(), room.top(), half, room.height()), QRectF(room.right() - half, room.top(), half, room.height())
 
 
+class _List(QListView):
+    """Its last row in sight fades while there is more below, as a page does."""
+
+    def __init__(self):
+        super().__init__()
+        self._fade = FootFade(self)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fade.follow()
+
+
 class _Heads(QWidget):
     """The words over the two columns of ``view``."""
 
@@ -190,12 +202,14 @@ class WhereIsItDialog(QDialog):
             for known in (COMMANDS.get(one.now, Command("")) if isinstance(one.now, str) else Command(""),)
         ]
 
-        layout = dialog_layout(self)
-        said = QLabel("SolarViewer 2.0 has other menus and other words: look here for what you knew.")
+        layout, foot = layout_with_foot(self)
+        said = QLabel(
+            "SolarViewer 2.0 has other menus and other words: look here for what you knew. "
+            "What kept its name and its place is listed when you look for it.")
         said.setObjectName("Hint")
         said.setWordWrap(True)
         layout.addWidget(said)
-        self.list = QListView()
+        self.list = _List()
         self.list.setObjectName("RowList")
         self.search = _Field(self.list)
         self.search.setPlaceholderText("What it was called, or what you want to do")
@@ -224,12 +238,10 @@ class WhereIsItDialog(QDialog):
         self._none.hide()
         layout.addWidget(self._none, 1)
 
-        foot = QHBoxLayout()
         self.said = ElidedLabel("A click shows it in the window", role="Caption", mode=Qt.ElideRight)
         foot.addWidget(self.said, 1)
         box, _ = button_bar(secondary=("Close", self.accept))
         foot.addWidget(box)
-        layout.addLayout(foot)
 
         self.setMinimumSize(520, 360)
         fit_to_screen(self, WIDE, 640)
@@ -237,8 +249,8 @@ class WhereIsItDialog(QDialog):
         self.search.setFocus()
 
     def show_matching(self, text):
-        """List what ``text`` finds, the best first; without one all of them, under
-        the menus and windows that they were in."""
+        """List what ``text`` finds, the best first; without one all that have another
+        name or place now, under the menus and windows that they were in."""
         if text.strip():
             rows = [entry.run() for entry in found(text, self._entries)]
         else:
@@ -266,9 +278,7 @@ class WhereIsItDialog(QDialog):
         """The finder of the main window, with the words typed here."""
         typed = self.search.text()
         self.accept()
-        if self._main.command_palette is None:
-            self._main.show_command_palette()
-        self._main.command_palette.field.setText(typed)
+        self._main.find_command(typed)
 
     def _back(self):
         bring_forward(self)

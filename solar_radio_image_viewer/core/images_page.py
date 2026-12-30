@@ -21,7 +21,9 @@ from PyQt5.QtWidgets import (
 
 from ..dialogs.form import readable_number
 from ..processing.regions import STATISTICS
-from ..tools.image_stats import FLUX, IMAGE_STATISTICS, IN_A_REGION, IN_AN_IMAGE, IN_THE_BOX, OF_THE_NOISE, flux_unit, names_of, tips_of
+from ..tools.image_stats import (
+    FLUX, IMAGE_STATISTICS, IN_A_REGION, IN_AN_IMAGE, IN_THE_BOX, OF_THE_NOISE, SFU, flux_unit, names_of, tips_of
+)
 from ..ui.controls import Section, Switch, show_state
 from ..ui.image_rows import ImageRows, PaneLine, PaneRow
 from ..ui.styles import FONT_BODY, SPACE_L, SPACE_S, SPACE_XL, text_font
@@ -80,6 +82,9 @@ class OneOf(QWidget):
         holder.setVisible(self._current is None)
         self._current = self._current or widget
         self.layout().addWidget(holder)
+
+    def currentWidget(self):
+        return self._current
 
     def setCurrentWidget(self, widget):
         if widget is not self._current:
@@ -151,6 +156,7 @@ class Numbers(QWidget):
         self._keys, self._first = keys, first  # ``first``: those that are there without being asked for
         self._letters, self._pictures, self._parts, self._shown, self.tables = [], [], [], [], []
         self.all = False  # all of them are there, not the ``first`` alone
+        self.in_sfu = False  # the flux densities are, however small (RegionPanelMixin.flux_unit)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
@@ -179,7 +185,7 @@ class Numbers(QWidget):
                 self.layout().addWidget(table)
                 table.show()  # (at once: Qt would do it after the next painting)
         known = [numbers for numbers, _unit in self._pictures if numbers]
-        of_flux = flux_unit(*(numbers[FLUX] for numbers in known if FLUX in numbers))
+        of_flux = flux_unit(*(numbers[FLUX] for numbers in known if FLUX in numbers), *[SFU] * self.in_sfu)
         shown = self._shown = [
             key for key in (self._keys if self.all else self._first)
             if any(math.isfinite(numbers.get(key, math.nan)) for numbers in known)
@@ -365,6 +371,7 @@ class PanesBlock(QWidget):
         if self._numbers_due or page.layout_size == 1:
             return
         letters = [page.letter(pane) for pane in page.panes]
+        self._region_table.in_sfu = any(pane.flux_unit()[1] == SFU for pane in page.panes)
         for section, table, hint, of in (
             (self._region, self._region_table, self._region_hint, _of_region),
             (self._image, self._image_table, self._image_hint, _of_image),
@@ -435,6 +442,10 @@ class ImagesPage(QWidget):
         layout.addWidget(self.composites)
         layout.addStretch()
 
+    def layouts_of_blocks(self):
+        """Of what is on it under the ways: their parts stand as far from each other as they do."""
+        return [block.layout() for block in (self.panes, self.composites.currentWidget()) if block is not None]
+
     def way(self):
         """How the images are looked at now."""
         page = self._page
@@ -486,14 +497,15 @@ class ImagesPage(QWidget):
         images = [image for _name, image in pane.images_of_composite()]
         if page.layout_size > 1:
             pane.show_composite(False)
+            pane.see_as_before()
             page.enlarge(pane)  # (all of them again)
         else:
             page.window().open_beside(pane, images, anew=True)
 
     @staticmethod
     def _show_alone(page, pane):
-        """The image of the pane, the others waiting."""
+        """The image of the pane, the others waiting: whole, where the composite was."""
         if pane.composite_is_on():
-            pane.show_composite(False)
+            pane.show_composite(False, whole=True)
         if page.layout_size > 1 and page.enlarged is None:
             page.enlarge(pane)

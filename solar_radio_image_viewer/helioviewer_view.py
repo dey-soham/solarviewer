@@ -34,7 +34,7 @@ from .helioviewer_api import RSUN_ARCSEC, earth_correction, earth_tilt
 from .helioviewer_catalog import FAR_OBSERVATORIES
 from .noaa_events.widgets import ImageZoomView
 from .processing.figure_colours import MARKS_TEXT, figure_palette
-from .ui.styles import FONT_CAPTION, SPACE_S, mono_font, palette_for, themed
+from .ui.styles import FONT_CAPTION, SPACE_S, mono_font, palette_for, text_font, themed
 from .ui.widgets import ElidedLabel
 from .utils.saved_settings import saved
 from .utils.words import grouped
@@ -491,12 +491,13 @@ class _Labels:
         return QRectF(at.x(), at.y() - self.metrics.ascent(), self.width(text), self.metrics.height())
 
 
-def draw_overlays(painter: QPainter, scene: Scene, canvas: Canvas, clip: QRectF, palette=None, text=FONT_CAPTION):
+def draw_overlays(painter: QPainter, scene: Scene, canvas: Canvas, clip: QRectF, palette=None, text=FONT_CAPTION, font=mono_font):
     """Draw the overlays over the image: ``painter`` in device coordinates,
     ``canvas`` placing the image on it, ``clip`` the part of the device in
     view. The same call paints the view and an exported frame. They lie on
     the image's black in either theme, so they take the dark theme's colours.
-    ``text``: how large they are written, in points."""
+    ``text``: how large they are written, in points, and ``font``: in which one, by
+    that size (the window in its own, a file in that of its stamp)."""
     palette = palette or palette_for("dark")
     g = scene.geometry
     frame = canvas.rect(0, 0, g.width, g.height).intersected(clip)
@@ -505,7 +506,7 @@ def draw_overlays(painter: QPainter, scene: Scene, canvas: Canvas, clip: QRectF,
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing)
     painter.setClipRect(frame)
-    painter.setFont(mono_font(text))
+    painter.setFont(font(text))
     show = scene.show
     labels = _Labels(painter, frame)
     if show.get("label") and scene.name:  # (first: the other labels keep off it, then off the ruler's numbers)
@@ -991,7 +992,7 @@ class FrameView(ImageZoomView):
             drawn.setDevicePixelRatio(ratio)
             drawn.fill(Qt.transparent)
             on_it = QPainter(drawn)
-            draw_overlays(on_it, self.overlay_scene(), self.canvas(), QRectF(self.viewport().rect()))
+            draw_overlays(on_it, self.overlay_scene(), self.canvas(), QRectF(self.viewport().rect()), font=text_font)
             on_it.end()
             self._drawn = (where, drawn)
         painter.save()

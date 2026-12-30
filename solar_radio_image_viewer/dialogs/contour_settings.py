@@ -291,7 +291,8 @@ class ContourSettingsDialog(LiveWindow):
     least = QSize(560, 380)
 
     def __init__(self, parent=None, layers=None, options=None, take=None, series_folder_picker=None):
-        super().__init__(parent, "Contours", "The contours", remembers="contours", size=(640, 640), live=take is not None)
+        # (as high as the settings of one set)
+        super().__init__(parent, "Contours", "The contours", remembers="contours", size=(640, 480), live=take is not None)
         self._draw_them = take
         self.for_video = take is None
         # Choosing the folder of a series some other way (on a server):

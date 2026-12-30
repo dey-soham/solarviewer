@@ -382,6 +382,7 @@ class UpdateDialog(SnugDialog):
         process.setProcessChannelMode(QProcess.MergedChannels)
         env = QProcessEnvironment.systemEnvironment()
         env.insert("GIT_TERMINAL_PROMPT", "0")  # git fails rather than wait for a password nobody can type
+        env.insert("LANGUAGE", "en")  # and says why in the words that failure_reason knows
         env.insert("PIP_DISABLE_PIP_VERSION_CHECK", "1")
         env.insert("PYTHONUNBUFFERED", "1")
         process.setProcessEnvironment(env)

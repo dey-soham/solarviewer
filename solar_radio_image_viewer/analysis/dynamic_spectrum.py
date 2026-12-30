@@ -80,6 +80,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         self.logarithmic = False
         self.map, self.unit = None, ""  # the one shown (a SpectrumMap), and what its values are in
         self.images = ()  # those of each of its rows (Images)
+        self._apart = ()  # where on the axis those in the time shown are that set no range of its colours
         super().__init__(model, SpectrumPlot())
         self.axis = SpectrumAxis(self, self.plot)
         self.plot.tell = self._tell
@@ -167,7 +168,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         """The SpectrumMap of what is known by now, its unit and the range of
         its colours."""
         model = self.model
-        self.map, self.images, self.unit, self._doubles = None, (), "", 0
+        self.map, self.images, self.unit, self._doubles, self._apart = None, (), "", 0, ()
         if self._missing or model.series is None:
             return
         region, there = self._region, self._find_images()
@@ -198,7 +199,16 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         typed = self.ranges.get(self.map_key)
         if typed is None or typed[0] <= self.lowest:
             typed = usual_range(AS_MEASURED, seen[seen > 0] if self.logarithmic else seen)
+            self._apart = tuple(sorted({
+                x for track, part, row, values in zip(tracks, shown, self.map.rows, whole)
+                for x in track.x[part][(np.isfinite(row.values) & np.isnan(values))[part]].tolist()
+            }))
         self.levels = (1.0, 10.0) if self.logarithmic and typed[0] <= 0 else typed  # (nothing is above zero)
+
+    def remarks(self):
+        """(What stands out of all the others is a bright bar here, as a burst is.)"""
+        apart = self._of_apart(self._apart, "the scale")
+        return [*super().remarks(), *([apart] if apart else [])]
 
     @staticmethod
     def _steps(tracks):
@@ -234,6 +244,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         plot.getAxis("bottom").numbered = not model.timed
         plot.name_axis(self.axis.name())
         plot.name_colours(self.values_name, self.unit)
+        plot.apart = self._apart
         plot.show_map(self.map, self.levels, self.colours, model.whole, model.part or model.whole, self.logarithmic)
         self.show_colours()
         self.open_button.setVisible(model.timed and self.has_numbers())

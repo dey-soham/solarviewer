@@ -107,7 +107,7 @@ class CopyingMixin:
         path = pane.image_on_screen()[0] if image is None else image.place
         QApplication.clipboard().setText(path)
         if image is None:
-            toast(self, "Path copied", path=path)
+            toast(self, "Path copied", path=path, puts_right=False)
         else:
             toast(self, "Path copied", path)
 
