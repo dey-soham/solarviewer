@@ -17,6 +17,7 @@ from functools import partial
 
 import matplotlib
 import numpy as np
+from PyQt5 import sip
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
@@ -31,6 +32,8 @@ from ..ui.activity import Spinner
 from ..ui.batch import processes_at_once
 from ..ui.batch_window import APART, SMALL, TOGETHER, BatchWindow, FittedText, Waits
 from ..ui.download_parts import ask_in_background, role_label
+from ..ui.files_table import MADE
+from ..ui.geometry import bring_forward
 from ..ui.icons import set_icon
 from ..ui.images_choice import ONE, base
 from ..ui.looks import usual_look
@@ -652,6 +655,26 @@ class PhaseShiftDialog(BatchWindow):
 
     def facts(self, files, tasks):
         return ""
+
+    def way_on(self):
+        """In a composite one wants to see the Sun of that at its place: it takes the new file."""
+        window = self.parent()
+        pane = window.tab_widget.currentWidget() if hasattr(window, "tab_widget") else None
+        if pane is None or pane.shown_composite() is None or pane.own_number() is None:
+            return super().way_on()
+        image = pane.source_path()
+        moved = next((line.output for line in self.table.lines() if line.state == MADE and line.image == image), None)
+        return ("Show it in the composite", partial(self._show_in, pane, image, moved)) if moved else super().way_on()
+
+    def _show_in(self, pane, image, moved):
+        """The composite of ``pane`` has the file ``moved`` in the place of its ``image``. (In a
+        tab of its own, if the pane has gone on to something else by now.)"""
+        if sip.isdeleted(pane) or pane.page.closed or pane.shown_composite() is None or pane.source_path() != image:
+            self.open_in_viewer(moved)
+            return
+        self.parent().tab_widget.setCurrentWidget(pane.page)
+        pane.take_moved(moved)
+        bring_forward(self.parent(), stays=True)
 
     def _done(self):
         if self._ways:

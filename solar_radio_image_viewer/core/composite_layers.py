@@ -521,6 +521,18 @@ class CompositeLayersMixin:
             if of_layers and self.composite_files()[1] == path:
                 self._show_part_of(composite, image)
 
+    def take_moved(self, path):
+        """The file ``path`` in the place of the image of the pane, of which it was made
+        (dialogs/phase_shift.py), in the pane and in its composite: that keeps the colours,
+        the levels and the view it has."""
+        composite, number, before = self.composite, self.own_number(), self.source_path()
+        layers, pictures = (
+            tuple(image._replace(path=path) if image.path == before else image for image in images)
+            for images in (composite.layers, composite.pictures)
+        )
+        if self.set_composite(composite._replace(layers=layers, pictures=pictures)):
+            self.go_to_layer(number)
+
     def _show_part_of(self, composite, layer):
         """The channel of the cube, or the Stokes parameter, that a ``layer`` of
         the file shown is of."""
