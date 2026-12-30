@@ -248,6 +248,8 @@ SECTIONS = (
         Bullets((
             Item("{Page Time > Play} has the speed, in images a second, and what comes after the last one: **Loop**, "
                  "**Back and forth** or **Once**.", "Page Time > Play"),
+            Item("Each image has a range of its own, so a burst is not drawn brighter than the quiet Sun. With **Same "
+                 "range for all images** it is.", "Image > Range > Same range for all images"),
             "`Shift` and a drag along the strip mark a part to play alone. A double-click takes the mark away.",
             "Zoom, or choose other colours, while they play: they go on that way. `Esc` stops them.",
         )),
