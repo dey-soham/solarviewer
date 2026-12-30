@@ -16,6 +16,7 @@ from ..ui.messages import toast
 from ..ui.styles import SPACE_S, SPACE_XS, set_tone
 from ..ui.value_rows import ValueRows
 from ..ui.widgets import link_button
+from ..utils.words import counted
 from .image_stats import IN_THE_BOX, names_of, tips_of
 from .roi_stats import HANDLE_GRAB_PX, nearest_handle, resized
 
@@ -236,7 +237,7 @@ class NoiseBox(Section):
         unit = self._pane.value_unit()
         self.said.setText(
             f"{readable_number(found['RMS'], 6)} {unit}".rstrip() + f" in {measured:,} pixels" if usable
-            else f"{measured} pixels with a value: at least {MIN_BOX_PIXELS} are needed"
+            else f"{counted(measured, 'pixel')} with a value: at least {MIN_BOX_PIXELS} are needed"
         )
         set_tone(self.said, None if usable else "error")
         return usable

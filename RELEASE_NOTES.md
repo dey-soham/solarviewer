@@ -17,7 +17,7 @@
 
 ### The Window
 *   **More Room for the Image**: It takes 37% of a window of 1440 × 900 pixels, 28% before, and stands still while you step, zoom or play. Its time and frequency are in the line over it, not in a title on the picture; saved figures have their title as before.
-*   **Tools at the Left**, with their names: Move, Region, Ruler, Profile and Annotate, and under them the zoom. After a region is drawn the mouse moves the image again, unless **Keep drawing** is on, on the card of the tool.
+*   **Tools at the Left**, with their names: Move, Region, Ruler, Profile and Annotate, and under them the zoom. After a region is drawn the mouse moves the image again, or the region with a drag in it, unless **Keep drawing** is on, on the card of the tool.
 *   **Pages at the Right**: Display, Measure, Time and Info, and Images while there are several in the picture. The panel can be made wider, or put away with I.
 *   **The Strip Under the Picture** has every image of the folder in time, with the light curve and a mark on the brightest. A strong burst no longer flattens the rest of the curve.
 *   **On the Picture**: The solar limb is dashed, grids are quieter, and contours, regions and the beam have a thin dark edge that shows them on every colormap. With **Move** chosen, the pointer says what a line is. This is the screen alone: figures are drawn as before.
@@ -39,16 +39,17 @@
 
 ### How an Image Looks
 *   **Colours**: The list of colormaps has a search and shows each on the image while you go through it. The looks of AIA, HMI, LASCO and others are in the same list.
-*   **Range**: The buttons are Full, 1–99% and 0.1–99.9%, and **More** has the others. The one you choose holds for the next image, too. **Same range for all images** is one switch in place of three, and finds a range that suits them all. Numbers you type are for the image you see; to have them for all, press Enter in one of the two fields, or **Keep** under the switch.
+*   **Range**: The buttons are Full, 1–99% and 0.1–99.9%, and **More** has the others. The one you choose holds for the next image, too. **Same range for all images** is one switch in place of three, and finds a range that suits them all. Numbers you type are for the image you see; to have them for all, press Enter in one of the two fields and turn the switch on, or press **Keep** under it.
 *   **EUV Images** open brighter: between 1% and 99.7% of the values above 0, and not up to the brightest pixel.
 *   **K and Solar XY** are grey for an image that lacks what they need, a beam, a frequency, a time or a telescope, and say which. They could be pressed and ended in an error.
 *   **What Lies on the Picture** has a row each: beam, solar disk, solar grid, coordinate grid, contours and scale bar. The settings of each are a card beside its switch that acts at once; Esc takes back what was changed.
+*   **Even Out the Fall-Off With Distance**: Its ways are called Divided by the median, σ from the median (NRGF) and σ from local mean (FNRGF). The settings of a video saved by 1.4 are read as before.
 *   **Contours** of another image follow in time: with each step the image of its folder that is nearest is taken, and the key says how far off it is.
 *   **Title, Labels and Fonts** are set in a small window beside the picture, which draws each change.
 
 ### All Images
 *   **All Images** (O), **Overview** before, shows the whole folder at once, each picture as large as fits, in order of time or by time and frequency. The brightest is marked, and so are those that seem broken. The one under the pointer is shown larger, with its peak. Type a time or a number to go to it.
-*   **What You Select** can be put side by side, made into a composite, a figure or a video, or stepped through alone: the foot of the page has a button for each. Its range is found from the images selected, so that no burst is cut off.
+*   **What You Select** can be put side by side, made into a composite, a figure or a video, or stepped through alone: the foot of the page has a button for each. Its range is found from the images selected, so that no burst is cut off. Side by side, images whose brightness differs say that each is drawn in its own range, and one click gives them the same.
 *   **By Time and Frequency** is there about a second after it is asked for, with ten thousand images, too. It took 25 seconds.
 
 ### Measuring
@@ -103,6 +104,7 @@
 ### Light Curves and Spectra
 *   **The Window That Was Called Time Series** (Ctrl+Shift+T) says in its first line what is measured, and **Change…** beside it sets images, frequencies, times and regions. Its pages are Light curves, Spectrum, Dynamic spectrum, Along a line and Position of the source, and only those that these images can give are there.
 *   **What a Broken Image Does**: One that stands out ten times over those beside it no longer flattens every curve. It is marked at the edge and named under the plot, and can be shown, or left out of means and fits.
+*   **In the Dynamic Spectrum of Your Images** those that stand out of all others have an arrow, and their times are named below: a broken image is not taken for a burst.
 *   **Names Stand at the Curves**, the value under the pointer can be read, and a click goes to that image. A fit says how sure it is in words: "no clear change" where the slope is less than twice its error.
 *   **Save Figure…** is the window you know from the image; **Save numbers…** writes the tables of 1.4. Where a broken image is left out of the mean of one region and not of another, the table of the mean spectrum has a column of image counts for each.
 *   **At This Time** leads from the image you are at to Solar activity, to Images of the Sun and to the archives' dynamic spectra.

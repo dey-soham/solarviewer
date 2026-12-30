@@ -614,7 +614,7 @@ class PhaseShiftDialog(BatchWindow):
 
     def _moves(self, size, words, number, others):
         said = f"{far(size)} from it, less than a pixel" if self._at_place else f"It moves into the ring, by {words}"
-        if self.each():
+        if self.each() and number > 1:
             said = f"Each of the {number:,} images moves by its own shift, this one by {words}"
         elif number > 1 and self._at_place:  # (the Sun was looked for in one image, not in the others)
             said += f". The other{f' {others:,}' if others > 1 else ''} may be further off."
