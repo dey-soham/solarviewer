@@ -70,7 +70,7 @@ _NAME_TAKEN = {
 }
 # What libraries make of the same faults, which leave out the number
 _IN_WORDS = (
-    ("No space left on device|Not enough space on disk|Disk quota exceeded", FULL),
+    (r"No space left on device|Not enough space on disk|Disk quota exceeded|^\d+ requested and \d+ written$", FULL),  # (numpy's, the last)
     ("^Permission denied|^RegularFileIO: .*Permission denied", NO_READING),  # (the second is casacore's)
     ("^No such file or directory", GONE),
     ("^timed out$", NO_ANSWER),

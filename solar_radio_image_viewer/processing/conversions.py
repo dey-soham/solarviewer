@@ -16,8 +16,8 @@ import shutil
 from typing import NamedTuple, Optional
 
 from .fits_io import is_casa_image, readable_image_path
-from .image_meta import brightness_unit, casa_info, casa_obs_time, fits_header, flux_scale, header_frame, image_header, sky_frame
-from .maps import in_unit, why_not_in
+from .image_meta import NO_SKY, brightness_unit, casa_info, casa_obs_time, fits_header, flux_scale, header_frame, image_header, sky_frame
+from .maps import another_unit, in_unit, why_not_in
 from .outputs import complete
 from .planes import header_planes
 from .stokes import get_available_stokes
@@ -43,6 +43,7 @@ def why_not(error, image):
     if image is not None and isinstance(error, OSError) and error.filename == image:  # (it is gone, or may not be read)
         return why(error)
     said = reason(error, image)
+    said = said if ". " in said else said.rstrip(".")  # (it stands in a table, or a sentence is made of it)
     return next((words for theirs, words in IN_WORDS if re.search(theirs, said)), said)
 
 
@@ -73,9 +74,10 @@ class Kind(NamedTuple):
         return max(across * high * self.channels * len(self.stokes) * self.bytes_each, 2880)
 
 
-def kind_of(path):
+def kind_of(path, lacks=True):
     """The Kind of the image ``path``, of which the header alone is read. A CASA image is
-    asked by CASA: not on a thread."""
+    asked by CASA: not on a thread. Without ``lacks``, what it does not say that its
+    conversions need is not looked for, which takes as long as all the rest."""
     path = str(path)
     if os.path.isdir(path) and not is_casa_image(path):
         return Kind(trouble="It is a folder, not an image")
@@ -85,7 +87,7 @@ def kind_of(path):
             shape, names = [int(size) for size in info.summary["shape"]], list(info.summary["axisnames"])
             channels = next((size for size, name in zip(shape, names) if str(name).lower() == "frequency"), 1)
             kind = Kind(True, sky_frame(path), brightness_unit(path), tuple(get_available_stokes(path)), channels, tuple(shape[:2]))
-            return _with_what_it_lacks(kind, path, None, casa_obs_time(info.csys_record))
+            return _with_what_it_lacks(kind, path, None, casa_obs_time(info.csys_record)) if lacks else kind
         header = image_header(path)
         if header.get("NAXIS", 0) < 2:
             raise ValueError("There is no image in it")
@@ -95,7 +97,7 @@ def kind_of(path):
             max(4, abs(int(header.get("BITPIX", -32))) // 8),
             "XTENSION" in header or path.lower().endswith((".gz", ".fz")),
         )
-        return kind if kind.packed else _with_what_it_lacks(kind, path, header)  # (it would be unpacked for that)
+        return _with_what_it_lacks(kind, path, header) if lacks and not kind.packed else kind  # (it would be unpacked for that)
     except Exception as e:  # (the header of a file can say anything, or it was cut off)
         return Kind(is_casa_image(path), trouble=why_not(e, path))
 
@@ -114,9 +116,9 @@ def _with_what_it_lacks(kind, image, header, when=None):
         return kind
 
 
-def kinds_of(paths):
+def kinds_of(paths, lacks=True):
     """The Kind of each of ``paths`` (for a worker process, which CASA may be asked in)."""
-    return [kind_of(path) for path in paths]
+    return [kind_of(path, lacks) for path in paths]
 
 
 class Wanted(NamedTuple):
@@ -125,6 +127,21 @@ class Wanted(NamedTuple):
     frame: Optional[str] = None  # "solar" or "radec"
     unit: Optional[str] = None  # "K" or "Jy/beam"
     casa: bool = False  # CASA images, not FITS files
+
+
+def why_not_made(kind, wanted, stokes=None):
+    """Why an image of this ``kind``, or its ``stokes`` plane alone, cannot be made what is
+    ``wanted``, in words for the user; "" if nothing that is known is in the way."""
+    if kind.trouble or stokes not in (None, *kind.stokes):
+        return kind.trouble or f"The image has no Stokes {stokes} plane (only {', '.join(kind.stokes)})"
+    frame = "radec" if wanted.casa and kind.frame == "solar" else wanted.frame
+    if frame not in (None, kind.frame) and (kind.no_turn or kind.frame is None):
+        return kind.no_turn or NO_SKY
+    if wanted.unit is None or in_unit(kind.unit, wanted.unit):
+        return ""
+    if kind.scale is None:
+        return another_unit(kind.unit, wanted.unit) if kind.unit else NO_UNIT
+    return kind.no_unit if (kind.scale == "jy") == (wanted.unit == "K") else ""  # (else it is in mJy/beam)
 
 
 def seconds_for(kind, wanted):
