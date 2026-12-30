@@ -273,6 +273,7 @@ class PaneTimeline(QObject):
         self._away = ""  # why there is nothing new in the folder that is followed: it "is not there", say
         self._to_follow = False  # (as a session has it, once there is a folder)
         self._newest_after = None  # the image on screen, while a newer one is to be shown after it
+        self._outlived = None  # or, where its file is gone, those there were with it: any other is newer
         self._brought = None  # the newer one that the pane is on its way to
         self._newest_soon = QTimer(self, singleShot=True, interval=300)
         self._newest_soon.timeout.connect(self.show_newest)
@@ -548,6 +549,8 @@ class PaneTimeline(QObject):
             # (one that was brought is followed by what came while it was on its way)
             self._newest_after = step if step is not None and step == self._brought else None
             self._brought = None
+            if step is not None:
+                self._outlived = None  # (the user went to one that is there, or a newer was brought)
             if self.newer():
                 self._newest_soon.start()
         if self._line is not None and step is not None and step not in self._line.places:
@@ -620,11 +623,13 @@ class PaneTimeline(QObject):
         """There are other files: what their headers say is read on a thread.
         Till then they are in the order of the list, unless only some came or
         went."""
-        was_there = self.strip_wanted
+        was_there, last = self.strip_wanted, self._last_on_screen()
         pane, beside, self._beside = self._pane, self._beside, None
         before, self._files = self._files, pane._file_list
         if self.following and (pane._is_remote_mode or (pane._file_base_dir,) != self._watch.folders):
             self._follow_it(False)
+        elif self.following and last and last not in self._files and not os.path.exists(last):
+            self._outlived = frozenset(before)  # (as when a new run empties its folder)
         if self._to_follow and pane._can_look_again():
             self._to_follow = False
             self._follow_it(True)
@@ -643,8 +648,13 @@ class PaneTimeline(QObject):
         if pane._is_remote_mode:
             if len(self._files) > 1:
                 self._ask_for_few()
-        elif len(self._files) > 1 or self._series is not None or self._files and self._folders:
-            self._read_series()  # (of several one may be left, or none; or each frequency has one)
+        elif len(self._files) > 1 or self._series is not None or self._files and (self._folders or self._outlived):
+            self._read_series()  # (of several one may be left, or none; or each frequency has one, or it is a new one)
+
+    def _last_on_screen(self):
+        """The last file on the strip, if it is the one on screen, else ""."""
+        steps = self._on_track
+        return steps[-1] if steps and not self.along_planes and self.strip.track.current == len(steps) - 1 else ""
 
     def _awaits_folder(self):
         """Whether the folder of the image is being listed, on a server."""
@@ -968,7 +978,8 @@ class PaneTimeline(QObject):
         )
 
     def _follow_it(self, on):
-        self._newest_after, self._brought, self._away = None, None, ""
+        self._newest_after = self._outlived = self._brought = None
+        self._away = ""
         if on:
             self._watch.watch(self._pane._file_base_dir)
             self._pane.refresh_file_list()
@@ -996,7 +1007,10 @@ class PaneTimeline(QObject):
 
     def newer(self):
         """The images that came after that on screen, and are to be shown after
-        it: none once the user has gone elsewhere, all if its file is gone."""
+        it: none once the user has gone elsewhere, all that came since if its
+        file is gone."""
+        if self._outlived is not None:
+            return [step for step in self.steps if step not in self._outlived]
         return [] if self._newest_after is None else self.steps[self.place(self._newest_after) + 1 :]
 
     def show_newest(self):
