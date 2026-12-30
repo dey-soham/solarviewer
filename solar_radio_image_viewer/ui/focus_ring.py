@@ -40,7 +40,7 @@ from PyQt5.QtWidgets import (
 from .controls import Segments
 from .field_names import name_field
 from .qt_exit import before_qt_exit
-from .styles import TAB_APART
+from .styles import SPACE_XS, TAB_APART
 
 REACH = 4  # pixels from a control's edge to the ring's outer one: its line of two, and two free between them
 
@@ -67,8 +67,8 @@ def part_with_keys(widget):
     track = widget.parentWidget()
     if isinstance(track, Segments) and isinstance(widget, QAbstractButton) and widget.isChecked():
         return QRect(-widget.pos(), track.size())
-    if isinstance(widget, QTabBar) and widget.count():
-        return widget.tabRect(widget.currentIndex()).adjusted(0, 0, -TAB_APART, 0)
+    if isinstance(widget, QTabBar) and widget.count():  # (its word has no room of its own beside it)
+        return widget.tabRect(widget.currentIndex()).adjusted(-SPACE_XS, 0, SPACE_XS - TAB_APART, 0)
     if isinstance(widget, (QCheckBox, QRadioButton, QLabel)):
         drawn = widget.sizeHint().boundedTo(widget.size())
         return QRect(0, (widget.height() - drawn.height()) // 2, drawn.width(), drawn.height())
