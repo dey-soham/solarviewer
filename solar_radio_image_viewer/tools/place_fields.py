@@ -102,7 +102,7 @@ class PlaceFields(QWidget):
         if pasted is not None:
             pane = self._pane
             system = radec_system(pane._cached_fits_header, pane._cached_csys_record)
-            wrong = wrong_year(texts[pasted], system) if self.kind == "radec" else ""
+            wrong = wrong_year(texts[pasted], system if self.kind == "radec" else FRAMES[self.kind])
             if wrong:
                 set_tone(self.fields[pasted], "error")
                 self.refused.emit(wrong)

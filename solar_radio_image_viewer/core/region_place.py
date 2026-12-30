@@ -257,8 +257,8 @@ class RegionPlace(QWidget):
         self._pane.page.player.stop()  # (it is of the image on screen)
         field = self.sender()
         position = both_in(field.text()) if field in self.fields[:2] and field.pasted() else None
-        if position is not None and self._region is not None and self.frame == "radec":
-            wrong = wrong_year(field.text(), self._system)
+        if position is not None and self._region is not None:
+            wrong = wrong_year(field.text(), self._system if self.frame == "radec" else FRAMES[self.frame])
             if wrong:
                 self._say_wrong(field, wrong)
                 return

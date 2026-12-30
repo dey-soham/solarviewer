@@ -516,7 +516,8 @@ def _came_from_a_pipeline(header, steps, when=None, axes=None):
     these are), came from a pipeline that has the Sun as SIMPL has it (own_sun). The keywords that say so are lost
     on the way to Solar XY; the folders of SIMPL in the HISTORY are not. Where that is lost, too, and for MWA, whose
     P-AIRCARS leaves no word there, it is a guess: it did if the reference pixel is where they put it. (1.3 and 1.4 put
-    it on the Sun as the telescope saw it, in all images that they took back to RA/Dec: nothing tells in those.)"""
+    it on the Sun as the telescope saw it, in all images that they took back to RA/Dec: nothing tells in those, and near
+    the zenith, where the two places are one, all are guessed to be a pipeline's.)"""
     if _SIMPL.search("".join(_history(header))):
         return True
     lost = "solar" not in [to for to, _how in steps]

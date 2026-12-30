@@ -17,7 +17,7 @@ import argparse
 import multiprocessing
 import shutil
 from ..processing.workers import process_pool, reason
-from ..processing.fits_io import as_fits, image_stem, named_as_fits, readable_image_path, write_with_beams
+from ..processing.fits_io import as_fits, image_stem, is_casa_image, named_as_fits, readable_image_path, write_with_beams
 from ..processing.image_meta import axis_arcsec, casa_info, header_frame, header_time, record_time, utc_time
 from ..processing.casa_tasks import run_casa_task
 from ..processing.image_parts import STORAGE_KEYS, stokes_place, take_stokes
@@ -881,8 +881,8 @@ def _write_centred(imagename):
 
 def main():
     """
-    Main function to run from command line. Returns 1 if an image or a
-    Measurement Set that was to be shifted could not be, 0 otherwise
+    Main function to run from command line. Returns 1 if something that was
+    asked for was not done, 0 otherwise
     """
     parser = argparse.ArgumentParser(
         description="Calculate and apply phase shifts to solar images"
@@ -983,8 +983,22 @@ def main():
     args = parser.parse_args()
     if (args.ra is None) != (args.dec is None):
         parser.error("the Sun's centre needs both --ra and --dec")
+    try:
+        return _run(args)
+    except Exception as e:
+        print(f"Error: {reason(e)}")
+        return 1
+
+
+def _run(args):
+    """Does what ``args``, those of the command line, ask for. Returns what the command ends with."""
     if args.output:
         args.output = args.output.rstrip("/") or args.output
+        if args.imagename and (os.path.isfile(args.output) or is_casa_image(args.output)):
+            was, is_now = is_casa_image(args.output), is_casa_image(args.imagename)
+            if was != is_now:
+                raise ValueError(f"{args.output} is {'a CASA image' if was else 'a file'}, and what would take its "
+                                 f"place is {'a CASA image' if is_now else 'a file'}: give --output another name")
 
     # Initialize the object
     spc = SolarPhaseCenter(
@@ -1077,12 +1091,8 @@ def main():
             failed = True
     elif args.imagename and args.output and not needs_shift:
         # User requested output file but no shift needed
-        try:
-            with complete(args.output) as part:
-                _copy(args.imagename, part)
-        except Exception as e:
-            print(f"No phase shift needed, and the image could not be copied: {reason(e)}")
-            return 1
+        with complete(args.output) as part:
+            _copy(args.imagename, part)
         print(f"No phase shift needed. Copied original image to {args.output}")
 
         # If visual centering was requested but no shift needed, still create it

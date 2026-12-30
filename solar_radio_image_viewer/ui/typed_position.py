@@ -14,7 +14,7 @@ _NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 # them, as Copy coordinates does, or after them, as Copy numbers
 _BETWEEN = re.compile(r"\s*[;\t]\s*|,\s+|,(?=[+-]|\d+[:hd°])|(?<=[\d.smd″\"])\s+(?=[+-])|(?<=s)\s+(?=\d+[d°])")
 _SYSTEM = r"([JB]\d{4}(?:\.\d+)?|ICRS|FK[45])"
-_NAMED = re.compile(rf"^\s*{_SYSTEM}\s+|[\s(]+{_SYSTEM}\)?\s*$", re.IGNORECASE)
+_NAMED = re.compile(rf"^\s*{_SYSTEM}\s+|[\s,;(]+{_SYSTEM}\)?\s*$", re.IGNORECASE)
 _WHICH = re.compile(r"^(?:Centre:\s*)?(?:RA|Dec)\s+", re.IGNORECASE)
 # Nothing on an image is so far from 0 or so large: "1e400" is infinite, and an
 # outline that goes to 1e40 is two wedges over the picture, as Qt paints it
@@ -53,10 +53,14 @@ def _year(system):
 
 
 def wrong_year(text, system):
-    """What is wrong with a position in one ``text`` that names what its RA/Dec are of, if they are
-    of another year than those in ``system`` (layer_geometry.radec_system has it); else ""."""
+    """What is wrong with a position in one ``text`` that names what its RA/Dec are of, if the fields are for those of
+    another year, or for none: ``system`` is "J2000" (as layer_geometry.radec_system has it) or "Solar XY"; else ""."""
     named = _NAMED.search(text)
-    its = (named[1] or named[2]).upper() if named else system
+    if named is None:
+        return ""
+    its = (named[1] or named[2]).upper()
+    if not re.fullmatch(_SYSTEM, system):
+        return f"This place is in RA/Dec ({its}), and these fields are in {system}"
     return "" if _year(its) == _year(system) else f"This place is in {its}, and these fields are in {system}"
 
 
