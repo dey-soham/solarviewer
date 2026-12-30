@@ -239,7 +239,8 @@ class HistogramPlot(PaintedPlot):
         the part of all that they are, from where to where the bar goes)."""
         count = int(self._bars.counts[self._over])
         first, last = (readable_number(float(edge)) for edge in self._bars.edges[self._over:self._over + 2])
-        part = f" ({100 * count / self._histogram.values.size:.2g}%)" if count else ""
+        part = 100 * count / self._histogram.values.size
+        part = f" ({readable_number(part, 2 if part < 99.5 else 4, powers=False)}%)" if count else ""  # (99.7% are not all)
         return f"{count:,}", f"{'pixel' if count == 1 else 'pixels'}{part}", true_minus(f"{first} to {last}")
 
     def _paint_reading(self, painter, palette, box, most):

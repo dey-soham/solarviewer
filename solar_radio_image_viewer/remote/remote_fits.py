@@ -183,7 +183,7 @@ class RemoteFits:
         mtime, self.size, is_dir = files._stat(path, refresh=True)
         if is_dir:
             raise NotSliceable("it is a folder")
-        key = hashlib.sha1(f"{files.host}\0{path}\0{mtime}\0{self.size}".encode()).hexdigest()
+        key = hashlib.sha1(as_sent(f"{files.host}\0{path}\0{mtime}\0{self.size}")).hexdigest()
         self._dir = os.path.join(str(files.cache.cache_dir), getattr(files.cache, "PIECES_DIR", "pieces"), key)
         with contextlib.suppress(OSError):  # (then nothing is kept)
             os.makedirs(self._dir, exist_ok=True)

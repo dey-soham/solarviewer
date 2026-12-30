@@ -45,7 +45,6 @@ from ..processing.fits_io import history_line, is_fits, readable_image_path
 from ..processing.image_meta import casa_info, header_time, plane_frequency
 from ..processing.image_parts import take_stokes, with_stokes_axis, write_plane
 from ..processing.layer_geometry import to_j2000
-from ..processing.plot_style import reset_settings
 from ..processing.temp_files import session_folder
 from ..processing.stokes import (
     fits_stokes_axis,
@@ -568,89 +567,6 @@ def convert_hpc_to_radec(
         overwrite=overwrite,
     )
     return True
-
-
-def plot_helioprojective_map(
-    fits_file,
-    output_file="helioprojective_map.png",
-    cmap="viridis",
-    figsize=(14, 12),
-    dpi=300,
-    show_limb=True,
-    show_grid=True,
-    **kwargs,
-):
-    """
-    Plot a FITS file in helioprojective coordinates and save it to a file.
-
-    Parameters
-    ----------
-    fits_file : str
-        Path to the FITS file.
-    output_file : str, optional
-        Path to save the output image. Default is "helioprojective_map.png".
-    cmap : str, optional
-        Colormap to use for the plot. Default is "viridis".
-    figsize : tuple, optional
-        Figure size in inches. Default is (14, 12).
-    dpi : int, optional
-        DPI for the saved image. Default is 300.
-    show_limb : bool, optional
-        Whether to show the solar limb. Default is True.
-    show_grid : bool, optional
-        Whether to show coordinate grid lines. Default is True.
-    **kwargs : dict
-        Additional keyword arguments to pass to convert_to_hpc.
-
-    Returns
-    -------
-    solar : sunpy.map.Map
-        The helioprojective map.
-    """
-    import matplotlib.pyplot as plt
-
-    solar, _, _ = convert_to_hpc(fits_file, **kwargs)
-    with plt.rc_context():
-        reset_settings()
-        plt.rcParams.update({"axes.linewidth": 1.4, "font.size": 12})
-        # Create a figure with a specific size
-        fig = plt.figure(figsize=figsize)
-
-        # Create a SunPy plot with proper helioprojective coordinates
-        ax = fig.add_subplot(111, projection=solar)
-
-        # Plot the map with proper coordinate axes and customized appearance
-        im = solar.plot(axes=ax, cmap=cmap, title=False)
-
-        # Add a colorbar with a label
-        cbar = plt.colorbar(im, ax=ax, label="Intensity")
-        cbar.ax.tick_params(labelsize=12)
-
-        # Add grid lines for helioprojective coordinates if requested
-        if show_grid:
-            ax.grid(color="white", linestyle="--", alpha=0.7)
-
-        # Add a limb (solar edge) overlay if requested
-        if show_limb:
-            solar.draw_limb(axes=ax, color="white", alpha=0.5, linewidth=1.5)
-
-        # Set title with observation information
-        wavelength_str = f"{solar.wavelength.value:.2f} {solar.wavelength.unit}"
-        title = f"Helioprojective Coordinate Map\n{wavelength_str} - {solar.date.strftime('%Y-%m-%d %H:%M:%S')}"
-        ax.set_title(title, fontsize=16)
-
-        # Add coordinate labels with larger font
-        ax.set_xlabel("Helioprojective Longitude (arcsec)", fontsize=14)
-        ax.set_ylabel("Helioprojective Latitude (arcsec)", fontsize=14)
-        ax.tick_params(labelsize=12)
-
-        # Adjust layout to make room for labels
-        plt.tight_layout()
-
-        # Save the figure with high resolution
-        plt.savefig(output_file, dpi=dpi, bbox_inches="tight")
-    logger.info(f"Map saved to {output_file} with proper helioprojective coordinates")
-    return solar
 
 
 def geodetic_to_itrf(lat, lon, height):

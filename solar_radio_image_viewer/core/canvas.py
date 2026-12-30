@@ -8,6 +8,7 @@ import time
 
 import numpy as np
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 from PyQt5.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
 from PyQt5.QtGui import QColor, QCursor, QImage, QPainter, QPalette, QRegion
@@ -194,11 +195,18 @@ class _ImageCanvas(FigureCanvas):
         something on it is painted anew.)"""
         self._draw_idle()  # (if it is to be drawn)
         if not hasattr(self, "renderer"):
+            # (Nothing was drawn yet, but it is this widget that says it paints all of itself:
+            # till then it has the colour that the figure will have)
+            painter = QPainter(self)
+            painter.fillRect(event.rect(), QColor(to_hex(self.figure.get_facecolor())))
+            painter.end()
             return
         drawn = self.renderer.buffer_rgba()
         high, wide = drawn.shape[:2]
         painter = QPainter(self)
         painter.eraseRect(event.rect())
+        # (At a scale such as 125% the figure can be a pixel short of the canvas: no line of another colour there)
+        painter.fillRect(event.rect(), QColor.fromRgbF(*self.figure.get_facecolor()))
         painter.scale(1 / self.device_pixel_ratio, 1 / self.device_pixel_ratio)
         top = int(self.figure.bbox.height) - high  # (drawn for another height it stands at the foot)
         painter.drawImage(0, top, QImage(drawn, wide, high, QImage.Format_RGBA8888))
