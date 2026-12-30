@@ -1206,6 +1206,8 @@ class RoiStatsMixin:
                 self.region_drawn(done)
             elif grabbed_nothing(press):
                 pass  # (the picture was dragged)
+            elif edited is not None and edited[0] not in self.regions:
+                pass  # (deleted meanwhile, with the Delete key: that is the last change)
             elif edited is not None and (press["grab"][0] != "handle" or self._big_enough(edited[1])):
                 self.edit_region(*edited)
             else:
