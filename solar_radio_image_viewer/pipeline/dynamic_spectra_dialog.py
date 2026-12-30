@@ -1323,7 +1323,20 @@ def viewer_command(theme, path):
 _ALIVE = set()  # running threads, kept referenced until they end
 
 
-class _Task(QThread):
+class _Thread(QThread):
+    """Kept until it has ended, and all who wait for that have been told: whom Qt had still to
+    tell when nobody held it any more, and Python collected it, never heard of it."""
+
+    def start(self):
+        _ALIVE.add(self)
+        self.finished.connect(self._over)  # (they are told in the order in which they were connected)
+        super().start()
+
+    def _over(self):
+        _ALIVE.discard(self)
+
+
+class _Task(_Thread):
     """``fn()`` on a thread; ``result`` carries its value, ``failed`` its error."""
 
     result = pyqtSignal(object)
@@ -1333,8 +1346,6 @@ class _Task(QThread):
     def __init__(self, fn):
         super().__init__()
         self._fn = fn
-        _ALIVE.add(self)
-        self.finished.connect(lambda: _ALIVE.discard(self))
 
     def run(self):
         try:
@@ -1345,7 +1356,7 @@ class _Task(QThread):
             self.result.emit(value)
 
 
-class _ServerScan(QThread):
+class _ServerScan(_Thread):
     """Finds the software on the server, reads the data's summary and where
     the output can go; each part is reported as ``stage(name, value)`` as it
     is known, so the window fills in step by step."""
@@ -1359,8 +1370,6 @@ class _ServerScan(QThread):
         self.paths, self.runtime, self.hints = paths, runtime, hints
         self.want_partitions = want_partitions
         self.current = current or (lambda: True)  # False once the window has moved on
-        _ALIVE.add(self)
-        self.finished.connect(lambda: _ALIVE.discard(self))
 
     def run(self):
         remote, conn = self.remote, self.conn
@@ -1404,7 +1413,7 @@ class _ServerScan(QThread):
                 self.stage.emit("partitions", None)  # (not known: the size of the data decides)
 
 
-class LocalRunner(QThread):
+class LocalRunner(_Thread):
     """Runs the engine in a subprocess of its own (its own process group, so
     cancelling stops the worker processes too) and reports its lines."""
 
@@ -1417,8 +1426,6 @@ class LocalRunner(QThread):
         self._proc = None
         self._cancelled = False
         self._lock = threading.Lock()
-        _ALIVE.add(self)
-        self.finished.connect(lambda: _ALIVE.discard(self))
 
     def run(self):
         try:
@@ -1474,7 +1481,7 @@ class LocalRunner(QThread):
             pass
 
 
-class _Fetch(QThread):
+class _Fetch(_Thread):
     """Downloads a finished job's result."""
 
     progress = pyqtSignal(object, object)
@@ -1486,8 +1493,6 @@ class _Fetch(QThread):
         self.remote, self.conn, self.handle = remote, conn, handle
         self.local_dir, self.include_plot = local_dir, include_plot
         self.stop = False
-        _ALIVE.add(self)
-        self.finished.connect(lambda: _ALIVE.discard(self))
 
     def run(self):
         try:
@@ -1643,6 +1648,9 @@ class DynamicSpectraDialog(WorkWindow):
         self._viewer_timer = QTimer(self)
         self._viewer_timer.setSingleShot(True)
         self._viewer_timer.timeout.connect(self._viewer_started)
+        self._come_timer = QTimer(self, singleShot=True, interval=FOLD_MS + 50)
+        self._come_timer.timeout.connect(self._bring_into_view)
+        self._coming = None  # the setting whose field is to come into view, once its section is open
         self._setup_ui()
         self._bring_settings(False)  # (before they are drawn for the first time)
         self._load_settings()
@@ -3398,14 +3406,16 @@ class DynamicSpectraDialog(WorkWindow):
 
     def _show_field(self, key):
         """Bring the field of the setting ``key`` into view, and give it the keys."""
-        field, note, block = self._fields[key]
+        field, _note, block = self._fields[key]
         if block is not None:
             block.set_open(True, remember=False)
         field.setFocus(Qt.OtherFocusReason)
-        later = QTimer(self, singleShot=True)  # (a child: it goes with the window)
-        later.timeout.connect(lambda: self.settings.ensureWidgetVisible(note if note.isVisible() else field))
-        later.timeout.connect(later.deleteLater)
-        later.start(FOLD_MS + 50)
+        self._coming = key
+        self._come_timer.start()
+
+    def _bring_into_view(self):
+        field, note, _block = self._fields[self._coming]
+        self.settings.ensureWidgetVisible(note if note.isVisible() else field)
 
     def _clear_problem(self, *_):
         for key, (field, note, _block) in self._fields.items():
@@ -4728,6 +4738,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._tick_timer.stop()
         self._scan_timer.stop()
         self._scan_clock.stop()
+        self._come_timer.stop()
         self._viewer_started()
         self._save_settings()
         self._closing = True

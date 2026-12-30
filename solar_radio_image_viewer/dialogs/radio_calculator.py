@@ -691,7 +691,7 @@ class _Sun(_Part):
         self.shown_by = [self]
         self._asked = None  # the time of the one shown or on its way
         self._is_late = QTimer(self, singleShot=True, interval=LATE_MS)
-        self._is_late.timeout.connect(lambda: self.found.setEnabled(False))
+        self._is_late.timeout.connect(self._grey_the_last)
         self._found.connect(self._take)
         self.folded.connect(lambda _folded: self.look())
 
@@ -768,6 +768,10 @@ class _Sun(_Part):
                 logger.info("The Sun was not asked for: %s", e)
                 return
             job.add_done_callback(lambda done: None if sip.isdeleted(self) else self._found.emit(when, done))
+
+    def _grey_the_last(self):
+        """What is shown is still that of the time before."""
+        self.found.setEnabled(False)
 
     def _take(self, when, done):
         if when != self._asked:

@@ -129,7 +129,7 @@ class UnderPointer(QObject):
         super().__init__(status_line)
         self._line, self._how, self._words = status_line.pointed, how, []
         self._read_on = QTimer(self, singleShot=True, interval=READ_ON_MS)
-        self._read_on.timeout.connect(lambda: self.say(()))
+        self._read_on.timeout.connect(self._clear)
         self.say(())
 
     def explain(self, how):
@@ -159,6 +159,9 @@ class UnderPointer(QObject):
         if self._words and not self._read_on.isActive():
             self._line.show_words(self._words, left=True)
             self._read_on.start()
+
+    def _clear(self):
+        self.say(())
 
 
 class StatusLine(QStatusBar):

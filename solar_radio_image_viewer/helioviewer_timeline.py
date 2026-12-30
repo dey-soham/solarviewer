@@ -189,7 +189,7 @@ class FrameBand(Band):
         self._events_note = ""  # what the flare lane says of them, or in their place
         self._peak_step = None  # (frame index, peak hours): the last flare stepped to
         self._glide = QVariantAnimation(self)
-        self._glide.valueChanged.connect(lambda hours: self.axis.set_cursor(hours, by_reader=False))
+        self._glide.valueChanged.connect(self._glide_by)
         self.setAccessibleName("Images through time")
         self.whole_range_button = link_button(HelioAxis.ALL, self.axis.whole_day, self)
         self.whole_range_button.setToolTip("Back to the whole range (Esc)")
@@ -310,6 +310,9 @@ class FrameBand(Band):
         if changed and index is not None:
             self.current_changed.emit(index)
         self.update()
+
+    def _glide_by(self, hours):
+        self.axis.set_cursor(hours, by_reader=False)
 
     def stop_glide(self):
         self._glide.stop()

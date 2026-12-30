@@ -84,9 +84,7 @@ class SpectraColoursMixin:
         self._maps_timer = QTimer(self)
         self._maps_timer.setSingleShot(True)
         self._maps_timer.setInterval(2500)
-        self._maps_timer.timeout.connect(
-            lambda: threading.Thread(target=ensure_solar_colormaps, name="solar-colormaps", daemon=True).start()
-        )
+        self._maps_timer.timeout.connect(self._get_maps)
 
         self.stretchCombo = _Stretches()
         self.stretchCombo.currentIndexChanged.connect(lambda _: self._on_stretch(self.stretchCombo.currentText()))
@@ -181,6 +179,9 @@ class SpectraColoursMixin:
         return section
 
     # ------------------------------------------------------ colormap, stretch
+    def _get_maps(self):
+        threading.Thread(target=ensure_solar_colormaps, name="solar-colormaps", daemon=True).start()
+
     def onCmapChanged(self, name):
         self.canvas.set_cmap(name)
         self._show_colours()

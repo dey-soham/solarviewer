@@ -65,10 +65,10 @@ class SpectrumList(RowList):
         self.setAccessibleName(spectrum.kind)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)  # (its section took what room was left on the page)
         self._rests = QTimer(self, singleShot=True, interval=REST_MS)
-        self._rests.timeout.connect(lambda: self._go(self.chosen()))
+        self._rests.timeout.connect(self._go_to_chosen)
         if not card:
             self.moved.connect(lambda _row: self._rests.start())
-            self.pressed.connect(lambda _index: self._go(self.chosen()))
+            self.pressed.connect(lambda _index: self._go_to_chosen())
         spectrum.changed.connect(self._renew)
 
     # ------------------------------------------------------------ rows and names
@@ -140,6 +140,9 @@ class SpectrumList(RowList):
         self.set_bars(max(FIELDS_AT, round(first)), max(round(first), round(last)))
 
     # ----------------------------------------------------------------- going there
+    def _go_to_chosen(self):
+        self._go(self.chosen())
+
     def _go(self, which):
         self._rests.stop()
         if which < 0 or which == self._spectrum.current():
