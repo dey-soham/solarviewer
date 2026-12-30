@@ -1169,7 +1169,7 @@ class ContextImagesTabMixin:
             return
         name = file.source.name
         if error is not None:
-            fault(large or self, f"The file of {name} could not be fetched", hv.plain_error(error), ("Try again", lambda: self.put_under(img, large)))
+            fault(large or self, f"The file of {name} could not be fetched", hv.plain_error(error, ""), ("Try again", lambda: self.put_under(img, large)))
             return
         when_free(lambda: self._put_file_under(file, path, large), self)
 
