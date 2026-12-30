@@ -599,6 +599,6 @@ def spacecraft_spectra(
         rdd.write_spectrum(path, data, times, freqs, settings.get("telescope", config["telescope"]),
                            settings["instrument"], history, bunit=first.unit, extra=extra)
         outputs.append(path)
-        _say(progress, f"Wrote {os.path.basename(path)} ({len(times):,} times × {len(freqs):,} channels)")
+        _say(progress, f"Wrote {os.path.basename(path)} ({len(times):,} time steps × {len(freqs):,} channels)")
     left_files.make_way(raw_paths)
     return outputs

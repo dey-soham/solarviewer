@@ -494,6 +494,8 @@ def _save_regions(pane, _files):
             # (the same region in two linked panes has the same one)
             "key": region.key,
             "selected": region is pane.selected_region,
+            # (the source fitted in it: with what, not what was found)
+            "fit": pane.fits.asked(region),
         }
         for region in pane.regions
     ] or None
@@ -509,11 +511,20 @@ def _restore_regions(pane, saved, _files):
     ]
     for region, kept in zip(pane.regions, saved):
         region.away = kept.get("away")
+        if isinstance(kept.get("fit"), dict):
+            pane.fits.ask_again(region, kept["fit"])
     pane.selected_region = next((r for r, kept in zip(pane.regions, saved) if kept["selected"]), None)
     pane._measured_data = None  # (measured once the image is drawn)
 
 
 pane_entry("regions", _save_regions, _restore_regions)
+
+
+def without_fits(state):
+    """``state``, the entry of a pane, for another image: the sources that were
+    fitted stay with the pane that has them."""
+    regions = [{**region, "fit": None} for region in state.get("regions") or ()]
+    return {**state, "regions": regions} if regions else state
 
 
 def _save_annotations(pane, _files):

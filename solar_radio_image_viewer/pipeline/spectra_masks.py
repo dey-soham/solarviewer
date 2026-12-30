@@ -393,7 +393,8 @@ class SpectraMasksMixin:
 
     def _note_rfi(self):
         """What stands under the switch: what it does; and once interference is
-        looked for how much is found, or why nothing is, and what is not looked for."""
+        looked for how much is found, or why nothing is. What is not looked for stands in
+        its step."""
         part, said, other_way = {"file": "the file"}.get(self._part(), f"this {self._part()}"), [], ""
         o = self._rfi_options
         if self._rfi_enabled and self._shown_raw is not None:
@@ -416,9 +417,11 @@ class SpectraMasksMixin:
         looked = self._rfi_enabled and o["convrfi"] and not self._rfi_refused
         why, alone = self._why_no_edges() if looked else "", channels_alone(self._full_freq_axis)
         if why and alone and len(alone) == self._channel_count():
-            said.append("Narrow lines and sharp edges are not looked for: the channels are too far apart to compare")
+            why = "Narrow lines and sharp edges are not looked for: the channels are too far apart to compare."
         elif why:
-            said.append(f"Sharp edges are not looked for: with {why}, bursts have them too")
+            why = f"Sharp edges are not looked for: with {why}, bursts have them too."
+        self.edgesNote.setText(why)
+        self.edgesNote.setVisible(bool(why))
         self.rfiNote.setText(".\n".join(said) + "." if said and not said[-1].endswith("…") else "\n".join(said) or WHAT_IT_REMOVES)
         self.edgesBtn.setText(other_way)
         self.edgesBtn.setVisible(bool(other_way))
@@ -699,7 +702,7 @@ class SpectraMasksMixin:
         mask = self._file_ranges(ixmin, ixmax, iymin, iymax)
         self._do(("add", mask))
         self.statusBar().showMessage(
-            f"Hidden: {counted(mask[1] - mask[0], 'time')} × {counted(mask[3] - mask[2], 'channel')}", 5000
+            f"Hidden: {counted(mask[1] - mask[0], 'time step')} × {counted(mask[3] - mask[2], 'channel')}", 5000
         )
 
     def _selected_mask(self):
