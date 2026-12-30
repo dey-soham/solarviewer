@@ -31,16 +31,17 @@ SOURCE = {
     **dict.fromkeys(("RA", "Dec", "Solar X", "Solar Y"), "Of its middle"),
 }
 SIZE = {
-    "Length": "The full width at half maximum, along the longer axis",
-    "Width": "The full width at half maximum, along the shorter axis",
+    "Length": "The full width at half maximum (FWHM) along the longer axis, the major axis",
+    "Width": "The full width at half maximum (FWHM) along the shorter axis, the minor axis",
     "Angle": "Of the longer axis, from the north through the east; in Solar XY from solar north",
 }
 AS_SEEN, SHARP = 1, 2  # the columns of its size
 REST = {
     "Its level": "The constant background that was fitted under the Gaussian",
-    "Left over": "How good the fit is: the RMS of what is left of the values in the region once the Gaussian and "
-    "the background are taken away",
+    "Left over": "How good the fit is: the RMS of the residual, what is left of the values in the region once the Gaussian "
+    "and the background are taken away",
 }
+REST_CALLED = {"Its level": "Background level", "Left over": "Left over (residual)"}
 MUCH = 0.1  # of the peak left over: it is not much of a Gaussian
 FAINT = 3  # times its error a peak has to be
 
@@ -61,7 +62,7 @@ class FitBlock(Section):
         )
         self.size.setAccessibleName("Its size")
         self.size.item(0, SHARP).setToolTip("What the beam adds to it is taken away (deconvolved)")
-        self.rest = ValueRows({name: name for name in REST}, REST, values_at=values_at)
+        self.rest = ValueRows(REST_CALLED, REST, values_at=values_at)
         self.rest.setAccessibleName("The background and what is left over")
         self.background = segmented(["Fitted", "Zero"])
         self.background.setToolTip("Whether a constant background is fitted under the source, or there is none")
