@@ -26,7 +26,7 @@ from ..ui.controls import Switch
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import as_search_field
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL
-from ..ui.widgets import button_bar, dialog_layout, empty_note, key_caps, key_parts, rule
+from ..ui.widgets import button_bar, dialog_layout, empty_note, key_caps, key_parts, link_button, rule
 
 TEXT_WIDTH = 250  # pixels: what a key does is given at least so much room
 
@@ -35,9 +35,10 @@ class ShortcutsDialog(QDialog):
     """``window``: the one it was opened from, by its name in core/keys.py, for
     its keys to come first ("" is the main window). ``card``, if given, is the
     pair (whether a few keys are on the picture, what puts them there or takes
-    them away)."""
+    them away); ``find`` what looks for words that no key has here among all
+    there is."""
 
-    def __init__(self, parent=None, window="", card=None):
+    def __init__(self, parent=None, window="", card=None, find=None):
         super().__init__(parent)
         self.setWindowTitle("Keyboard shortcuts")
         self.groups = [(group.title, [row_of(row) for row in group.rows]) for group in groups_for(window)]
@@ -52,9 +53,17 @@ class ShortcutsDialog(QDialog):
         self.search.textChanged.connect(self.show_matching)
         layout.addWidget(self.search)
 
-        self._none_found = empty_note("No shortcut matches. Clear the field to see them all.")
-        self._none_found.hide()
-        layout.addWidget(self._none_found, 1)
+        self._none, self._find = QWidget(), find
+        nothing = QVBoxLayout(self._none)
+        nothing.addStretch()
+        self._none_found = empty_note("")
+        self._none_found.setTextFormat(Qt.PlainText)  # (it has what was typed)
+        nothing.addWidget(self._none_found)
+        self.look_link = link_button("Look for it with Find a command (Ctrl+K)", self._ask_the_finder)
+        nothing.addWidget(self.look_link, 0, Qt.AlignHCenter)
+        nothing.addStretch()
+        self._none.hide()
+        layout.addWidget(self._none, 1)
 
         content = QWidget()
         self._across = QHBoxLayout(content)
@@ -151,14 +160,16 @@ class ShortcutsDialog(QDialog):
         those with all its words in their keys or in what they do, and the
         groups titled so ("measure"), else those with them in the everyday
         words for it, or in the two."""
-        text = text.lower().strip()
+        typed = text.strip()
+        text = typed.lower()
         words = text.split()
         ways = [
             lambda title, row, keys: all(word in row[0] for word in words) or set(words) <= set(title.split()),
             lambda title, row, keys: all(word in " ".join(row) for word in words),
             lambda title, row, keys: all(word in " ".join((title, *row)) for word in words),
         ]
-        if len(text) == 1 or "+" in text:
+        a_key = len(text) == 1 or "+" in text
+        if a_key:
             ways.insert(0, lambda title, row, keys: text in keys)
         for matches in ways:
             found = [[matches(title, row, keys) for _, row, keys in rows] for _, title, rows in self._groups]
@@ -170,7 +181,17 @@ class ShortcutsDialog(QDialog):
                     widget.setVisible(hit)
             group.setVisible(any(hits))
         self._scroll.setVisible(any(map(any, found)))
-        self._none_found.setVisible(not any(map(any, found)))
+        self._none.setVisible(not any(map(any, found)))
+        self._none_found.setText(
+            "Nothing has this key. Clear the field to see them all." if a_key else
+            f"“{typed}” has no key. Clear the field to see what has one.")
+        self.look_link.setVisible(self._find is not None and not a_key)
+
+    def _ask_the_finder(self):
+        """What was typed may be there, and have no key ("contour")."""
+        typed = self.search.text()
+        self.accept()
+        self._find(typed)
 
     # ------------------------------------------------------- to keep and to pin up
     def copy(self):
