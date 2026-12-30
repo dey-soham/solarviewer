@@ -877,6 +877,7 @@ class PaneTimeline(QObject):
         else:  # (of few images they are known at once)
             timeless = "reading the times…" if len(self.steps) >= MANY else " "
         track, before, self._on_track = self.strip.track, self._on_track, self.steps
+        digits = self.strip.decimals
         marked_from = -1 if track.marking is None else self.place(before[track.marking])
         self.strip.set_series(
             len(self.steps), line and line.times, line.gaps if line else (), timeless, not line or line.exact, name,
@@ -890,6 +891,9 @@ class PaneTimeline(QObject):
         if self._player is not None:
             self._player.steps_changed(self._pane)
             self._pane.page.series_changed()
+            if self.strip.decimals != digits:  # (what is said of a difference has as many)
+                self._pane.say_what_is_shown()
+                self._pane.page.pane_changed(self._pane)
         self._show_player()
         self.renew_curve()
         track.look_again()

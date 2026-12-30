@@ -36,6 +36,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..core.contours import image_words, set_words
+from ..core.file_navigation import pattern_in
 from ..processing.contour_layers import (
     CONTOUR_COLOR_NAMES,
     CONTOUR_LAYER_COLORS,
@@ -829,12 +830,14 @@ class ContourSettingsDialog(LiveWindow):
         layer = self.layers[self._row]
         self._show_source(layer)
         start = layer.get("series_dir", "")
+        pattern = layer.get("series_pattern") or "*.fits"
         if self.series_folder_picker is not None:
             folder = self.series_folder_picker(start)
         else:
             folder = choose_folder(self, "Choose the folder of the images", start)
+            pattern = pattern_in(folder, pattern)
         if folder:
-            layer.update(source="series", series_dir=folder)
+            layer.update(source="series", series_dir=folder, series_pattern=pattern)
             self._load(layer)
             self._draw()
 

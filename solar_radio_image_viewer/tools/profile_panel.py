@@ -46,7 +46,7 @@ logger = logging.getLogger(__name__)
 
 GAUSSIAN, SIZE, PIXELS = "profile/gaussian", "profile/size", "profile/pixels"  # settings
 USUAL, LEAST = QSize(520, 330), QSize(440, 268)
-LOW = QSize(620, 200)  # the least with the numbers beside the curve
+LOW = QSize(500, 200)  # the least with the numbers beside the curve
 BESIDE = 96  # pixels for a number there: the curve stands still while they change
 LINES = 2  # pixels between the lines of its numbers
 GRIP = 14  # pixels at the lower right corner that change its size
@@ -67,7 +67,7 @@ NUMBERS = (  # what the values come to
 class ProfilePanel(PlotFiles, Floating):
     """The panel of the cut of ``pane``. It stands in the corner of the picture
     where it covers the least of the cut, lower than it was made where it has to
-    be, or beside a picture too small for it, until it is dragged elsewhere by its
+    be, or beside a pane too small for it, until it is dragged elsewhere by its
     ground. Its lower right corner changes its size: made low it has the numbers
     beside the curve."""
 
@@ -293,11 +293,17 @@ class ProfilePanel(PlotFiles, Floating):
         if self._free is not None:
             self.stay_here()
 
-    def _take_size(self, size):
-        """``size``, or the next it can have, without those lines: the numbers are
-        beside the curve where they have no room under it, and there is some there."""
+    def _form(self, size):
+        """(whether it is low, how small it can be then, how large it is) for a ``size``
+        without those lines: the numbers are beside the curve where they have no room
+        under it, and there is some there."""
         low = size.height() < LEAST.height() and size.width() >= LOW.width()
         least = (LOW if low else LEAST) + QSize(0, self._more)
+        return low, least, (size + QSize(0, self._more)).expandedTo(least)
+
+    def _take_size(self, size):
+        """``size``, or the next it can have, without those lines."""
+        low, least, whole = self._form(size)
         self.setMinimumSize(least)
         if low is not self._low:
             self._low = low
@@ -311,7 +317,7 @@ class ProfilePanel(PlotFiles, Floating):
             self._grid.setColumnMinimumWidth(1, BESIDE if low else 0)
             for column in (1, 3, 5):
                 self._grid.setColumnStretch(column, 0 if low else 1)
-        self.resize((size + QSize(0, self._more)).expandedTo(least))
+        self.resize(whole)
 
     def _fit_in_words(self):
         gaussian, profile = self.found.gaussian, self.profile
@@ -447,8 +453,8 @@ class ProfilePanel(PlotFiles, Floating):
 
     def place(self):
         """Where it was put; or in a corner of the picture, as large as it was made
-        or as low as it has to be for what one works on to stay in sight; or beside
-        a picture too small for it."""
+        or as low as it has to be for what one works on to stay in sight; or, where a
+        pane is too small for that, beside it, in the size that leaves its picture free."""
         if self._held is not None or self._sizing is not None:
             return
         page, more = self.parentWidget().rect().adjusted(SPACE_S, SPACE_S, -SPACE_S, -SPACE_S), QSize(0, self._more)
@@ -469,54 +475,85 @@ class ProfilePanel(PlotFiles, Floating):
             size.width() >= least.width() and size.height() >= least.height()
             for size, least in ((most, LEAST), (most_low, LOW))
         )
-        beside, found = not fits, None
-        ways = [(wanted, room), (QSize(wanted.width(), LEAST.height()), room), (low, lower)]
-        for size, room in ways if fits else [(self._wanted.boundedTo(page.size() - more), room)]:
-            self._take_size(size)
-            way, corner = min(
-                ((self._in_the_way(corner, beside), corner) for corner in self._corners(room, beside)),
-                key=lambda one: one[0],
-            )
-            if found is None or 2 * way[0] < found[0]:
-                found = way[0], size, corner
-            if not found[0]:
+        found = None
+        ways = (wanted, room), (QSize(wanted.width(), LEAST.height()), room), (low, lower)
+        for size, within in ways if fits else ():
+            way = self._stand(size, within)
+            if found is None or 2 * way[0][0] < found[0][0]:
+                found = way
+            if not found[0][0]:
                 break
-        self._stands = found[1]
+        # Beside its pane, if it covers the work in there and takes more than half of the height
+        many = len(self.pane.page.panes) > 1
+        if found is None or many and found[0][0] and found[1].height() > self.pane.canvas.height() // 2:
+            width, height = self._wanted.width(), self._wanted.height()
+            sizes = [QSize(w, h) for w in (width, LEAST.width()) for h in (height, LEAST.height())] + [QSize(width, LOW.height())]
+            way = self._stand_beside([size.boundedTo(page.size() - more) for size in sizes])
+            if found is None or 2 * way[0][0] < found[0][0]:
+                found = way
+        _covers, self._stands, corner = found
         self._take_size(self._stands)
-        self.put(found[2])
+        self.put(corner)
 
-    def _corners(self, room, beside):
-        """Where its upper left corner can go: for the corners of ``room``, the
-        nearest to a reader's first; or for the sides of the pane."""
-        width, height = self.width(), self.height()
-        if beside:
-            pane = self.over_canvas(self.pane.canvas.rect())
+    def _stand(self, size, room=None):
+        """(what it covers, ``size``, its upper left corner) where it is least in the way
+        in that ``size``: in ``room``, or, without one, beside its pane."""
+        whole = self._form(size)[2]
+        return min(
+            ((self._in_the_way(QRect(at, whole), room is None), size, at) for at in self._corners(whole, room)),
+            key=lambda one: one[0],
+        )
+
+    def _stand_beside(self, sizes):
+        """The same for the first of the ``sizes`` that leaves as much of what one works on
+        in sight as any, and covers no more than twice as much of the picture."""
+        ways = [self._stand(size) for size in sizes]
+        work = min(way[0][0] for way in ways)
+        ways = [way for way in ways if way[0][0] == work]
+        picture = min(way[0][1] for way in ways)
+        return next(way for way in ways if way[0][1] <= 2 * picture)
+
+    def _corners(self, size, room=None):
+        """Where its upper left corner can go in that ``size``: for the corners of
+        ``room``, the nearest to a reader's first; or for the sides of its pane."""
+        width, height = size.width(), size.height()
+        if room is None:
+            pane = self._frame(self.pane)
             before, after = pane.left() - AWAY - width, pane.right() + 1 + AWAY
             over, under = pane.top() - AWAY - height, pane.bottom() + 1 + AWAY
-            places = [(x, y) for y in (pane.top(), pane.bottom() + 1 - height) for x in (after, before)]
+            places = [(x, y) for y in (pane.bottom() + 1 - height, pane.top()) for x in (after, before)]
             places += [(x, y) for y in (under, over) for x in (pane.left(), pane.right() + 1 - width)]
         else:
             right, foot = room.right() + 1 - width, room.bottom() + 1 - height
             places = (right, foot), (room.left(), foot), (right, room.top()), (room.left(), room.top())
-        return [self.kept_in(QPoint(*place)) for place in places]
+        return [self.kept_in(QPoint(*place), size) for place in places]
 
-    def _in_the_way(self, corner, beside):
-        """What it would cover there, in pixels: of the cut, the noise box, the middle
-        of the picture and the tool's card; of the panels of other panes; and, ``beside``
-        the picture, of that. (As without its lines: where it stands is not for them.)"""
-        box, card, low = QRect(corner, self.size()), self._tools_card(), corner.y() > self._room().top()
-        box.adjust(0, self._more if low else 0, 0, 0 if low else -self._more)
-        others = [
-            pane.profile_panel.geometry() for pane in self.pane.page.panes
-            if pane is not self.pane and pane.profile_panel is not None and pane.profile_panel.isVisible()
-        ]
+    def _frame(self, pane):
+        """The ``pane`` with its head, in the places of what this is on."""
+        frame = pane.page.frames[pane]
+        return QRect(frame.mapTo(self.parentWidget(), QPoint(0, 0)), frame.size())
+
+    def _in_the_way(self, box, beside=False):
+        """What it covers in ``box``: of the cut, the noise box, the middle of the picture
+        and the tool's card, which one works on; ``beside`` its pane, of the picture, in
+        twentieths of that (a little of its edge is nothing); of the panels of other panes;
+        and there of the panes that have a picture. (As without its lines: where it stands
+        is not for them.)"""
+        card, low = self._tools_card(), box.y() > self._room().top()
+        box = box.adjusted(0, self._more if low else 0, 0, 0 if low else -self._more)
+        panes = [pane for pane in self.pane.page.panes if pane.isVisibleTo(self.parentWidget())]
+        panels = [pane.profile_panel for pane in panes if pane is not self.pane and pane.profile_panel is not None]
+        picture = self.picture_area()
         work = [
-            self.cut_on_picture(), self.noise_on_picture(), middle_of(self.picture_area()),
+            self.cut_on_picture(), self.noise_on_picture(), middle_of(picture),
             *([card.geometry()] if card is not None else []),
         ]
+        there = [self._frame(pane) for pane in panes if pane.current_image_data is not None]
         return (
-            sum(covered(box, one) for one in work), sum(covered(box, one) for one in others),
-            covered(box, self.picture_area()) if beside else 0,
+            sum(covered(box, one) for one in work),
+            20 * covered(box, picture) // max(1, picture.width() * picture.height()) if beside else 0,
+            sum(covered(box, panel.geometry()) for panel in panels if panel.isVisible()),
+            sum(covered(box, one) for one in there) if beside else 0,
         )
 
     def picture_drawn(self):
@@ -558,7 +595,7 @@ class ProfilePanel(PlotFiles, Floating):
     def keep_clear(self, place):
         """The pointer has something in the hand at ``place``: the panel goes to
         the other side of the picture if it is in the way, a low one up or down."""
-        if self._free is None and self.isVisible() and self.geometry().adjusted(-AWAY, -AWAY, AWAY, AWAY).contains(place):
+        if self._free is None and self.isVisible() and _near(self.geometry()).contains(place):
             room = self._room()
             if room.width() < self.width():
                 room = self.parentWidget().rect()
@@ -567,7 +604,9 @@ class ProfilePanel(PlotFiles, Floating):
                 y = room.top() if middle.y() > room.center().y() else room.bottom() + 1 - self.height()
             else:
                 x = room.left() if middle.x() > room.center().x() else room.right() + 1 - self.width()
-            self.put(self.kept_in(QPoint(x, y)))
+            corner = self.kept_in(QPoint(x, y))
+            if not _near(QRect(corner, self.size())).contains(place):  # (else it would go to and fro)
+                self.put(corner)
 
     # ------------------------------------------------------------- the events
     def _in_grip(self, at):
@@ -622,6 +661,11 @@ class ProfilePanel(PlotFiles, Floating):
         painter.end()
 
 
+def _near(box):
+    """What is in the way of the pointer there."""
+    return box.adjusted(-AWAY, -AWAY, AWAY, AWAY)
+
+
 def _goes_on(before, now):
     """Whether the cut with the ends ``now`` (x1, y1, x2, y2) is that of ``before``, longer or
     shorter, turned or moved: then the part of it in view stays."""
@@ -636,6 +680,8 @@ def _goes_on(before, now):
 class PositionCard(Card):
     """Where the cut of ``panel`` is, to be typed: in the coordinates of the axes,
     or in pixels. It goes there at once; Esc takes that back."""
+
+    takes_back = True
 
     def __init__(self, panel):
         super().__init__("Position", panel, width=340)

@@ -354,10 +354,11 @@ class DifferenceMixin:
         """What the picture says of the difference on screen, with the way back
         to the image itself (a Note); None of an image."""
         of, asked = self.compared_on_screen(), self.difference
+        less = "" if of is None else in_words(of, self.timeline.strip.decimals).short
         if asked is None:  # (a file can be one itself)
-            return Note(in_words(of).short) if of is not None else None
-        if of is not None:
-            words, tip = in_words(of).short, "Take another image away, or divide by one…"
+            return Note(less) if less else None
+        if less:
+            words, tip = less, "Take another image away, or divide by one…"
             words = words, words.removesuffix(" UTC")
         elif self.not_compared.startswith(IS_BASE):  # (else nothing would say what the next step does)
             tip = "Step to another image to see the difference, or take another one away…"

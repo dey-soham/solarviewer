@@ -42,6 +42,7 @@ from ..ui.messages import THE_PICTURE, clear_fault, fault
 from ..ui.open_image import choose_folder, choose_image, choose_images
 from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
+from ..utils.words import files_not_opened
 from .compare import MAX_PANES
 from .composite import NO_COMPOSITE
 from .header import of_cube, without_spacecraft
@@ -245,7 +246,7 @@ class CombineMixin:
             return
         start = files.path.dirname(path)
         if files is HERE:
-            folder = choose_folder(self, "Choose the folder with the images of the other frequencies", start)
+            folder = choose_folder(self, "Choose the folder with the images of the other frequencies", start, within=True)
         else:
             folder = self._folder_on_server(files.files, start)
         if folder:
@@ -627,7 +628,7 @@ class CombineCommandsMixin:
             said = f"{count} images side by side" + (f", {note[:1].lower()}{note[1:]}" if note else "")
             self.statusBar().showMessage(said + (f", {left} left out: a tab has room for {MAX_PANES}" if left > 0 else ""))
         if refused:
-            title = f"{len(refused)} of {len(others)} images could not be opened" if len(others) > 1 else None
+            title = files_not_opened(len(refused), len(others), "images") if len(others) > 1 else None
             self.say_unopened(refused, len(others), title)
         return count if there else 0
 

@@ -44,6 +44,7 @@ class OverlayCard(Card):
     subclass makes its fields in ``add_fields``, fills them in ``fill`` and
     says in ``get_settings`` what they are set to."""
 
+    takes_back = True
     key = title = ""
     defaults = {}
     names = 62  # pixels that the names of the rows have at least (the longest is "Longitude")
