@@ -22,7 +22,7 @@ ONE_THING = frozenset((
     "Arrows, Home, End, Page, scroll", "Click, Ctrl+click, drag: select images", "Before, now and after", "Lines at, %",
     "Ctrl+Tab, Ctrl+PgDown: the next tab", "Save a plot too, as PNG", "SWPC forecast, today only", "Sharpen, about a minute per image",
     "Keep the files as downloaded, too", "Look again, for newer images too", "Labels, fonts", "Save the numbers too, as a CSV file",
-    "X, from and to", "Y, from and to",
+    "X, from and to", "Y, from and to", "Mark it, but leave it in",
 ))
 
 
