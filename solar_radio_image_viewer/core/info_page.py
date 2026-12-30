@@ -15,7 +15,6 @@ from PyQt5.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton
 
 from ..dialogs.form import readable_number
 from ..processing.image_meta import channel_width, exposure_time, header_of_record, header_time, utc_time
-from ..processing.layer_geometry import radec_system
 from ..processing.maps import beam_shape
 from ..processing.sky_view import in_sixtieths
 from ..processing.sun_of_image import ask_for_the_sun, sun_of
@@ -206,7 +205,8 @@ class SunFacts(_LaterOn):
         if not when:
             self._asked = None
             self._end_wait()
-            self.why_not.setText("The file does not say when the image was taken")
+            unread = self._pane.current_image_data is not None and header_time(self._pane._cached_fits_header or {}) is not None
+            self.why_not.setText("The date in the file cannot be read" if unread else "The file does not say when the image was taken")
             return
         if self._asked is None:  # (this one is waited for)
             self._ask()
@@ -256,9 +256,8 @@ class SunFacts(_LaterOn):
             return
         self.why_not.hide()
         self.table.show()
-        # (its place is that of the picture, as under the pointer)
-        pane = self._pane
-        place = sky_place(sun.own_ra, sun.own_dec, radec_system(pane._cached_fits_header, pane._cached_csys_record))
+        # (its place is that of the picture, as under the pointer; in Solar XY that of its file)
+        place = sky_place(sun.own_ra, sun.own_dec, sun.own_system)
         seen = f"As {sun.seen_from} saw it" if sun.seen_from else "As seen from the middle of the Earth"
         if (sun.own_ra, sun.own_dec) != (sun.ra, sun.dec):
             seen = f"Where this image has it. {seen}, it was at {sky_place(sun.ra, sun.dec)[0]} (J2000)"

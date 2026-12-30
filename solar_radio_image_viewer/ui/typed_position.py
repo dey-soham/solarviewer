@@ -12,7 +12,7 @@ _NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 # digits may be the decimal sign; without one the second begins with its sign, or
 # with its degrees after a time), and the frame that may be named before them
 _BETWEEN = re.compile(r"\s*[;\t]\s*|,\s+|,(?=[+-]|\d+[:hd°])|(?<=[\d.smd″\"])\s+(?=[+-])|(?<=s)\s+(?=\d+[d°])")
-_FRAME = re.compile(r"\s*(J2000|ICRS|FK5)\s+", re.IGNORECASE)
+_FRAME = re.compile(r"\s*(J2000|ICRS|FK5|B1950|FK4)\s+", re.IGNORECASE)
 # Nothing on an image is so far from 0 or so large: "1e400" is infinite, and an
 # outline that goes to 1e40 is two wedges over the picture, as Qt paints it
 TOO_FAR = 1e12
@@ -41,6 +41,15 @@ def angle_in(text, hours):
     if _NUMBER.fullmatch(text):
         return _within_reach(float(text))
     return _within_reach(float(Angle(text, unit="hourangle" if hours else "deg").deg))
+
+
+def of_another_year(text, system):
+    """What is wrong with a position in one ``text`` that names what its RA/Dec are of, if
+    they are of another year than those in ``system`` ("J2000", "ICRS", "B1950"); else ""."""
+    named, of_1950 = _FRAME.match(text), ("B1950", "FK4")
+    if named is None or (named[1].upper() in of_1950) == (system in of_1950):
+        return ""
+    return f"This place is in {named[1].upper()}, and these fields are in {system}"
 
 
 def both_in(text):

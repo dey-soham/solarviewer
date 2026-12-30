@@ -317,8 +317,8 @@ def _wcs_of(numbers):
 
 def _system(header):
     """What the FITS ``header`` says of its RA/Dec: (their system, their equinox)."""
-    system = header.get("RADESYS") or header.get("RADECSYS")
-    return str(system or "").strip().upper(), header.get("EQUINOX") or header.get("EPOCH")
+    system = str(header.get("RADESYS") or header.get("RADECSYS") or "").strip().upper()
+    return "FK4" if system == "B1950" else system, header.get("EQUINOX") or header.get("EPOCH")
 
 
 def radec_system(header, record=None):
@@ -331,7 +331,7 @@ def radec_system(header, record=None):
         system, equinox = str(sky.get("system") or "").strip().upper(), None
     if system == "ICRS":
         return system
-    return "B1950" if system.startswith(("FK4", "B1950")) or not system and equinox == 1950 else "J2000"
+    return "B1950" if system.startswith(("FK4", "B1950")) or system in ("", "FK5") and equinox == 1950 else "J2000"
 
 
 # What an image can say of its RA/Dec that is known here (RADESYS)

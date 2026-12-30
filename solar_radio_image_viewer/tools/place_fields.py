@@ -8,10 +8,11 @@ import math
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QLineEdit, QWidget
 
+from ..processing.layer_geometry import radec_system
 from ..processing.region_files import degrees_text, hours_text
 from ..processing.sky_view import in_degrees, pixel_scales, unit_scales, wcs_kind
 from ..ui.styles import SPACE_S, set_tone
-from ..ui.typed_position import angle_in, both_in, number_in
+from ..ui.typed_position import angle_in, both_in, number_in, of_another_year
 from ..ui.widgets import inline_unit
 
 # The names of the two coordinates of a place, by the frame of the axes, and how
@@ -97,9 +98,18 @@ class PlaceFields(QWidget):
         texts = [field.text().strip() for field in self.fields]
         if texts == self._texts:
             return True
-        pasted = next((both_in(text) for text, was in zip(texts, self._texts) if text != was and both_in(text)), None)
+        pasted = next((index for index, text in enumerate(texts) if text != self._texts[index] and both_in(text)), None)
+        if pasted is not None:
+            pane = self._pane
+            system = radec_system(pane._cached_fits_header, pane._cached_csys_record)
+            wrong = of_another_year(texts[pasted], system) if self.kind == "radec" else ""
+            if wrong:
+                set_tone(self.fields[pasted], "error")
+                self.refused.emit(wrong)
+                return False
+            texts = both_in(texts[pasted])
         place = []
-        for index, text in enumerate(pasted or texts):
+        for index, text in enumerate(texts):
             try:
                 place.append(self._read(index, text))
             except Exception:  # (astropy has many of its own)

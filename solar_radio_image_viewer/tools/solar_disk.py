@@ -13,7 +13,7 @@ from matplotlib.patches import Circle
 from ..coordinates.sun_globe import sun_radius
 from ..processing.dependencies import NO_COORDINATES
 from ..processing.image_meta import casa_obs_time, header_of_record, plane_frequency
-from ..processing.layer_geometry import needs_casa, place_of
+from ..processing.layer_geometry import needs_casa, place_of, radec_system
 from ..processing.plot_style import USUAL_DIAMETER
 from ..processing.sun_artists import PlasmaLevels, remove_from
 from ..utils.reasons import why_failed
@@ -21,7 +21,7 @@ from ..utils.reasons import why_failed
 logger = logging.getLogger(__name__)
 
 # Of an image that a version until 1.4 converted from RA/Dec
-BESIDE = "In this file the Sun is up to 20″ beside that: an earlier version converted it. Convert the image again.\n"
+BESIDE = "In this file it is up to 30″ beside that, as an earlier version of SolarViewer converted it: convert the original image again\n"
 
 
 def _find_the_sun(header, path):
@@ -60,7 +60,7 @@ class SolarDiskMixin:
         return known[2]
 
     def _find_sun(self):
-        from ..coordinates.observer import day_alone, left_by_earlier, own_sun, radec_of, sun_axes, sun_radec
+        from ..coordinates.observer import beside_the_sun, day_alone, own_sun, radec_of, sun_axes, sun_radec
 
         self._refresh_metadata_cache()
         header = self._cached_fits_header or {}
@@ -81,7 +81,7 @@ class SolarDiskMixin:
                 world = list(self.current_wcs.referencevalue()["numeric"])
                 world[:2] = 0.0, 0.0
                 centre = tuple(float(v) for v in self.current_wcs.topixel(world)["numeric"][:2])
-                beside = BESIDE if left_by_earlier(header)[0] else ""
+                beside = BESIDE if beside_the_sun(header) else ""
                 return centre, diameter, f"The Sun's centre is at Solar X = Y = 0\n{beside}{size}"
             if wcs is None:
                 return None, diameter, NO_COORDINATES
@@ -95,11 +95,12 @@ class SolarDiskMixin:
             centre = tuple(float(v) for v in wcs.wcs_world2pix(ra, dec, 0))
             place = f"Sun RA {ra:.4f}°, Dec {dec:.4f}°".replace("-", "−")
             own = own_sun(header or header_of_record(self._cached_csys_record), when)
+            of_1950 = radec_system(header, self._cached_csys_record) == "B1950"
             if own.on_reference and math.dist(centre, wcs.wcs.crpix[:2] - 1) < 0.01:
-                return centre, diameter, f"{place}: at the reference pixel, where {own.whose} has it\n{size}"
+                return centre, diameter, f"{place}{' (B1950)' * of_1950}: at the reference pixel, where {own.whose} has it\n{size}"
             seen_from = "" if own.for_the_earth else sun_radec(self.imagename, header, when)[2]
             whose = f", as {own.whose} has it" if own.for_the_earth else ""
-            return centre, diameter, f"{place} (seen from {seen_from or 'the centre of the Earth'}{whose})\n{size}"
+            return centre, diameter, f"{place} ({'B1950, ' * of_1950}seen from {seen_from or 'the centre of the Earth'}{whose})\n{size}"
         except Exception as e:
             logger.warning(f"The Sun on {self.imagename}: {e}")
             return None, diameter, f"the Sun could not be looked for: {why_failed(e)}"

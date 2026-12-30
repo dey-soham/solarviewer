@@ -10,11 +10,12 @@ import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QActionGroup, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QVBoxLayout, QWidget
 
+from ..coordinates.sky_grid import turned
 from ..processing.region_files import degrees_text, hours_text
 from ..processing.regions import region_pixels
 from ..ui.controls import Choice
 from ..ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS, set_tone
-from ..ui.typed_position import angle_in, both_in, number_in
+from ..ui.typed_position import angle_in, both_in, number_in, of_another_year
 from ..ui.widgets import inline_unit, take_comma
 from .region_commands import region_image
 
@@ -179,6 +180,13 @@ class RegionPlace(QWidget):
         self._wanted = frame
         self._fill()
 
+    @property
+    def _to_2000(self):
+        """What makes RA/Dec of 2000 of those that the image has (a matrix), as those of 1950 of an
+        old one, which the pointer and the axes show too; None if they are that."""
+        place = self._image.place
+        return place.equinox if place is not None and place.kind == "radec" else None
+
     def _scales(self, angle):
         """The size of a pixel (arcsec, or 1 in pixels) along and across a
         region turned by ``angle``."""
@@ -206,8 +214,11 @@ class RegionPlace(QWidget):
             (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1, self._region.angle if angle is None else angle
         )
         self.frames[frame].setChecked(True)
-        self.frame_choice.setText(FRAMES[frame])
         lon, lat = (x, y) if frame == "pixels" else (float(v) for v in self._image.sky(frame, x, y))
+        old = frame == "radec" and self._to_2000 is not None
+        if old:
+            lon, lat = turned(lon, lat, self._to_2000.T)
+        self.frame_choice.setText(f"{FRAMES[frame]} (B1950)" if old else FRAMES[frame])
         along, across = self._scales(angle)
         # To about a hundredth of a pixel
         decimals = 2 if frame == "pixels" else max(0, math.ceil(-math.log10(min(along, across) / 100)))
@@ -224,10 +235,10 @@ class RegionPlace(QWidget):
         for unit in self._units[2:4]:
             unit.setText("px" if frame == "pixels" else "″")
         # (turned half a turn, either shape is the same: over -90 to 90°)
-        turned = f"{90 - (90 - angle) % 180:.2f}".rstrip("0").rstrip(".")
+        turn = f"{90 - (90 - angle) % 180:.2f}".rstrip("0").rstrip(".")
         sizes = f"{width * along:.{decimals}f}", f"{height * across:.{decimals}f}"
         for field, value, text in zip(
-            self.fields, (lon, lat, width * along, height * across, angle), (*texts, *sizes, turned)
+            self.fields, (lon, lat, width * along, height * across, angle), (*texts, *sizes, turn)
         ):
             field.fill(value, text)
         self._say_wrong(None)
@@ -237,6 +248,11 @@ class RegionPlace(QWidget):
         self._pane.page.player.stop()  # (it is of the image on screen)
         field = self.sender()
         position = both_in(field.text()) if field in self.fields[:2] and field.pasted() else None
+        if position is not None and self._region is not None and self.frame == "radec":
+            wrong = of_another_year(field.text(), "J2000" if self._to_2000 is None else "B1950")
+            if wrong:
+                self._say_wrong(field, wrong)
+                return
         if position is not None:  # (as Copy coordinates has it: both fields)
             for one, text in zip(self.fields, position):
                 one.setText(text)
@@ -281,6 +297,8 @@ class RegionPlace(QWidget):
             scale = 3600 if frame == "solar" else 1
             if frame == "radec" and abs(lat) > 90:
                 raise ValueError(said[1])
+            if frame == "radec" and self._to_2000 is not None:
+                lon, lat = turned(lon, lat, self._to_2000)
             lon, lat = (float(v) for v in self._image.pixels(frame, lon / scale, lat / scale))
             if not (math.isfinite(lon) and math.isfinite(lat)):
                 raise ValueError("The image does not reach there")

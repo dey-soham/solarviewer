@@ -47,6 +47,8 @@ def sky_wcs(header):
     from astropy.wcs import WCS, FITSFixedWarning
 
     header = fits.Header([(key, value) for key, value in header.items() if _COORDINATES.match(key)])
+    if str(header.get("RADESYS")).strip().upper() == "B1950":  # (as some call what the standard has as FK4)
+        header["RADESYS"] = "FK4"
     for axis, solar in ((1, "HPLN-TAN"), (2, "HPLT-TAN")):
         name = str(header.get(f"CTYPE{axis}", "")).strip().upper()
         unit = str(header.get(f"CUNIT{axis}", "")).strip().lower()
