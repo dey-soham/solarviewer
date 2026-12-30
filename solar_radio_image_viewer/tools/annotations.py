@@ -986,9 +986,8 @@ class AnnotationsMixin:
                 pass  # (deleted meanwhile)
             elif press["grab"][0] == "draw" and not self._annot_big_enough(*self.selected_annotation):
                 # Too small to be meant: as if nothing had been drawn
-                self._annot_restore(self._annot_undo.pop().kept)
-                self.chosen_annotations = []
-            elif [one for _kind, one in self.chosen_annotations] == press["start"]:
+                self._annot_drop(press)
+            elif [one for _kind, one in self.chosen_annotations] == press["start"] and self._annot_undo:
                 self._annot_undo.pop()  # (moved back to where it was)
             self._annot_changed()
         elif press["opens"]:
@@ -1002,6 +1001,19 @@ class AnnotationsMixin:
             self._type_text(*press["data"])
         elif self.chosen_annotations:
             self.select_annotation(None)
+
+    def _annot_drop(self, press):
+        """The drag that began with ``press`` has changed nothing. (If images went on
+        meanwhile there may be no way back, forget_annotation_history: what was moved
+        stays where the mouse had it then, and what was begun goes all the same.)"""
+        begun = press["grab"][0] == "draw"
+        if self._annot_undo:
+            self._annot_restore(self._annot_undo.pop().kept)
+        elif begun:
+            for items in self.annotation_lists().values():
+                items[:] = [one for one in items if not any(one is chosen for _kind, chosen in self.chosen_annotations)]
+        if begun:
+            self.chosen_annotations = []
 
     def _annot_big_enough(self, kind, annotation):
         """Whether a drawn arrow or shape is more than a click across on
@@ -1026,9 +1038,7 @@ class AnnotationsMixin:
         if event.key == "escape":
             if press is not None and press["dragging"]:
                 self._annot_press_at = self._annot_live = None
-                self._annot_restore(self._annot_undo.pop().kept)
-                if press["grab"][0] == "draw":
-                    self.chosen_annotations = []
+                self._annot_drop(press)
                 self._annot_changed()
             elif self.annotating:
                 if self.chosen_annotations:
