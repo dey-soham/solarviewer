@@ -303,6 +303,10 @@ class ProfilePlot(MovedPlot):
         """Show ``low`` to ``high`` of the axis (all of it if that is nothing)."""
         self.setXRange(*((low, high) if high > low else self.whole), padding=0)
 
+    @property
+    def fitted(self):
+        return bool(self.getViewBox().autoRangeEnabled()[1])
+
     def fit(self):
         """The values as many as are in view."""
         box = self.getViewBox()
@@ -508,7 +512,7 @@ class ProfileWindow(PlotWindow):
         """The values of the curve shown, as the cells of a spreadsheet."""
         rows = [line.rstrip("\n").replace(",", "\t") for line in table(self._plot().profile)]
         QApplication.clipboard().setText("\n".join(rows) + "\n")
-        toast(self, f"{len(rows) - 1:,} rows copied")
+        toast(self, f"{self._plot().profile.kind} copied", f"{len(rows) - 1:,} rows")
 
     def save_numbers(self):
         """The values of the curve shown as a file, off the GUI thread."""

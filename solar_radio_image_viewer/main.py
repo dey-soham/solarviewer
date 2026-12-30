@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+"""
+The program ``solarviewer``: what is typed after it, the splash while the main window's modules
+are loaded on a thread, then the window, with the image, the session or the start page in it.
+"""
+
 import logging
 import os
 
@@ -53,6 +58,11 @@ warnings.filterwarnings(
 # import this module too. (By its text: naming its class would import astropy
 # before the splash shows.)
 warnings.filterwarnings("ignore", message=".*Invalid 'BLANK' keyword.*")
+# What astropy says of a file that is cut short, which is said in the window; of a year
+# that is far away, whose leap seconds are not known; of the date that it completes
+warnings.filterwarnings("ignore", message=".*File may have been truncated.*")
+warnings.filterwarnings("ignore", message=".*ERFA function.*dubious year.*")
+warnings.filterwarnings("ignore", message="'(datfix|obsfix)' made the change")
 # parfive's, of every download beside the window, which has a Cancel of its own
 warnings.filterwarnings("ignore", message="This download has been started in a thread")
 

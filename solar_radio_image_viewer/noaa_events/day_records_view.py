@@ -14,7 +14,8 @@ from ..ui.download_parts import abandon
 from ..ui.styles import SPACE_L, SPACE_S
 from ..ui.value_rows import true_minus
 from ..ui.widgets import segmented
-from ..utils.words import counted
+from ..utils.words import counted, grouped
+from . import pages
 from .day_events import flare_size, list_row
 from .indices_view import kp_text, storm_tone
 from .large_view import FullImageViewer
@@ -64,7 +65,7 @@ def wind_summary(wind):
 
     speed, density, bz, temperature = known("speed"), known("density"), known("bz"), known("temperature")
     texts = {
-        "speed": f"mean {sum(speed) / len(speed):.0f}, max {max(speed):.0f} km/s" if speed else "—",
+        "speed": f"mean {sum(speed) / len(speed):.0f}, max {grouped(max(speed))} km/s" if speed else "—",
         "density": f"mean {sum(density) / len(density):.1f}, max {max(density):.1f} cm⁻³" if density else "—",
         "bz": f"lowest {true_minus(f'{min(bz):.1f}')} nT" if bz else "—",
         "temperature": f"mean {sum(temperature) / len(temperature):,.0f} K" if temperature else "—",
@@ -105,7 +106,7 @@ class DayRecordsMixin:
             buttons.append(button)
         self.list_group.buttonClicked.connect(lambda button: self._filter_lists())
         self.list_filter = segmented(buttons)
-        self.pages.give("Flare lists", self.list_filter)
+        self.pages.give(pages.LISTS, self.list_filter)
 
         self.lists_table = EventTable(LIST_COLUMNS, page, open_column=SPECTRUM_COLUMN)
         self.lists_table.give_way = (LIST_COLUMNS.index("Detail"),)
@@ -207,7 +208,7 @@ class DayRecordsMixin:
         else:
             text = "Nothing in the flare lists for this day"
         self.lists_table.set_empty_text(text)
-        self.pages.offer("Flare lists", bool(self.lists_table.rowCount()) or text == FETCHING)
+        self.pages.offer(pages.LISTS, bool(self.lists_table.rowCount()) or text == FETCHING)
 
     @staticmethod
     def _hek_sentence(record):

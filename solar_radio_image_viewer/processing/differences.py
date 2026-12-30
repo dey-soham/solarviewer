@@ -28,8 +28,9 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
+from ..utils.reasons import because, clause
 from ..utils.words import counted
-from .fits_io import history_line, history_lines, is_fits
+from .fits_io import history_line, history_lines, is_fits, what_is_wrong
 from .image_data import read_image
 from .image_meta import (
     brightness_unit,
@@ -44,9 +45,10 @@ from .maps import unit_factor
 from .planes import image_planes
 from .rms import calm_noise
 from .series import Series, difference, read_frame, read_frames
-from .series_frames import CUT_SHORT, cut_short, same_places, turn_along, why
+from .series_frames import same_places, turn_along
 from .stokes import missing_planes, unit_name, uses_rms
 from .temp_files import session_folder
+from .workers import reason
 
 logger = logging.getLogger(__name__)
 
@@ -134,20 +136,21 @@ class Words(NamedTuple):
     clocks: str = ""  # "13:25:05 − 13:25:00", the times for the header of a pane
 
 
-def in_words(compared):
-    """The :class:`Words` of a :class:`Compared`."""
+def in_words(compared, decimals=0):
+    """The :class:`Words` of a :class:`Compared`: its ``clocks``, and the time in what is
+    ``short``, to so many ``decimals`` of a second, or to those that tell them apart."""
     word, own, other = WORDS[compared.kind], compared.own, compared.other
     times = frequencies = planes = clocks = ""
     short = []
     if None not in (own.time, other.time) and own.time != other.time:
         when, before = _told_apart(own.time, other.time)
         day = f"{other.time:%Y-%m-%d} " if own.time.date() != other.time.date() else ""
-        seconds = [f"{time:%H:%M:%S}" for time in (own.time, other.time)]
-        clock, clock_before = seconds if day or seconds[0] != seconds[1] else (when, before)
+        clock, clock_before = (_clock(time, decimals) for time in (own.time, other.time))
+        if not day and clock == clock_before:
+            clock, clock_before = when, before
         clocks = f"{clock} {SIGNS[compared.kind]} {day}{clock_before}"
-        before = day + before
-        times = f"{own.time:%Y-%m-%d} {when} {word} {before} UTC"
-        short.append(f"{before} UTC")
+        times = f"{own.time:%Y-%m-%d} {when} {word} {day}{before} UTC"
+        short.append(f"{day}{max(before, clock_before, key=len)} UTC")
     if own.frequency and other.frequency and own.frequency != other.frequency:
         number, _, unit = own.frequency.rpartition(" ")
         both = other.frequency.endswith(f" {unit}")
@@ -207,6 +210,12 @@ def saved_difference(header):
 
 def _name(path):
     return os.path.basename(path.rstrip("/"))
+
+
+def _clock(time, decimals):
+    """The time of the day to so many ``decimals`` of a second, cut as the strip has it (ui.timeline.time_text)."""
+    text = f"{time + timedelta(microseconds=1):%H:%M:%S.%f}"
+    return text[: 9 + decimals] if decimals else text[:8]
 
 
 def _told_apart(time, other):
@@ -445,19 +454,18 @@ def compare(read, against, imagename, threshold, rms_box, target_size, sun_radiu
     source, plane = against.source or (imagename, read.plane)
     try:
         if against.path and (error := read_frame(against.path).error):
-            raise NotAlike(f"{_name(against.path)} cannot be read: {error}")
+            raise NotAlike(because(f"{_name(against.path)} cannot be read", clause(what_is_wrong(against.path)[0].rstrip(".") or error)))
         path, at = other_plane(source, plane, against)
         inputs = threshold, rms_box, target_size, sun_radius
         return _compared(read, against.difference.kind, imagename, (source, plane), (path, at), inputs)
     except NotAlike as e:
-        reason = str(e)
+        refused = str(e)
     except Exception as e:
         logger.warning(f"{imagename} was not compared with {against.path}: {e}", exc_info=True)
         other = against.path or source
-        broken = cut_short(other)
-        reason = f"{_name(other)} {'cannot be read' if broken else 'could not be compared with this image'}: "
-        reason += CUT_SHORT if broken else why(e)
-    return read._replace(refused=reason)
+        what = "cannot be read" if what_is_wrong(other)[0] else "could not be compared with this image"
+        refused = because(f"{_name(other)} {what}", clause(reason(e, other)))
+    return read._replace(refused=refused)
 
 
 def other_plane(source, plane, against):

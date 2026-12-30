@@ -5,6 +5,8 @@ dates they have nothing."""
 import logging
 from datetime import datetime, timezone
 
+from ..utils.reasons import why_failed
+
 logger = logging.getLogger(__name__)
 
 GROWING_DAYS = 3
@@ -46,7 +48,7 @@ def fetch_list(url, day, is_it=is_plain_text, **options):
         except Exception as e:
             if getattr(getattr(e, "response", None), "status_code", None) == 404:
                 return ""
-            logger.warning("%s could not be fetched: %s", url, e)
+            logger.warning("%s could not be fetched: %s", url, why_failed(e))
             return None
         if is_it(response.text):
             return response.text

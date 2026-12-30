@@ -159,11 +159,15 @@ class DayAxis(QObject):
         if by_reader:
             self.cursor_set.emit()
         if hours is not None:
-            hours = max(0.0, min(self.LAST_MINUTE, float(hours)))
+            hours = self._can_be_marked(float(hours))
             self._reveal(hours)
         if hours != self.cursor:
             self.cursor = hours
             self.cursor_changed.emit()
+
+    def _can_be_marked(self, hours):
+        """``hours``, or what is nearest to it that the cursor can be at."""
+        return max(0.0, min(self.LAST_MINUTE, hours))
 
     def set_chosen(self, times):
         """The event from ``times[0]`` to ``times[1]`` (hours) is the one that is

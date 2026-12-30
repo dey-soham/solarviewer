@@ -14,11 +14,10 @@ from PyQt5.QtCore import QEvent, Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton
 
 from ..dialogs.form import readable_number
-from ..processing.fits_io import is_fits
-from ..processing.image_meta import channel_width, exposure_time, fits_header, header_of_record, header_time, utc_time
+from ..processing.image_meta import channel_width, exposure_time, header_of_record, header_time, utc_time
 from ..processing.maps import beam_shape
-from ..processing.series_pool import series_pool
 from ..processing.sky_view import in_sixtieths
+from ..processing.sun_of_image import ask_for_the_sun, sun_of
 from ..shape_annotations import pixel_scales_deg
 from ..ui.controls import Section
 from ..ui.icons import add_icon
@@ -212,7 +211,7 @@ class SunFacts(_LaterOn):
             self._rest.start()
 
     def _say_late(self):
-        """It takes a second or two if it is the first of its kind."""
+        """(sunpy is still being loaded, or CASA is asked where the telescope was.)"""
         self.table.setEnabled(False)
         self.set_aside("Being worked out")
 
@@ -222,19 +221,18 @@ class SunFacts(_LaterOn):
         self.table.setEnabled(True)
 
     def _ask(self):
-        """Have it worked out, unless that is what is there."""
+        """Have it worked out. (The same may have been asked before: it is then there at
+        once, unless the file is another by now.)"""
         when = self._pane._observation_datetime()
         if when is None or not self.isVisible():
             self._late = True
             return
         day_alone = not isinstance(when, datetime)
         asked = self._pane.source_path(), datetime(when.year, when.month, when.day) if day_alone else when, day_alone
-        if asked == self._asked:
-            return
         self._asked = asked
         self._is_late.start()
         try:
-            job = series_pool.submit("solar_radio_image_viewer.processing.sun_of_image", "sun_of", *asked)
+            job = ask_for_the_sun(sun_of, *asked)
         except Exception as e:  # (the window is being closed)
             logger.info("The Sun was not asked for: %s", e)
             return
@@ -278,7 +276,7 @@ class InfoPageMixin:
     ``image_frequency``, ``image_kind``, ``imagename``, ``native_view``, ``_observation_datetime``,
     ``open_helioviewer_with_time``, ``open_path``, ``open_server_place``, ``plane_shown``, ``psf``,
     ``_refresh_metadata_cache``, ``reload_image``, ``select_file_or_directory``, ``_server_image``, ``show_noaa_events_for_current_image``,
-    ``show_status_message``, ``source_path``, ``stokes_combo``, ``value_unit``, ``window``
+    ``show_status_message``, ``source_header``, ``source_path``, ``stokes_combo``, ``value_unit``, ``window``
     """
 
     def _info_page(self):
@@ -333,8 +331,8 @@ class InfoPageMixin:
 
     def _add_links_of_the_time(self, layout):
         """What there is elsewhere of the time of the image, in windows of its own."""
-        self.noaa_events_btn = link_button("Solar activity…", self.show_noaa_events_for_current_image, flush=True)
-        self.helioviewer_btn = link_button("Images of the Sun (Helioviewer)…", self.open_helioviewer_with_time, flush=True)
+        self.noaa_events_btn = link_button("Solar activity", self.show_noaa_events_for_current_image, flush=True)
+        self.helioviewer_btn = link_button("Images of the Sun (Helioviewer)", self.open_helioviewer_with_time, flush=True)
         self.get_data_btn = link_button(
             "Download images of this time…", lambda: self.window().launch_data_downloader_gui(), flush=True
         )
@@ -427,8 +425,8 @@ class InfoPageMixin:
     def _own_width(self):
         """The width of the channel as the file has it, for an image converted
         to other coordinates: it is not told there."""
-        own = self.source_path()
-        return channel_width(fits_header(own)) if own != self.imagename and is_fits(own) else None
+        header, _record = self.source_header()
+        return channel_width(header) if header is not None and self.source_path() != self.imagename else None
 
     def _stokes_fact(self):
         """(An image of light has none to speak of.)"""

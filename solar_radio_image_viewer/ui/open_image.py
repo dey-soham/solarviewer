@@ -47,12 +47,12 @@ def _looks_like_path(text):
     return bool(text) and len(text) < 4096 and (os.sep in text or os.path.exists(text))
 
 
-def _choose(parent, title, start, opens, several=True, verb="Open"):
+def _choose(parent, title, start, opens, several=True, verb="Open", within=False):
     """The paths chosen in the window, [] if it was cancelled. ``verb``: what is done
-    with them then."""
+    with them then. ``within``: see choose_folder."""
     from .open_window import OpenWindow  # (loaded when it is first asked for)
 
-    window = OpenWindow(parent, title, start, opens, several, verb=verb)
+    window = OpenWindow(parent, title, start, opens, several, verb=verb, within=within)
     try:
         return window.chosen if window.exec_() == QDialog.Accepted else []
     finally:
@@ -77,10 +77,10 @@ def choose_images(parent, caption, directory="", verb="Choose", several=True):
     return _choose(parent, caption, directory, IMAGES, several, verb)
 
 
-def choose_folder(parent, caption, start=""):
+def choose_folder(parent, caption, start="", within=False):
     """A folder of images chosen by the user, or "" if cancelled. ``start`` is the folder
-    to begin in, or a file in it."""
-    return next(iter(_choose(parent, caption, start, A_FOLDER, several=False, verb="Use this folder")), "")
+    to begin in, or a file in it. ``within``: images in the folders of it will do, too."""
+    return next(iter(_choose(parent, caption, start, A_FOLDER, False, "Use this folder", within)), "")
 
 
 def choose_session(parent, start=""):

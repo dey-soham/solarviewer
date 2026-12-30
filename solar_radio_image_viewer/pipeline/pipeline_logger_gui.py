@@ -87,7 +87,7 @@ from ..ui.styles import (
     theme_manager,
 )
 from ..ui.widgets import link_button, more_button, quiet_button, segmented
-from ..utils.reasons import why_failed
+from ..utils.reasons import because, why_failed
 from ..utils.saved_settings import saved
 from ..utils.sizes import size_text
 from ..utils.words import counted
@@ -1536,9 +1536,10 @@ class PipelineLoggerGUI(FileViewer):
 
         def fail(error):
             gone = isinstance(error, FileNotFoundError)
-            self.could_not_open(path, f"There is no {told_path(path)}" if gone else f"{name} could not be opened: {why_failed(error)}.", gone)
+            why = f"There is no {told_path(path)}" if gone else because(f"{name} could not be opened", why_failed(error))
+            self.could_not_open(path, why, gone)
 
-        self._load(path, f"Opened {name}", fail)
+        self._load(path, "", fail)
 
     def _refresh_monitor(self):
         """Refresh the log monitor by reloading the current log file."""
@@ -1548,16 +1549,16 @@ class PipelineLoggerGUI(FileViewer):
             if isinstance(error, FileNotFoundError):
                 said = f"{name} is not there any more. The lines shown are those it had."
             else:
-                said = f"{name} could not be read again: {why_failed(error)}."
+                said = because(f"{name} could not be read again", why_failed(error))
             self.banner.say(said, "warning", ("Try again", lambda: self._load(path, done, fail, again=True)))
 
-        done = f"Read {name} again"
+        done = f"{name} was read again"
         self._load(path, done, fail, again=True)
 
     def _load(self, path, done_text, fail, again=False):
         """Read ``path`` in the background; meanwhile the window works as
-        before. A load under way gives way to this one. ``again``: it is the
-        file shown."""
+        before. A load under way gives way to this one. ``done_text``: said at its
+        end. ``again``: it is the file shown."""
         self._end_load()
         self._load_task = begin_activity(
             f"Reading {os.path.basename(path)}…", self, blocking=False, stop=self._stop_load

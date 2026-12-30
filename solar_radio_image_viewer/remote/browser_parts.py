@@ -53,18 +53,30 @@ def no_key(name):
     return name.replace("&", "&&")
 
 
-def elide_name(text, metrics, room):
+def elide_name(text, metrics, room, tells=0):
     """``text`` (a file name) cut short to ``room`` pixels with "…" near its
     start: names in one folder often share both ends ("SUN_TIME_…_FREQ_
     110.74MHz.fits") and differ in the middle, which an even middle cut
-    hides; this keeps the start, then as much of the end as fits."""
+    hides; this keeps the start, then as much of the end as fits. Where that
+    end does not reach back to what ``tells`` it from the names beside it
+    (:func:`where_they_differ`), it is shown from there."""
     if metrics.horizontalAdvance(text) <= room:
         return text
     head = metrics.elidedText(text, Qt.ElideRight, room // 4)
     if not head.endswith("…"):  # (too narrow for any head)
         head = "…"
     tail = metrics.elidedText(text, Qt.ElideLeft, room - metrics.horizontalAdvance(head[:-1]))
+    if tells and len(tail) <= len(text) - tells:
+        return metrics.elidedText("…" + text[tells:], Qt.ElideRight, room)
     return head[:-1] + tail
+
+
+def where_they_differ(names):
+    """How many of their first letters all the ``names`` share, up to the word or number
+    before the one that is another in some of them: of two times the hour, if they are
+    of one. 0 where there is nothing to tell apart."""
+    shared = os.path.commonprefix(names)
+    return re.search(r"([^\W_]+[\W_]+)?[^\W_]*$", shared).start() if any(name != shared for name in names) else 0
 
 
 # ------------------------------------------------------ what entries are ----
@@ -922,6 +934,7 @@ class HeaderDialog(QDialog):
         layout.addWidget(self._pages, 1)
         QShortcut(QKeySequence.Find, self, self._to_the_search)
         closes_with_its_key(self)
+        self.setMinimumSize(560, 320)  # (its name is to be read beside the field)
         fit_to_screen(self, 760, 560)
         self.search.setFocus()
 

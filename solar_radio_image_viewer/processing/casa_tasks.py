@@ -234,9 +234,10 @@ def read_contour_stokes(imagename, stokes, threshold, rms_box, target_size, sun_
     coordsys record), as a worker can send them back. A ratio or the angle is
     given within ``sun_radius`` arcminutes of the Sun (None: the usual 55;
     0: anywhere)."""
-    from .image_data import get_pixel_values_from_image
+    from .image_data import get_pixel_values_from_image, refuse_unreadable
     from .stokes import SUN_RADIUS_ARCMIN
 
+    refuse_unreadable(imagename)
     pix, csys, _ = get_pixel_values_from_image(
         imagename,
         stokes,

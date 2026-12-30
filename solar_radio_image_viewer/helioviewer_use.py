@@ -73,15 +73,13 @@ def why_not_tab(opener):
 
 def why_not_beside(opener):
     """Why nothing can be opened beside the radio image, "" when it can."""
-    from .core.compare import MAX_PANES
-
     pane = pane_of(opener)
     if pane is None or not getattr(pane, "imagename", ""):
         return NO_RADIO_IMAGE
+    from .processing.combine_choices import MOST_BESIDE, NO_ROOM  # (loads CASA, which the main window has done)
+
     page = getattr(pane, "page", None)
-    if page is not None and len(page.panes) >= MAX_PANES:
-        return f"The tab already shows {MAX_PANES} images, the most it can"
-    return ""
+    return NO_ROOM if page is not None and len(page.panes) >= MOST_BESIDE else ""
 
 
 def why_not_under(opener):
@@ -96,11 +94,11 @@ def why_not_under(opener):
 
 def why_not_contours(opener):
     """Why no contour layer can be added to the radio image, "" when one can."""
-    from .processing.contour_layers import MAX_CONTOUR_LAYERS
-
     pane = pane_of(opener)
     if pane is None or not getattr(pane, "imagename", ""):
         return NO_RADIO_IMAGE
+    from .processing.contour_layers import MAX_CONTOUR_LAYERS  # (loads CASA, too)
+
     if len(pane.contour_layers) >= MAX_CONTOUR_LAYERS:
         return f"The image already has {MAX_CONTOUR_LAYERS} contour layers, the most it can"
     return ""

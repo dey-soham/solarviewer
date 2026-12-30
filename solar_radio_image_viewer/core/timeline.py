@@ -41,7 +41,7 @@ from ..processing.series_pool import WORKERS
 from ..processing.sky_view import suns_middle
 from ..processing.stokes import uses_rms
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.busy import is_busy
+from ..ui.busy import is_busy, is_free
 from ..ui.document_tabs import own_parts
 from ..ui.errors import SELECTION_NEEDED
 from ..ui.timeline import EPOCH, Bubble, TimelineStrip, time_text
@@ -55,7 +55,7 @@ from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of, standing_out
 from .marks import before_it_left
 from .places import COMMANDS, menu_path
-from .playback import APART, SPEEDS, hands_off, pictures
+from .playback import APART, SPEEDS, pictures
 
 logger = logging.getLogger(__name__)
 
@@ -887,6 +887,7 @@ class PaneTimeline(QObject):
         else:  # (of few images they are known at once)
             timeless = "reading the times…" if len(self.steps) >= MANY else " "
         track, before, self._on_track = self.strip.track, self._on_track, self.steps
+        digits = self.strip.decimals
         marked_from = -1 if track.marking is None else self.place(before[track.marking])
         self.strip.set_series(
             len(self.steps), line and line.times, line.gaps if line else (), timeless, not line or line.exact, name,
@@ -900,6 +901,9 @@ class PaneTimeline(QObject):
         if self._player is not None:
             self._player.steps_changed(self._pane)
             self._pane.page.series_changed()
+            if self.strip.decimals != digits:  # (what is said of a difference has as many)
+                self._pane.say_what_is_shown()
+                self._pane.page.pane_changed(self._pane)
         self._show_player()
         self.renew_curve()
         track.look_again()
@@ -1003,7 +1007,7 @@ class PaneTimeline(QObject):
         again = not newer and self._is_whole_again()
         if not (newer or again) or self._player.playing:
             return
-        if is_busy() or not hands_off():
+        if not is_free():
             self._newest_soon.start()
         elif again:
             self._tried = self._signed[self._opened[0]]
@@ -1232,7 +1236,8 @@ class PaneTimeline(QObject):
         else:
             values, self.unit = self.values_of(curve)
             times = None if self._line is None else self._line.times
-            self.strip.set_curve(values, float(curve.done.mean()), standing_out(values, curve.done, times))
+            done = float(curve.done.mean()) if len(curve.done) else 0.0  # (none are left of a folder, say)
+            self.strip.set_curve(values, done, standing_out(values, curve.done, times))
         self._show_caption()
         self._say_note()
         self._pane.show_time_page()
@@ -1243,8 +1248,8 @@ class PaneTimeline(QObject):
     def _show_caption(self):
         """What the curve is of, at its beginning."""
         strip, pane, curve = self.strip, self._pane, None if self._of is None else self._curve.of(self._of, self.steps)
-        if self.on_server:
-            strip.set_caption("")  # (there is none)
+        if self.on_server or not self.steps:
+            strip.set_caption("")  # (there is none; a folder's only file may be one still being written)
             return
         (name, of), tip = self.curve_words, CURVES[self.quantity]
         if curve and curve.done.all() and not np.isfinite(strip.track.values).any():

@@ -32,7 +32,7 @@ from typing import Callable, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import urlencode
 
 from .utils.network import not_reached, refused
-from .utils.reasons import NO_ANSWER, NOT_SECURE
+from .utils.reasons import NO_ANSWER, NOT_SECURE, because, why_failed
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +91,9 @@ class WebPage(HelioviewerError):
 def plain_error(e: Exception, otherwise: str = "The request failed") -> str:
     """What went wrong with a request, as a sentence for the window (its full
     stop left to the window); ``otherwise`` begins the one about an error
-    that is not the network's or Helioviewer's."""
+    that is not the network's or Helioviewer's. Where the window has said what was
+    not possible that is "", and such an error the end of a sentence ("the disk is
+    full")."""
     import requests
 
     broken = requests.exceptions
@@ -106,9 +108,9 @@ def plain_error(e: Exception, otherwise: str = "The request failed") -> str:
     if isinstance(e, requests.HTTPError):
         return refused(HELIOVIEWER, _status(e))
     text = str(e).strip()
-    if isinstance(e, (HelioviewerError, OSError, ValueError)) and text:
-        return text
-    return f"{otherwise}: {text or type(e).__name__}"
+    if isinstance(e, (HelioviewerError, OSError, ValueError)) and text and not getattr(e, "errno", None):
+        return text  # (raised to say so)
+    return because(otherwise, why_failed(e)) if otherwise else why_failed(e)
 
 
 def advice(e: Exception) -> str:
@@ -357,7 +359,7 @@ def closest(source_id: int, when: datetime) -> Closest:
     time, id and geometry; raises ``NoImage`` when there is none."""
     answer = _json(get(url_of("getClosestImage", date=iso(when), sourceId=int(source_id))))
     if not isinstance(answer, dict) or "error" in answer:
-        raise NoImage(f"Helioviewer has no image near {iso(when)} for source {source_id}")
+        raise NoImage(f"Helioviewer has no image of it near {when:%Y-%m-%d %H:%M:%S} UTC")
     moment = None
     if answer.get("date"):
         try:

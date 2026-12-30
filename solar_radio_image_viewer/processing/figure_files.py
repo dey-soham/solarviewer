@@ -49,6 +49,9 @@ TEXT_AS_TEXT = {"pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none"}
 # More pixels than these are not drawn: they would take gigabytes of memory
 MOST_PIXELS = 100_000_000
 
+# A preview is drawn so many times as large, the first of these at which all its letters can be drawn
+FINER = 1, 2, 4, 8, 16
+
 
 def kind_of(path):
     """The kind of file ``path`` is named as, or None."""
@@ -164,9 +167,21 @@ class Page:
             return pixels(self.figure, self._scale, dpi, transparent)
 
     def pixels_in_steps(self, dpi, transparent=False):
-        """The same as a generator, which draws a bit of it each time. To be run
-        in its look."""
-        return pixels_in_steps(self.figure, self._scale, dpi, transparent)
+        """The same as a generator, which draws a bit of it each time, for a preview
+        of any size. To be run in its look. Where a letter would be less than a pixel
+        tall, which FreeType refuses to draw, the page is drawn larger and made as small
+        as was asked."""
+        for times in FINER:
+            try:
+                rgba = yield from pixels_in_steps(self.figure, self._scale, times * dpi, transparent)
+                break
+            except RuntimeError:
+                if times == FINER[-1]:
+                    raise
+        if times > 1:
+            columns, rows = self.size_in_pixels(dpi)
+            rgba = np.array(Image.fromarray(rgba).reduce(times, (0, 0, times * columns, times * rows)))
+        return rgba
 
     def clear(self):
         """Give the memory of its images back: it is not shown any more."""
@@ -176,8 +191,7 @@ class Page:
     def drawn(self, kind, dpi, transparent=False):
         """The page drawn for a file of ``kind``: a function that gives the bytes of
         the file. It needs the figure no more, and any thread can run it."""
-        matplotlib.rcParams.update(TEXT_AS_TEXT)  # (for good: it reads them, too)
-        with look(self._dark):
+        with look(self._dark), matplotlib.rc_context(TEXT_AS_TEXT):
             return _drawn(self.figure, kind, self._scale, dpi, transparent, self._title)
 
     def as_file(self, kind, dpi, transparent=False):
@@ -209,13 +223,20 @@ def _pdf(figure, scale, says):
         renderer = MixedModeRenderer(figure, width, height, dpi, RendererPdf(pdf, dpi, height, width))
         figure.draw(renderer)
         renderer.finalize()
+        # What becomes of the fonts is one of Matplotlib's settings, too: they go in now, where
+        # finalize has them, which then does not write them again
+        pdf.endStream()
+        for part in ("_write_annotations", "writeFonts"):
+            if hasattr(pdf, part):
+                getattr(pdf, part)()
+                setattr(pdf, part, lambda: None)
     except BaseException:
         pdf.close()
         raise
 
     def packed():
         try:
-            pdf.finalize()  # (the fonts and the images)
+            pdf.finalize()  # (the images)
         finally:
             pdf.close()
         return file.getvalue()

@@ -471,6 +471,8 @@ This project builds on the excellent work of the solar physics and radio astrono
 - [**Matplotlib**](https://matplotlib.org/) — Publication-quality plotting
 - [**NumPy**](https://numpy.org/) — Fundamental package for scientific computing
 - [**SciPy**](https://scipy.org/) — Scientific algorithms and mathematics
+- [**Lucide**](https://lucide.dev/) — Icons
+- [**Inter**](https://rsms.me/inter/) and [**Noto Emoji**](https://fonts.google.com/noto/specimen/Noto+Emoji) — Typefaces
 
 ### Data Sources & APIs
 - [**Helioviewer**](https://helioviewer.org/) — NASA/ESA solar image browser and API

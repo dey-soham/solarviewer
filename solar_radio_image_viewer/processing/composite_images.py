@@ -31,7 +31,7 @@ from .planes import header_of, header_planes, image_planes
 from .ranges import PICTURE
 from .resampling import Pyramid, radii
 from .rms import edge_noise
-from .series_frames import CUT_SHORT, LOST, cut_short, why
+from .series_frames import LOST
 from .series_pool import series_pool
 from .stokes import (
     fits_stokes_axis,
@@ -42,6 +42,7 @@ from .stokes import (
     uses_rms,
 )
 from .temp_files import session_id
+from .workers import reason
 
 logger = logging.getLogger(__name__)
 
@@ -242,7 +243,7 @@ def _read(one, keep=True):
         return _images.get(_key(*one), lambda: _read_file(*one)) if keep else _read_file(*one)
     except Exception as e:
         logger.info("%s has no place in a composite: %s", path, e)
-        return CUT_SHORT if cut_short(path) else why(e)
+        return reason(e, path)
 
 
 def _key(path, stokes, plane, filter):

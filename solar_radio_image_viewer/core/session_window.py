@@ -20,17 +20,17 @@ from PyQt5.QtWidgets import QApplication, QMessageBox
 from ..processing.planes import plane_to_show
 from ..tools.roi_stats import Region
 from ..ui.background import Cancelled, one_wait, run_in_thread
-from ..ui.busy import busy, is_busy
+from ..ui.busy import busy, is_busy, is_free
 from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, ask, message_box
 from ..ui.file_facts import by_name, facts_of, joined
-from ..ui.messages import KEEPING, THE_IMAGE, clear_fault, fault, not_saved, toast
+from ..ui.messages import A_SESSION, KEEPING, clear_fault, fault, not_saved, toast
 from ..ui.open_image import choose_session
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
 from ..ui.saving import ask_save_path, told_path
 from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
-from ..utils.words import counted
+from ..utils.words import counted, files_not_opened
 from ..version import __version__
 from .compare import IMAGES, MAX_PANES
 from .places import menu_path
@@ -152,6 +152,7 @@ class SessionsMixin:
         if not path:
             return
         files = Files(os.path.dirname(os.path.abspath(path)))
+        self._end_glides()
         state = self.session_state(files)
         try:
             write_session(path, state)
@@ -163,6 +164,11 @@ class SessionsMixin:
         toast(self, "Session saved", summary(state), path=path)
         if files.notes:
             self.say_unopened([(note, None) for note in files.notes], title="Not everything is in the session")
+
+    def _end_glides(self):
+        """No pane is on its way to a view: a session has where they are going to."""
+        for pane in self.all_panes():
+            pane.end_glide()
 
     def _session_folder(self):
         """Where a session is saved, unless the user says otherwise: beside
@@ -186,13 +192,14 @@ class SessionsMixin:
         except SessionError as e:
             forget_image(path)
             if refused is None:
-                fault(self, str(e), link=("Open another…", self.choose_session), about=THE_IMAGE)
+                fault(self, str(e), link=("Open another…", self.choose_session), about=A_SESSION)
             else:
                 refused.append((str(e), None))
             return False
         if opened:
             self._session_path = path
             remember_session(path)
+            clear_fault(self, A_SESSION)
         return opened
 
     def reopen_last_session(self):
@@ -209,11 +216,12 @@ class SessionsMixin:
             opened = self._open_kept_as(LAST_SESSION, path, kept=True)
         except SessionError as e:
             logger.warning(f"The session kept in {path}: {e}")
-            fault(self, str(e), about=THE_IMAGE)
+            fault(self, str(e), about=A_SESSION)
             opened = False
         if opened:
             self.kept_sessions.taken(path)
             self.refresh_welcome()
+            clear_fault(self, A_SESSION)
         return opened
 
     def say_it_is_kept(self):
@@ -423,7 +431,7 @@ class SessionsMixin:
                     continue
                 if slot >= MAX_PANES:  # (written into the file by hand)
                     name_of_it = os.path.basename(named["path"])
-                    refused.append((f"{name_of_it} is not opened: a tab holds {MAX_PANES} images at most.", None))
+                    refused.append((f"{name_of_it} is not opened: a tab has room for {MAX_PANES} images.", None))
                 elif "server" in named or files.is_there(files.find(named)):
                     panes[slot] = state
                 else:
@@ -606,7 +614,7 @@ class SessionsMixin:
             if not refused:
                 title = "Not everything is as it was saved"
             elif total > 1:
-                title = f"{len(refused)} of {total} images could not be opened"
+                title = files_not_opened(len(refused), total, "images")
             self.say_unopened(refused + [(note, None) for note in notes], total, title)
 
     # ------------------------------------------------------- a server's images
@@ -620,7 +628,7 @@ class SessionsMixin:
             return  # (it is told of the connection more than once)
         if only is None and connection is self._not_fetched:
             return
-        if is_busy():
+        if not is_free():
             QTimer.singleShot(100, lambda: self.open_waiting_images(only))
             return
         over = connection, connection.made
@@ -701,6 +709,7 @@ class SessionsMixin:
             return
         self._keep_timer.stop()
         try:
+            self._end_glides()
             state = self._before if self._restoring else self.session_state(Files())
             self.kept_sessions.close(state)
         except Exception:

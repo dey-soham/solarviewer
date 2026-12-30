@@ -86,7 +86,7 @@ from .ui.messages import notice_of, toast
 from .ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager
 from .ui.widgets import icon_button, link_button, vrule, with_widest_digits
 from .ui.work_window import ViewWindow
-from .utils.reasons import because, capital, ended, sentence
+from .utils.reasons import because, capital, clause, ended, sentence, says_enough, why_failed
 from .utils.saved_settings import saved
 from .utils.sizes import size_text
 from .utils.typed_times import TYPE_A_TIME, TYPE_EITHER, typed_time
@@ -284,7 +284,7 @@ def fetch_sources() -> Tuple[List[catalog.Source], str]:
     try:
         return catalog.catalogue(hv.data_sources()), ""
     except Exception as e:
-        logger.warning("Could not fetch the instruments from Helioviewer: %s", e)
+        logger.warning("Could not fetch the instruments from Helioviewer: %s", why_failed(e))
         return catalog.fallback_catalogue(), hv.plain_error(e)
 
 
@@ -344,7 +344,7 @@ class PlanThread(QThread):
         except _Cancelled:
             return
         except Exception as e:
-            logger.warning("Could not plan the frames of %s: %s", request.source.name, e)
+            logger.warning("Could not plan the frames of %s: %s", request.source.name, why_failed(e))
             if not self._stop.is_set():
                 self.done.emit(None, e)
             return
@@ -1046,9 +1046,16 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     # ------------------------------------------------------------ the range
 
     def _fields(self) -> Tuple[Optional[datetime], Optional[datetime]]:
-        """What Start and End read as (None for one that does not)."""
+        """What Start and End read as (None for one that does not). An End without its
+        day is the first such time after Start: past midnight, too, but for one that would
+        make the movie longer than half a day (then Start goes along: _take_typed)."""
         first, last = self._filled
-        return parse_field(self.start_edit.text(), first), parse_field(self.end_edit.text(), last)
+        start, end = parse_field(self.start_edit.text(), first), parse_field(self.end_edit.text(), last)
+        if None not in (start, end) and typed_time(self.end_edit.text()).day is None:
+            end = datetime.combine(start, end.time())
+            if start - end >= timedelta(hours=12):
+                end += timedelta(days=1)
+        return start, end
 
     def _other_end(self, field) -> Optional[datetime]:
         start, end = self._fields()
@@ -1804,12 +1811,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         plan = Plan(source=source, start=min(request.start, min(near)), end=max(request.end, max(near)), step_s=None, view=view)
         for index, when in enumerate(sorted(near)):
             width, height = near[when]
-            frame = dataclasses.replace(
+            plan.frames.append(dataclasses.replace(
                 probe, index=index, wanted=when, observed=when, width=width, height=height, image_scale=view.image_scale * view.width / width,
-            )
-            frame.scale_correction = float(self.loader.cache.read_record(frame).get("scale_correction") or hv.earth_correction(when))
-            plan.frames.append(frame)
-        plan.scale_correction = plan.frames[0].scale_correction
+                scale_correction=hv.earth_correction(when), from_cache=True,
+            ))
         return plan
 
     def _take_plan(self, request, plan, events=None, known=False, ask=True):
@@ -2229,7 +2234,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             request, plan, events = before
             self._leave_movie()
             self._take_plan(request, same_times(plan, plan.view, request.layers), events=events, known=True)
-            self._warn(f"{ended(max(set(failed), key=failed.count))} The movie cannot be made now.", retry=self.make_movie)
+            self._warn(f"{sentence(max(set(failed), key=failed.count))} The movie cannot be made now.", retry=self.make_movie)
             return
         self._find_base()  # (the base may be among those that did not come)
         self._say_strip()
@@ -2550,7 +2555,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _show_message(self, text, verb="", retry=None, details=None):
         """In the picture's place what is the matter, the first line of ``text``,
         and what more there is to say, the second; with a button ``verb`` that
-        does ``retry``, and at request the ``details`` of an error."""
+        does ``retry``, and at request the ``details`` of an error that is not
+        explained by that."""
         for label, line in zip((self.message_label, self.advice_label), text.partition("\n")[::2]):
             label.setText(line)
             label.setVisible(bool(line))
@@ -2561,7 +2567,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.details_text.setPlainText(details or "")
         self.details_text.hide()
         self.details_link.setText("Show details")
-        self.details_link.setVisible(bool(details))
+        self.details_link.setVisible(bool(details) and not says_enough(clause(text.partition("\n")[2])))
         self.well.setCurrentWidget(self.message)
         self._show_tools()
         self._refresh_controls()
@@ -2843,7 +2849,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             self._refresh_saving()
 
     def did_not_come(self, what, error, again):
-        plain = hv.plain_error(error)
+        plain = hv.plain_error(error, "")
         said = ended(because(f"{what} could not be fetched", plain))
         self._warn(said, hv.advice(error), str(error) if str(error) != plain else None, again, about="image")
 

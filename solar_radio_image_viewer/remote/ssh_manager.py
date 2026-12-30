@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Optional, List, Tuple, Callable
 from dataclasses import dataclass
 
-from ..utils.reasons import why_failed
+from ..utils.reasons import capital, not_installed, why_failed
 from ..utils.whole_files import whole_file
 from .file_cache import discard, partial_path, put_in_place, server_name
 from .ssh_config import ProxyProcess, Target, fit_for_a_command, hops, look_up, read_config
@@ -36,15 +36,12 @@ try:
 
     HAS_PARAMIKO = True
 
-    # Suppress verbose paramiko logging (SFTP open/close messages)
+    # What goes wrong with a connection is raised here as well, and said by whoever
+    # made it: paramiko writes a traceback of its own into the log besides, also
+    # of one that is closed on purpose while it is made (SSHConnection.abort)
     import logging
 
-    logging.getLogger("paramiko.transport.sftp").setLevel(logging.WARNING)
-    logging.getLogger("paramiko.transport").setLevel(logging.WARNING)
-    # A connection closed on purpose while being made logs its handshake
-    # failing, with a traceback: not news (see SSHConnection.abort)
-    _ABORTED_LOG = "paramiko.transport.aborted"
-    logging.getLogger(_ABORTED_LOG).setLevel(logging.CRITICAL)
+    logging.getLogger("paramiko.transport").setLevel(logging.CRITICAL)
 except ImportError:
     HAS_PARAMIKO = False
     SSHClient = None
@@ -328,7 +325,6 @@ if HAS_PARAMIKO:
             self._asked = True
             answers = self.ask(text, questions) if self.ask is not None else None
             if answers is None:
-                self.set_log_channel(_ABORTED_LOG)  # (ended on purpose)
                 raise LoginRefused(
                     f"The server asks for more than the key or password to sign in: "
                     f"“{questions[0][0].strip()}”"
@@ -385,7 +381,8 @@ def _as_connection_error(error, gateway=""):
         found = next(iter((getattr(error, "errors", None) or {}).values()), error)  # (paramiko's, one for each address)
         plain = SSHConnectionError(f"The gateway {gateway} could not be reached: {why_failed(found)}")
     else:  # (in the words of the system: remote.connection_parts goes by them)
-        plain = SSHConnectionError(re.sub(r"^\[Errno [^\]]*\] ", "", str(error)) or type(error).__name__)
+        nameless = why_failed(error) if isinstance(error, EOFError) else type(error).__name__
+        plain = SSHConnectionError(re.sub(r"^\[Errno [^\]]*\] ", "", str(error)) or nameless)
     plain.gateway = gateway
     return plain
 
@@ -459,9 +456,7 @@ class SSHConnection:
 
     def __init__(self):
         if not HAS_PARAMIKO:
-            raise SSHConnectionError(
-                "paramiko is not installed. Install it with: pip install paramiko"
-            )
+            raise SSHConnectionError(capital(not_installed("paramiko")))
 
         self._client: Optional[SSHClient] = None
         # The SFTP session for what goes one at a time (looking a file up,
@@ -972,7 +967,6 @@ class SSHConnection:
         active = [transport for transport in self._transports() if transport.is_active()]
         for transport in active:
             try:
-                transport.set_log_channel(_ABORTED_LOG)
                 transport.close()
             except Exception:
                 pass

@@ -22,6 +22,7 @@ error at once, not after a request each.
 
 import json
 import logging
+import queue
 import threading
 import time
 from collections import OrderedDict
@@ -113,8 +114,9 @@ def server_said(data: bytes) -> str:
 
 
 def plain_error(e: Exception) -> str:
-    """What went wrong with a frame, as a sentence for the window."""
-    return "Stopped" if isinstance(e, Stopped) else hv.plain_error(e, "The image could not be loaded")
+    """What went wrong with a frame, as a sentence for the window; what the disk did
+    not do is the end of one, after "This image could not be fetched"."""
+    return "Stopped" if isinstance(e, Stopped) else hv.plain_error(e, "" if isinstance(e, OSError) else "The image could not be loaded")
 
 
 def fetch(frame, cache: Optional[FrameCache], stopped: Optional[threading.Event] = None, download=download):
@@ -129,6 +131,8 @@ def fetch(frame, cache: Optional[FrameCache], stopped: Optional[threading.Event]
             logger.info("Could not read the cached frame %s: %s", path, e)
             data = b""
         if image.loadFromData(data):
+            if frame.from_cache:
+                frame.scale_correction = float(cache.read_record(frame).get("scale_correction") or frame.scale_correction)
             return image, path
         logger.warning("The cached frame %s could not be read: downloading it again", path)
         try:
@@ -253,8 +257,6 @@ class FrameLoader(QObject):
 
     def __init__(self, cache: Optional[FrameCache] = None, workers: int = WORKERS, memory_bytes: int = MEMORY_BYTES, parent=None, trim: bool = True):
         super().__init__(parent)
-        import queue
-
         self.cache = cache if cache is not None else FrameCache()
         self.worker_count = max(1, int(workers))
         self.memory_bytes = int(memory_bytes)
@@ -365,8 +367,6 @@ class FrameLoader(QObject):
         self._held.clear()
 
     def _drain(self):
-        import queue
-
         drained = []
         while True:
             try:

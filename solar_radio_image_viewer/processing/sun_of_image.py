@@ -1,17 +1,26 @@
 """
 The Sun at the time of an image, as who took the image saw it: for the page Info.
 
-It is worked out in one of the processes that a series is read in: sunpy takes a
-while the first time, and CASA, which is asked where a telescope is, may not be
-used on two threads at once.
+It is worked out on a thread beside the window, the Sun on a day of the calculator
+too: sunpy is loaded there as soon as the program has started. The processes that a
+series is read in would load it first, for two seconds, each of them.
 """
 
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from typing import NamedTuple, Optional
 
 from .fits_io import is_fits
-from .image_meta import image_header
+from .image_meta import image_header, known_signature
 
 BY_THE_EARTH = 2  # degrees round the Sun: who is no farther from the Earth sees the Sun's pole as we do
+_beside = ThreadPoolExecutor(1, "the-sun")  # (one: what is asked for comes one after the other)
+
+
+def ask_for_the_sun(of, *args):
+    """The future that has ``of(*args)``: :func:`sun_of`, or ``sun_on`` of the calculator.
+    That is a matter of 50 ms, and at once for what was asked before."""
+    return _beside.submit(of, *args)
 
 
 class SunThen(NamedTuple):
@@ -33,22 +42,29 @@ def sun_of(path, when, day_alone=False):
     datetime in UTC; of a ``day_alone`` its beginning). The numbers are those
     the solar disk and the solar grid are drawn with, and P is that of the
     calculator."""
-    from astropy.time import Time
-    from sunpy.coordinates import sun
+    return _sun_of(path, known_signature(path), when, day_alone)
 
-    from ..coordinates.observer import sun_radec
-    from ..coordinates.sun_globe import AU_M, R_SUN_M, globe_seen, meridian_zero, sun_radius
+
+@lru_cache(64)
+def _sun_of(path, _signature, when, day_alone):
+    from astropy.time import Time
+
+    from ..coordinates.observer import find_telescope, sun_radec
+    from ..coordinates.sun_globe import AU_M, R_SUN_M, globe_seen, meridian_zero, position_angle, sun_radius
 
     header = image_header(path) if is_fits(path) else {}
     when = Time(when)
     globe = globe_seen(header, when)
     from_the_earth = abs(globe.lon) <= BY_THE_EARTH
-    ra, dec, seen_from = (None, None, "") if day_alone else sun_radec(path, header, when)
+    ra, dec, seen_from = None, None, ""
+    if not day_alone:
+        find_telescope(path, header)
+        ra, dec, seen_from = sun_radec(path, header, when)
     return SunThen(
         ra, dec, seen_from or "",
         globe.distance * R_SUN_M / AU_M,
         sun_radius(header, when) * 3600,
-        float(sun.P(when).to_value("deg")) if from_the_earth else None,
+        position_angle(when) if from_the_earth else None,
         globe.lat,
         None if day_alone else (meridian_zero(globe, when) + globe.lon) % 360,
     )

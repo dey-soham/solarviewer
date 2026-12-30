@@ -1,5 +1,10 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
+"""
+A video made of many images (:func:`create_video`): in which order and at what times they are
+its frames, their common range, drawing them in worker processes, and writing the file. The
+window Save video asks for it (dialog.py), and ``python -m`` of this module does without one.
+"""
 
 import os
 import re
@@ -53,6 +58,7 @@ from ..processing.sky_view import label_sky_axes
 from ..processing.sun_artists import remove_from
 from ..processing.workers import process_pool_executor
 from ..utils.reasons import why_failed
+from ..utils.whole_files import full_disk_told
 from .composite import (
     draw_beams,
     draw_composite,
@@ -525,9 +531,7 @@ def process_image(
     except Exception as e:
         logger.exception(f"Error drawing the frame of {file_path}")
         _frame_figures.clear()  # may be half drawn
-        # (the first line: matplotlib goes on with what else there is)
-        why = (str(e).strip() or type(e).__name__).splitlines()[0]
-        return not_shown(f"it could not be drawn ({why.rstrip(' .')})")
+        return not_shown(f"it could not be drawn ({why_failed(e).rstrip(' .')})")
 
 
 def _draw_frame(
@@ -2002,15 +2006,16 @@ def _create_video(files, output_file, options, progress_callback, problems, stat
                 if workers
                 else None
             )
-            try:
-                _render_video(
-                    files, staged.path, options, progress_callback, problems, status_callback,
-                    frame_callback, executor, workers,
-                )
-            finally:
-                if executor is not None:
-                    executor.shutdown(wait=True, cancel_futures=True)
-            staged.put_in_place()
+            with full_disk_told(output_file):  # (FFmpeg says no more than that it ended)
+                try:
+                    _render_video(
+                        files, staged.path, options, progress_callback, problems, status_callback,
+                        frame_callback, executor, workers,
+                    )
+                finally:
+                    if executor is not None:
+                        executor.shutdown(wait=True, cancel_futures=True)
+                staged.put_in_place()
         finally:
             staged.discard()
         logger.info(f"Video created: {output_file} in {time.time() - start_time:.2f}s")

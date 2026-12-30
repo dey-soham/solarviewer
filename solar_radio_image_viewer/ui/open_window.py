@@ -1211,16 +1211,17 @@ class _Details(QFrame):
 class OpenWindow(QDialog):
     """See the module. ``start`` is the folder to show first, or a file in it.
 
-    ``opens`` is what is asked for: IMAGES, A_FOLDER of images, SESSIONS or EVERYTHING of
-    ui/open_image.py, with which a folder of images may be chosen, too. ``several`` files may be.
+    ``opens`` is what is asked for: IMAGES, A_FOLDER of images (or with images ``within`` the
+    folders of it), SESSIONS or EVERYTHING of ui/open_image.py, with which a folder of images may
+    be chosen, too. ``several`` files may be.
     ``chosen`` has the paths after ``exec_`` has returned ``Accepted``. They are of the
     ``disk``, this computer's unless one is given."""
 
     _pictures = {}  # (path, when it was changed) -> QImage, why there is none, or None: for as long as the program runs
 
-    def __init__(self, parent, title="Open", start="", opens=IMAGES, several=True, disk=None, verb="Open"):
+    def __init__(self, parent, title="Open", start="", opens=IMAGES, several=True, disk=None, verb="Open", within=False):
         super().__init__(parent)
-        self.disk, self.verb = disk or Disk(), verb
+        self.disk, self.verb, self.within = disk or Disk(), verb, within
         self.setWindowTitle(title)
         self.setWindowFlag(Qt.WindowMaximizeButtonHint)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
@@ -1834,9 +1835,12 @@ class OpenWindow(QDialog):
             able = False
         elif self.opens == A_FOLDER:
             if holds is not None:
-                several = len(holds.frequencies)
-                inside = f"images of {several} frequencies" if several > 1 else counted(holds.images, "image")
-                says = f"{self.disk.paths.basename(folder) or folder}: {inside if holds.images else 'no images'}"
+                several, inside = len(holds.frequencies), counted(holds.images, "image") if holds.images else "no images"
+                if several > 1 and self.within:
+                    inside = f"images of {several} frequencies"
+                elif holds.images and not self.within and self.disk.paths.dirname(holds.first) != folder:
+                    inside = f"no images, but {counted(several or 1, 'folder')} of images in it"
+                says = f"{self.disk.paths.basename(folder) or folder}: {inside}"
         elif not files and self.model.letters:
             able, says = False, "Choose one of these, or clear the filter to open the folder" if self.model.rows else ""
         elif folder:

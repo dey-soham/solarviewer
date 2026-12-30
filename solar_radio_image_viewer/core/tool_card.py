@@ -25,7 +25,11 @@ MOVE, REGION, ANNOTATE = "move", "region", "annotate"
 
 # What to do now, by the tool and how far one is with it
 LINES = {
-    MOVE: {"": "Drag to move, scroll to zoom, double-click to go closer"},
+    MOVE: {
+        "": "Drag to move, scroll to zoom, double-click to go closer",
+        "all": "Drag the region to move it, or the picture beside it",  # (one is chosen, and all of it in view)
+        "edge": "Drag to move the picture, or the region by its edge",  # (one has gone closer, into it)
+    },
     REGION: {
         "rectangle": "Drag on the picture. Shift keeps it square.",
         "ellipse": "Drag on the picture. Shift keeps it round.",
@@ -57,6 +61,8 @@ LINES = {
 WAYS = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, 1), Qt.Key_Down: (0, -1)}
 
 EDGE = 12  # pixels from the edge of the picture to the card
+SMALL = 4  # a picture less high than so many cards has the card beside it, as far as its pane has room there
+LOW = 240  # pixels: over a pane less high than that it is in one row, which may reach over the next pane
 NEAR = 24  # the pointer at work this close to the card has it go to the other edge
 PAD = 6  # round the controls: 28 high they make a card of 40
 WORDS = 2 + SPACE_M  # from the left of a row of segments to the words of the first
@@ -273,13 +279,17 @@ class ToolCard(Floating):
             self.show_tool(self.pane)
 
     def _rooms(self):
-        """How wide the picture is, and the pane."""
-        return self.picture_area().width(), self.pane.canvas.width() - 2 * SPACE_S
+        """How wide the picture is, the pane, and what a single row has: all the
+        panes, over one that is low."""
+        canvas = self.pane.canvas
+        pane, all_panes = (widget.width() - 2 * SPACE_S for widget in (canvas, self.parentWidget()))
+        return self.picture_area().width(), pane, all_panes if canvas.height() < LOW else pane
 
     def _fit(self):
         """In the first of its arrangements that the picture has room for, or the
-        pane. The line has room for the longest there is for the tool: the card
-        stays as it is while one goes from step to step."""
+        pane; over a low one it rather reaches over the next in a single row than over
+        most of the picture in several. The line has room for the longest there is for
+        the tool: the card stays as it is while one goes from step to step."""
         part, letters = self._parts[self._tool], self.line.fontMetrics()
         lines = {*LINES[self._tool].values(), self.line.text()}
         widest = max(map(letters.horizontalAdvance, lines)) + 2
@@ -288,11 +298,15 @@ class ToolCard(Floating):
         if fitted == self._fitted:
             return
         self._fitted = fitted
-        picture, pane = rooms
-        in_one, in_two, in_three, folded, silent = self._arrangements(part)
-        for rows, room in ((in_one, picture), (in_two, picture), (in_two, pane), (in_three, pane), (folded, pane), (silent, pane)):
-            part.make_narrow(rows in (folded, silent))
-            self.line.setVisible(rows is not silent)
+        picture, pane, in_a_row = rooms
+        in_one, in_two, in_three, folded, silent, silent_in_rows = self._arrangements(part)
+        for rows, room in (
+            (in_one, picture), (in_two, picture), (in_two, pane), (in_three, pane), (folded, pane), (silent, in_a_row),
+            (silent_in_rows, pane),
+        ):
+            says = rows not in (silent, silent_in_rows)
+            part.make_narrow(rows is folded or not says)
+            self.line.setVisible(says)
             self.line.setAlignment(Qt.AlignVCenter | (Qt.AlignHCenter if rows is in_one else Qt.AlignLeft))
             self.line.setWordWrap(rows is folded)
             self.line.setIndent(0 if rows is in_one else WORDS)
@@ -309,8 +323,8 @@ class ToolCard(Floating):
 
     def _arrangements(self, part):
         """The rows of all that is on it: from one row to where the line is folded,
-        and to where there is none, which the window's foot has then. None takes the
-        room that is left over in a row."""
+        and to where there is none, which the window's foot has then: in one row, and
+        in several. None takes the room that is left over in a row."""
         options, look, deeds, line, done = part.options, part.look, part.deeds, self.line, self.done_button
         two = look.layout().count() > 0
         return (
@@ -318,6 +332,7 @@ class ToolCard(Floating):
             [[options, look, None, done], [line, deeds]] if two else [[options, None, deeds, done], [line]],
             [[options, None, deeds, done], [look, None], [line]],
             [*([[options, None], [look, None, deeds]] if two else [[options, None, deeds]]), [line, done]],
+            [[options, look, deeds, done]],
             [[options, None], [look, None], [deeds, None, done]],
         )
 
@@ -370,10 +385,17 @@ class ToolCard(Floating):
 
     # ------------------------------------------------------ where it stands
     def _place_at(self, low):
-        """The upper left corner of the card at the upper or the lower edge."""
-        area = self.picture_area()
+        """The upper left corner of the card at the upper or the lower edge: on the
+        picture, or beside one so small that much of it would be under the card."""
+        area, high = self.picture_area(), self.height()
         x = area.center().x() - self.width() // 2
-        y = area.bottom() + 1 - EDGE - self.height() if low else area.top() + EDGE
+        y = area.bottom() + 1 - EDGE - high if low else area.top() + EDGE
+        if area.height() < SMALL * high:
+            pane = self.over_canvas(self.pane.canvas.rect())
+            if low:
+                y = max(y, min(area.bottom() + 1 + EDGE, pane.bottom() + 1 - SPACE_S - high))
+            else:
+                y = min(y, max(area.top() - EDGE - high, pane.top() + SPACE_S))
         return self.kept_in(QPoint(x, y))
 
     def place(self):
@@ -443,7 +465,7 @@ class ToolCardMixin:
     ``chosen_annotations``, ``edit_region``,
     ``_grab_at``, ``_measured_line``, ``measure_grab``, ``_nav_axes``,
     ``noise_box``, ``nudge_line``, ``page``, ``_profile_cut``, ``_profile_mode``,
-    ``profile_panel``, ``profile_step``, ``region_mode``, ``_region_layer``,
+    ``profile_panel``, ``profile_step``, ``region_in_view``, ``region_mode``, ``_region_layer``,
     ``_ruler_ends``, ``_ruler_mode``, ``ruler_step``, ``selected_annotation``,
     ``selected_annotation_outline``, ``selected_region``, ``series_layers``,
     ``set_region_mode``
@@ -468,8 +490,10 @@ class ToolCardMixin:
             return asked
         if tool == REGION:
             return LINES[tool]["rectangle" if self.region_mode == RegionMode.RECTANGLE else "ellipse"]
-        step = {RULER: self.ruler_step, PROFILE: self.profile_step, ANNOTATE: self.annotation_step}.get(tool)
-        return LINES[tool][step() if step else ""]
+        steps = {
+            MOVE: self.region_in_view, RULER: self.ruler_step, PROFILE: self.profile_step, ANNOTATE: self.annotation_step,
+        }
+        return LINES[tool][steps[tool]()]
 
     def worked_on(self):
         """The box, on the canvas, round what the tool in the hand works on;

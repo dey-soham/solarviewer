@@ -58,13 +58,14 @@ from ..processing.composite_choices import clocks, far_apart
 from ..processing.differences import in_words
 from ..processing.image_meta import utc_time
 from ..ui.activity import FRAME_MS, begin_activity
-from ..ui.busy import busy, delete_after_work, is_busy
+from ..ui.busy import busy, delete_after_work, is_asking, is_busy
 from ..ui.controls import show_state
 from ..ui.empty_canvas import Small, SmallForm, Start
 from ..ui.geometry import COVERED
 from ..ui.icons import icon, set_icon
 from ..ui.image_rows import Note, in_whole_parts
 from ..ui.indicator import paint_ring, spin_now
+from ..ui.messages import toast
 from ..ui.styles import CONTROL_SMALL, SPACE_L, _qt_deleted, theme_manager
 from ..ui.widgets import (
     ScrollPage,
@@ -360,7 +361,7 @@ def pane_caption(pane):
         clock = time.split(" ", 1)[1][:8]
     compared = pane.compared_on_screen()
     if compared is not None:
-        clock = in_words(compared).clocks or clock
+        clock = in_words(compared, pane.timeline.strip.decimals).clocks or clock
     if clock:
         words.append(clock)
     return " · ".join(words)
@@ -1839,7 +1840,7 @@ class ImagePage(QWidget):
     def _open_when_free(self, paths, target, window):
         """A drop comes through while another image loads: ``paths`` wait for
         that. In tabs of the ``window`` if a session took this page's place."""
-        if is_busy():
+        if is_busy() or is_asking():
             QTimer.singleShot(100, lambda: self._open_when_free(paths, target, window))
         elif _qt_deleted(self) or self.closed:
             window.open_paths(paths)
@@ -1856,24 +1857,23 @@ class ImagePage(QWidget):
 
     def _open_dropped(self, paths, target):
         """Open ``paths``, the first where they were dropped (``target``), in
-        turn, saying how far along; Cancel on one leaves the rest unopened.
-        What did not open is said at the end, in one window."""
+        turn, saying how far along; Stop at one leaves the rest unopened.
+        What did not open is said at the end, all at once."""
         if target is not None and _qt_deleted(target):
             target = None
         into_pane = isinstance(target, PaneFrame)
         total = 0
-        status = self.window().statusBar()
         name = os.path.basename(paths[0].rstrip("/"))
         task = begin_activity(f"Opening {name}…", self, blocking=False)
         opened = 0
-        outcome = ""
+        outcome, full = "", False
         refused = self._refused = [] if len(paths) > 1 else None
         try:
             for index, path in enumerate(paths):
                 # Asked for each file: one that did not load left its pane free
                 room = MAX_PANES - len(self.panes) + (into_pane and index == 0)
                 if room <= 0:
-                    outcome = f"Opened {opened} of {len(paths)} files: a tab holds {MAX_PANES} images at most"
+                    full = True
                     break
                 total = min(len(paths), index + room)
                 position = None
@@ -1881,7 +1881,6 @@ class ImagePage(QWidget):
                     position = (index + 1, total)
                     name = os.path.basename(path.rstrip("/"))
                     task.update(label=f"Opening {name}…", done=index, total=total)
-                    status.showMessage(f"Opening {index + 1} of {total}: {name}…")
                 if index == 0 and into_pane:
                     self.set_active_pane(target.pane)
                     loaded = self._open_at(target.pane, path, position)
@@ -1899,10 +1898,14 @@ class ImagePage(QWidget):
             self._opening_drop, self._refused = False, None
         if refused:
             self.window().say_unopened(refused, len(paths))
-        if not outcome and len(paths) > 1:
-            outcome = f"Opened {opened} of {len(paths)} files"
-        if outcome:
-            status.showMessage(outcome)
+        room = f"tab has room for {MAX_PANES} images"
+        if full and not opened and not refused:
+            way = "Close one of them first, or drop the file on an image to have it in its place."
+            toast(self, f"A {room}", way, tone="warning")
+        elif full:
+            outcome = f"Opened {opened} of {len(paths)} files: a {room}"
+        if outcome:  # (else the status line says how many images there are now, and what of them goes together)
+            self.window().statusBar().showMessage(outcome)
 
     def _target_at(self, pos):
         """The pane frame or slot under ``pos`` (page coordinates), or None."""
@@ -1952,9 +1955,10 @@ class ImagePage(QWidget):
         frequency is of."""
         if len(self.panes) != 1 or self.panes[0].shown_composite() is not None:
             return ""
-        compared = self.panes[0].compared_on_screen()
-        times = in_words(compared).clocks if compared is not None else ""
-        what, which = _parts(self.panes[0])
+        pane = self.panes[0]
+        compared = pane.compared_on_screen()
+        times = in_words(compared, pane.timeline.strip.decimals).clocks if compared is not None else ""
+        what, which = _parts(pane)
         return times or " · ".join(what if len(what) > 1 else what + which)
 
     # --------------------------------------------------------- lifetime
