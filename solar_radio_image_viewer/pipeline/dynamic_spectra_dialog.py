@@ -858,6 +858,32 @@ def _casacore_missing(low):
     return False
 
 
+_MISSING_LIBRARY = re.compile(r"shared library (\S+) not found in CASACORE_LDPATH", re.I)
+_STORAGE_KINDS = {"lofarstman": "the LOFAR storage manager (LofarStMan)"}
+
+
+def _storage_library_missing(text):
+    """The storage manager library casacore could not load ("lofarstman"), or
+    "". The data is there; the software that reads its storage is not."""
+    m = _MISSING_LIBRARY.search(text)
+    return m.group(1) if m else ""
+
+
+def _storage_library_text(lib, remote):
+    kind = _STORAGE_KINDS.get(lib.lower(), f"a storage manager ({lib})")
+    if remote:
+        return (
+            f"These Measurement Sets are stored with {kind}, which the software found on the "
+            f"server cannot read: its library ({lib}) is not installed there. "
+            "Enter a container that has it (How it runs)."
+        )
+    return (
+        f"These Measurement Sets are stored with {kind}, which the casacore on this computer "
+        f"cannot read: its library ({lib}) is not installed. Install it and set CASACORE_LDPATH "
+        "to its folder, or switch to Server above to read the data where it is installed."
+    )
+
+
 def _permission_text(text):
     path = _path_in(text)
     where = f": {path}" if path else "."
@@ -879,6 +905,9 @@ def friendly_scan_error(text, remote=False):
             f"cannot be read on this computer. Install it ({install_hint(['casacore'])}), "
             "or switch to Server above to read them there."
         )
+    lib = _storage_library_missing(text)
+    if lib:  # before "not found" below: the path is there, a library is not
+        return _storage_library_text(lib, remote)
     if "permission denied" in low:
         return _permission_text(text)
     if "no ms" in low or "no measurement" in low or "no readable" in low:
