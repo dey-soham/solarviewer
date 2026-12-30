@@ -254,7 +254,9 @@ def write_session(path, session):
     OSError."""
     partial = f"{path}.{os.getpid()}.part"
     try:
-        Path(partial).write_text(as_text(session) + "\n", encoding="utf-8")
+        # (a byte that is no UTF-8, in the name of a file from an old disk, is written as JSON can have it, \udcfc, and is
+        # that byte again when it is read)
+        Path(partial).write_text(as_text(session) + "\n", encoding="utf-8", errors="backslashreplace")
         os.replace(partial, path)
     except OSError:
         try:
