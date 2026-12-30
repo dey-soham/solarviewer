@@ -57,7 +57,7 @@ LAST_FOLDER = "caltable/last_folder"  # (setting) where Open… starts
 GRIDS = (None, 1, 2, 3, 4, 5)  # antennas beside and under each other on a page; None: as many as fit
 FIND_MS = 250  # what is typed is looked for once the typing rests
 SETTLE_MS = 150  # after the last change of its size a page is laid out for it
-NARROW = 780  # pixels: without this width { and } alone go to the first and the last page, and + and - closer and farther
+NARROW = 780  # pixels: without this width { and } alone go to the first and the last page, + and - closer and farther
 BOTH = (plots.AMPLITUDE, plots.PHASE)
 ABOUT = (
     "A calibration table holds the gains with which CASA corrects each antenna: how much too strong "
@@ -287,8 +287,10 @@ class VisualizationApp(FileViewer):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._place_choosers()
+        narrow = self.width() < NARROW
+        self.scale_switch.setText("One scale" if narrow else "One scale for all")
         for button in self.zoom_track.findChildren(QToolButton)[1:3]:  # (out and in: the wheel does that, and the keys)
-            button.setVisible(self.width() >= NARROW)
+            button.setVisible(not narrow)
         if self.table is not None:
             self._show_pager()
 
