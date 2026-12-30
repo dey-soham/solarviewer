@@ -506,7 +506,7 @@ class MenusMixin:
                   "Download dynamic spectra (RSTN, e-CALLISTO, OVRO-LWA, Wind, STEREO, Parker Solar Probe, "
                   "Solar Orbiter) as FITS")
         self._add(data, "solar activity", self.show_noaa_events_viewer,
-                  "Flares, coronal mass ejections, active regions and X-rays of a day")
+                  "Flares, coronal mass ejections, active regions and X-rays of a day, and its images in radio and EUV")
         self._add(data, "helioviewer", self.open_helioviewer_browser,
                   "Images of SDO, SOHO, STEREO and more over a time range, from Helioviewer")
         self.connect_remote_act = add(

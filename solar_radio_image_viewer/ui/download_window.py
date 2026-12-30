@@ -1212,7 +1212,7 @@ class GetData(WorkSides):
         row.addWidget(role_label("At this time", "Label"))
         self.way_links = []
         for name, tip, slot in (
-            ("Solar activity", "The flares, radio bursts and mass ejections of the day", self.open_solar_activity),
+            ("Solar activity", "The flares, radio bursts and mass ejections of the day, and its images in radio and EUV", self.open_solar_activity),
             ("Images of the Sun", "Look at those of this time before anything is downloaded", self.open_helioviewer),
         ):
             way = link_button(name, lambda _checked=False, slot=slot: slot(), flush=True)

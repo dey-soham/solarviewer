@@ -191,7 +191,9 @@ class WhereIsItDialog(QDialog):
         ]
 
         layout = dialog_layout(self)
-        said = QLabel("SolarViewer 2.0 has other menus and other words: look here for what you knew.")
+        said = QLabel(
+            "SolarViewer 2.0 has other menus and other words: look here for what you knew. "
+            "What kept its name and its place is listed when you look for it.")
         said.setObjectName("Hint")
         said.setWordWrap(True)
         layout.addWidget(said)
@@ -237,8 +239,8 @@ class WhereIsItDialog(QDialog):
         self.search.setFocus()
 
     def show_matching(self, text):
-        """List what ``text`` finds, the best first; without one all of them, under
-        the menus and windows that they were in."""
+        """List what ``text`` finds, the best first; without one all that have another
+        name or place now, under the menus and windows that they were in."""
         if text.strip():
             rows = [entry.run() for entry in found(text, self._entries)]
         else:
@@ -266,9 +268,7 @@ class WhereIsItDialog(QDialog):
         """The finder of the main window, with the words typed here."""
         typed = self.search.text()
         self.accept()
-        if self._main.command_palette is None:
-            self._main.show_command_palette()
-        self._main.command_palette.field.setText(typed)
+        self._main.find_command(typed)
 
     def _back(self):
         bring_forward(self)

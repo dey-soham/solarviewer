@@ -37,7 +37,8 @@ from .compare import IMAGES, PAGES
 from .composite_controls import NOT_OF_THIS, needs_of
 from .light_curve import CURVES
 from .menus import shown_key
-from .moved import BEFORE, IN_WINDOWS, KNOWN_BY, MOVED, PREFERENCES, Now
+from .moved import ALL_OF_CONTOURS, BEAM, BEFORE, CONTOURS, DISK, DRAWN, GRID, IN_PICTURE, KNOWN_BY, ON_EVERY, PREFERENCES, REGION, Now
+from .moved import TITLES as TITLES_AND_LABELS
 from .places import BETWEEN, CHOICES, COMMANDS, CONVERSIONS, menu_path
 from .pointing import bring_up
 from .presets import INSTRUMENTS
@@ -78,6 +79,16 @@ ALSO = {
     "V/I · how much of the light is circularly polarized": "vfrac fraction",
     "Angle · which way the light is polarized, in degrees": "pang polarization angle",
 }
+# ... and what is in another window
+ALSO_THERE = {
+    "Drift": "rate speed velocity of a burst type ii iii", "Speed (F)": "drift rate velocity of a burst", "By antenna": "bad flagged",
+}
+# What stands before the names in these places (or one of them), that do not say themselves what they are of
+OF = {
+    f"{ALL_OF_CONTOURS} > Key": "Key of the contours", CONTOURS: "Contours", DISK: "Solar disk", BEAM: "Beam", GRID: "Coordinate grid",
+    f"{REGION} > Fitted source > Background": "Background of the fit", IN_PICTURE: "Composite", DRAWN: "Composite",
+    ON_EVERY: "On every picture", f"{TITLES_AND_LABELS} > Each text by itself > Its numbers": "Colorbar",
+}
 # What the stretches were called, in 1.3, in 1.4 and elsewhere: the words of the terminal
 STRETCH_ALSO = {"histeq": "histogram eq. equalize equalise equalization equalisation", "arcsinh": "asinh sinh"}
 # The rows of the card "Combine" that are found by themselves, by their kind, and what else they may be looked for as
@@ -87,6 +98,7 @@ IN_ONE = {
     "contours": "overlay levels", "times": "three rgb colours motion", "stokes": "circular polarization",
     "page": "side by side panes into one overlay",
 }
+IN_FULL = {"radio": "Radio images over this one"}  # what the card has as "Radio over it", under the image that is meant
 BESIDE_IT = {
     "spectrum": "multi frequency four six panels", "three": "panels series evolution", "peak": "burst evolution panels",
     "next": "compare two panes",
@@ -141,10 +153,10 @@ def _as_typed(names):
     return tuple(name.lower().rstrip("…").replace("–", "-") for name in names)
 
 
-def _once(one):
-    """What ``one`` was called. What was one of several things in another window ("Remove")
-    and is in this one now is known by that word, among others, and was not called so."""
-    return _as_typed(one.names if one.key or one.window else (one.name,))
+def _once(one, names=()):
+    """What ``one`` was called, of its ``names`` or of these. What was one of several things in another
+    window ("Remove") and is in this one now is known by that word, among others, and was not called so."""
+    return _as_typed((names or one.names)[:None if one.key or one.window else 1])
 
 
 def _as_they_were():
@@ -198,6 +210,12 @@ class CommandPaletteMixin:
         palette.closed.connect(self._palette_closed)
         self.command_palette = palette
         self.activateWindow()  # (to be typed in: the tutorial opens it from a window of its own)
+
+    def find_command(self, words):
+        """The finder with ``words`` in it, from a window that has nothing for them."""
+        if self.command_palette is None:
+            self.show_command_palette()
+        self.command_palette.field.setText(words)
 
     def _palette_closed(self):
         self.command_palette = None
@@ -312,17 +330,45 @@ def _of_commands(window):
 def _of_what_is_shown(window, entries):
     """What there was before that is none of the ``entries``: gestures, what a right
     click offers, what is about several images, what other windows have. These show
-    where they are now."""
-    there = {  # (the stretch Histogram is not that of a region)
-        text.rstrip("…") for entry in entries if entry.place != "Stretch" for text in (entry.text, entry.name)}
+    where they are now: one for each, though "Where is it now?" has several in some rows."""
+    there = {}  # what has it: by its name, and by that and its place
+    for entry in entries:
+        for text in {entry.text.rstrip("…"), entry.name.rstrip("…")}:
+            there.setdefault((text, entry.place), []).append(entry)
+            if entry.place != "Stretch":  # (the stretch Histogram is not that of a region)
+                there.setdefault(text, []).append(entry)
+    rows = {}  # by what it is called and where it is now: [(it, the names it had, those of them that are its own), ...]
+    for row in BEFORE:
+        things = row.one_by_one if isinstance(row.now, Now) else ()
+        for one, names in things:
+            # (one of several is still that of its place: the disk on every picture is not that on this one)
+            name = one.new_name if len(things) == 1 else _with_what_it_is_of(one)
+            own = names[1:] or names if len(things) > 1 else names  # (the first is that of its whole row)
+            have_it = there.get(name.rstrip("…")) or there.get((one.new_name.rstrip("…"), one.new_place))
+            if one.window or not have_it:
+                rows.setdefault((one.new_name, one.new_place.removesuffix(": …")), []).append((one, names, own))  # (in a card's menu or on it)
+            elif len(things) > 1:  # (what was alone in its row they know: _give_words)
+                for entry in have_it:
+                    entry.once += _once(one, names)
+                    entry.also = " ".join((entry.also, *_as_typed(own)))
     return [
-        Entry(one.new_name, one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
-              also=" ".join((*(name for then in of_it for name in _as_typed(then.names)), KNOWN_BY.get(one.key, "").lower())),
-              first=FIRST.get(one.new_name, ()), once=tuple(name for then in of_it for name in _once(then)),
-              was=one.place.lower(), shows=True, elsewhere=bool(one.window))
-        for one in (*MOVED, *IN_WINDOWS) if one.window or isinstance(one.now, Now) and one.new_name.rstrip("…") not in there
-        for of_it in ([then for then in BEFORE if then.key == one.key] if one.key else [one],)
+        Entry(_with_what_it_is_of(one), one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
+              also=" ".join((*(name for _one, _names, own in of_it for name in _as_typed(own)), KNOWN_BY.get(one.key, "").lower(),
+                             ALSO_THERE.get(one.new_name, "") if one.window else "")),
+              first=FIRST.get(one.new_name, ()), once=tuple(name for then, names, _own in of_it for name in _once(then, names)),
+              was=one.place.lower(), name=one.new_name if _with_what_it_is_of(one) != one.new_name else "", shows=True,
+              elsewhere=bool(one.window))
+        for of_it in rows.values() for one in (of_it[0][0],)
     ]
+
+
+def _with_what_it_is_of(one):
+    """What the finder calls ``one``: "Contours: the same below zero", of "The same below zero"."""
+    name = one.new_name
+    of = next((of for place, of in OF.items() if f"{one.new_place}{BETWEEN}{name}".startswith(place)), "")
+    if not of or of.lower().rstrip("s") in name.lower():
+        return name
+    return f"{of}: {name[0].lower() if name[1:2].islower() else name[0]}{name[1:]}"
 
 
 # ------------------------------------------------------- a menu that is a choice
@@ -461,8 +507,8 @@ def _of_combinations(pane):
 
     in_one, beside = (f"Combine{BETWEEN}{part}" for part in ("Composite", "Side by side"))  # (the parts of the card)
     return [
-        Entry(TITLES[kind], in_one, lambda kind=kind: pane.open_combine_card(COMPOSITE, kind),
-              "Several images in one picture", why_not=why_not(kind), also=also)
+        Entry(IN_FULL.get(kind, TITLES[kind]), in_one, lambda kind=kind: pane.open_combine_card(COMPOSITE, kind),
+              "Several images in one picture", why_not=why_not(kind), also=also, name=TITLES[kind])
         for kind, also in IN_ONE.items()
     ] + [
         Entry(SIDE_BY_SIDE[kind], beside, lambda kind=kind: pane.open_combine_card(BESIDE, kind),
