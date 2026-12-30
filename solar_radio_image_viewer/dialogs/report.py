@@ -55,11 +55,12 @@ class ReportDialog(SnugDialog):
         box, buttons = button_bar(
             primary=("Copy and open GitHub", self.copy),
             secondary=("Cancel", self.reject),
-            extras=[("Show in folder", lambda: show_in_folder(self.path))],
+            extras=[("Show in folder", self._show_in_folder)],
         )
         self.copy_button, self.close_button = buttons["Copy and open GitHub"], buttons["Cancel"]
         self.folder_button, self.button_box = buttons["Show in folder"], box
-        self.folder_button.setVisible(bool(path))
+        if not path:
+            box.removeButton(self.folder_button)  # (one that is only hidden comes back as the box lays them out)
         self.layout().addWidget(box)
         self._say_what_it_does()
         self.words.setFocus()
@@ -72,10 +73,14 @@ class ReportDialog(SnugDialog):
             "info",
         )
 
+    def _show_in_folder(self):
+        show_in_folder(self.path)
+
     def take_along(self, adds, path):
         """An error came while this is open: what is known of it goes with it, before the rest."""
         if path:
             self.path = path
+            self.button_box.addButton(self.folder_button, QDialogButtonBox.ResetRole)
             self.folder_button.show()
         self.added.moveCursor(QTextCursor.Start)
         self.added.insertPlainText(f"{scrub(adds).strip()}\n\n")
