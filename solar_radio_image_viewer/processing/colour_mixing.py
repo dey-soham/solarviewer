@@ -131,6 +131,18 @@ def palette(count):
     return ["#" + "".join(f"{round(255 * float(v)):02x}" for v in rgb) for rgb in _to_srgb(_from_oklab(lab))]
 
 
+def seen_best_on(colormap):
+    """Of the colours of two images the one ("#rrggbb") for the lines of a single image over
+    a picture in ``colormap`` (part of it, 0 to 1 -> red, green, blue): orange, which that
+    image has where the picture is grey, or the other where that is as gold as AIA 171 Å."""
+    ground = [_oklab(_from_srgb(np.array(colormap(part)[:3]))) for part in (0.45, 0.6, 0.75, 0.9)]
+
+    def nearest(colour):
+        return min(float(np.linalg.norm(_oklab(linear(colour)) - one)) for one in ground)
+
+    return max(PALETTE[2], key=nearest)
+
+
 # The curves of sRGB and the cube root as tables of light from 0 to 1
 _TO_SRGB = _to_srgb(np.linspace(0, 1, 4096)).astype(np.float32)
 _LIGHTNESS = np.cbrt(_from_srgb(np.linspace(0, 1, 4096))).astype(np.float32)  # (in Oklab, of a grey in sRGB)
