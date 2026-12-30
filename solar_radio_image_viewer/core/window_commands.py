@@ -329,18 +329,26 @@ def _of_what_is_shown(window, entries):
     """What there was before that is none of the ``entries``: gestures, what a right
     click offers, what is about several images, what other windows have. These show
     where they are now: one for each, though "Where is it now?" has several in some rows."""
-    there = {  # (the stretch Histogram is not that of a region)
-        text.rstrip("…") for entry in entries if entry.place != "Stretch" for text in (entry.text, entry.name)}
-    places = {(entry.text.rstrip("…"), entry.place) for entry in entries}
+    there = {}  # what has it: by its name, and by that and its place
+    for entry in entries:
+        for text in {entry.text.rstrip("…"), entry.name.rstrip("…")}:
+            there.setdefault((text, entry.place), []).append(entry)
+            if entry.place != "Stretch":  # (the stretch Histogram is not that of a region)
+                there.setdefault(text, []).append(entry)
     rows = {}  # by what it is called and where it is now: [(it, the names it had, those of them that are its own), ...]
     for row in BEFORE:
         things = row.one_by_one if isinstance(row.now, Now) else ()
         for one, names in things:
             # (one of several is still that of its place: the disk on every picture is not that on this one)
             name = one.new_name if len(things) == 1 else _with_what_it_is_of(one)
-            if one.window or name.rstrip("…") not in there and (one.new_name.rstrip("…"), one.new_place) not in places:
-                own = names[1:] or names if len(things) > 1 else names  # (the first is that of its whole row)
+            own = names[1:] or names if len(things) > 1 else names  # (the first is that of its whole row)
+            have_it = there.get(name.rstrip("…")) or there.get((one.new_name.rstrip("…"), one.new_place))
+            if one.window or not have_it:
                 rows.setdefault((one.new_name, one.new_place.removesuffix(": …")), []).append((one, names, own))  # (in a card's menu or on it)
+            elif len(things) > 1:  # (what was alone in its row they know: _give_words)
+                for entry in have_it:
+                    entry.once += _once(one, names)
+                    entry.also = " ".join((entry.also, *_as_typed(own)))
     return [
         Entry(_with_what_it_is_of(one), one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
               also=" ".join((*(name for _one, _names, own in of_it for name in _as_typed(own)), KNOWN_BY.get(one.key, "").lower(),
