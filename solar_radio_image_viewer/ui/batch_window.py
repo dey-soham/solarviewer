@@ -926,7 +926,7 @@ class BatchWindow(WorkWindow):
         self._left = left
         self.made_images = [line.output for line in lines if line.state == MADE]
         self.main_button.setText(self.AGAIN)
-        if runner.aborted:
+        if any(line.state == WAITS for line in lines):  # (else it was stopped as it ended)
             self._stopped()
         elif self.made_images:
             self._done()
