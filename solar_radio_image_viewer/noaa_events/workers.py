@@ -464,9 +464,11 @@ class MovieStillLoader(ThumbnailLoader):
                     self.stream(self.url, f.write)
             self.check_stop()
             try:
-                # (ffmpeg writes what it found to stderr, and fails for want of an output)
+                # (ffmpeg writes what it found to stderr, and fails for want of an output. It gets no
+                # terminal to hear keys from: in the background of one that stops this whole program)
                 length = subprocess.run(
-                    [program, "-hide_banner", "-i", movie], capture_output=True, text=True, timeout=30
+                    [program, "-hide_banner", "-i", movie],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
                 )
                 found = MOVIE_LENGTH.search(length.stderr)
                 if found is None:
@@ -476,7 +478,7 @@ class MovieStillLoader(ThumbnailLoader):
                 subprocess.run(
                     [program, "-hide_banner", "-y", "-ss", f"{at:.1f}", "-i", movie,
                      "-frames:v", "1", "-update", "1", still],
-                    capture_output=True, timeout=30, check=True,
+                    stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=True,
                 )
                 with open(still, "rb") as f:
                     return f.read()
