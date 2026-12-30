@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt5.QtCore import QLineF, QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import QWidget
 
@@ -25,7 +25,8 @@ from ..ui.value_rows import true_minus
 from ..utils.words import superscript
 from .time_map import spans
 
-LINE, THIN = 1.8, 1.4  # px, of a curve; of the whole image's, which stands back
+# px, of a curve; of the whole image's, which is wider: a region's that is equal lies on it, and both are seen
+LINE, WIDE = 1.8, 4.0
 POINT = 6  # px across, of a point
 NEAR = 8  # px from the mark, or from a point, that count as on it
 ROOM = 0.06  # of the values' range, above and below
@@ -40,6 +41,15 @@ def even_texts(values, spacing):
     if abs(round(spacing, digits) - spacing) > 0.01 * spacing:
         digits += 1  # (2.5, 5.0 and 7.5, as Matplotlib has them in a figure)
     return [f"{value:,.{digits}f}" for value in values]
+
+
+def key_pen(curve):
+    """For the short piece of a line that is the key to ``curve``, before its name."""
+    pen = QPen(QColor(curve.colour), 2.4)
+    pen.setCapStyle(Qt.FlatCap if curve.dashed else Qt.RoundCap)
+    if curve.dashed:
+        pen.setDashPattern([2, 1.2])
+    return pen
 
 
 def sharp(x):
@@ -228,6 +238,7 @@ class Marks(QWidget):
     STRIP, KEY = 5, 24  # px, of the colours along the edge: how high, and how wide that of a frequency is at most
     AWAY = 4  # px, of the mark of a point beyond the scale: half its width, and how far it is from the edge
     HALO = 2  # px round a name, in which nothing else is seen
+    PIECE, BEFORE = 12, 18  # px, of the key to a curve before its name: how long, and what room it has
 
     def __init__(self, plot):
         super().__init__(plot.viewport())
@@ -338,16 +349,23 @@ class Marks(QWidget):
         ]
 
     def _paint_names(self, painter):
-        """The name of each curve beside it."""
-        font, self._named = text_font(FONT_CAPTION, "medium"), []
+        """The name of each curve beside it, after a piece of its line: written in its colour
+        most of them would be too pale to read."""
+        font, palette, self._named = text_font(FONT_CAPTION, "medium"), theme_manager.palette, []
+        metrics = QFontMetricsF(font)
         for curve, box in self.names(font):
             self._named.append(box)
-            path = QPainterPath()
-            path.addText(box.left(), box.top() + QFontMetricsF(font).ascent(), font, curve.name)
+            line, name, pen = box.top() + metrics.ascent(), QPainterPath(), key_pen(curve)
+            name.addText(box.left() + self.BEFORE, line, font, curve.name)
+            key = QLineF(box.left() + 1, line - metrics.xHeight() / 2, box.left() + 1 + self.PIECE, line - metrics.xHeight() / 2)
             painter.setOpacity(PALE if self._plot.pointed_out not in (None, curve) else 1)
-            halo = QPen(QColor(theme_manager.palette["surface"]), 2 * self.HALO, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
-            painter.strokePath(path, halo)
-            painter.fillPath(path, QColor(curve.colour))
+            halo = QPen(QColor(palette["surface"]), 2 * self.HALO, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            painter.strokePath(name, halo)
+            painter.fillPath(name, QColor(palette["text"]))
+            halo.setWidthF(pen.widthF() + 2 * self.HALO)
+            for stroke in (halo, pen):
+                painter.setPen(stroke)
+                painter.drawLine(key)
 
     def names(self, font=None):
         """(a curve, where its name stands) of those that have room for it: as far
@@ -361,7 +379,7 @@ class Marks(QWidget):
         arrows = [box for box, _above in self._arrows()]
         nameless = []  # those that found none, so far
         for curve in named:
-            size = metrics.horizontalAdvance(curve.name), metrics.height()
+            size = self.BEFORE + metrics.horizontalAdvance(curve.name), metrics.height()
             box = self._room_beside(tracks, curve, size, ground, [*arrows, *(taken for _curve, taken in found)], nameless)
             if box is not None:
                 found.append((curve, box))
@@ -394,7 +412,8 @@ class Marks(QWidget):
             ]
             for top in (reach[0] - away - height, reach[1] + away):
                 box = QRectF(left, top, width, height)
-                if not ground.contains(box) or any(box.intersects(other) for other in taken):
+                apart = box.adjusted(-SPACE_S, 0, SPACE_S, 0)  # (two names in a row are two)
+                if not ground.contains(box) or any(apart.intersects(other) for other in taken):
                     continue
                 gaps = [(max(high - box.bottom(), box.top() - low), least, near) for (high, low), least, near in over]
                 if any(gap < least for gap, least, _near in gaps):
@@ -687,7 +706,7 @@ class SeriesPlot(MovedPlot):
 
     @staticmethod
     def _pen(curve):
-        pen = QPen(QColor(curve.colour), THIN if curve.behind else LINE)
+        pen = QPen(QColor(curve.colour), WIDE if curve.behind else LINE)
         pen.setCosmetic(True)
         pen.setCapStyle(Qt.RoundCap)
         pen.setJoinStyle(Qt.RoundJoin)

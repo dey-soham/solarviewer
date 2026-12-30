@@ -86,6 +86,7 @@ from ..remote.browser_parts import (
     folder_name,
     folder_places,
     header_rows,
+    where_it_differs,
 )
 from ..utils.reasons import clause, sentence, why_failed
 from ..utils.saved_settings import saved
@@ -756,6 +757,11 @@ class FileList(QAbstractTableModel):
     def row_of(self, path):
         return next((row for row, file in enumerate(self.rows) if file.path == path), None)
 
+    def tells(self, row):
+        """Where the name in a ``row`` differs from those above and below it (see elide_name)."""
+        name = self.rows[row].name
+        return (where_it_differs(name, [file.name for file in self.rows[max(row - 1, 0):row + 2] if file.name != name]),)
+
     def know(self, answers):
         """The headers of some files were read: ``answers`` has (File, its Facts)."""
         learned = False
@@ -902,7 +908,7 @@ class _Cell(QStyledItemDelegate):
             place = QRect(rect.left(), rect.center().y() - 7, 16, 16)
             draw_icon(painter, file.icon, place, palette[ink if there else "text_off"])
             rect.setLeft(rect.left() + 16 + SPACE_S)
-            text = elide_name(text, metrics, rect.width())
+            text = elide_name(text, metrics, rect.width(), index.model().tells(index.row()))
         elif column == SIZE and file.kind == FOLDER and metrics.horizontalAdvance(text) > rect.width():
             text = ""  # (what kind of folder it is, in words: there or not, but not cut)
         else:

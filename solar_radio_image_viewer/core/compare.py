@@ -1334,9 +1334,12 @@ class ImagePage(QWidget):
         return told
 
     def _name_panes(self):
-        """The heads say what the images are, each what tells it from the others."""
+        """The heads say what the images are, each what tells it from the others, and so
+        does the inspector of the one that it is about."""
         for pane, told in self._told(self.panes).items():
             self.frames[pane].say(*told)
+            if pane is self._active:
+                self._editing_name.setFullText(told[0], pane_name(pane))
 
     def letter(self, pane):
         """The letter of ``pane``'s slot (its badge)."""
@@ -1385,9 +1388,10 @@ class ImagePage(QWidget):
         have what the active pane has, or off."""
         self.sync.on[key] = bool(on)
         self.player.followers_changed()
-        if key == "range":  # (the switch on the page Display, of the panes linked)
+        if key == "range" and self._active is not None:  # (the switch on the page Display, of the panes linked)
             linked = [pane for pane in self.panes if pane.linked]
-            (self._active if self._active in linked else linked[0]).set_same_range(on)
+            leader = self._active if self._active in linked or not linked else linked[0]
+            leader.set_same_range(on)
         elif key == "frames" and self._active is not None:
             self._active.one_range.follow()  # (it holds all they step through from now on)
         if on and self._active is not None:
