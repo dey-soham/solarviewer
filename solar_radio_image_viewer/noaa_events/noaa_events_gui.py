@@ -85,7 +85,7 @@ TITLE = "Solar activity"
 DATE_FORMAT = "%Y-%m-%d"
 ASK_AFTER_MS = {"chosen": 0, "stepped to": 600}  # when a day is asked for: not each one that is stepped over
 JOB_AFTER_MS = 200  # what takes no longer is not said
-JOB_WIDTH, JOB_NARROW, JOB_FROM = 240, 192, 1000  # pixels for what is under way, less in a window under the last
+JOB_WIDTH, JOB_NARROW, JOB_FROM = 240, 208, 1000  # pixels for what is under way, less in a window under the last
 COMPACT_HEIGHT = 690  # with less than this under the head the X-ray curve in the band is lower
 AROUND_H = 1.0  # hours to each side of a time that Helioviewer opens on
 
@@ -105,6 +105,7 @@ NOT_FETCHED = "{day} is not fetched"
 NOT_YET = "{day} has not happened yet"
 NOT_SHOWN = "{day} could not be shown"
 NOTHING_HAD = "Nothing of {day} could be fetched"
+NOTHING_HERE = "Nothing of this day could be fetched"  # where one looks for it, on each page
 MARK_A_TIME = "Click a time in the day to see what was on"
 DAY_COMES = "Its flares, radio bursts, CMEs, regions, images and dynamic spectra, from the archives of NOAA, NASA and others"
 KEPT_DAYS = "Days that were fetched before are shown without a connection"
@@ -150,6 +151,7 @@ CME_COLUMNS = [
     "Speed class",  # (slow, moderate, fast: not a flare's class)
     "Note", "Page",
 ]
+CME_FIGURES = "Speed (km/s)", "Half angle", "Width"
 CME_TIPS = {
     "Time (UTC)": "When it was first seen",
     "Speed (km/s)": "NASA DONKI gives its speed in space, the CDAW catalogue its speed across the plane of the sky",
@@ -327,8 +329,7 @@ class NOAAEventsViewer(
         self.display_ecallisto_bursts(None, fetched=False)
         self.day_band.set_goes_text("")
         self._clear_record_views()
-        for name, note in self._empty_notes.items():
-            note.setText(PAGES[name])
+        self._say_what_pages_are_for()
         self.pages.offer(LISTS, self.on_its_way())
         self._say_moment()
 
@@ -627,7 +628,7 @@ class NOAAEventsViewer(
         self.filter_group.buttonClicked.connect(lambda button: self._apply_filter())
         self.pages.give(EVENTS, segmented(buttons))
 
-        self.events_table = EventTable(EVENT_COLUMNS, page, tips=EVENT_TIPS)
+        self.events_table = EventTable(EVENT_COLUMNS, page, tips=EVENT_TIPS, figures=("Duration",))
         self.events_table.give_way = (EVENT_COLUMNS.index("Detail"), EVENT_COLUMNS.index("Observatory"))
         self.events_table.event_chosen.connect(self.choose)
         self.events_table.opened.connect(lambda row: self._go_to_event(self.events_table.event_of(row)))
@@ -648,7 +649,7 @@ class NOAAEventsViewer(
         layout.setContentsMargins(0, 0, SPACE_L, 0)
         layout.setSpacing(SPACE_S)
 
-        self.cme_table = EventTable(CME_COLUMNS, page, tips=CME_TIPS, open_column=PAGE_COLUMN)
+        self.cme_table = EventTable(CME_COLUMNS, page, tips=CME_TIPS, open_column=PAGE_COLUMN, figures=CME_FIGURES)
         self.cme_table.give_way = (NOTE_COLUMN,)
         self.cme_table.event_chosen.connect(self.choose)
         self.cme_table.opened.connect(self._open_cme_page)
@@ -1096,6 +1097,7 @@ class NOAAEventsViewer(
             self._tell_missing()
             if self._day_text:
                 self._day_text = FETCHING.format(day=day)
+                self._say_what_pages_are_for()
                 self._say_moment()
             else:
                 self._notes_before = [(note, note.text()) for note in self._empty_notes.values()]
@@ -1114,6 +1116,10 @@ class NOAAEventsViewer(
 
     def on_fetch_progress(self, message):
         self.update_job("fetch", message)
+
+    def _say_what_pages_are_for(self):
+        for name, note in self._empty_notes.items():
+            note.setText(PAGES[name])
 
     def _say_when_empty(self, text):
         for note in self._empty_notes.values():
@@ -1166,6 +1172,7 @@ class NOAAEventsViewer(
         if fetched and all(part is None for part in lists) and not ecallisto_bursts and not are_dated(images):
             self._fetch_ended()
             self._show_nothing(event_date, NOTHING_HAD.format(day=event_date))
+            self._say_when_empty(NOTHING_HERE)
             self._miss("lists", ["all"])
             return
         shown = False

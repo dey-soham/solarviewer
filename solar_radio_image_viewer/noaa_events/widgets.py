@@ -53,7 +53,10 @@ GIVE_WAY_WIDTH = 120  # the narrowest a column giving way goes
 ON_BAR = 3  # pixels: the bar at the left of what was on at the time marked
 FACTS_APART = " · "
 LEAST_HEADLINE = 120  # pixels
-NUMBER = re.compile(r"([-−]?\d[\d,]*(?:\.\d+)?(?:[Ee][+-]?\d+)?)(?:–[\d.,]+)?(?:\s*([^\d\s:/.–-].*))?")  # and its unit
+NUMBER = re.compile(  # with the power of ten it is times, and its unit
+    r"([-−]?\d[\d,]*(?:\.\d+)?(?:[Ee][+-]?\d+)?)(?: × 10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+))?(?:–[\d.,]+)?(?:\s*([^\d\s:/.–-].*))?"
+)
+POWER = str.maketrans("⁻⁰¹²³⁴⁵⁶⁷⁸⁹", "-0123456789")
 
 
 def source_note(html):
@@ -456,12 +459,14 @@ class ZoomRow(QWidget):
 
 
 def _sort_key(text):
-    """Numbers (45%, 120°, 1.5E-02 J/m², 90 min, 12,287 counts) in order of
+    """Numbers (45%, 120°, 1.5 × 10⁻² J/m², 90 min, 12,287 counts) in order of
     size, unit by unit, before any text. A range goes by its first number."""
     found = NUMBER.fullmatch(text)
     if found is None:
         return (1, text, 0.0)
-    return (0, found.group(2) or "", float(found.group(1).replace(",", "").replace("−", "-")))
+    number, power, unit = found.groups()
+    size = float(number.replace(",", "").replace("−", "-"))
+    return (0, unit or "", size * 10.0 ** int((power or "0").translate(POWER)))
 
 
 class _EventItem(QTableWidgetItem):
@@ -554,13 +559,16 @@ class Tiles(QWidget):
 
 class EventTable(QTableWidget):
     """Custom table widget for displaying events. ``open_column`` is the one
-    whose cells say Open, if the rows have a page or an image of their own."""
+    whose cells say Open, if the rows have a page or an image of their own.
+    ``figures`` names the columns whose numbers stand under each other, to the right."""
 
     opened = pyqtSignal(int)  # a row, by its Open, a double-click or Enter
     event_chosen = pyqtSignal(object)  # the event of a row that was selected, None if it has none
 
-    def __init__(self, columns: list, parent=None, empty_text="", tips=None, open_column=None):
+    def __init__(self, columns: list, parent=None, empty_text="", tips=None, open_column=None, figures=()):
         super().__init__(parent)
+        self.setObjectName("EventTable")
+        self._figures = {columns.index(name) for name in figures}
         self.open_column = open_column
         self._opened_row = None  # for as long as a double-click takes: that is two clicks as well
         self._opening = QTimer(self)
@@ -578,6 +586,8 @@ class EventTable(QTableWidget):
         for name, tip in (tips or {}).items():
             self.horizontalHeaderItem(columns.index(name)).setToolTip(tip)
         self.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        for col in self._figures:
+            self.horizontalHeaderItem(col).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self.horizontalHeader().setHighlightSections(False)  # (bold over a chosen row, and wider than its column)
         self._filling = False
@@ -771,6 +781,8 @@ class EventTable(QTableWidget):
         self.insertRow(row)
         for col, value in enumerate(values):
             item = _EventItem(str(value))
+            if col in self._figures:
+                item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             if tones and tones.get(col):
                 set_cell_tone(item, tones[col])
             if tooltips and tooltips.get(col):
