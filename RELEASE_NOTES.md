@@ -23,6 +23,7 @@
 *   **On the Picture**: The solar limb is dashed, grids are quieter, and contours, regions and the beam have a thin dark edge that shows them on every colormap. With **Move** chosen, the pointer says what a line is. This is the screen alone: figures are drawn as before.
 *   **Full Screen** (F11) shows the picture alone, with its time, frequency and day beside it.
 *   **Tabs** are there from the second image on, and say time and frequency. A click with the right button on a recent file opens it in a tab of its own. The window opens as large as it was closed.
+*   **Folders of Frequencies With One Image Each** have the strip as well, with the frequencies to go through.
 *   **Files of One Moment**, as one observation cleaned in several ways: what their names have of their own stands in the line over the picture, on the tabs and in **All images**, and in the name proposed for a figure.
 *   **A Time You Type** can be `13:26`, `13:26:41.7`, `1326` or have its day, `2023-03-10 13:26`, in every window. What cannot be read is said at the field.
 *   **On Wayland With Two Monitors** menus, lists and cards open at their button on either screen. A window that is open already comes to the front when it is asked for again, which it could not do there before.
@@ -31,6 +32,7 @@
 ### Beginning
 *   **Start Page**: Open, Connect to a server, Get data or Try an example; under them the files and sessions you opened last, as small pictures with time, frequency and folder.
 *   **Open…** (Ctrl+O) is one window for images, CASA images, dynamic spectra, regions and sessions. It shows time and frequency beside each name, a small picture, and what the header says. A folder of images opens as one, and so does a folder of frequencies. Where another window wants a folder of images, this one asks for it, with **Use this folder**.
+*   **Files With Something Wrong** are told of in **Open** before you open them: cut short, and by how much, empty, or still being written. A folder opens at its first image that is whole, and of several paths that you copied those that are there open.
 *   **Help > Try an example** makes a burst of 72 images at three frequencies and its dynamic spectrum. They are made up, and say so.
 *   **Help > First steps** shows the main things on the window itself, on your own image, on a few small cards.
 *   **Find a Command** is a field at the right end of the menu bar. It takes everyday words ("brighter", "subtract"), an image's time or number, and settings.
@@ -138,8 +140,9 @@
 
 ### Speed
 *   **Going Through Images** in K or in Solar XY takes less than half the time: each image is converted first and drawn once. It was read, drawn as it is in the file, converted, and drawn again.
-*   **What You Do Most** is quicker than in 1.4. On one laptop the next image took 0.18 s in place of 0.23, a new range 0.08 in place of 0.12, a second image beside the first 0.5 in place of 1.1, and the other theme with three tabs open 0.6 in place of 1.8.
-*   **Cards and Windows** that were open before come back at once: Get data in 0.01 s in place of 0.14.
+*   **What You Do Most** is quicker than in 1.4. On one laptop the next image took 0.16 s in place of 0.24, a new range 0.07 in place of 0.10, a second image beside the first 0.5 in place of 0.8, and the other theme with three tabs open 0.6 in place of 1.8.
+*   **The First Change to Solar XY** took 6.5 s on a laptop busy with other work, and takes 1.6 there: what it needs is loaded a second after an image has opened.
+*   **Windows**: **Save video**, **Light curves and spectra**, **Solar activity**, the dynamic spectrum viewer and the calibration tables open in about half the time.
 
 ### Put Right
 *   **Contour Levels in K** were multiplied again at each step to the next image. They stay as you typed them. In **Save video** a range and levels that you typed are converted with the unit; they kept their numbers.
