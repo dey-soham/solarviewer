@@ -26,7 +26,7 @@ from typing import NamedTuple, Optional, Union
 import numpy as np
 
 from .fits_io import fits_image_path
-from .image_data import downsample_factor
+from .image_data import default_rms_box, downsample_factor
 from .image_meta import fits_header
 from .layer_geometry import Place, observatory, of_two_places, onto, place_of, source_pixels
 from .maps import in_unit, unit_factor
@@ -191,7 +191,9 @@ def _small(path, reading, look, view):
             unit = f"{unit} less background".strip()
     values = _under(data, *(_whole(data.shape, view.size) if move is None else move(*_pixels(view))))
     pixels, packing = _packed(values)
-    sample, for_zscale, noise = _summed_up(data, read.rms_box or reading.rms_box)
+    # (that of the reading is in the pixels of the view: turned for that, the image has others)
+    box = read.rms_box or (default_rms_box(data.shape) if reading.view[0] else reading.rms_box)
+    sample, for_zscale, noise = _summed_up(data, box)
     return SmallPicture(path, pixels, packing, sample, for_zscale, noise, read.stokes, unit, read.compared)
 
 

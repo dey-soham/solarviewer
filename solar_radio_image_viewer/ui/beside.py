@@ -46,14 +46,15 @@ def _another_worker_soon(window, unless=lambda: False):
 class Beside(QObject):
     """``work()`` goes on beside ``window``. ``says`` is what goes on, for a question before
     the window closes ("sun.fits is being saved"). Once it is over ``ended(future)`` is called,
-    in the window's own thread, with what it returned or raised: see ``Future.result``."""
+    in the window's own thread, with what it returned or raised: see ``Future.result``.
+    ``path`` is the file that it writes: nothing is there under that name until then."""
 
     _computes = pyqtSignal()
     _is_over = pyqtSignal()
 
-    def __init__(self, window, label, says, work, ended):
+    def __init__(self, window, label, says, work, ended, path=""):
         super().__init__(window)
-        self.window, self.says = window, says
+        self.window, self.says, self.path = window, says, path
         self._work, self._ended = work, ended
         self._outcome = Future()
         self._stopped = threading.Event()
