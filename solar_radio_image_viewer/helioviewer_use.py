@@ -15,7 +15,6 @@ import numpy as np
 from PyQt5.QtWidgets import QApplication, QWidget
 
 from . import helioviewer_api as hv
-from .processing.combine_choices import MOST_BESIDE, NO_ROOM
 from .utils.reasons import because, clause
 
 logger = logging.getLogger(__name__)
@@ -77,6 +76,8 @@ def why_not_beside(opener):
     pane = pane_of(opener)
     if pane is None or not getattr(pane, "imagename", ""):
         return NO_RADIO_IMAGE
+    from .processing.combine_choices import MOST_BESIDE, NO_ROOM  # (loads CASA, which the main window has done)
+
     page = getattr(pane, "page", None)
     return NO_ROOM if page is not None and len(page.panes) >= MOST_BESIDE else ""
 
@@ -93,11 +94,11 @@ def why_not_under(opener):
 
 def why_not_contours(opener):
     """Why no contour layer can be added to the radio image, "" when one can."""
-    from .processing.contour_layers import MAX_CONTOUR_LAYERS
-
     pane = pane_of(opener)
     if pane is None or not getattr(pane, "imagename", ""):
         return NO_RADIO_IMAGE
+    from .processing.contour_layers import MAX_CONTOUR_LAYERS  # (loads CASA, too)
+
     if len(pane.contour_layers) >= MAX_CONTOUR_LAYERS:
         return f"The image already has {MAX_CONTOUR_LAYERS} contour layers, the most it can"
     return ""
