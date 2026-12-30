@@ -233,7 +233,7 @@ COMMANDS = {
     "minus another image": Command("Combine > Minus another image…", (), "base difference subtract choose reference"),
     # ----------------------------------------------------------------- Tools
     "spectrum viewer": Command("Tools > Dynamic spectrum viewer", (),
-                               "dynspec type iii burst clean mask rfi flag spectrogram waterfall drift rate speed viewds"),
+                               "dynspec type iii burst clean mask rfi flag spectrogram waterfall drift rate viewds"),
     "create spectra": Command("Tools > Dynamic spectra from Measurement Sets…", (), "create make ms dynspec spectrogram waterfall createds"),
     "calibration tables": Command("Tools > Calibration tables", (),
                                   "visualizer caltable gaintable gain bandpass selfcal spectral window bad flagged antennas viewcaltable"),
@@ -241,9 +241,9 @@ COMMANDS = {
     "move the sun": Command("Tools > Move the Sun to its place…", ("Ctrl+P",),
                             "solar phase centre center shift align offset wrong position gaussian fit of mass"),
     "calculator": Command("Tools > Solar radio calculator…", (),
-                          "plasma frequency density height ephemeris type iii burst drift rate speed brightness temperature baseline resolution "
+                          "plasma frequency density height ephemeris type iii burst drift rate brightness temperature baseline resolution "
                           "sfu solar flux units jansky gyrofrequency magnetic field p angle b0 l0 carrington rotation",
-                          first=("burst speed", "speed of a burst")),
+                          first=("burst speed", "speed of a burst", "speed of a type iii burst")),
     "log files": Command("Tools > Log files", (), "log viewer pipeline casa simpl viewlogs"),
     # ------------------------------------------------------------------ Help
     "first steps": Command("Help > First steps", (), "tutorial manual guide introduction learn how tour help"),

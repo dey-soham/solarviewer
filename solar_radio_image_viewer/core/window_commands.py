@@ -346,7 +346,8 @@ def _of_what_is_shown(window, entries):
               also=" ".join((*(name for _one, _names, own in of_it for name in _as_typed(own)), KNOWN_BY.get(one.key, "").lower(),
                              ALSO_THERE.get(one.new_name, "") if one.window else "")),
               first=FIRST.get(one.new_name, ()), once=tuple(name for then, names, _own in of_it for name in _once(then, names)),
-              was=one.place.lower(), name=one.new_name, shows=True, elsewhere=bool(one.window))
+              was=one.place.lower(), name=one.new_name if _with_what_it_is_of(one) != one.new_name else "", shows=True,
+              elsewhere=bool(one.window))
         for of_it in rows.values() for one in (of_it[0][0],)
     ]
 
