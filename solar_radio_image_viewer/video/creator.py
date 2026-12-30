@@ -1840,7 +1840,7 @@ def _convert_frames(files, options, progress_callback=None, status_callback=None
     if target == "native":
         what = "Reading CASA images"
     else:
-        what = f"Converting images to {'helioprojective' if target == 'hpc' else 'RA/Dec'} coordinates"
+        what = f"Converting the images to {'Solar XY' if target == 'hpc' else 'RA/Dec'}"
 
     def done(count):
         if status_callback:

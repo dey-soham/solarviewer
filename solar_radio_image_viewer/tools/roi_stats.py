@@ -747,7 +747,7 @@ class RoiStatsMixin:
             self.show_status_message(self.region_in_short(found))
 
     def region_in_short(self, found):
-        """"Region: 841 pixels · mean 1,752 · sum 1,473,220 · RMS 1,844"."""
+        """"Region: 841 pixels · mean 1,752 · sum 1,473,220 · RMS 1,844 Jy/beam"."""
         name = self.selected_region.name if go_by_name(self.regions) else "Region"
         own = self.own_label()  # (beside a composite)
         count = pixel_count(found.pixels, found.values) + pixels_left_out(self)
@@ -758,6 +758,7 @@ class RoiStatsMixin:
                 # (the sum as on the page Measure: rounded to a thousand it looked like another number)
                 for name, key, digits in (("mean", "Mean", 4), ("sum", "Sum", 6), ("RMS", "RMS", 4))
             )
+            says += f" {self.value_unit()}".rstrip()  # (of all three: a sum without one is taken for a flux density)
         return says
 
     def region_histogram(self, region):

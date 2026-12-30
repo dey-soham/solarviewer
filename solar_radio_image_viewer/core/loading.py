@@ -49,7 +49,10 @@ from .places import menu_path
 logger = logging.getLogger(__name__)
 
 LOWER = 800  # about so many pixels a side an image has that is read at a lower resolution
-BEAM_TIP = "The restoring beam, in the lower left corner"
+BEAM_TIP = (
+    "The size that a point has in this image, as an ellipse in the lower left corner: the restoring beam. "
+    "Smaller details cannot be told apart"
+)
 NO_BEAM = (
     "This image has no beam information" if CASA_AVAILABLE else f"The beam is read with CASA, which {NO_CASA}"
 )

@@ -294,7 +294,7 @@ class SpectraToolsMixin:
                                       self.deleteSelectedRegion)
         self._card_extend = card.deed("At all times", "Hide its channels at all times of the file",
                                       self.onExtendSelectedMask)
-        self._card_flag = card.deed("Remove interference", "Keep has a meaning once interference is removed",
+        self._card_flag = card.deed("Remove interference", "Keep works only while interference is removed. Press here to remove it",
                                     lambda: self.rfiBtn.setChecked(True))
         self._card_copy = card.deed("Copy", "Copy the measurement as text, with its dates", self._copy_measured)
         self.canvas.workingAt.connect(card.keep_clear)

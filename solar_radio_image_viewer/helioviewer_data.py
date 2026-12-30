@@ -418,7 +418,7 @@ def _fill_geometry(plan: Plan, check):
         if plan.source.near_earth:
             plan.scale_correction = hv.earth_correction(first.observed)
         else:
-            note = f"Helioviewer did not say how far {plan.source.observatory_name} was from the Sun: arcsec are as seen from 1 AU"
+            note = f"Helioviewer did not say how far {plan.source.observatory_name} was from the Sun: arcsec are as seen from 1 au"
             plan.message = f"{plan.message} · {note}" if plan.message else note
     for frame in plan.frames:
         frame.scale_correction = plan.scale_correction

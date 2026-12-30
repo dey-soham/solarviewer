@@ -34,6 +34,7 @@ from ..ui.saving import could_not_save
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
 from ..ui.widgets import ElidedLabel, keeps_its_room, segmented
 from ..ui.work_window import ViewWindow
+from ..utils.words import counted
 from .dynamic_spectrum import DynamicSpectrumPage
 from .light_curves import LightCurvesPage
 from .measured_card import MeasuredCard
@@ -376,7 +377,7 @@ class TimeSeriesWindow(ViewWindow):
         if self.page.has_numbers():
             sheet = self.page.sheet()
             QApplication.clipboard().setText(as_text(sheet))
-            toast(self, "Numbers copied", f"{len(sheet.columns[0].values):,} rows")
+            toast(self, "Numbers copied", counted(len(sheet.columns[0].values), "row"))
 
     def save_data(self):
         """The numbers as a file."""

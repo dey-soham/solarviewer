@@ -71,8 +71,8 @@ ALSO = {
     "Follow each other on the time": "sync link frames steps",
     "Follow each other on the range": "sync link intensity brightness scale",
     "What is this?": "what do the words mean explain peak rms noise dynamic range flux density",
-    "Min": "minimum lowest range level limit colour",
-    "Max": "maximum highest range level limit colour",
+    "Lowest value": "min minimum vmin range level limit colour",
+    "Highest value": "max maximum vmax range level limit colour",
     "Gamma": "contrast faint brightness power brighter darker too bright dark",
     "L/I · how much of the light is linearly polarized": "lfrac fraction",
     "V/I · how much of the light is circularly polarized": "vfrac fraction",
@@ -113,7 +113,9 @@ AT_START = frozenset((
 # What a word means before anything else, though something else is called so: 1.4
 # had a tab Statistics, the strip's curve can be the mean, a stretch is Histogram
 FIRST = {
-    "Measure": ("statistics", "stats", "numbers"),
+    "Measure": ("statistics", "stats", "numbers", "max value", "min value", "maximum value", "minimum value"),
+    "Lowest value": ("min", "vmin"),
+    "Highest value": ("max", "vmax"),
     "Whole image": ("mean", "average", "rms", "sum", "std", "standard deviation", "peak"),
     "The histogram of the values": ("histogram",),
     "Range": ("min max", "vmin vmax", "minimum maximum"),
@@ -495,7 +497,7 @@ def _of_fields(page, pane):
         for name, place, field, unit in (
             ("Blank where weaker than", weak, pane.threshold_entry, " σ"),
             ("Blank further from the Sun than", weak, pane.sun_limit_entry, "′"),
-            ("Min", levels, pane.vmin_entry, ""), ("Max", levels, pane.vmax_entry, ""),
+            ("Lowest value", levels, pane.vmin_entry, ""), ("Highest value", levels, pane.vmax_entry, ""),
             ("Gamma", f"Page Display{BETWEEN}Colours", pane.gamma_entry, ""),
         )
     ]

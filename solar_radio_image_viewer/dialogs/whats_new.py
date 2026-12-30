@@ -51,15 +51,16 @@ class Thing(NamedTuple):
 
 
 INTRO = ("Since version 1.3 the menus and many names have changed. Everything is still there: {} takes the old name and "
-         "shows the new place. The keys are the same, but Space plays the images now.")
+         "shows the new place. The keys are the same but for two: Space plays the images, and the arrow keys go through them "
+         "while the whole image is shown.")
 NEW = (
     Thing("Everything has its place", "At the left what the mouse does, at the right how the image looks and what is "
-          "measured on it, and under the image the folder it is of. The first steps show it on your own image.", "", "window"),
+          "measured on it, and under the picture the folder it is of. The first steps show it on your own image.", "", "window"),
     Thing("Several images in one picture", "Each at its place on the Sun: every frequency in a colour of its own, radio over "
           "EUV, three channels as red, green and blue. Combine puts them side by side as well.",
           Now("Combine", "What can be made of this image and others: in one picture, side by side, or as a difference",
               "page.header.combine_button", ("C",)), "composite", "composite"),
-    Thing("Play through a folder", "The images one after another. The strip under the image has them all in time, with their "
+    Thing("Play through a folder", "The images one after another. The strip under the picture has them all in time, with their "
           "light curve: click in it, or drag along.",
           Now("The strip under the picture", "Click in the curve, or drag along it. Space plays the images.",
               "timeline.strip", ("Space",)), "strip", "play"),

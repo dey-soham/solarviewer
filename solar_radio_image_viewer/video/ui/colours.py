@@ -22,6 +22,7 @@ from ...ui.searchable_combobox import ColormapSelector, colormap_name
 from ...ui.stretch_combo import StretchCombo, stretch_name
 from ...ui.styles import CONTROL_HEIGHT, SPACE_XS
 from ...ui.widgets import DecimalSpinBox, NumberEdit, PathEdit, link_button, quiet_button, segmented
+from ...utils.reasons import clause
 from ...utils.words import counted
 from ..frame_data import unit_apart, why_no_unit
 from ..remote_video import localize
@@ -31,6 +32,11 @@ from .helpers import SIZE_PRESETS, beside, enable_with_reason, may_be_narrow, of
 
 FIXED, PER_FRAME, GLOBAL = range(3)  # whose range a frame has: options["range_mode"]
 RANGE_MODES = "Fixed range", "Auto per frame", "Global auto"  # what settings that are kept have for these
+
+# How the fall-off is evened out, as settings that are kept have it (the names of 1.4)
+RADIAL_KEPT_AS = {
+    "off": "Off", "ratio": "Divide by radial median", "nrgf": "Sigma from radial median", "fnrgf": "Sigma from Fourier background (FNRGF)",
+}
 
 # What the range is found by, besides the rules of the main window
 PERCENTILES, TYPED = "percentiles", "typed"
@@ -225,7 +231,7 @@ class ColoursMixin:
         )
 
         self.vmin_spinbox, self.vmax_spinbox = NumberEdit(0), NumberEdit(3000)
-        for edit, name, end in ((self.vmin_spinbox, "Min", "first"), (self.vmax_spinbox, "Max", "last")):
+        for edit, name, end in ((self.vmin_spinbox, "Lowest value", "first"), (self.vmax_spinbox, "Highest value", "last")):
             edit.setAccessibleName(name)
             edit.setToolTip(
                 f"The value of the {end} colour, in the unit of the video (1.5e-4 is understood).\n"
@@ -233,7 +239,7 @@ class ColoursMixin:
             )
             edit.textEdited.connect(self._range_typed)
             edit.editingFinished.connect(self._order_range)
-        self._range_words = block.add_row("Min, Max", beside((self.vmin_spinbox, 1), "to", (self.vmax_spinbox, 1)))
+        self._range_words = block.add_row("", beside((self.vmin_spinbox, 1), "to", (self.vmax_spinbox, 1)))
         self.keep_button = quiet_button("Keep these for all images", self.fix_range)
         self.keep_button.setToolTip("Every image in the range of the one that is seen now")
         block.body.addWidget(self.keep_button, 0, Qt.AlignLeft)
@@ -339,7 +345,7 @@ class ColoursMixin:
         self._set_range_mode(FIXED)
 
     def _show_range_of_frame(self, limits):
-        """Unless one was typed, Min and Max say what the frame seen spans."""
+        """Unless one was typed, the two fields say what the frame seen spans."""
         if limits is None or self.range_mode == FIXED:
             return
         for edit, value in zip((self.vmin_spinbox, self.vmax_spinbox), limits):
@@ -420,15 +426,13 @@ class ColoursMixin:
 
         # For coronagraph images, as in the main window
         self.radial_combo = QComboBox()
-        for mode, (name, _unit) in MODES.items():
-            self.radial_combo.addItem(name, mode)
+        offer(self.radial_combo, [(name, mode, RADIAL_KEPT_AS[mode]) for mode, (name, _unit) in MODES.items()])
         self.radial_combo.setToolTip(
-            "Flatten the radial fall-off of a coronagraph image: divide by the median\n"
-            "brightness at each distance from the Sun, or show the departure from it\n"
-            "in standard deviations"
+            "Even out the fall-off of a coronagraph image with distance: divided by the median\n"
+            "brightness at each distance from the Sun, or in standard deviations (σ) from it"
         )
         self.radial_combo.currentIndexChanged.connect(self._follow_difference)
-        self._radial_words = block.add_row("Radial filter", self.radial_combo)
+        self._radial_words = block.add_row("Fall-off", self.radial_combo)
         self.background_check = QCheckBox("Subtract background")
         self.background_check.setToolTip(
             "Draw each image less the background stored with it (the F corona, stray light),\n"
@@ -481,7 +485,7 @@ class ColoursMixin:
         """What is set in the block, for beside its title while it is closed."""
         said = [
             self._difference_said(),
-            self.radial_combo.currentText().lower() if self.radial_combo.currentIndex() > 0 else "",
+            clause(self.radial_combo.currentText()) if self.radial_combo.currentIndex() > 0 else "",
             "background subtracted" if self.background_check.isChecked() else "",
         ]
         self._difference_block.set_aside(", ".join(filter(None, said)) or "none")

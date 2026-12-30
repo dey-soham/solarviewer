@@ -36,11 +36,11 @@ New to it? **Try an example** on the start page makes a burst for you to practis
 ### 📊 Looking
 
 - **Composite images** — Two to eight frequencies in one picture, a colour each; radio over an EUV image with the noise transparent; an EUV disk inside a coronagraph image; three channels or three times as red, green and blue; Stokes I with V coloured by its sign. Or the contours of every frequency, in the same colours
-- **Through a folder of images** — A strip under the image with the light curve along it: click, drag or play; it follows a folder that is still being written
+- **Through a folder of images** — A strip under the picture with the light curve along it: click, drag or play; it follows a folder that is still being written
 - **All images** — A whole folder as small pictures, by time and frequency; those you select open side by side, or become a figure, a video or a composite
 - **Side by side** — Up to six images, linked in zoom, pointer, time, range and regions
 - **Differences and cubes** — The image minus the one before, minus the first, or divided by it; every channel or time plane of a cube
-- **Polarization** — I, Q, U, V, L, Lfrac, Vfrac, Q/I, U/I, U/V and the polarization angle, from the planes' labels
+- **Polarization** — I, Q, U, V, L, L/I, V/I, Q/I, U/I, U/V and the polarization angle, from the planes' labels
 - **Solar XY and K** — One click each, as views of the open file; also for whole folders
 - **On the picture** — Beam, solar disk with plasma levels, solar grid, coordinate grid, scale bar and compass; contours of up to ten other images, placed on the sky whatever their coordinates and observer
 - **Colormaps and stretches** — Linear, square root, log, arcsinh, power, histogram equalization and ZScale; the looks of AIA, HMI, EIT, LASCO, IRIS, SUVI and STEREO; for coronagraph images the fall-off with distance evened out
@@ -294,7 +294,7 @@ Solar images can be downloaded in a terminal, too: `python -m solar_radio_image_
 
 ## 💻 Command Line Interface
 
-### Command Line Interface (`solarviewer` / `sv`)
+### `solarviewer`, `sv`
 
 ```bash
 solarviewer [OPTIONS] [PATH ...]
@@ -334,7 +334,7 @@ Options:
 
 - **At the top**: what is shown, and what it can be shown as. **Combine** puts several images into one picture, side by side, or takes one from the other.
 - **At the left**: what the mouse does on the image, and the zoom.
-- **Under the image**: every image of the folder in time. It is there as soon as there is more than one.
+- **Under the picture**: every image of the folder in time. It is there as soon as there is more than one.
 - **At the right**: the pages with everything that belongs to the image. **I** puts them away for more room.
 
 <details>
@@ -347,9 +347,9 @@ Options:
 
 #### Going Through Images
 - **[ and ]** — The image before and after ({ and } for the first and last); images written meanwhile are found
-- **The strip under the image** — Click to go to a time, drag along it; Space plays and stops, Shift+drag marks a part to play
+- **The strip under the picture** — Click to go to a time, drag along it; Space plays and stops, Shift+drag marks a part to play
 - **Alt+Up and Alt+Down** — The image of the same time at a higher or lower frequency
-- **The arrow keys** — The same, while the whole image is shown: left and right in time, up and down in frequency. Zoomed in, they move the image
+- **The arrow keys** — The same, while the whole image is shown: left and right in time, up and down in frequency. Zoomed in, they move the picture
 - **, and .** — The channel before and after, in a cube
 - **All images** (O) — The folder as small pictures; a double-click goes to an image
 - **Find an image…** (Ctrl+F) — By its name, its time or its number
@@ -359,9 +359,9 @@ Options:
 - **Two, three, four or six images side by side** — They follow each other's zoom and time, or not, as you like
 - **Minus the image before** (D), **Minus the first image**, **Divided by the first image** — D also goes back to the image itself
 
-#### Moving On the Image
+#### Moving on the Picture
 - **Scroll or pinch** — Zoom about the pointer
-- **Drag** — Move the image (with another tool: the middle button)
+- **Drag** — Move the picture (with another tool: the middle button)
 - **Right-drag** — Zoom to the box drawn
 - **Double-click** — Closer (with Shift: further away)
 - **Right-click** — What can be done at that spot, or with what is there

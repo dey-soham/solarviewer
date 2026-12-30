@@ -579,7 +579,7 @@ class MenusMixin:
         for name, back, does, nothing, tip in (
             ("undo", True, "undo_annotation", "There is nothing to undo",
              "Take back the last change to the regions, the annotations or the line"),
-            ("redo", False, "redo_annotation", "There is nothing to do again", "Do again what was undone last"),
+            ("redo", False, "redo_annotation", "There is nothing to redo", "Do again what was undone last"),
         ):
             add(name, partial(self.annotation_command, does), tip, IMAGE_NEEDED,
                 words=lambda pane, name=name, back=back: f"{COMMANDS[name].name} {deed(pane, back)}".rstrip(),
@@ -738,8 +738,10 @@ class MenusMixin:
         tips = {
             "off": "The image as it is",
             "ratio": "Divided by the median brightness at each distance from the Sun",
-            "nrgf": "Standard deviations from the median at each distance from the Sun",
-            "fnrgf": "Standard deviations from a background that varies round the Sun, too",
+            "nrgf": "Standard deviations from the median at each distance from the Sun "
+                    "(normalizing radial graded filter, Morgan, Habbal and Woo 2006)",
+            "fnrgf": "Standard deviations from a background that varies round the Sun, too "
+                     "(Fourier normalizing radial graded filter, Druckmüllerová, Morgan and Habbal 2011)",
         }
         for mode, (name, _) in MODES.items():
             action = self.radial_filter_actions[mode] = ways.addAction(even.addAction(name))

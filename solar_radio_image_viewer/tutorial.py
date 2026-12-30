@@ -136,7 +136,7 @@ _PARTS_OF_THE_WINDOW = (
                          "figure, a copy or a video ([[exporting]])."),
     ("The tools", "**Move**, **Region**, **Ruler**, **Profile** and **Annotate**: one of them is in the hand "
                   "([[regions]], [[measuring]], [[annotations]]). Under them **Whole image**, **The Sun**, and closer or "
-                  "farther ([[navigation]])."),
+                  "further away ([[navigation]])."),
     ("The picture", "With its colorbar. A file dropped on it opens; a right click says what can be done at that place."),
     ("The strip", "The images of the folder in their order, to go through and to play ([[timeline]])."),
     ("The panel", "Its page **Display** has how the picture looks ([[display]], [[on-the-picture]]), **Measure** the "
@@ -528,8 +528,8 @@ SECTIONS = (
             Item("{Measure > Fit a source|Ctrl+G} fits a 2D Gaussian to it, with CASA's imfit. Under the numbers of the "
                  "region stand its flux density, its peak, its place and its size, with their errors.",
                  "Measure > Fit a source"),
-            "The size is there **As seen** and **Without the blur** of the beam. **Left over** says how much the fit "
-            "does not explain. With **Background** you choose whether a constant one is fitted under the source.",
+            "The size is there **As seen** and **Without the blur** of the beam. **Left over (residual)** says how "
+            "much the fit does not explain. With **Background** you choose whether a constant one is fitted under the source.",
         )),
         Heading("A distance"),
         Item("`L`, the tool **Ruler**: click two places, or drag from one to the other. At the line stand how far apart "

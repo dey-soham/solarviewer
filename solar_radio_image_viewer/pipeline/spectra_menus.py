@@ -182,7 +182,7 @@ class SpectraMenusMixin:
         self.exitAct = action("Exit", self.close, "Close this window and those opened from it", "Ctrl+Q")
 
         self.undoAct = action("Undo", self.undo, "Take back the last mask, Keep box or Revert", "Ctrl+Z")
-        self.redoAct = action("Redo", self.redo, "Make the change taken back again", "Ctrl+Y", "Ctrl+Shift+Z")
+        self.redoAct = action("Redo", self.redo, "Do again what was undone last", "Ctrl+Y", "Ctrl+Shift+Z")
         # The mask or Keep box selected by a click with its tool; typing in a box
         # keeps its own Delete
         self.deleteRegionAct = action(
@@ -206,7 +206,7 @@ class SpectraMenusMixin:
             "Show all", lambda: self.canvas.view.show_whole(), "All of the file, the page or the time range", "R", "Ctrl+0"
         )
         self.viewBeforeAct = action("The view before", lambda: self.canvas.view.go_back(), "What was in view before the last zoom or move")
-        self.viewAfterAct = action("The view after", lambda: self.canvas.view.go_forward(), "Forward again, once gone back", "Shift+Backspace")
+        self.viewAfterAct = action("The view after", lambda: self.canvas.view.go_forward(), "The view that you went back from", "Shift+Backspace")
         self.prevPageAct = action("Previous page", self.onPrevPage, "The page before this one in time", "[")
         self.nextPageAct = action("Next page", self.onNextPage, "The page after this one in time", "]")
         self.gotoAct = action("Go to time…", self.showGoTo, "Type a time (UTC): it comes to the middle of the view", "Ctrl+G")
@@ -501,19 +501,19 @@ class SpectraMenusMixin:
         """Dynamic spectra from Measurement Sets, a program of its own: SolarViewer starts
         it if this window is one of its own, so that there is one of them."""
         if self.link.send({"start_tool": "create_dynamic_spectra"}):
-            self.statusBar().showMessage("The window that makes dynamic spectra is opening", 8000)
+            self.statusBar().showMessage("Dynamic spectra from Measurement Sets is opening", 8000)
             return
         try:
-            with busy("Opening the window that makes dynamic spectra…", self):
+            with busy("Opening Dynamic spectra from Measurement Sets…", self):
                 subprocess.Popen(
                     [sys.executable, "-m", "solar_radio_image_viewer.pipeline.launch",
                      "create_dynamic_spectra", self.current_theme],
                     start_new_session=True, env=own_environment(), cwd=os.path.expanduser("~"),
                 )
         except OSError:
-            not_opened(self, "The window that makes dynamic spectra")
+            not_opened(self, "Dynamic spectra from Measurement Sets")
             return
-        self.statusBar().showMessage("The window that makes dynamic spectra is opening", 8000)
+        self.statusBar().showMessage("Dynamic spectra from Measurement Sets is opening", 8000)
 
     # ------------------------------------------------------------- the finder
     commandPalette = None  # while it is open

@@ -304,7 +304,7 @@ def view_from_header(header: str) -> Tuple[str, str]:
     words = f"{abs(angle):.0f}°{'W' if angle >= 0 else 'E'} of Earth"
     if distance is None:
         return words, f"Seen from {words}"
-    return words, f"Seen from {words}, {float(distance.group(1)) / AU_METRES:.2f} AU from the Sun"
+    return words, f"Seen from {words}, {float(distance.group(1)) / AU_METRES:.2f} au from the Sun"
 
 
 def _closest_image(nickname, date_str, source_id) -> Tuple[Optional[hv.Closest], bool]:
