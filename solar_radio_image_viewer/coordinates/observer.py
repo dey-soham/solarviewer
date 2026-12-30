@@ -412,12 +412,27 @@ def solar_axes(observer, obstime):
 
 def has_aberration(header):
     """Whether the aberration of light is in the RA/Dec of the image with the
-    FITS ``header``. It is in GCRS; and in the files that SolarViewer up to 1.4
-    converted from Solar XY, or moved the Sun in to where it had it then, though
-    they have ICRS or J2000 in them: their HISTORY tells, by its last line on it."""
+    FITS ``header``. It is in GCRS; and, though they say J2000 or ICRS, in
+
+    - the files that SolarViewer up to 1.4 converted from Solar XY, or moved the
+      Sun in to where it had it then: their HISTORY tells, by its last line on it;
+    - the images of the SIMPL pipeline, which takes the Sun's place from
+      astropy's get_body() and calibrates the Sun to be there."""
     if str(header.get("RADESYS") or header.get("RADECSYS")).strip().upper() == "GCRS":
         return True
-    return _last_said(header, _CAME_TO_ITS_RADEC) in ("(rotated", "(ephemeris")
+    said = _last_said(header, _CAME_TO_ITS_RADEC)
+    return said in ("(rotated", "(ephemeris") if said else "SIMPLVER" in header
+
+
+def sun_on_reference(header):
+    """Whether the image with the FITS ``header`` says that the Sun's centre is
+    on its reference pixel, wherever its RA/Dec put that. The SIMPL pipeline
+    moves it there, for in every image the ionosphere has it elsewhere: RECENTRE
+    is what it went by, "none" if it moved nothing. (Once SolarViewer has moved
+    the Sun of such a file, or converted it, that holds.)"""
+    if "SIMPLVER" not in header or str(header.get("RECENTRE") or "none").strip().lower() == "none":
+        return False
+    return not _last_said(header, _CAME_TO_ITS_RADEC)
 
 
 def without_aberration(direction, obstime):
@@ -500,7 +515,8 @@ def sun_axes(image, header, obstime):
     to go to its pixels with (layer_geometry.turn_to_2000)."""
     from ..processing.layer_geometry import turn_to_2000
 
-    axes, turn = _sun_for(image, header, obstime)[1], turn_to_2000(header or {}, obstime)
+    axes = _sun_for(image, header, obstime)[1]
+    turn = turn_to_2000(header or {}, obstime, axes[0])
     return axes if turn is None else axes @ turn
 
 

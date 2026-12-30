@@ -255,6 +255,8 @@ class SunFacts(_LaterOn):
         self.table.show()
         place = sky_place(sun.ra, sun.dec) if sun.ra is not None else ("", "")
         seen = f"As {sun.seen_from} saw it" if sun.seen_from else "As seen from the middle of the Earth"
+        if (sun.own_ra, sun.own_dec) != (sun.ra, sun.dec):
+            seen += f", in J2000. The RA and Dec of this image have it at {sky_place(sun.own_ra, sun.own_dec)[0]}"
         degrees = ".0f" if asked[2] else ".2f"  # (in a day P goes by a third of a degree)
         self.table.say("Centre", place[0], taken=place[1], about=seen)
         self.table.say("Distance", f"{sun.distance:.4f}", "au", f"{sun.distance:.9g}")

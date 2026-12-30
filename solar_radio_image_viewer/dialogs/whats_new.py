@@ -102,6 +102,7 @@ ALSO = (
 
 # What 1.3 gave wrong, for whoever measured with it
 CHANGED = (
+    "Solar X in images in RA/Dec that CASA or WSClean made: 20″ too small, in 1.4 as well",
     "Positions in images with a roll of their own (HMI, SOHO, STEREO) after a conversion between RA/Dec and Solar XY",
     "Gaussian fits in Solar XY: the position angle, and with it the size without the blur of the beam. The flux of Stokes Q, U and V "
     "was 0",

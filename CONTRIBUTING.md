@@ -129,7 +129,13 @@ last job (`processing/series_pool._let_go()`).
 `coordinates/observer.sun_axes()`, and for many images at once by
 `sun_seen.suns_seen()`: in the image's own RA/Dec, where a catalogue would have
 it. Nothing else may: astropy's `get_sun()` and its GCRS have the aberration of
-light in them, which is not in images, and are 20″ beside these.
+light in them, which is not in images, and are 20″ beside these. Some files have
+it all the same, and their headers tell: `has_aberration()` knows GCRS, what
+SolarViewer up to 1.4 wrote, and the SIMPL pipeline, which takes the Sun's place
+from `get_body()`; `sun_on_reference()` knows the images that this pipeline has
+centred on the Sun. `layer_geometry.turn_to_2000()` goes from an image's own
+RA/Dec to J2000. `tests/test_one_sun.py` takes an image of each kind through
+every part of the program that asks where the Sun is.
 
 **Images on one another.** Where the pixels of one image lie in another,
 whatever their coordinates and wherever they were seen from, is worked out by

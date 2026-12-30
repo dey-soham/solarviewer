@@ -45,6 +45,8 @@ class SunThen(NamedTuple):
 
     ra: Optional[float]  # of its centre, in degrees (J2000)
     dec: Optional[float]
+    own_ra: Optional[float]  # the same in the RA/Dec of the image, which can be others
+    own_dec: Optional[float]
     seen_from: str  # the telescope that this is as seen from, "" for the middle of the Earth
     distance: float  # in au
     radius: float  # its apparent one, in arcsec
@@ -65,19 +67,20 @@ def sun_of(path, when, day_alone=False):
 def _sun_of(path, _signature, when, day_alone):
     from astropy.time import Time
 
-    from ..coordinates.observer import find_telescope, sun_radec
+    from ..coordinates.observer import find_telescope, radec_of, sun_axes, sun_radec
     from ..coordinates.sun_globe import AU_M, R_SUN_M, globe_seen, meridian_zero, position_angle, sun_radius
 
     header = image_header(path) if is_fits(path) else {}
     when = Time(when)
     globe = globe_seen(header, when)
     from_the_earth = abs(globe.lon) <= BY_THE_EARTH
-    ra, dec, seen_from = None, None, ""
+    ra, dec, seen_from, own = None, None, "", (None, None)
     if not day_alone:
         find_telescope(path, header)
         ra, dec, seen_from = sun_radec(path, header, when)
+        own = radec_of(sun_axes(path, header, when)[0])
     return SunThen(
-        ra, dec, seen_from or "",
+        ra, dec, *own, seen_from or "",
         globe.distance * R_SUN_M / AU_M,
         sun_radius(header, when) * 3600,
         position_angle(when) if from_the_earth else None,

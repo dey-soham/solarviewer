@@ -87,7 +87,7 @@ def sun_seen(path, header, record, when):
     """The :class:`SunSeen` of one image, given as to ``suns_seen``, or None:
     for images that come one at a time. Those of a series share the work,
     which is done for the start and the end of the ten minutes they are in."""
-    if names_its_observer(header) or not of_2000(header):
+    if names_its_observer(header):
         return suns_seen([(path, header, record, when)])[0]
     into = timedelta(seconds=(when.minute * 60 + when.second) % _STRIDE_S, microseconds=when.microsecond)
     key = (_telescope(header, record), when - into)
@@ -95,13 +95,15 @@ def sun_seen(path, header, record, when):
         if len(_strides) >= _MOST_SITES:
             _strides.pop(next(iter(_strides)))
         ends = (when - into, when - into + timedelta(seconds=_STRIDE_S))
-        _strides[key] = suns_seen([(path, header, record, end) for end in ends])
+        site = {name: header.get(name) for name in SITE_KEYS} if header else {}  # (without a word on RA/Dec: in J2000)
+        _strides[key] = suns_seen([(path, site, record, end) for end in ends])
     first, last = _strides[key]
     if first is None or last is None:
         return None
     part = into.total_seconds() / _STRIDE_S
     ra, dec, north, radius = (a + part * ((b - a + 180) % 360 - 180) for a, b in zip(first[:4], last[:4]))
-    return SunSeen(ra % 360, dec, north, radius, first.placed)
+    sun = SunSeen(ra % 360, dec, north, radius, first.placed)
+    return sun if of_2000(header) else _in_own_radec(axes_of(sun), radius, first.placed, header, when)
 
 
 def site_known(header):
@@ -157,12 +159,17 @@ def _group_seen(images):
         placed, observer = site is not None, in_space(site, times)
     # (what is seen in the middle of the disk is a radius nearer than the Sun's centre)
     radii = np.degrees(np.arcsin(R_SUN_M / np.linalg.norm(from_the_sun(observer), axis=-1)))
-    suns = []
-    for axes, radius, (_path, header, _record, when) in zip(solar_axes(observer, times), radii, images):
-        turn = turn_to_2000(header, when)
-        axes = axes if turn is None else axes @ turn
-        suns.append(SunSeen(*radec_of(axes[0]), solar_north_angle(axes), float(radius), placed))
-    return suns
+    return [
+        _in_own_radec(axes, float(radius), placed, header, when)
+        for axes, radius, (_path, header, _record, when) in zip(solar_axes(observer, times), radii, images)
+    ]
+
+
+def _in_own_radec(axes, radius, placed, header, when):
+    """The SunSeen of the Sun's ``axes`` of J2000, in the RA/Dec of the image with the FITS ``header``."""
+    turn = turn_to_2000(header, when, axes[0])
+    axes = axes if turn is None else axes @ turn
+    return SunSeen(*radec_of(axes[0]), solar_north_angle(axes), radius, placed)
 
 
 def axes_of(sun):

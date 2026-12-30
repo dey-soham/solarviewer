@@ -235,11 +235,11 @@ def convert_to_hpc_planes(
         ]
 
     obstime = image_time(header)
-    turn = turn_to_2000(header, obstime)
     observer, telescope = _observer_of(
         fits_file, header, obstime, lat, long, height, observatory
     )
     axes = solar_axes(observer, obstime)
+    turn = turn_to_2000(header, obstime, axes[0])
     if turn is not None:
         axes = axes @ turn  # (in the RA/Dec of the image: those of 1950, of an old one)
     # The new image's reference is the image's own, where it is on the Sun's sky

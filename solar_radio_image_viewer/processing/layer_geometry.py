@@ -39,6 +39,9 @@ SUN_RADIUS = 695.7e6
 # An image whose middle is further from the Sun than this, in degrees, is one
 # of the sky: the same limit as that of processing/series_measure.py
 NEAR_THE_SUN = 10
+# Whose reference pixel is further from the Sun's place, in degrees, has not the Sun on it, whatever it
+# says: the aberration of light and the parallax are 0.008, and in ten minutes the Sun goes 0.007
+ON_THE_SUN = 2 / 60
 # Two observers see the Sun alike if none of its points moves by more (arcsec)
 ALIKE = 0.05
 # Images of two observatories that see it so far from alike are of two places in space
@@ -214,10 +217,8 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     header does not; without it the Sun is then as seen from the Earth's
     centre, up to 9 arcsec away. Raises ValueError, saying why in words, for an
     image that is in neither RA/Dec nor Solar X/Y."""
-    from astropy.time import Time
     from astropy.wcs import WcsError
 
-    from ..coordinates.observer import has_aberration, without_aberration
     from ..coordinates.sky_grid import sky_wcs
 
     try:
@@ -243,8 +244,9 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     if when is None:
         return Place(wcs, "radec", shape, equinox=equinox, why="does not say when it was taken")
     sun, observer = _sun_of(header, record, path, when)
-    if has_aberration(header):  # (not so ``equinox``: the RA/Dec in a region file are those of this image)
-        sun = sun @ without_aberration(sun[0], Time(when))
+    turn = turn_to_2000(header, when, sun[0])
+    if turn is not None:  # (of it only the equinox is in ``equinox``: the RA/Dec in a region file are those of this image)
+        sun = sun @ turn if equinox is None else sun @ turn @ equinox.T
     place = Place(wcs, "radec", shape, observer, sun, equinox)
     if place.points_at @ sun[0] < math.cos(math.radians(NEAR_THE_SUN)):
         return Place(wcs, "radec", shape, equinox=equinox, why="is not of the Sun")
@@ -361,35 +363,68 @@ def to_j2000(wcs, when):
     return axes(points.icrs).T @ axes(points)
 
 
+def _says_2000(header):
+    system, equinox = _system(header)
+    return system in ("", "ICRS", "GCRS", "J2000", "FK5") and equinox in (None, 2000)
+
+
 def of_2000(header):
     """Whether the RA/Dec of the image with the FITS ``header`` are of the year
-    2000 and without the aberration of light, as CASA has them and nearly all
-    images do: at a glance (their WCS takes 4 ms)."""
-    from ..coordinates.observer import has_aberration
+    2000 and without the aberration of light, as CASA has them: at a glance
+    (their WCS takes 4 ms)."""
+    from ..coordinates.observer import has_aberration, sun_on_reference
 
-    system, equinox = _system(header)
-    return system in ("", "ICRS", "J2000", "FK5") and equinox in (None, 2000) and not has_aberration(header)
+    return _says_2000(header) and not (has_aberration(header) or sun_on_reference(header))
 
 
-def turn_to_2000(header, when):
+def points_to(header):
+    """The direction of the reference pixel of the image with the FITS
+    ``header``, in its own RA/Dec: at a glance where its axes are as in nearly
+    all images."""
+    from ..coordinates.observer import direction_of
+    from ..coordinates.sky_grid import sky_wcs
+
+    first, second, *units = (str(header.get(key) or "").strip().upper() for key in ("CTYPE1", "CTYPE2", "CUNIT1", "CUNIT2"))
+    if first.startswith("RA-") and second.startswith("DEC-") and all(unit in ("", "DEG") for unit in units):
+        return direction_of(float(header.get("CRVAL1", 0)), float(header.get("CRVAL2", 0)))
+    wcs = sky_wcs(header)
+    return direction_of(*wcs.wcs.crval[[wcs.wcs.lng, wcs.wcs.lat]])
+
+
+def turn_to_2000(header, when, sun=None):
     """The matrix that makes such RA/Dec (of_2000) of those of the image with
     the FITS ``header``, taken at ``when``; None if they are that, or not known
-    to be others. ValueError as from to_j2000."""
+    to be others. ValueError as from to_j2000. ``sun`` is the direction of the
+    Sun's centre then, in J2000, for who took the image, where that is known."""
     if header_frame(header) != "radec" or of_2000(header):
         return None
     from astropy.time import Time
 
-    from ..coordinates.observer import direction_of, has_aberration, without_aberration
+    from ..coordinates.observer import direction_of, has_aberration, sun_on_reference, sun_radec, without_aberration
     from ..coordinates.sky_grid import sky_wcs
 
-    wcs = sky_wcs(header)
-    turn = to_j2000(wcs, when)
-    if when is None or not has_aberration(header):
+    turn = None if _says_2000(header) else to_j2000(sky_wcs(header), when)
+    if when is None or not (has_aberration(header) or sun_on_reference(header)):
         return turn
-    middle = direction_of(*wcs.wcs.crval[[wcs.wcs.lng, wcs.wcs.lat]])
-    if turn is None:
-        return without_aberration(middle, Time(when))
-    return without_aberration(turn @ middle, Time(when)) @ turn
+    when, middle = Time(when), points_to(header)
+    if turn is not None:
+        middle = turn @ middle
+    more = None
+    if sun_on_reference(header):
+        sun = direction_of(*sun_radec(None, header, when)[:2]) if sun is None else sun
+        # (what another program made of the file may have another reference pixel, and still say so)
+        if middle @ sun > math.cos(math.radians(ON_THE_SUN)):
+            more = least_turn(middle, sun)
+    if more is None:
+        more = without_aberration(middle, when)
+    return more if turn is None else more @ turn
+
+
+def least_turn(one, other):
+    """The matrix that brings the direction ``one`` to one near it, ``other``, and turns nothing more."""
+    from scipy.spatial.transform import Rotation
+
+    return Rotation.from_rotvec(np.cross(one, other)).as_matrix()
 
 
 def _named_observer(header):
