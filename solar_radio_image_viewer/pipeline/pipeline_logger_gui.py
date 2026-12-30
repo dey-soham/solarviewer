@@ -1433,7 +1433,8 @@ class PipelineLoggerGUI(FileViewer):
 
     def eventFilter(self, watched, event):
         """Down, in the search field, goes to the lines, and a click on the number of errors to the first."""
-        if event.type() == QEvent.MouseButtonRelease and watched is self.errors_label:  # (which is there last)
+        # (this first: the search field sends its events here before there is a number)
+        if event.type() == QEvent.MouseButtonRelease and watched is self.errors_label:
             if event.button() == Qt.LeftButton and self.log_model.errors:
                 self._go_to_error(lambda _errors, _number: 0)
                 return True
