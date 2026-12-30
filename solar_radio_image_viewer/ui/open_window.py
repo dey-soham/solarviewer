@@ -75,6 +75,7 @@ from ..processing.fits_io import (
     still_being_written,
     what_is_wrong,
 )
+from ..processing.image_meta import observation_time
 from ..processing.temp_files import size_of
 from ..remote.browser_parts import (
     ColumnSplitter,
@@ -205,7 +206,7 @@ class Folder(NamedTuple):
     frequencies: tuple = ()  # MHz: there are so many of them at each of these
     shown: float = 0.0  # the one of these that is shown
     first: str = ""  # the image that is shown
-    last: str = ""
+    ends: tuple = ()  # the first and the last of them in time, as far as their names tell
 
 
 class Said(NamedTuple):
@@ -437,22 +438,37 @@ def look_into(folder):
     images, within = images_beside(first), os.path.dirname(first)
     beside = folders_beside(first) if within != folder.rstrip("/") else []
     shown = next((mhz for mhz, path in beside if path == within), 0.0)
-    return Folder(len(images), tuple(mhz for mhz, _ in beside), shown, first, images[-1])
+    return Folder(len(images), tuple(mhz for mhz, _ in beside), shown, first, ends_of(images))
+
+
+def ends_of(images):
+    """The first and the last of the ``images`` of a folder in time, as far as their names
+    tell: by the times in them, else by their numbers, of which 9 is before 10. (Their
+    headers are not read for that: there can be thousands.)"""
+    times = {path: observation_time(None, path) for path in images}
+    timed = None not in times.values()
+
+    def when(path):
+        parts = re.split(r"(\d+)", os.path.basename(path).lower())
+        numbered = [int(part) if at % 2 else part for at, part in enumerate(parts)]
+        return (times[path], numbered) if timed else numbered
+
+    return min(images, key=when), max(images, key=when)
 
 
 def say_of_folder(path, holds):
     """The :class:`Said` of the folder ``path``, which opens as ``holds``."""
     facts = facts_of(holds.first)
     return say_what_it_holds(
-        path, holds, facts, facts_of(holds.last), as_changed(holds.first) if facts.kind else ())
+        path, holds, facts, list(map(facts_of, holds.ends)), as_changed(holds.first) if facts.kind else ())
 
 
-def say_what_it_holds(path, holds, facts, last, picture):
-    """The same with the ``facts`` of its first image, those of its ``last`` and the
-    ``picture`` to show."""
-    name, times = folder_name(path), ("Time (UTC)", times_text([facts, last]))
+def say_what_it_holds(path, holds, facts, ends, picture):
+    """The same with the ``facts`` of the image that is shown first, those of its ``ends`` and
+    the ``picture`` to show."""
+    name, times = folder_name(path), ("Time (UTC)", times_text(ends))
     day = facts.date and day_text(facts.date)
-    source = facts.source if facts.source == last.source else ""  # (that of the first is not that of all)
+    source = facts.source if {each.source for each in ends} <= {facts.source} else ""  # (one can be of another)
     if len(holds.frequencies) > 1:
         low, high = holds.frequencies[0], holds.frequencies[-1]
         rows = ("Frequency", f"{low:.2f} to {high:.2f} MHz"), ("Images", f"{holds.images:,} at each"), times
