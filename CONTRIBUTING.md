@@ -14,8 +14,11 @@ solarviewer            # or: python -m solar_radio_image_viewer.main
 ```
 
 Before committing, run `ruff check solar_radio_image_viewer` and the tests of what you
-touched. A test waits for what it looks at with `tests/waiting.until()`, not for a number
-of milliseconds: on a busy computer that is too short. The rules
+touched; `python tests/run_all.py` runs them all, each file in a process of its own,
+several at once. A test waits for what it looks at with `tests/waiting.until()`, not for a
+number of milliseconds: on a busy computer that is too short. An error in a slot fails the
+test it came in, and so does a box that nobody answers; `tests/faults.py` is for a test
+that wants to see one. The rules
 (`[tool.ruff.lint]` in `pyproject.toml`) catch undefined names, unused
 imports and variables, bare `except:` and mutable argument defaults.
 
@@ -194,7 +197,9 @@ the application when the object is deleted while the thread still runs. Garbage
 is collected on the GUI thread alone (`ui/garbage.py`): do not call
 `gc.collect()` on another one, where PyQt5 can crash over it.
 A pool of worker processes is ended with `processing/workers.stop_at_once()`:
-Python otherwise waits for its running job before the program can end. What
+Python otherwise waits for its running job before the program can end. It waits
+for the threads of a `ThreadPoolExecutor` in the same way: what they ask a disk
+or a server goes through `processing/workers.on_threads()` instead. What
 waits in an event loop of its own asks `ui/qt_exit.closed_by_interrupt()`, for
 Ctrl+C in the terminal. At a start that ends the program at once: what is
 written then and nothing could use cut short (CASA's tables, Matplotlib's list
@@ -221,7 +226,9 @@ is `about` (the picture of a pane, a session) takes it away once that works afte
 all: `clear_fault()`. Why
 comes from `utils/reasons.why_failed(error)`, which has the same words for the
 same fault wherever it is met; `str(error)` is for the log. Work that was
-stopped says so, and how things are then: "Stopped: nothing was saved". A box
+stopped says so, and how things are then: "Stopped: nothing was saved". Where a
+message ends in a command to type, no full stop follows it: `reasons.ended()` and
+`together()` see to that. A box
 stops people, so it is for a question only, `ui/errors.ask()`, before something
 would be lost: the title asks, the message says what would be lost, and the
 buttons are verbs ("Delete them", "Keep them"). When a
@@ -266,7 +273,7 @@ server that is not there long before, and `once_more(ask, …)` asks one that hu
 up a second time. A downloader calls `prefer_ipv4(host)` first, as there are
 networks whose IPv6 leads nowhere. Files by FTP come from `FtpServer`: Python's
 own does not understand what a phone's network makes of an answer. Several
-archives are asked side by side (`noaa_events/workers.on_threads()`).
+archives are asked side by side (`processing/workers.on_threads()`).
 
 **Servers.** Each answer of a server takes as long as the way there and back, on
 a slow connection half a second, and SFTP needs several of them to list a folder
@@ -306,8 +313,11 @@ pass its removal to `ui/qt_exit.before_qt_exit()`.
 widget by its class or a role (`setObjectName`; `ROLES` lists them, each with what
 it is for), not with a stylesheet of its own or a literal colour. A line that explains is
 `ui/widgets.hint()`; words that lead somewhere are a `link_button()`, and they alone
-have the pointing hand; a switch that the program sets, so that nothing follows
-from it, is set by `ui/controls.show_state()`. One sign has one meaning everywhere: the accent as a
+have the pointing hand; a button that is an icon alone is an `icon_button()`, with its
+name and its keys in the tooltip, and the "…" at the end of a row a `more_button()`;
+a switch that the program sets, so that nothing follows
+from it, is set by `ui/controls.show_state()`. Enter in a field never presses a link,
+nor Stop: a second Enter would. One sign has one meaning everywhere: the accent as a
 ground is the main action, or "on"; a soft ground is what is chosen; the accent
 as text goes somewhere; an outline is where one types. There is one main action
 in a window. What cannot be a role (a painter, a plot, rich text) reads the
@@ -358,8 +368,9 @@ another name in a window beside the main one has its row in `IN_WINDOWS` in
 **Numbers in words.** How many there are of something is written by
 `utils/words.counted()` ("1 channel", "1,200 channels"), a power of ten by
 `superscript()`, and how long something takes by `duration()` or `roughly()`, all
-there; the size of a file by `utils/sizes.size_text()`, and where it is by
-`utils/words.told_path()` (the home folder as ~). A number to be read is written by
+there, as are several names in a sentence, `listed()`, and a long one, `shortened()`;
+the size of a file by `utils/sizes.size_text()`, how much of it has come by
+`progress_text()`, and where it is by `utils/words.told_path()` (the home folder as ~). A number to be read is written by
 `dialogs/form.readable_number()`, with the sign for a minus; one that is copied or
 written into a file has a hyphen, as programs read it.
 

@@ -19,6 +19,7 @@ current page's active pane.
 """
 
 import os
+import re
 from contextlib import contextmanager
 
 from PyQt5.QtCore import (
@@ -85,7 +86,7 @@ from .compare_sync import (
     frame_kind,
     has_steps,
 )
-from .header import PageHeader, clock_text, of_cube, without_spacecraft
+from .header import PageHeader, clock_on_screen, clock_text, of_cube, without_spacecraft
 from .image_range import share_anew
 from .playback import Player
 from .region_commands import is_region_file
@@ -355,11 +356,9 @@ def pane_caption(pane):
             continue
         if part and part != name and part != "No Image":
             words.append(part)
-    clock = ""
-    if "T" in time:
-        clock = time.split("T", 1)[1][:8]
-    elif " " in time:
-        clock = time.split(" ", 1)[1][:8]
+    clock = clock_on_screen(pane) if time else ""
+    if not clock and ("T" in time or " " in time):
+        clock = time.split("T" if "T" in time else " ", 1)[1][:8]
     compared = pane.compared_on_screen()
     if compared is not None:
         clock = in_words(compared, pane.timeline.strip.decimals).clocks or clock
@@ -392,11 +391,14 @@ def words_of(panes):
     days, or are taken so soon after each other that two would say the same, the time
     says that, too: "9 Mar 13:00 · 110.74 MHz", "13:26:41.5 · 110.74 MHz"."""
     said = {pane: pane_words(pane) for pane in panes}
+    own = {pane: its.split(" · ")[0] for pane, its in said.items()}  # (a difference has two times there)
     times = {pane: _taken(pane) for pane in panes}
-    times = {pane: time for pane, time in times.items() if time and said[pane].split(" · ")[0] == f"{time:%H:%M:%S}"}
-    if len(times) > 1 and (far_apart(*times.values()) or len({said[pane] for pane in times}) < len(times)):
+    times = {pane: time for pane, time in times.items() if time and re.fullmatch(rf"{time:%H:%M:%S}(\.\d+)?", own[pane])}
+    days = len(times) > 1 and far_apart(*times.values())
+    if days or len({said[pane] for pane in times}) < len(times):
         for pane, clock in zip(times, clocks(*times.values())):
-            said[pane] = clock + said[pane][len("13:26:41"):]
+            if days or len(clock) > len(own[pane]):  # (those of a strip with parts of a second have them)
+                said[pane] = clock + said[pane][len(own[pane]):]
     return said
 
 
@@ -776,7 +778,7 @@ class ImagePage(QWidget):
         self.sharing_tool = False  # (a pane is giving the others its tool)
         self.tool_card = None  # of the tool in the hand (core/tool_card.py)
         self.put_line = None  # of an image that came beside one of another instrument (core/put_it.py)
-        self.undo_offered = None  # (the notice with Undo, what it says of the last change)
+        self.undo_offered = None  # (the notice with Undo or Redo, what it says of the last change)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -1078,7 +1080,7 @@ class ImagePage(QWidget):
         self._editing_badge.setProperty("letter", letter)
         _repolish(self._editing_badge)
         name = pane_name(pane)
-        self._editing_name.setFullText(self.told(pane)[0], name)
+        self._editing_name.setFullText(self._told_apart(pane), name)
         self._editing_apply.setVisible(len(self.panes) > 1)
         self._editing_apply.setEnabled(bool(name))
         self._editing_apply.setToolTip(
@@ -1315,6 +1317,12 @@ class ImagePage(QWidget):
         """(what the image of ``pane`` is, the name of its file where another pane
         says the same of its own: two versions of one image)."""
         return self._told(dict.fromkeys([*self.panes, pane]))[pane]
+
+    def _told_apart(self, pane):
+        """The same in fewer words: of images that are all of one time, without it."""
+        its, all_ = self.told(pane)[0], [said for said, _name in self._told(self.panes).values()]
+        time, _, rest = its.partition(" · ")
+        return rest if rest and len(all_) > 1 and all(said.startswith(f"{time} · ") for said in all_) else its
 
     def _told(self, panes):
         """{pane: what :meth:`told` says of it}."""

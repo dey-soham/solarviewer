@@ -61,11 +61,14 @@ class HistogramPlot(PaintedPlot):
     def show_nothing(self, why):
         self._histogram = self._bars = None
         self._nothing = why
+        self.moves.cancel()  # (there is nothing left to drag)
         self.point_at(None)
         self.update()
 
     # ------------------------------------------ what moves it (ui/plot_moves.py)
     def look_at(self, low, high):
+        if self._histogram is None:
+            return  # (chosen in the menu, which was open as an image came that is blank there)
         if self._histogram.values.size <= AT_ONCE:
             width = np.diff(self._bars.edges[:2])
             self._bars = self._histogram.bars_over(self._bars, (low, high))
@@ -75,7 +78,8 @@ class HistogramPlot(PaintedPlot):
         self.point_at(self._pointer)
 
     def _come_to_rest(self):
-        self.taken.emit(None if self.view == self._histogram.whole else self.view)
+        if self._histogram is not None:  # (what was moved a moment ago may be gone: the next image is blank there)
+            self.taken.emit(None if self.view == self._histogram.whole else self.view)
 
     def ground(self):
         return self._axes()[0] if self._bars is not None else QRectF()

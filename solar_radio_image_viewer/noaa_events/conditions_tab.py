@@ -34,6 +34,7 @@ RISK_TONES = {"Very high": "error", "High": "warning"}
 REGION_COLUMNS = [
     "Region", "Location", "Area (MSH)", "McIntosh", "Magnetic class", "Flares", "C flare", "M flare", "X flare", "Forecast",
 ]
+REGION_FIGURES = "Area (MSH)", "Flares", "C flare", "M flare", "X flare"
 CHANCE_TIP = "The chance of a flare of this class from the region, in SolarMonitor's forecast for the day"
 REGION_TIPS = {
     "Location": "Where it was at 00:00: degrees north or south, and east or west of the middle of the disk",
@@ -214,7 +215,7 @@ class ConditionsTabMixin:
         layout = QVBoxLayout(page.widget())
         layout.setContentsMargins(0, 0, SPACE_L, 0)
         layout.setSpacing(SPACE_S)
-        self.ar_table = EventTable(REGION_COLUMNS, page.widget(), tips=REGION_TIPS)
+        self.ar_table = EventTable(REGION_COLUMNS, page.widget(), tips=REGION_TIPS, figures=REGION_FIGURES)
         self.ar_table.setMinimumHeight(LEAST_ROWS * CONTROL_HEIGHT)
         self.ar_table.event_chosen.connect(self.choose)
         self._offer_menu(self.ar_table)
