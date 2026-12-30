@@ -116,7 +116,7 @@ def _in_one_folder(files, path, other):
     return files.path.dirname(path) == files.path.dirname(other)
 
 
-def _images_of(composite):
+def images_of(composite):
     """What is read for each layer and then for each picture of a composite."""
     layers = [(layer.path, layer.stokes, layer.plane) for layer in composite.layers]
     return layers + [(picture.path, picture.filter) for picture in composite.pictures]
@@ -360,12 +360,12 @@ class CompositeMixin:
         drawing = self._composite_drawing
         if drawing is None:
             return None
-        there = dict(zip(_images_of(self.composite), self.composite_images))
-        if not there.keys() >= set(_images_of(composite)):
+        there = dict(zip(images_of(self.composite), self.composite_images))
+        if not there.keys() >= set(images_of(composite)):
             return None
         from ..processing.composite import Drawing
 
-        images = [there[image] for image in _images_of(composite)]
+        images = [there[image] for image in images_of(composite)]
         drawing = Drawing(composite._replace(held=self.composite_ranges), images, drawing.place, drawing.facts.time)
         return _Made(composite, images, drawing, None, self._composite_at)
 

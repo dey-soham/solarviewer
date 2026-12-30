@@ -198,9 +198,15 @@ def offer_open_images(viewer, under, take, ask_file):
     if not elsewhere:
         ask_file()
         return
-    menu = QMenu(under)
+    menu, offered = QMenu(under), set()
     for image in elsewhere[:12]:
         name = image_words(image.path)[0]
+        if of_another_image(image.path, new_contour_layer(), viewer.source_path())["follows"]:
+            # (which is drawn then, and it may not be the one that is open)
+            name = f"{facts_of(image.path).source} · the nearest in time"
+            if (name, os.path.dirname(image.path)) in offered:
+                continue
+            offered.add((name, os.path.dirname(image.path)))
         menu.addAction(as_typed(name)).triggered.connect(lambda _=False, path=image.path: take(path))
     menu.addSeparator()
     menu.addAction("Choose a file…").triggered.connect(lambda: ask_file())
