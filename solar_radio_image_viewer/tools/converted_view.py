@@ -115,6 +115,7 @@ class ConvertedViewMixin:
 
     lacks = "", ""  # why the image cannot be shown in the other sky frame, and in the other unit ("" if it can)
     not_converted = ""  # why the image gone over to is not in the view asked for (convert_first)
+    _given_before = None  # what was given in the unit of the image before (that, _given, and what became of it here)
 
     def why_not_in(self, to):
         """Why the image cannot be shown in ``to`` ("radec", "solar", "jy" or
@@ -255,6 +256,9 @@ class ConvertedViewMixin:
         if view == native:
             return None
         lacks = what_it_lacks(path, native, own.csys_record)
+        if native[1] is None and view[1] is not None:  # (in DN, say: its switch offers nothing, for no reason)
+            header = fits_header(path) if is_fits(path) else None
+            lacks = lacks[0], why_not_in(path, header, "K" if view[1] == "k" else "Jy/beam")
         others = [(to, why) for to, its, why in zip(view, native, lacks) if to != its]
         to, why = next((other for other in others if other[1]), others[0])
         if why:  # (nothing is tried)
@@ -337,19 +341,41 @@ class ConvertedViewMixin:
         finally:
             self._converting = None
 
+    def _given_levels(self):
+        """Where the levels of the contours are that were given in the unit of the image."""
+        return [
+            (layer, levels)
+            for layer in self.all_contour_sets()
+            if layer["source"] == "same" and layer["level_type"] == "absolute" and not uses_rms(layer["stokes"])
+            for levels in ("pos_levels", "neg_levels")
+        ]
+
+    def _given(self):
+        """What the user gave in the unit of the image, beside its range: the levels of the
+        contours, and which values the histogram of the region counts (None: all)."""
+        block, span = self.histogram_block, None
+        if block is not None and block.span.span and not (uses_rms(self.stokes_combo.currentText()) or self.is_ratio()):
+            span = tuple(block.span.span)
+        return [tuple(layer[levels]) for layer, levels in self._given_levels()], span
+
+    def _give(self, given):
+        """Put ``given``, as _given has it, in the place of what is given now."""
+        for (layer, levels), values in zip(self._given_levels(), given[0]):
+            layer[levels] = list(values)
+        if given[1] is not None:
+            self.histogram_block.give_span(given[1])
+
     def _multiply_given(self, factor):
         """What the user gave in the unit of the image, beside its range, goes with its
-        values, that are ``factor`` times as large now: the levels of the contours, and
-        which values the histogram of the region counts."""
+        values, that are ``factor`` times as large now."""
         if factor == 1:
             return
-        for layer in self.all_contour_sets():
-            if layer["source"] == "same" and layer["level_type"] == "absolute" and not uses_rms(layer["stokes"]):
-                for levels in ("pos_levels", "neg_levels"):
-                    layer[levels] = [in_other_unit(value, factor) for value in layer[levels]]
-        block = self.histogram_block
-        if block is not None and block.span.span and not (uses_rms(self.stokes_combo.currentText()) or self.is_ratio()):
-            block.give_span(tuple(in_other_unit(value, factor) for value in block.span.span))
+
+        def times(values):
+            return tuple(in_other_unit(value, factor) for value in values)
+
+        levels, span = self._given()
+        self._give(([times(values) for values in levels], span and times(span)))
 
     def _display_times(self, factor, path):
         """The range the image is shown in, as ``_shown_display`` has it, for
@@ -461,10 +487,18 @@ class ConvertedViewMixin:
         """Another image is to be shown, in ``unit``: forget the views of this one, whose
         copies go once that is on screen, for those it has if it is ``coming`` converted.
         What was given in the unit stays as it was given, or if that is another one goes
-        with the values."""
-        if unit != self._view_kind()[1]:
-            back = 1 / self._factor if self.converted_to()[1] is not None else 1
-            self._multiply_given(back * (coming._factor if coming is not None else 1))
+        with the values; and back in the unit it was given in, after an image that could not
+        be converted, it is what was given: by the factors of two images it would be another."""
+        was = self._view_kind()[1]
+        if unit != was:
+            given, before = self._given(), self._given_before
+            if before is not None and before[0] == unit and before[2] == given:
+                self._give(before[1])
+                self._given_before = None
+            else:
+                back = 1 / self._factor if self.converted_to()[1] is not None else 1
+                self._multiply_given(back * (coming._factor if coming is not None else 1))
+                self._given_before = was, given, self._given()
         self._copies_before += self._converted.values()
         if coming is None:
             # (the frame and unit it is in itself are noted when it is
