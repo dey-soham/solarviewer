@@ -280,8 +280,8 @@ SECTIONS = (
             "and so is one that seems broken.",
             "**By time and frequency** has a row for each frequency and a column for each time: what drifts is a "
             "diagonal.",
-            "With **Same range for all images** their brightness can be compared. Without it each has a range of its "
-            "own.",
+            "With **Same range for all images** (page Display) their brightness can be compared. Without it each has a "
+            "range of its own.",
         )),
         Heading("Go on with some of them"),
         Para("Drag over the pictures, or click with `Ctrl`, to select several. What can be done with them stands under "
