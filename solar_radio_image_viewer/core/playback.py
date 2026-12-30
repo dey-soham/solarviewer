@@ -506,7 +506,7 @@ class Player(QObject):
                 return f"{why}: , and . step through the {pane.planes().kind.lower()}s of the cube"
             if pane.timeline.several_frequencies:
                 return f"{why} at this frequency: Alt+Up and Alt+Down go to the others"
-            return why
+            return "“Which files…” leaves no other image to play" if pane.files_chosen() else why
         return ""
 
     def toggle(self):

@@ -50,7 +50,7 @@ from ..utils.saved_settings import saved
 from .compare_sync import frame_kind, to_pixel
 from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
-from .finding import find, how_chosen, on_either_side
+from .finding import find, how_chosen, none_left, on_either_side
 from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of, standing_out
 from .marks import before_it_left
@@ -648,8 +648,10 @@ class PaneTimeline(QObject):
         if pane._is_remote_mode:
             if len(self._files) > 1:
                 self._ask_for_few()
-        elif len(self._files) > 1 or self._series is not None or self._files and (self._folders or self._outlived):
-            self._read_series()  # (of several one may be left, or none; or each frequency has one, or it is a new one)
+        elif len(self._files) > 1 or self._series is not None or self._files and (
+            self._folders or self._outlived or self._filter()
+        ):  # (of several one may be left, or none; or each frequency has one, or it is a new one, or all a filter leaves)
+            self._read_series()
 
     def _last_on_screen(self):
         """The last file on the strip, if it is the one on screen, else ""."""
@@ -890,6 +892,8 @@ class PaneTimeline(QObject):
             timeless = f"{self.kind}s of the cube"
             if planes[steps[0]].value and not planes.in_time:
                 timeless, name = self.kind, lambda place: planes[steps[place]].value
+        elif not self.steps and self._filter():
+            timeless = "none"
         elif line is not None and line.exact:
             timeless = "without times"
         elif self.on_server:
@@ -924,15 +928,24 @@ class PaneTimeline(QObject):
         there for that of another pane, or for the other frequencies.)"""
         if self._awaits_folder():
             return f"Listing {self._pane._folder_name()}…"
+        chosen = self._filter()
+        if chosen and not self.steps:
+            return none_left(chosen)
         if len(self.steps) != 1 or self.along_planes:
             return ""
-        chosen = self._pane.files_chosen()
         if chosen:
             return f"The only image {how_chosen(chosen)}"  # (its folder can have others)
         if not self.strip_wanted:
             return "The only image in its folder"
         at = self.frequency_choices()[1]
         return f"The only image at {self.frequency_names()[at]}" if at >= 0 else ""
+
+    def _filter(self):
+        """The filter that says which files of the folder are gone through, "" for all
+        (or where there is no folder: nothing is open, or its server is not connected)."""
+        pane = self._pane
+        listed = pane.current_image_data is not None and not pane._folder_unlisted
+        return pane.files_chosen() if listed and not self.along_planes else ""
 
     @property
     def _others(self):
@@ -950,9 +963,10 @@ class PaneTimeline(QObject):
 
     @property
     def strip_wanted(self):
-        """Whether the strip is there: for those, or where the folder has one image
-        alone for the other frequencies, each of which has a folder."""
-        return self.wanted or bool(self._beside[1] if self._beside else self._folders)
+        """Whether the strip is there, and the page Time: for those, or where the folder
+        has one image alone for the other frequencies, each of which has a folder, or
+        while a filter leaves out all others: with the strip went what undoes that."""
+        return self.wanted or bool(self._beside[1] if self._beside else self._folders or self._filter())
 
     @property
     def on_server(self):
