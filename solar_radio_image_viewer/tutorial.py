@@ -701,7 +701,7 @@ SECTIONS = (
              "put right; of a composite, **Show it in the composite** has the new one there at once.",
              "Tools > Move the Sun to its place…"),
         Bullets((
-            "Of several images, **Find it in** says whether they all move as **This image** does, or **Each image** by "
+            "Of several images, **Find it in** says whether they all move as **The one shown** does, or **Each image** by "
             "itself. Choose a quiet one: a burst draws the fit away.",
             "In both windows, what **You will get** is told before anything is written. **Stop** keeps what is done.",
         )),

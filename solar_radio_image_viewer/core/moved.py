@@ -836,7 +836,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Names, Save to, Stokes, Show folder", "Solar phase centre shift", "Names, Save in, Stokes, Show in folder", SUN_PLACE),
     ("Gaussian fit, Centre of mass, Threshold", "Solar phase centre shift > Method", "Gaussian fit, Centre of mass, Threshold",
      f"{SUN_PLACE} > Find the Sun by"),
-    ("Reference", "Solar phase centre shift", "This image", f"{SUN_PLACE} > Find it in"),
+    ("Reference", "Solar phase centre shift", "The one shown", f"{SUN_PLACE} > Find it in"),
     ("Move the Sun to the image centre", "Solar phase centre shift", "Put the Sun in the middle", SUN_PLACE),
     ("Apply shift", "Solar phase centre shift", "Move the Sun", SUN_PLACE),
 ))
