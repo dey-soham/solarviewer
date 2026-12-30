@@ -835,6 +835,7 @@ SECTIONS = (
             "**Amplitude**, **Phase** or **Both** (`T`, `B`), **Over frequency**, **Over time**, **By antenna**, or as a "
             "**Waterfall** (`1` to `4`).",
             "`[` and `]` turn the pages of the antennas, and `Ctrl+F` finds one by its name.",
+            "With **One scale for all** every antenna has the same scale: one that is unlike the others is seen at once.",
             "The plots zoom and move as the images do.",
         )),
         Heading("Log files"),
