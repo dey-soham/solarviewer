@@ -29,7 +29,7 @@ from ..processing.temp_files import session_folder
 from ..remote.browser_parts import elide_name, where_it_differs, where_they_differ
 from ..ui.activity import Spinner
 from ..ui.batch import processes_at_once
-from ..ui.batch_window import APART, SMALL, TOGETHER, BatchWindow, FittedText, Waits
+from ..ui.batch_window import APART, SMALL, TOGETHER, BatchWindow, FittedText, Waits, with_short_path
 from ..ui.download_parts import ask_in_background, role_label
 from ..ui.icons import set_icon
 from ..ui.images_choice import ONE, base
@@ -274,8 +274,10 @@ class SunPage(QWidget):
             within = metrics.elidedText(where, Qt.ElideMiddle, room - metrics.horizontalAdvance("in "))
             return elide_name(count, metrics, room) + (f" in\u00a0{joined(within, at='…-')}" if where else "")
 
-        # (why it cannot be is a sentence, which takes its lines)
-        self.files.say(folder if refused else count if self._tone else shortened, () if refused else asides, palette)
+        if refused:  # (a sentence, which takes its lines)
+            self.files.say(partial(with_short_path, folder), (), palette)
+        else:
+            self.files.say(count if self._tone else shortened, asides, palette)
         self._names[0].setVisible(bool(self.image.fullText()) and not self._small)
         for label, value, shown in zip(self._names[1:], (self.place, self.files), (self._place[0] and not self._small, self._count)):
             label.setVisible(bool(shown) and not self._small)
