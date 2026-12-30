@@ -6,7 +6,8 @@ too: sunpy is loaded there as soon as the program has started. The processes tha
 series is read in would load it first, for two seconds, each of them.
 """
 
-from concurrent.futures import ThreadPoolExecutor
+import threading
+from concurrent.futures import Future
 from functools import lru_cache
 from typing import NamedTuple, Optional
 
@@ -14,13 +15,28 @@ from .fits_io import is_fits
 from .image_meta import image_header, known_signature
 
 BY_THE_EARTH = 2  # degrees round the Sun: who is no farther from the Earth sees the Sun's pole as we do
-_beside = ThreadPoolExecutor(1, "the-sun")  # (one: what is asked for comes one after the other)
+_one = threading.Lock()  # (what is asked for comes one after the other)
 
 
 def ask_for_the_sun(of, *args):
     """The future that has ``of(*args)``: :func:`sun_of`, or ``sun_on`` of the calculator.
-    That is a matter of 50 ms, and at once for what was asked before."""
-    return _beside.submit(of, *args)
+    That is a matter of 50 ms, and at once for what was asked before.
+
+    (A thread that Python does not wait for at the end, as it does for those of an
+    executor: while a disk did not answer, the program went on with its window long gone.)"""
+    future = Future()
+
+    def work_out():
+        with _one:
+            try:
+                found = of(*args)
+            except BaseException as e:
+                future.set_exception(e)
+            else:
+                future.set_result(found)
+
+    threading.Thread(target=work_out, name="the-sun", daemon=True).start()
+    return future
 
 
 class SunThen(NamedTuple):
