@@ -132,7 +132,7 @@ class FitBlock(Section):
         self._say_rest(fit)
         # (while it is looked for anew they leave their room to what comes after them)
         self.words.setMinimumHeight(self.words.height() if fit.waits and self.words.isVisible() else 0)
-        said = [] if fit.waits else [fit.problem] if fit.problem else self._remarks(fit)
+        said = [] if fit.waits else [fit.problem] if fit.problem else self.remarks(self._pane, self._region, fit)
         self.words.setText("\n".join(said))
         self.words.setVisible(bool(said) or self.words.minimumHeight() > 0)
         set_tone(self.words, "warning" if fit.problem or said and not self._is_good(fit) else None)
@@ -223,14 +223,15 @@ class FitBlock(Section):
     def _is_faint(found):
         return abs(found["peak_flux"]) <= FAINT * found.get("peak_err", 0)
 
-    def _remarks(self, fit):
+    @staticmethod
+    def remarks(pane, region, fit):
         """What there is to know of the numbers, a sentence each."""
-        found, region, said = fit.numbers, self._region, []
+        found, said = fit.numbers, []
         if not fit.settled:
             said.append(NOT_SETTLED)
-        elif self._is_faint(found):
+        elif FitBlock._is_faint(found):
             said.append(f"Its peak is less than {FAINT} times its error: there may be no source here.")
-        elif (self._part_left(fit) or 0) > MUCH:
+        elif (FitBlock._part_left(fit) or 0) > MUCH:
             said.append("It is not much like a Gaussian: see what is left over.")
         if fit.settled and fit.sunk:
             said.append(SUNK[fit.sunk].format("below" if found["peak_flux"] >= 0 else "above"))
@@ -238,10 +239,10 @@ class FitBlock(Section):
             said.append("It is wider than the region: a larger one gives a surer flux, size and background.")
         if found.get("deconv_major") == 0:
             said.append("The source is not resolved: it is no larger than the beam.")
-        if "flux_unknown" in found and self._pane.image_kind() == "radio":
+        if "flux_unknown" in found and pane.image_kind() == "radio":
             said.append(f"Its flux density is not known: {found['flux_unknown']}.")
         if fit.product:
-            shown = product_words(self._pane.stokes_combo.currentText(), first=True)
+            shown = product_words(pane.stokes_combo.currentText(), first=True)
             said.append(f"This is of Stokes {fit.product}: {shown} cannot be fitted.")
         if region.shape == "ellipse" or region.angle:
             said.append("It is fitted to all the pixels of the upright box around the region.")
@@ -316,11 +317,11 @@ def log_source(pane, region, fit):
     if pane.observation_time:
         print(f"  {pane.observation_time} UTC")
     print("=" * 70)
-    if not fit.settled:
-        print(f"  {NOT_SETTLED}")
     for row in rows:
         name, value, error, unit = (*row.split("\t"), "", "")[:4]
         print(f"  {name:<26} {value:>16} {error and f'± {error}':>12} {unit}".rstrip())
     if not pane._is_already_hpc():
         print("  {:<26} {} {}".format("RA, Dec", *(plain for _text, _sign, plain in FitBlock._place(fit.numbers, False))))
+    for remark in FitBlock.remarks(pane, region, fit):
+        print(f"  {remark}")
     print("=" * 70 + "\n")
