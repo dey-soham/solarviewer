@@ -267,7 +267,9 @@ class SunPage(QWidget):
             asides.append((f"{left} left out, made by an earlier run", None))
         if self._cannot:
             asides.append((f"{counted(len(self._cannot), 'image')} cannot be moved", "warning"))
-        set_tone(self.files, tone if refused else self._tone)
+        tone = tone if refused else self._tone
+        set_tone(self.files, tone)
+        self.files.warn(tone == "warning")
         said = [f"{base(image)}: {why}" for image, why in self._cannot.items()]
         more = [f"… and {len(said) - MOST_SAID:,} more"] if len(said) > MOST_SAID else []
         self.files.setToolTip(as_typed("\n".join(filter(None, (folder, *said[:MOST_SAID], *more)))))

@@ -456,7 +456,7 @@ class FigureWindow(WorkWindow):
         row, self.look_buttons = one_of(
             (
                 (False, "Paper", "Black on white"),
-                (True, "Screen", "Light on dark, for a slide or a screen"),
+                (True, "Dark", "Light on dark, for a slide or a screen"),
             ),
             None,
             lambda dark: self._choose("dark", dark),

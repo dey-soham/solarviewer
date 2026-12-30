@@ -12,7 +12,7 @@ from ..ui.errors import say_image_needed
 from ..ui.messages import THE_PICTURE, fault
 from ..ui.open_image import choose_image, choose_images
 from .combine import CombineCommandsMixin, CombineMixin
-from .composite import NO_COMPOSITE
+from .composite import NO_COMPOSITE, images_of
 from .places import menu_path
 
 ASK = "euv", "corona", "radio"  # which image it is to be, is asked with the card
@@ -135,6 +135,9 @@ class CompositeControlsMixin(CombineMixin):
         except ValueError as e:
             fault(self, "The composite could not be made", str(e), about=THE_PICTURE)
             return
+        was, self._taken_apart = self._taken_apart, None
+        if self.composite is None and was is not None and was.pictures and images_of(was) == images_of(composite):
+            composite = was  # (in the colours and at the levels that it had before an image was taken out)
         turned = self._view_kind()[0]
         # (the window may have been closed while it was drawn: then there is none)
         if self.set_composite(composite, around) and self.composite is not None:

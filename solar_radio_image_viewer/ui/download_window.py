@@ -590,8 +590,8 @@ class DownloadSide(WorkSide):
 
     def _offer(self, verb, why_not="", beside=False):
         """The main button is ``verb`` ("Download 13 images"). ``why_not`` is what it
-        waits for: its tooltip, and written ``beside`` it where the card does not
-        say so."""
+        waits for: its tooltip, and written in the foot too (``beside``) where the card
+        does not say so."""
         self.download_button.setText(verb)
         self._say(why_not if beside else "", why_not)
         if not why_not:

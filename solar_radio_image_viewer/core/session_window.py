@@ -47,7 +47,7 @@ from .session import (
     summary,
     write_session,
 )
-from .session_panes import open_as_kept, open_waiting, wait_for_server
+from .session_panes import open_as_kept, open_waiting, wait_for_server, without_fits
 
 logger = logging.getLogger(__name__)
 
@@ -348,6 +348,7 @@ class SessionsMixin:
         files = Files()
         state, states = self._pane_state(pane, files), []
         state.pop("composite", None)
+        state = without_fits(state)
         for path, span in images:
             own = {"file": files.name(path)}
             if span is not None:
@@ -577,6 +578,7 @@ class SessionsMixin:
                 if region.key not in keys:
                     keys[region.key] = Region(region.shape, region.corners).key
                 region.key = keys[region.key]
+            pane.fits.take_keys(keys)
 
     def _say_restored(self, name, session, refused, files, pages, cancelled):
         """What came of opening ``session``, in the status bar; what did not
