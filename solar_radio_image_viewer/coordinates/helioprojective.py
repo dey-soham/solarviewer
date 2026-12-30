@@ -44,7 +44,7 @@ except ImportError:
 from ..processing.fits_io import history_line, is_fits, readable_image_path
 from ..processing.image_meta import casa_info, header_time, plane_frequency
 from ..processing.image_parts import take_stokes, with_stokes_axis, write_plane
-from ..processing.layer_geometry import turn_to_2000
+from ..processing.layer_geometry import says_2000, turn_to_2000
 from ..processing.temp_files import session_folder
 from ..processing.stokes import (
     fits_stokes_axis,
@@ -59,6 +59,7 @@ from .observer import (  # noqa: F401  (they were here: old imports still find t
     KNOWN_OBSERVATORIES,
     OBSERVER_KEYS,
     RADEC_HISTORY,
+    SUN_KEYS,
     _observer_from_header,
     _seen_from,
     axes_of_solar_xy,
@@ -248,6 +249,9 @@ def convert_to_hpc_planes(
     solar_header = _solar_header(
         header, grid, shape, obstime, observer, telescope, psf, solar_north_angle(axes)
     )
+    if turn is not None and says_2000(header):  # (a place in Solar XY has no RA/Dec of 1950)
+        for key, value, name in zip(SUN_KEYS, radec_of(axes[0]), ("RA", "Dec")):
+            solar_header[key] = value, f"[deg] {name} of the Sun in the image in RA/Dec"
 
     planes = []
     for stokes, product in zip(stokes_list, products):

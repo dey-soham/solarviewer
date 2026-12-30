@@ -29,7 +29,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from .image_meta import casa_obs_time, header_frame, header_time, utc_time
+from .image_meta import casa_obs_time, header_frame, header_of_record, header_time, utc_time
 from .sky_view import unit_scales
 
 logger = logging.getLogger(__name__)
@@ -244,7 +244,7 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     if when is None:
         return Place(wcs, "radec", shape, equinox=equinox, why="does not say when it was taken")
     sun, observer = _sun_of(header, record, path, when)
-    turn = turn_to_2000(header, when, sun[0])
+    turn = turn_to_2000(header or header_of_record(record), when, sun[0])
     if turn is not None:  # (of it only the equinox is in ``equinox``: the RA/Dec in a region file are those of this image)
         sun = sun @ turn if equinox is None else sun @ turn @ equinox.T
     place = Place(wcs, "radec", shape, observer, sun, equinox)
@@ -363,7 +363,8 @@ def to_j2000(wcs, when):
     return axes(points.icrs).T @ axes(points)
 
 
-def _says_2000(header):
+def says_2000(header):
+    """Whether the FITS ``header`` calls its RA/Dec those of the year 2000."""
     system, equinox = _system(header)
     return system in ("", "ICRS", "GCRS", "J2000", "FK5") and equinox in (None, 2000)
 
@@ -372,9 +373,9 @@ def of_2000(header):
     """Whether the RA/Dec of the image with the FITS ``header`` are of the year
     2000 and without the aberration of light, as CASA has them: at a glance
     (their WCS takes 4 ms)."""
-    from ..coordinates.observer import has_aberration, sun_on_reference
+    from ..coordinates.observer import own_sun
 
-    return _says_2000(header) and not (has_aberration(header) or sun_on_reference(header))
+    return says_2000(header) and not any(own_sun(header))
 
 
 def points_to(header):
@@ -396,28 +397,39 @@ def turn_to_2000(header, when, sun=None):
     the FITS ``header``, taken at ``when``; None if they are that, or not known
     to be others. ValueError as from to_j2000. ``sun`` is the direction of the
     Sun's centre then, in J2000, for who took the image, where that is known."""
-    if header_frame(header) != "radec" or of_2000(header):
+    if header_frame(header) != "radec":
         return None
-    from astropy.time import Time
-
-    from ..coordinates.observer import direction_of, has_aberration, sun_on_reference, sun_radec, without_aberration
+    from ..coordinates.observer import direction_of, own_sun, sun_radec, without_aberration
     from ..coordinates.sky_grid import sky_wcs
 
-    turn = None if _says_2000(header) else to_j2000(sky_wcs(header), when)
-    if when is None or not (has_aberration(header) or sun_on_reference(header)):
+    own, turn = own_sun(header), None if says_2000(header) else to_j2000(sky_wcs(header), when)
+    if when is None or not any(own):
         return turn
+    from astropy.time import Time
+
     when, middle = Time(when), points_to(header)
     if turn is not None:
         middle = turn @ middle
-    more = None
-    if sun_on_reference(header):
+    if own.for_the_earth:
         sun = direction_of(*sun_radec(None, header, when)[:2]) if sun is None else sun
+        if middle @ sun < math.cos(math.radians(NEAR_THE_SUN)):
+            return turn  # (it is not of the Sun: a calibrator, say)
         # (what another program made of the file may have another reference pixel, and still say so)
-        if middle @ sun > math.cos(math.radians(ON_THE_SUN)):
-            more = least_turn(middle, sun)
-    if more is None:
+        if not own.on_reference or middle @ sun < math.cos(math.radians(ON_THE_SUN)):
+            middle = _for_the_earth(when, own.aberration)
+        more = least_turn(middle, sun)
+    else:
         more = without_aberration(middle, when)
     return more if turn is None else more @ turn
+
+
+def _for_the_earth(when, aberration):
+    """The direction of the Sun's centre at ``when`` (a Time) for the Earth's centre, in J2000, or
+    with the ``aberration`` of light in it as astropy's get_sun has it."""
+    from ..coordinates.observer import without_aberration
+
+    sun = _sun_at(when.utc.to_datetime(), None)[0][0]
+    return without_aberration(sun, when).T @ sun if aberration else sun
 
 
 def least_turn(one, other):

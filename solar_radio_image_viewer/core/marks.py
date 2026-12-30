@@ -208,6 +208,8 @@ def _image_of(view):
     """What there is to know of the image of ``view`` (a KeptView) to have back
     from it what was marked there, as a session can keep it."""
     header = {key: value for key, value in view.header.items() if key and isinstance(value, (str, int, float))}
+    # (of its HISTORY, which can be long, what tells where the Sun is in it)
+    header["HISTORY"] = [str(line) for line in view.header.get("HISTORY") or [] if "SolarViewer" in str(line)]
     return {
         "pixels": list(view.shape), "frame": view.kind, "wcs": dict(view.wcs.to_header(relax=True)), "header": header,
         "path": view.path, "along": bool(view.along),
@@ -422,8 +424,8 @@ class MarksMixin:
         goes on to the next from the image before."""
         if view is None or self._marks_carried is view:
             return
-        # (that of a CASA image does not say how it lies on the sky)
-        if header.get("CTYPE1") and (tuple(shape), header) == (tuple(view.shape), view.header):
+        # (that of a CASA image does not say how its pixels lie on the sky)
+        if header.get("NAXIS1") and (tuple(shape), header) == (tuple(view.shape), view.header):
             return
         onto, before = partial(marks_map, shape=shape, wcs=wcs, header=header), self._on_to(view)
         self._marks_carried, self._unplaced = view, None

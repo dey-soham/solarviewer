@@ -16,6 +16,7 @@ import os
 import re
 import threading
 from concurrent.futures import BrokenExecutor, CancelledError
+from typing import NamedTuple
 
 import astropy.units as u
 import numpy as np
@@ -31,7 +32,7 @@ from astropy.io import fits
 from astropy.time import Time
 
 from ..processing.fits_io import readable_image_path
-from ..processing.image_meta import header_time, utc_time
+from ..processing.image_meta import casa_info, casa_info_kept, header_of_record, header_time, utc_time
 
 logger = logging.getLogger(__name__)
 
@@ -410,29 +411,37 @@ def solar_axes(observer, obstime):
     return np.stack([centre, np.cross(centre, north), north], axis=-2)
 
 
-def has_aberration(header):
-    """Whether the aberration of light is in the RA/Dec of the image with the
-    FITS ``header``. It is in GCRS; and, though they say J2000 or ICRS, in
+class OwnSun(NamedTuple):
+    """How the RA/Dec of an image have the Sun, where that is not as in a catalogue of J2000,
+    seen from its telescope."""
 
-    - the files that SolarViewer up to 1.4 converted from Solar XY, or moved the
-      Sun in to where it had it then: their HISTORY tells, by its last line on it;
-    - the images of the SIMPL pipeline, which takes the Sun's place from
-      astropy's get_body() and calibrates the Sun to be there."""
+    aberration: bool = False  # with the aberration of light: as much as 20.5 arcsec further on
+    for_the_earth: bool = False  # as the Earth's centre would see it, up to 9 arcsec beside
+    on_reference: bool = False  # its centre is on the reference pixel, whatever has it there
+
+
+def own_sun(header):
+    """The :class:`OwnSun` of the image with the FITS ``header``. What says J2000 or ICRS
+    may have it otherwise all the same:
+
+    - the files that SolarViewer up to 1.4 converted from Solar XY, or moved the Sun in to
+      where it had it then: their HISTORY tells, by its last line on it;
+    - the images of pipelines that calibrate the Sun to be where they reckon it, for the
+      Earth's centre, and move it to the reference pixel: SIMPL of LOFAR (by astropy's
+      get_body; RECENTRE is what it went by, "none" if it moved nothing), P-AIRCARS of MWA
+      (get_sun) and MeerSOLAR of MeerKAT (Horizons, without the aberration). That holds
+      until SolarViewer has moved the Sun in such a file."""
     if str(header.get("RADESYS") or header.get("RADECSYS")).strip().upper() == "GCRS":
-        return True
+        return OwnSun(aberration=True)
     said = _last_said(header, _CAME_TO_ITS_RADEC)
-    return said in ("(rotated", "(ephemeris") if said else "SIMPLVER" in header
-
-
-def sun_on_reference(header):
-    """Whether the image with the FITS ``header`` says that the Sun's centre is
-    on its reference pixel, wherever its RA/Dec put that. The SIMPL pipeline
-    moves it there, for in every image the ionosphere has it elsewhere: RECENTRE
-    is what it went by, "none" if it moved nothing. (Once SolarViewer has moved
-    the Sun of such a file, or converted it, that holds.)"""
-    if "SIMPLVER" not in header or str(header.get("RECENTRE") or "none").strip().lower() == "none":
-        return False
-    return not _last_said(header, _CAME_TO_ITS_RADEC)
+    if said:
+        return OwnSun(aberration=said in ("(rotated", "(ephemeris"))
+    if "SIMPLVER" in header:
+        return OwnSun(True, True, str(header.get("RECENTRE") or "none").strip().lower() != "none")
+    pipeline = str(header.get("PIPELINE") or "").strip().upper()
+    if pipeline in ("P-AIRCARS", "MEERSOLAR"):
+        return OwnSun(pipeline == "P-AIRCARS", True, True)
+    return OwnSun()
 
 
 def without_aberration(direction, obstime):
@@ -451,9 +460,25 @@ def axes_of_solar_xy(header, obstime):
     up to 1.4 made of an image in RA/Dec has a Solar X that is 20 arcsec too small,
     as the aberration was not in that image: it goes back to the RA/Dec it had."""
     axes = solar_axes(_observer_from_header(header, obstime), obstime)
-    if _last_said(header, _CAME_TO_SOLAR_XY) != "coordinates" or has_aberration(header):
+    if _last_said(header, _CAME_TO_SOLAR_XY) != "coordinates" or own_sun(header).aberration:
         return axes
     return axes @ without_aberration(axes[0], obstime)
+
+
+# In an image in Solar XY: where the one in RA/Dec that it was made of has the Sun, if that is not its place in J2000
+SUN_KEYS = ("SUN_RA", "SUN_DEC")
+
+
+def own_axes(axes, header):
+    """The Sun's ``axes`` in J2000 in the RA/Dec of the image that the one in Solar XY with
+    the FITS ``header`` was made of: a place has the same numbers in both."""
+    from ..processing.layer_geometry import least_turn
+
+    try:
+        own = direction_of(*(float(header[key]) for key in SUN_KEYS))
+    except (KeyError, TypeError, ValueError):
+        return axes
+    return axes @ least_turn(own, axes[0])
 
 
 def radec_of(direction):
@@ -516,8 +541,23 @@ def sun_axes(image, header, obstime):
     from ..processing.layer_geometry import turn_to_2000
 
     axes = _sun_for(image, header, obstime)[1]
-    turn = turn_to_2000(header or {}, obstime, axes[0])
+    turn = turn_to_2000(header or _said_by_casa(image), obstime, axes[0])
     return axes if turn is None else axes @ turn
+
+
+def _said_by_casa(image):
+    """What a FITS header would say of the RA/Dec of the CASA ``image``, {} if that is
+    not known. (On a thread beside the main one only of an image that was opened before.)"""
+    if not image:
+        return {}
+    try:
+        info = casa_info_kept(image)
+        if info is None and threading.current_thread() is threading.main_thread():
+            info = casa_info(image)
+        return header_of_record(info.csys_record) if info is not None else {}
+    except Exception as e:
+        logger.info("What %s says of its RA/Dec is not known: %s", image, e)
+        return {}
 
 
 def _sun_for(image, header, obstime):

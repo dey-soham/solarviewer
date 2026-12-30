@@ -202,17 +202,20 @@ def plain_position(wcs, x, y, system):
     return ", ".join(f"{name} {value}" for name, value in zip(names, values))
 
 
-def other_frame(lon, lat, kind, header):
+def other_frame(lon, lat, kind, header, own=False):
     """The sky positions (lon, lat: degrees, numbers or arrays) of the sky
     frame ``kind`` in the other one: RA/Dec to helioprojective, or back
     (as arrays of the same shape). ``header`` is the
     helioprojective image's: its time, and its observer if it names one
     (else the Earth's centre), as the conversion of the image itself takes
-    them (coordinates/helioprojective.py)."""
-    from ..coordinates.observer import axes_of_solar_xy, image_time
+    them (coordinates/helioprojective.py). The RA/Dec are of J2000, or, if they
+    are to be its ``own``, those of the image in RA/Dec that it was made of."""
+    from ..coordinates.observer import axes_of_solar_xy, image_time, own_axes
     from ..coordinates.sky_grid import turned
 
     axes = axes_of_solar_xy(header, image_time(header))
+    if own:
+        axes = own_axes(axes, header)
     if kind == "radec":
         return turned(lon, lat, axes)
     ra, dec = turned(lon, lat, axes.T)
@@ -229,10 +232,10 @@ def _whole(view):
     )
 
 
-def _equinox(header):
+def to_2000(header):
     """What makes RA/Dec of the year 2000 of those of the image with the FITS
-    ``header`` (see layer_geometry), None if they are that: those of an old
-    image are of 1950. Without a header (a CASA image) they are taken to be it."""
+    ``header`` (see layer_geometry.turn_to_2000), or of a CASA image with that of
+    header_of_record; None if they are that: those of an old image are of 1950."""
     from .image_meta import header_time, utc_time
     from .layer_geometry import turn_to_2000
 
@@ -244,10 +247,9 @@ def _equinox(header):
 
 def _place(shape, wcs, header):
     """The layer_geometry.Place of an image of ``shape``, drawn with ``wcs``."""
-    from .image_meta import header_frame
     from .layer_geometry import place_of
 
-    if header_frame(header) is None:  # (a CASA image, by image_meta.header_of_record)
+    if "NAXIS1" not in header:  # (a CASA image, by image_meta.header_of_record)
         return place_of(header, shape, wcs)
     # (its axes are drawn without the equinox in its header; at a lower resolution it has every so many of its pixels)
     return place_of(header).every(max(1, round(header["NAXIS1"] / shape[0])))
@@ -275,7 +277,7 @@ def _sky_map(view, shape, wcs, header, on_surface=True):
 
     solar_header, sky_header = (header, view.header) if wcs_kind(wcs) == "solar" else (view.header, header)
     old_units, new_units = unit_scales(view.wcs), unit_scales(wcs)
-    equinox = _equinox(sky_header)
+    equinox = to_2000(sky_header)
 
     def move(xs, ys):
         xs, ys = np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)

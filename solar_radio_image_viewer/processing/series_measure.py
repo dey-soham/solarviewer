@@ -101,7 +101,7 @@ class _Sky:
     ``record`` and FITS ``header``."""
 
     def __init__(self, record, header):
-        self.csys = coordsys_from_record(record)
+        self.record, self.csys = record, coordsys_from_record(record)
         # (CASA names the axes of a FITS image in HPLN and HPLT Right
         # Ascension and Declination)
         self.solar = _is_solar(header.get("CTYPE1") or self.csys.names()[0])

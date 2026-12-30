@@ -322,7 +322,7 @@ def _sun(path, header, sky, scale, grid):
     """(the Sun on the image, its globe), as a Picture has them; None for what
     is not known (as tools/solar_disk.py has it for the image shown)."""
     try:
-        record = sky.csys.torecord()
+        record = sky.record
         when = _observed(header, record)
         if sky.solar:
             lon, lat, axes = 0.0, 0.0, None

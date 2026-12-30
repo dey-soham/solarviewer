@@ -26,6 +26,7 @@ from .image_meta import (
     remember_casa_info,
     remember_fits_header,
     sky_axes,
+    with_said,
 )
 from .planes import Planes, PlaneUnavailable, header_of, image_planes, place_of, plane_to_show, record_of
 from .stokes import (
@@ -415,8 +416,8 @@ def read_image(
             sun_radius=sun_radius,
             plane=plane,
         )
-        csys_record = csys.torecord()
         info = casa_info(imagename)  # cached by the read above
+        csys_record = with_said(csys.torecord(), info.csys_record)
     except (StokesUnavailable, PlaneUnavailable, ImageNotShown):
         # The image lacks a plane this product needs: say so, rather than
         # showing another plane under this one's name

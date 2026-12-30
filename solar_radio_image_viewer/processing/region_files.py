@@ -114,7 +114,8 @@ class Image:
     def sky(self, frame, x, y):
         """The coordinates in ``frame`` of the pixels (x, y), in degrees, or
         the pixels of the file: "pixels", "radec" of 2000, "solar", or a frame
-        of astropy or its name."""
+        of astropy or its name. (An image in RA/Dec that is shown in Solar XY gives
+        its places those of its file, wherever that has the Sun.)"""
         if frame == "pixels":
             return np.asarray(x) * self.step, np.asarray(y) * self.step
         v = self.place.directions(x, y, sky=frame != "solar")
@@ -123,7 +124,7 @@ class Image:
         if frame == "solar":
             return lon, lat
         if self.place.kind == "solar":
-            lon, lat = other_frame(lon, lat, "solar", self.header)
+            lon, lat = other_frame(lon, lat, "solar", self.header, own=self.converted)
         if frame != "radec":
             from astropy.coordinates import SkyCoord
 
@@ -142,7 +143,7 @@ class Image:
             there = SkyCoord(lon, lat, unit="deg", frame=frame).icrs
             frame, lon, lat = "radec", there.ra.deg, there.dec.deg
         if frame == "radec" and self.place.kind == "solar":
-            lon, lat = other_frame(np.asarray(lon), np.asarray(lat), "radec", self.header)
+            lon, lat = other_frame(np.asarray(lon), np.asarray(lat), "radec", self.header, own=self.converted)
         return self.place.pixels(_unit(lon, lat), sky=frame == "radec")
 
     @property

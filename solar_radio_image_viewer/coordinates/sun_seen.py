@@ -18,6 +18,7 @@ import astropy.units as u
 import numpy as np
 from astropy.time import Time
 
+from ..processing.image_meta import header_of_record
 from ..processing.layer_geometry import of_2000, turn_to_2000
 from .observer import (
     SITE_KEYS,
@@ -103,6 +104,7 @@ def sun_seen(path, header, record, when):
     part = into.total_seconds() / _STRIDE_S
     ra, dec, north, radius = (a + part * ((b - a + 180) % 360 - 180) for a, b in zip(first[:4], last[:4]))
     sun = SunSeen(ra % 360, dec, north, radius, first.placed)
+    header = header or header_of_record(record)
     return sun if of_2000(header) else _in_own_radec(axes_of(sun), radius, first.placed, header, when)
 
 
@@ -160,8 +162,8 @@ def _group_seen(images):
     # (what is seen in the middle of the disk is a radius nearer than the Sun's centre)
     radii = np.degrees(np.arcsin(R_SUN_M / np.linalg.norm(from_the_sun(observer), axis=-1)))
     return [
-        _in_own_radec(axes, float(radius), placed, header, when)
-        for axes, radius, (_path, header, _record, when) in zip(solar_axes(observer, times), radii, images)
+        _in_own_radec(axes, float(radius), placed, header or header_of_record(record), when)
+        for axes, radius, (_path, header, record, when) in zip(solar_axes(observer, times), radii, images)
     ]
 
 

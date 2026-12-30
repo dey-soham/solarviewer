@@ -434,12 +434,10 @@ class CasaInfo:
     @classmethod
     def from_image_tool(cls, ia_tool):
         """Collect the info from an open ``casatools.image``."""
-        return cls(
-            _summary(ia_tool),
-            _coordsys(ia_tool).torecord(),
-            beam_shown(ia_tool),
-            ia_tool.brightnessunit(),
-        )
+        record, said = _coordsys(ia_tool).torecord(), _said_of_the_sun(ia_tool)
+        if said:
+            record["said"] = said  # (a coordsys tool leaves it out)
+        return cls(_summary(ia_tool), record, beam_shown(ia_tool), ia_tool.brightnessunit())
 
     def coordsys(self):
         """A new ``casatools.coordsys`` equal to the image's."""
@@ -456,6 +454,13 @@ def remember_casa_info(signature, info):
 
 def remember_fits_header(signature, header):
     _cache_put(_fits_headers, signature, header)
+
+
+def casa_info_kept(imagename):
+    """:class:`CasaInfo` for ``imagename`` if it was opened before and is as it was, else
+    None: CASA is not asked."""
+    info = _cache_get(_casa_infos, known_signature(imagename))
+    return None if info is None else info.copy()
 
 
 def casa_info(imagename):
@@ -748,10 +753,40 @@ def record_time(csys_record):
     return None if when is None else to_ten_microseconds(when.to_datetime())
 
 
+def _said_of_the_sun(ia_tool):
+    """What a CASA image has kept of the header of the FITS file it was made of that says
+    where the Sun is in its RA/Dec, in the words of a header (observer.own_sun); {} if nothing."""
+    from ..coordinates.observer import own_sun
+
+    try:
+        kept = {key.upper(): value for key, value in (ia_tool.miscinfo() or {}).items()}
+        said = {key: kept[key] for key in ("SIMPLVER", "RECENTRE", "PIPELINE") if key in kept}
+        lines = [str(line) for line in ia_tool.history(False) if "SolarViewer" in line]
+    except Exception as e:
+        logger.info("What an image says beside its coordinates cannot be read: %s", e)
+        return {}
+    own = own_sun({**said, "HISTORY": lines})
+    return said if own.for_the_earth else {"RADESYS": "GCRS"} if own.aberration else {}
+
+
+def with_said(record, other):
+    """The coordsys ``record`` of a CASA image, with what is in ``other``, another one of it,
+    and in none that a coordsys tool gives: _said_of_the_sun."""
+    return dict(record, said=other["said"]) if other.get("said") else record
+
+
 def header_of_record(csys_record):
     """What a FITS header would say of when a CASA image was taken, by which telescope
-    and where that is, by the coordsys record of the image."""
+    and where that is, and of its RA/Dec (not of its pixels), by the coordsys record of the image."""
     record, said = csys_record or {}, {}
+    sky = next((part for name, part in record.items() if name.startswith("direction")), {})
+    if [str(name) for name in sky.get("axes", ())] == ["Right Ascension", "Declination"]:
+        said.update(zip(("CTYPE1", "CTYPE2"), (f"{axis}{sky['projection']}" for axis in ("RA---", "DEC--"))))
+        said.update((f"CRVAL{axis}", float(value) * _in_degrees(str(unit))) for axis, value, unit in zip((1, 2), sky["crval"], sky["units"]))
+        said["RADESYS"] = str(sky["system"])
+        if sky["system"] in ("J2000", "B1950"):
+            said["RADESYS"], said["EQUINOX"] = ("FK5", 2000.0) if sky["system"] == "J2000" else ("FK4", 1950.0)
+        said.update(record.get("said") or {})
     when = record_time(record)
     if when is not None:
         said["DATE-OBS"] = when.isoformat()
