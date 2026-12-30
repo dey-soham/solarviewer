@@ -233,7 +233,6 @@ GUTTER = 132  # the labels' column, right of the window's margin
 END_ROOM = SPACE_L  # px after the column at least, for the last time written over it
 SCALE_INSET = 3  # between the numbers of a scale and the column they are for
 TICK_STEPS = (1 / 6, 0.25, 0.5, 1, 2, 3, 4, 6)  # hours between them
-TICK_ROOM = 44  # no tick label nearer than this to the cursor's own
 EDGE_TIP = "The time marked is outside this zoom. Click to bring it into view"
 GOES_COLOUR = "#d62728"  # the plot's colour for 1–8 Å: data, not chrome
 LANES = ("X-ray", "H-alpha", "Radio", "CME")
@@ -247,6 +246,7 @@ HINT = "Click to mark a time. {}."  # and how it is zoomed
 EVENT_HINT = "Click for more of it. Right-click for what there is to do with it."
 IMAGE_TIP = "Your image, {}. Click to go to its time"
 MARK = 4  # half the width of the open image's mark on the ruler
+BAR = 4  # the height of a flare's bar: thin and strong, as a pale one is lost on a light ground
 LINK_INSET = 5  # a link's text sits this far in from the button's edge
 EDGE_ARROW = 6  # the width of the arrow on the edge marker
 EDGE_INSET = 14  # how far it reaches past the column, short of the day map
@@ -266,6 +266,15 @@ def paint_tag(painter, palette, box):
     painter.setBrush(QColor(palette["accent_soft"]))
     painter.drawRoundedRect(box, RADIUS_S, RADIUS_S)
     painter.restore()
+
+
+def paint_flare(painter, x0, x1, peak, y, height, bar, tick):
+    """A flare from the column ``x0`` to ``x1`` of a lane at ``y``: a thin bar of the colour
+    ``bar``, and over the ``height`` of the lane a ``tick`` at its ``peak``, None for one not told."""
+    painter.fillRect(QRectF(x0, y + (height - BAR) / 2, x1 - x0, BAR), QColor(bar))
+    if peak is not None:
+        painter.setPen(QPen(QColor(tick), 1.5))
+        painter.drawLine(QPointF(peak, y + 1), QPointF(peak, y + height - 1))
 
 
 def _has_flux(value):
@@ -426,14 +435,20 @@ class Band(QWidget):
             return QRectF(self.axis.x_of(self.axis.start, self) - EDGE_INSET, 2, width, 15)
         return QRectF(self.axis.x_of(self.axis.end, self) + EDGE_INSET - width, 2, width, 15)
 
-    def _paint_cursor(self, painter, palette, left, right):
+    def _paint_cursor(self, painter, palette, left, right, names=()):
+        """``names``: where on it the words are that its line is not to go through, as it
+        would take a letter from them: a burst of type III was one of type II."""
         edge = self._edge_marker()
         if edge is not None:
             self._paint_edge_marker(painter, palette, edge)
         elif self.axis.cursor is not None:
             x = self.axis.x_of(self.axis.cursor, self)
             painter.setPen(QPen(QColor(palette["text"]), 1))
-            painter.drawLine(QPointF(x, self.RULER - 2), QPointF(x, self.height()))
+            top = self.RULER - 2
+            for name in sorted((box for box in names if box.left() - 2 < x < box.right() + 1), key=QRectF.top):
+                painter.drawLine(QPointF(x, top), QPointF(x, name.top() + 1))
+                top = name.bottom() - 1
+            painter.drawLine(QPointF(x, top), QPointF(x, self.height()))
             # Over the tick labels, on a ground of its own
             box = self._cursor_box(left, right)
             painter.setFont(text_font(FONT_CAPTION))
@@ -634,12 +649,12 @@ class DayBand(Band):
         self._paint_images(painter, palette, left, right)
         goes_top = self.RULER
         self._paint_goes(painter, palette, left, right, goes_top, self._goes_height)
-        y = goes_top + self._goes_height + SPACE_XS
+        y, names = goes_top + self._goes_height + SPACE_XS, []
         for name in LANES:
-            self._paint_lane(painter, palette, name, y, left, right)
+            names += self._paint_lane(painter, palette, name, y, left, right)
             y += self.LANE + 2
         self._paint_protons(painter, palette, y, left, right)
-        self._paint_cursor(painter, palette, left, right)
+        self._paint_cursor(painter, palette, left, right, names)
         part = self.axis.moves.part_on(self)
         if part is not None:
             box = QRectF(left, self.RULER - 2, right - left, bottom - self.RULER + 2)
@@ -653,21 +668,19 @@ class DayBand(Band):
         span = self.axis.end - self.axis.start
         painter.setFont(text_font(FONT_CAPTION))
         step = tick_step(span, right - left, TICK_STEPS)
-        cursor = self.axis.cursor
-        cursor_x = self.axis.x_of(cursor, self) if cursor is not None and self.axis.start <= cursor <= self.axis.end else None
-        edge = self._edge_marker()
-        if edge is not None:
-            cursor_x = edge.center().x()
+        marked = self._cursor_box(left, right)  # the hour that it would cover a part of is left out
+        letters = painter.fontMetrics()
         hour = math.ceil(self.axis.start / step - 1e-9) * step
         while hour <= self.axis.end + 1e-6:
             x = self.axis.x_of(hour, self)
             painter.setPen(QColor(palette["line"]))
             painter.drawLine(QPointF(x, self.RULER - 2), QPointF(x, bottom))
-            if cursor_x is None or abs(x - cursor_x) > TICK_ROOM:  # its own label goes there
+            half = letters.horizontalAdvance(clock(hour)) / 2
+            middle = min(x, self.width() - SPACE_S - half)  # (24:00, at the end of the lanes, would touch the window's edge)
+            box = QRectF(middle - half, 2, 2 * half, 15)
+            if marked is None or not box.adjusted(-SPACE_XS, 0, SPACE_XS, 0).intersects(marked):
                 painter.setPen(QColor(palette["text_2"]))
-                # (24:00, at the end of the lanes, would touch the window's edge)
-                middle = min(x, self.width() - SPACE_S - painter.fontMetrics().horizontalAdvance("24:00") / 2)
-                painter.drawText(QRectF(middle - 28, 2, 56, 15), Qt.AlignCenter, clock(hour))
+                painter.drawText(box.adjusted(-2, 0, 2, 0), Qt.AlignCenter, clock(hour))
             hour += step
         painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text_3"]))
@@ -775,6 +788,7 @@ class DayBand(Band):
         return self.RULER + self._goes_height - 1 - (math.log10(flux) - low) / (high - low) * (self._goes_height - 2)
 
     def _paint_lane(self, painter, palette, name, y, left, right):
+        """Returns where the names are of what is in it."""
         height = self.LANE
         painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text_3"]))
@@ -785,8 +799,8 @@ class DayBand(Band):
         painter.drawLine(QPointF(left, y + height + 0.5), QPointF(right, y + height + 0.5))
 
         fill, tick = {
-            "X-ray": ("warning_soft", "warning"),
-            "H-alpha": ("fill_hover", "text_2"),
+            "X-ray": ("warning", "warning"),
+            "H-alpha": ("text_3", "text_2"),
             "Radio": ("curve", None),
             "CME": ("text", None),
         }[name]
@@ -809,23 +823,24 @@ class DayBand(Band):
                 )
                 x1 = x0 + size
             else:
-                painter.fillRect(QRectF(x0, y + 2, x1 - x0, height - 4), QColor(palette[fill]))
+                if tick:
+                    at_peak = None if peak is None else self.axis.x_of(peak, self)
+                    paint_flare(painter, x0, x1, at_peak, y, height, palette[fill], palette[tick])
+                else:
+                    painter.fillRect(QRectF(x0, y + 2, x1 - x0, height - 4), QColor(palette[fill]))
                 if chosen:
                     painter.setPen(QPen(QColor(palette["accent_text"]), 1))
                     painter.setBrush(Qt.NoBrush)
                     painter.drawRect(QRectF(x0 - 0.5, y + 1.5, x1 - x0 + 1, height - 3))
-                if tick and peak is not None:
-                    x = self.axis.x_of(peak, self)
-                    painter.setPen(QPen(QColor(palette[tick]), 1.5))
-                    painter.drawLine(QPointF(x, y + 1), QPointF(x, y + height - 1))
             reached = max(reached, x1)
             spots.append((x0, x1, reached, label))
-        self._paint_labels(painter, palette, spots, y, height, left, right)
+        names = self._paint_labels(painter, palette, spots, y, height, left, right)
         painter.restore()
+        return names
 
     def _paint_labels(self, painter, palette, spots, y, height, left, right):
         """The largest flare is labelled first, and always; then the rest, in
-        time order, where they leave each other and the bars room."""
+        time order, where they leave each other and the bars room. Returns where they are."""
         painter.setFont(text_font(FONT_CAPTION))
         metrics = painter.fontMetrics()
         first = max(spots, key=lambda spot: flare_size(spot[3]), default=None)
@@ -854,6 +869,7 @@ class DayBand(Band):
                 painter.fillRect(box.adjusted(0, 2, 0, -2), QColor(palette["window"]))
             painter.setPen(QColor(palette["text"]))
             painter.drawText(box, Qt.AlignVCenter, label)
+        return [QRectF(begin, y, end - begin, height) for begin, end in taken]
 
     def _proton_label(self):
         """The lane's name, or with a cursor on the lane its reading."""

@@ -494,7 +494,8 @@ SECTIONS = (
             "and how much the values scatter. A click on one copies it, and **Copy** takes all of them.",
             "Drag the region to move it, by a handle to change its size, and by the round one to turn it. Its numbers "
             "follow. Place and size can be typed, too, under them. Where you have zoomed in to a part of it, a drag in "
-            "it moves the picture, and one at its edge the region.",
+            "it moves the picture, and one at its edge the region. With the tool **Region** a drag in it draws another "
+            "one there.",
             "{Measure > Delete|Delete} removes it, and `Ctrl+Z` brings it back.",
         )),
         Bullets((
