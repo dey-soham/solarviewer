@@ -349,8 +349,8 @@ class PhaseShiftDialog(BatchWindow):
         self.measured_in = segmented(("The one shown", "Each image"), stretch=True)
         self.measured_in.setAccessibleName("Find it in")
         self.measured_in.layout().itemAt(THIS).widget().setToolTip(
-            "The Sun is found in the image shown. This is for images of the same hour: the Sun moves\n"
-            "over the sky, by 2.5′ in an hour")
+            "The Sun is found in the image shown, and the others move as far as that one. This is for images\n"
+            "of one frequency and about the same time: by these the ionosphere shifts the Sun more or less")
         self.measured_note = hint()
         self._measured_label = self.add_row("Find it in", self.measured_in, note=self.measured_note)
         self.add_stokes()
