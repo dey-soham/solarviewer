@@ -22,7 +22,7 @@ from ..ui.messages import toast
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS
 from ..ui.tab_order import ReadingOrder
 from ..ui.widgets import ScrollPage, button_bar, key_caps, link_button, linked
-from ..ui.work_window import _KeepsItsSize
+from ..ui.work_window import _KeepsItsSize, layout_with_foot
 from ..utils.saved_settings import saved
 from ..utils.update_checker import NOTES_PAGE
 from .news_pictures import WIDTH, Picture
@@ -51,15 +51,16 @@ class Thing(NamedTuple):
 
 
 INTRO = ("Since version 1.3 the menus and many names have changed. Everything is still there: {} takes the old name and "
-         "shows the new place. The keys are the same, but Space plays the images now.")
+         "shows the new place. The keys are the same but for two: Space plays the images, and the arrow keys go through them "
+         "while the whole image is shown.")
 NEW = (
     Thing("Everything has its place", "At the left what the mouse does, at the right how the image looks and what is "
-          "measured on it, and under the image the folder it is of. The first steps show it on your own image.", "", "window"),
+          "measured on it, and under the picture the folder it is of. The first steps show it on your own image.", "", "window"),
     Thing("Several images in one picture", "Each at its place on the Sun: every frequency in a colour of its own, radio over "
           "EUV, three channels as red, green and blue. Combine puts them side by side as well.",
           Now("Combine", "What can be made of this image and others: in one picture, side by side, or as a difference",
               "page.header.combine_button", ("C",)), "composite", "composite"),
-    Thing("Play through a folder", "The images one after another. The strip under the image has them all in time, with their "
+    Thing("Play through a folder", "The images one after another. The strip under the picture has them all in time, with their "
           "light curve: click in it, or drag along.",
           Now("The strip under the picture", "Click in the curve, or drag along it. Space plays the images.",
               "timeline.strip", ("Space",)), "strip", "play"),
@@ -163,7 +164,7 @@ class WhatsNewDialog(_KeepsItsSize, ReadingOrder, QDialog):
         self.links = []  # (what shows a thing, that Thing)
         QSettings(*SETTINGS).setValue(READ, VERSION)
 
-        layout = QVBoxLayout(self)
+        layout, foot = layout_with_foot(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self._head())
@@ -182,15 +183,12 @@ class WhatsNewDialog(_KeepsItsSize, ReadingOrder, QDialog):
         self.page.setFocusPolicy(Qt.StrongFocus)  # (the keys turn the page)
         layout.addWidget(self.page, 1)
 
-        foot = QHBoxLayout()
-        foot.setContentsMargins(SPACE_XL, SPACE_M, SPACE_XL, SPACE_M)
         self.notes_link = link_button("All changes on GitHub", lambda: QDesktopServices.openUrl(QUrl(NOTES_PAGE)), flush=True)
         self.notes_link.setToolTip("The release notes of every version, in the browser")
         self.notes_link.setAutoDefault(False)
         box, _buttons = button_bar(secondary=("Close", self.reject))
         foot.addWidget(self.notes_link)
         foot.addWidget(box, 1)
-        layout.addLayout(foot)
         self.say_how()
         self._open_as_left("whats_new", (720, 680))
         self.page.setFocus()

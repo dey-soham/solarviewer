@@ -11,6 +11,7 @@ from PyQt5.QtCore import QAbstractTableModel, QRect, QRectF, QSize, Qt, pyqtSign
 from PyQt5.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QPainterPath
 from PyQt5.QtWidgets import QAbstractItemView, QApplication, QFrame, QHeaderView, QMenu, QStyle, QStyledItemDelegate, QTreeView
 
+from ..processing.fits_io import image_stem
 from ..remote.browser_parts import elide_name, where_it_differs, where_they_differ
 from .icons import draw_icon
 from .saving import show_in_folder
@@ -44,6 +45,11 @@ class Line(NamedTuple):
 
 def _name(path):
     return os.path.basename(path.rstrip("/\\"))
+
+
+def _put_before(line):
+    """How many letters the name of the new file has before that of its image: "tb_"."""
+    return max(_name(line.output).find(image_stem(_name(line.image))), 0)
 
 
 class _Lines(QAbstractTableModel):
@@ -138,7 +144,8 @@ class _Cell(QStyledItemDelegate):
         if not as_name:
             text = metrics.elidedText(text, Qt.ElideRight, rect.width())
         elif metrics.horizontalAdvance(text) > rect.width():
-            text = elide_name(text, metrics, rect.width(), self.parent().tells(index.row(), index.column()))
+            keeps = _put_before(line) if index.column() == OUTPUT else 0
+            text = elide_name(text, metrics, rect.width(), self.parent().tells(index.row(), index.column()), keeps)
         painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
         painter.restore()
 

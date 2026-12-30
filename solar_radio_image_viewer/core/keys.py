@@ -159,13 +159,13 @@ GROUPS = (
         Row(("P",), "Tool Profile: click a point for its light curve and its spectrum"),
         Row(("D",), "Tool Drift: draw a line along a burst, or click its two ends"),
         Row(("Esc",), "Step back: from half a drift, the box selected, the time held, and last from the tool"),
-        Row(("Click",), "Hold that time, for the image and the windows \"At this time\""),
+        Row(("Click",), "Hold that time, for the image and the windows “At this time”"),
         Row(("Delete",), "Remove the box that is selected"),
         Row(("+", "Ctrl++"), "Zoom in: about the pointer, or in the middle", "="),
         Row(("-", "Ctrl+-"), "Zoom out"),
         Row(("Scroll",), "Zoom about the pointer; over an axis, along that axis alone"),
         Row(("Right-drag",), "Zoom to the box drawn; over an axis, to that part of it"),
-        Row(("Double-click",), "Go closer, with the tool Move; with Shift, farther"),
+        Row(("Double-click",), "Go closer, with the tool Move; with Shift, further away"),
         Row(("Middle-drag",), "Move the spectrum; with the tool Move, the left button does it too"),
         Row(("R", "Home", "Ctrl+0"), "The whole spectrum"),
         Row(("Backspace", "Shift+Backspace"), "The view before, or the one after; with a box selected, Backspace removes that"),
@@ -189,7 +189,7 @@ GROUPS = (
         Row(("[", "]"), "The image before or after; Left and Right do it too while the whole picture is shown", "previous next step"),
         Row(("Alt+Left", "Alt+Right"), "Earlier or later by as much as is looked through"),
         Row(("Enter", "Ctrl+L"), "Look again, for newer images too", "load"),
-        Row(("Ctrl+F",), "Find an instrument; Ctrl+Click on one lays it over the picture"),
+        Row(("Ctrl+F",), "Find an instrument; Ctrl+click on one lays it over the picture"),
         Row(("Scroll", "Drag", "Right-drag", "Double-click"), "Zoom, move, zoom to a box, go closer, as on the main window's picture"),
         Row(("+", "-"), "Zoom in or out: about the pointer, or in the middle"),
         Row(("R",), "The whole picture"),
@@ -363,6 +363,14 @@ ON_A_CARD = ("play", "previous image", "next image", "whole image", "zoom in", "
              "undo", "find a command", "keyboard shortcuts")
 
 
+# What the list calls the commands whose names are whole only under that of their menu,
+# and that have no other one (places.Command.full)
+IN_THE_LIST = {
+    "one degree": "Zoom to 1° × 1°", "delete": "Delete what is selected", "annotate text": "Annotate with a text",
+    "annotate arrow": "Annotate with an arrow", "aia look": "Look of AIA 171 Å", "magnetogram look": "Look of an HMI magnetogram",
+}
+
+
 def native(key):
     """``key`` as the keyboard of this computer has it: on a Mac, ⌘ for Ctrl."""
     return QKeySequence(key).toString(QKeySequence.NativeText) if sys.platform == "darwin" else key
@@ -377,7 +385,8 @@ def row_of(row):
     shown, like_plus = [], []
     for key in command.keys:
         (like_plus if key.endswith("=") else shown).append(key)
-    return Row(tuple(map(native, shown)), command.name.rstrip("…"), " ".join((command.place, command.also, *like_plus)))
+    text = IN_THE_LIST.get(row) or command.full or command.name
+    return Row(tuple(map(native, shown)), text.rstrip("…"), " ".join((command.place, command.also, *like_plus)))
 
 
 def groups_for(window=""):

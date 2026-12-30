@@ -238,8 +238,8 @@ class ImageSettings(Section):
 
         self.low, self.high = NumberEdit(figures=4), NumberEdit(figures=4)
         for field, name, words, tip in (
-            (self.low, "low", "Range from", "What is as faint as this, or fainter, is black"),
-            (self.high, "high", "Range to", "What is as bright as this, or brighter, is as bright as it gets"),
+            (self.low, "low", "Lowest value", "What is as faint as this, or fainter, is black"),
+            (self.high, "high", "Highest value", "What is as bright as this, or brighter, is as bright as it gets"),
         ):
             field.valueChanged.connect(lambda value, name=name: self._say(name, value))
             field.setAccessibleName(words)

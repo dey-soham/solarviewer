@@ -50,8 +50,8 @@ from .presets import AUTO_RANGES
 SAME_RANGE = "timeline/one_range", False
 SAME_RANGE_WORDS = "Same range for all images"
 SAME_RANGE_TIP = (
-    "One range for all of them, as you step, as they play and in All images: their brightness can be compared. "
-    "Numbers that you set stay as they are, and so do those that stand there if you press Enter in Min or Max first"
+    "One range for all of them, as you step, as they play and in All images, so that their brightness can be compared. "
+    "A range that you type stays; press Enter in one of its two fields to keep the one that stands there"
 )
 RULES = tuple(AUTO_RANGES)  # what a range is found by from an image alone
 WHOLE = View((1, 1), (-0.5, 0.5), (-0.5, 0.5), (1, 1), (), "")  # (of the values, not for a picture)

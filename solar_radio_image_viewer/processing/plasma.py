@@ -71,15 +71,15 @@ MODELS = {
         ),
         DensityModel(
             "Saito", "Saito, Poland and Munro 1977, Solar Physics 55, 121: the background corona near solar minimum",
-            "n = 1.36 × 10⁶ r^-2.14 + 1.68 × 10⁸ r^-6.13", powers=((1.36e6, 2.14), (1.68e8, 6.13)),
+            "n = 1.36 × 10⁶ r^−2.14 + 1.68 × 10⁸ r^−6.13", powers=((1.36e6, 2.14), (1.68e8, 6.13)),
         ),
         DensityModel(
-            "Leblanc", "Leblanc, Dulk and Bougeret 1998, Solar Physics 183, 165: from type III bursts, out to 1 AU",
-            "n = 3.3 × 10⁵ r^-2 + 4.1 × 10⁶ r^-4 + 8 × 10⁷ r^-6", powers=((3.3e5, 2), (4.1e6, 4), (8.0e7, 6)),
+            "Leblanc", "Leblanc, Dulk and Bougeret 1998, Solar Physics 183, 165: from type III bursts, out to 1 au",
+            "n = 3.3 × 10⁵ r^−2 + 4.1 × 10⁶ r^−4 + 8 × 10⁷ r^−6", powers=((3.3e5, 2), (4.1e6, 4), (8.0e7, 6)),
         ),
         DensityModel(
             "Baumbach-Allen", "Allen 1947, MNRAS 107, 426, after Baumbach 1937: the corona at eclipses",
-            "n = 10⁸ × (2.99 r^-16 + 1.55 r^-6 + 0.036 r^-1.5)",
+            "n = 10⁸ × (2.99 r^−16 + 1.55 r^−6 + 0.036 r^−1.5)",
             powers=((2.99e8, 16), (1.55e8, 6), (3.6e6, 1.5)),
         ),
     )

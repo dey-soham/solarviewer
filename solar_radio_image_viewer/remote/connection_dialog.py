@@ -365,7 +365,7 @@ class ConnectionDialog(WorkWindow):
         self.host_edit = QLineEdit()
         self.host_edit.setPlaceholderText("server.institute.org")
         self.host_edit.setToolTip(
-            "The name of the server, its number, or the name it has in ~/.ssh/config.\n"
+            "The address of the server (its name or IP address), or the name it has in ~/.ssh/config.\n"
             "Pasted as name@server:port, it fills in the name and the port as well"
         )
         self.add_row("Address", self.host_edit)
@@ -427,7 +427,7 @@ class ConnectionDialog(WorkWindow):
         self.more.add_row("Port", _beside(self.port_edit, stretch=1))
         self.gateway_label = ElidedLabel(role="Label")
         self.more.add_row("Gateway", self.gateway_label, note=WrappedLabel(
-            "A server on the way to this one. Name it in ~/.ssh/config, as ProxyJump",
+            "A server on the way to this one. Name it in ~/.ssh/config, as ProxyJump.",
             "Hint",
         ))
         self.name_edit = QLineEdit()

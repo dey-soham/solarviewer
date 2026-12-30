@@ -158,7 +158,7 @@ class LightCurveMixin:
         for row, curve in enumerate(self.line_plot_curves):
             source, quantity, area = QComboBox(), QComboBox(), QComboBox()
             source.setToolTip("What the curve is of: the image, or that of a set of contours")
-            quantity.setToolTip("Sum: of a Jy/beam image, the integrated flux in Jy (÷ the beam area)")
+            quantity.setToolTip("Sum: of a Jy/beam image, the flux density in Jy (divided by the area of the beam)")
             area.setToolTip("The pixels it is worked out from: of contours, those inside the lowest one")
             for box, name in ((source, "Of"), (quantity, "Quantity"), (area, "Area")):
                 box.setAccessibleName(f"{name}, curve {row + 1}")

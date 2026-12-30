@@ -224,7 +224,8 @@ it happened, until that is put right or closed: "sun.png could not be saved: the
 disk is full", with the way out as its link. `not_saved()` has the one for
 another place, and `not_opened()` is for a window that could not be made. What it
 is `about` (the picture of a pane, a session) takes it away once that works after
-all: `clear_fault()`. Why
+all: `clear_fault()`. Of files that are saved side by side each says when it was
+`begun`: one that is there does not take away that another is not. Why
 comes from `utils/reasons.why_failed(error)`, which has the same words for the
 same fault wherever it is met; `str(error)` is for the log. Work that was
 stopped says so, and how things are then: "Stopped: nothing was saved". Where a

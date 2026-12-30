@@ -31,7 +31,7 @@ from ..remote.browser_parts import elide_name, where_it_differs, where_they_diff
 from ..ui.activity import Spinner
 from ..ui.batch import processes_at_once
 from ..ui.batch_window import APART, SMALL, TOGETHER, BatchWindow, FittedText, Waits, with_short_path
-from ..ui.download_parts import ask_in_background, role_label
+from ..ui.download_parts import LinkText, ask_in_background, escaped, role_label
 from ..ui.files_table import MADE
 from ..ui.geometry import bring_forward
 from ..ui.icons import set_icon
@@ -109,8 +109,7 @@ class SunPage(QWidget):
         words = QVBoxLayout()
         words.setSpacing(SPACE_XS)
         words.addLayout(head)
-        self.said = role_label()
-        self.said.setWordWrap(True)
+        self.said = LinkText()
         words.addWidget(self.said)
         column.addLayout(words)
         self.preview = SunPreview()
@@ -150,6 +149,7 @@ class SunPage(QWidget):
             grid.addWidget(value, row, 1)
         column.addLayout(grid)
         column.addStretch()  # (the picture takes all there is, while there is one)
+        self._sun = "", ""  # what is said of the Sun, and the link after it
         self._place = "…", ""  # (its row has its place from the beginning)
         self._put = {}  # name -> (what is said of the new files, what is said beside it, its tone)
         self._cannot = {}  # image -> why there will be no new file of it
@@ -183,11 +183,13 @@ class SunPage(QWidget):
         return button
 
     # ------------------------------------------------------------------- the Sun
-    def say_sun(self, title, said, tone=None, busy=False):
+    def say_sun(self, title, said, tone=None, busy=False, link=""):
+        """``link``: words after what is ``said``, to press (``said.linkActivated``)."""
         self.title.setFullText(title)
         self.spinner.setVisible(busy)
         set_tone(self.said, tone)
-        self.said.setText(said)
+        self._sun = said, link
+        self._write()
         self.said.setVisible(bool(said))
 
     def say_image(self, name, steps, another, tells):
@@ -250,6 +252,10 @@ class SunPage(QWidget):
 
     def _write(self, palette=None):
         palette = palette or theme_manager.palette
+        said, link = self._sun
+        self.said.setTextFormat(Qt.RichText if link else Qt.PlainText)
+        look = f"color: {palette['accent_text']}; text-decoration: none"
+        self.said.setText(f'{escaped(said)} <a href="#" style="{look}">{link}</a>' if link else said)
         place, seen_from = self._place
         self.place.say(place, [(seen_from, None)], palette)
         folder, aside, tone = self._put.get("Folder", ("", "", None))
@@ -309,6 +315,7 @@ class PhaseShiftDialog(BatchWindow):
         self._other = None  # the image to show, if not the one on screen or the first: (for which images, its path)
         self._warning = ""  # what the banner said last
         self._by_hand = 0.0, 0.0  # how far the user has moved the Sun, in pixels
+        self._at_place = False  # the shift found is less than a pixel
         self._ways = {}  # of a run in which each image has its own shift: output -> how far, in arcsec
         super().__init__(parent, image, "move the sun", note)
 
@@ -339,7 +346,7 @@ class PhaseShiftDialog(BatchWindow):
         pair.addWidget(self.x_spinbox, 1)
         pair.addWidget(self.y_spinbox, 1)
         self._centre_label = self.add_row("Its centre", centre)
-        self.measured_in = segmented(("This image", "Each image"), stretch=True)
+        self.measured_in = segmented(("The one shown", "Each image"), stretch=True)
         self.measured_in.setAccessibleName("Find it in")
         self.measured_in.layout().itemAt(THIS).widget().setToolTip(
             "The Sun is found in the image shown. This is for images of the same hour: the Sun moves\n"
@@ -357,6 +364,7 @@ class PhaseShiftDialog(BatchWindow):
         page.back_button.clicked.connect(partial(self._step, -1))
         page.on_button.clicked.connect(partial(self._step, 1))
         page.other_link.clicked.connect(self.browse_reference_image)
+        page.said.linkActivated.connect(lambda _to: self._find_in_each())
         page.sides.chosen.connect(lambda _side: self._slide())
         page.preview.dragged.connect(self._dragged)
         self.method.chosen.connect(self._method_chosen)
@@ -398,6 +406,10 @@ class PhaseShiftDialog(BatchWindow):
         """Find the Sun by FIT or MASS, or have it where it is and moved by HAND."""
         self.method.choose(method)
         self._method_chosen(method)
+
+    def _find_in_each(self):
+        self.measured_in.choose(EACH)
+        self.refresh()
 
     def _method_chosen(self, method):
         if method == HAND and isinstance(self._seen, sun_shift.Seen) and self._seen.place:  # from where it was found
@@ -514,7 +526,7 @@ class PhaseShiftDialog(BatchWindow):
         self.follow_stokes(kinds)
         method, several = self.method.index(), len(self.images.files()) > 1
         self.method_note.setText((
-            "Fits a Gaussian to the whole Sun. A burst pulls it aside", "The middle of all that is brighter than the noise",
+            "Fits a Gaussian to the whole Sun. A burst pulls it aside.", "The middle of all that is brighter than the noise",
             "Drag the Sun into the ring, or press the arrow keys",
         )[method])
         self.show_row(self._sigma_label, method == MASS)
@@ -573,6 +585,7 @@ class PhaseShiftDialog(BatchWindow):
         by_hand.setEnabled(not no_ring)
         by_hand.setToolTip("The Sun's place is not in this image: there is no ring to drag it into" if no_ring else "")
         self._warn(seen if known else None)
+        self._at_place = False
         if not known:
             waits = self._sun_waits()
             page.say_sun(waits.count, waits.said, waits.tone, waits.busy)
@@ -588,16 +601,24 @@ class PhaseShiftDialog(BatchWindow):
             box.blockSignals(was)
         way = seen.way(centre) if seen.place else way_of(shift)
         size, words = math.hypot(*way), along(way, shift["is_hpc"])
-        at_place = size <= 3600 * seen.shift["grid"][2]
+        self._at_place = size <= 3600 * seen.shift["grid"][2]
         cannot = self.cannot_be()
-        number = sum(path not in cannot for path in self.files())
-        page.say_sun("The Sun is at its place" if at_place else f"The Sun is {far(size)} from its place", self._moves(size, words, at_place, number))
+        moved = [path for path in self.files() if path not in cannot]
+        number, others = len(moved), len(moved) - (shown in moved)
+        title, link = f"The Sun is {far(size)} from its place", ""
+        if self._at_place:
+            title = "The Sun is at its place in this image" if number > 1 else "The Sun is at its place"
+            if number > 1 and not self.each() and self.method.index() != HAND:
+                link = "Find the Sun in each"
+        page.say_sun(title, self._moves(size, words, number, others), link=link)
 
-    def _moves(self, size, words, at_place, number):
-        said = f"{far(size)} from it, less than a pixel" if at_place else f"It moves into the ring, by {words}"
+    def _moves(self, size, words, number, others):
+        said = f"{far(size)} from it, less than a pixel" if self._at_place else f"It moves into the ring, by {words}"
         if self.each():
             said = f"Each of the {number:,} images moves by its own shift, this one by {words}"
-        elif number > 1 and not at_place:
+        elif number > 1 and self._at_place:  # (the Sun was looked for in one image, not in the others)
+            said += f". The other{f' {others:,}' if others > 1 else ''} may be further off."
+        elif number > 1:
             said = f"{'Both' if number == 2 else f'All {number:,}'} images move by {words}"
         return said
 
@@ -631,6 +652,11 @@ class PhaseShiftDialog(BatchWindow):
 
     def verb(self, files):
         return f"{self.VERB} in {counted(len(files), 'image')}" if len(files) > 1 else self.VERB
+
+    def will(self, text):
+        super().will(text)
+        # (as far as is known there is nothing to move: the window does not ask for it)
+        set_role(self.main_button, "" if self._at_place and not self.each() else "PrimaryButton")
 
     def bytes_made(self, kinds, files):
         alone = self.stokes() not in (TOGETHER, APART)

@@ -9,12 +9,22 @@ had, and against the window: every one of them has its place, and its keys.
 """
 
 import re
+from functools import cache
 from typing import NamedTuple
 
 from .places import BETWEEN, COMMANDS, CONVERSIONS
 
 PAGE = "Page "  # what the place of something in the panel at the right begins with
 _BETWEEN_NAMES = re.compile(r", | \(|\)|: | \| ")
+_BETWEEN_THINGS = re.compile(r", (?![^()]*\))")  # (a comma in brackets is between the choices of one)
+# The names with a comma of their own. In the others it is between the things of one row ("Follow it, Forget the job")
+ONE_THING = frozenset((
+    "Stokes I, Q, U, V", "Arrow keys: move the picture, once zoomed in", "Shift+drag: a square, a circle", "Name, place, size and angle",
+    "Arrows, Home, End, Page, scroll", "Click, Ctrl+click, drag: select images", "Before, now and after", "Lines at, %",
+    "Ctrl+Tab, Ctrl+PgDown: the next tab", "Save a plot too, as PNG", "SWPC forecast, today only", "Sharpen, about a minute per image",
+    "Keep the files as downloaded, too", "Look again, for newer images too", "Labels, fonts", "Save the numbers too, as a CSV file",
+    "X, from and to", "Y, from and to", "Mark it, but leave it in",
+))
 
 
 class Now(NamedTuple):
@@ -93,12 +103,47 @@ class Moved(NamedTuple):
         return tuple(dict.fromkeys((self.name, *several)))
 
     @property
+    def stayed(self):
+        """Whether it is where it was, and is called what it was called."""
+        return (self.name.rstrip("…"), self.place) == (self.new_name.rstrip("…"), self.new_place)
+
+    @property
+    @cache  # (the finder asks for those of all rows each time that it opens)
+    def one_by_one(self):
+        """What it is now, each thing of its row by itself, with the names that it had: of "Re-attach, Forget
+        job" this for "Follow it", with "Re-attach", and for "Forget the job", with "Forget job"."""
+        things, rest = [], self.new_name.split(", ") if isinstance(self.now, Now) else []
+        while rest:
+            many = next((many for many in range(len(rest), 0, -1) if ", ".join(rest[:many]) in ONE_THING), 1)
+            things.append(", ".join(rest[:many]))
+            rest = rest[many:]
+        if len(things) < 2:
+            return [(self, self.names)]
+        of_all, old = (self.name,), _BETWEEN_THINGS.split(self.name)
+        if len(old) == 1 and self.name.count(", ") == len(things) - 1:  # ("Cursor (Time, Frequency, Intensity)")
+            of_it, _, old = self.name.rstrip(")").partition(" (")
+            of_all, old = (self.name, of_it), old.split(", ")
+        if len(old) == len(things):
+            its = [(one,) for one in old]
+        else:  # by a word that both have ("Show phase", "Phase"): what shares none with any can be each of them
+            others = [one for one in old if not any(_words(one) & _words(thing) for thing in things)]
+            its = [[one for one in old if one in others or _words(one) & _words(thing)] or old for thing in things]
+        return [
+            (self._replace(now=self.now._replace(name=thing, keys=() if at else self.now.keys)),  # (they are the first one's)
+             tuple(dict.fromkeys((*of_all, *names, *(part for name in names for part in _BETWEEN_NAMES.split(name) if part.strip("…"))))))
+            for at, (thing, names) in enumerate(zip(things, its))]
+
+    @property
     def there_for(self):
         """What it is there for, if it is not always there."""
         if not isinstance(self.now, Now):
             return ""
         place = self.now.place
         return next((THERE_FOR[what] for what in (self.now.part, place, place.split(BETWEEN)[0]) if what in THERE_FOR), "")
+
+
+def _words(name):
+    return set(re.findall(r"\w{3,}", name.lower()))
 
 
 # Places that are in no menu
@@ -118,7 +163,7 @@ POLARIZATION = "Page Display > Polarization"
 COLOURS = "Page Display > Colours"
 RANGE = "Page Display > Range"
 ON_PICTURE = "Page Display > On the picture"
-SETTINGS = f"{ON_PICTURE}, the mark in its row"
+SETTINGS = f"{ON_PICTURE}, the settings button in its row"
 RESOLUTION = "Page Display > Resolution"
 WHOLE, REGION, REGIONS = "Page Measure > Whole image", "Page Measure > Region", "Page Measure > Regions"
 PLAY, CURVE = "Page Time > Play", "Page Time > Curve in the strip"
@@ -225,8 +270,8 @@ MOVED = tuple(Moved(*one) for one in (
     ("stretch", "Stretch", "Bar over the image", "stretch"),
     ("range-histogram", "Histogram with two handles", "Inspector > Display > Intensity range",
      Now("The histogram of the values", RANGE, "levels")),
-    ("range-min", "Min", "Inspector > Display > Intensity range", Now("Min", RANGE, "vmin_entry")),
-    ("range-max", "Max", "Inspector > Display > Intensity range", Now("Max", RANGE, "vmax_entry")),
+    ("range-min", "Min", "Inspector > Display > Intensity range", Now("Lowest value", RANGE, "vmin_entry")),
+    ("range-max", "Max", "Inspector > Display > Intensity range", Now("Highest value", RANGE, "vmax_entry")),
     ("gamma", "Gamma", "Inspector > Display > Intensity range", Now("Gamma", COLOURS, "gamma_entry")),
     ("range-auto", "Auto", "Inspector > Display > Intensity range", "full range"),
     ("range-1-99", "1–99%", "Inspector > Display > Intensity range", "range 1-99"),
@@ -293,7 +338,7 @@ MOVED = tuple(Moved(*one) for one in (
     ("annotate-delete", "Delete selected", "Image > Annotate", "delete"),
     ("annotate-clear", "Delete all…", "Image > Annotate", Now("Delete all", f"{CARD}: …")),
     ("annotate-more", "Solar radius circles, undo, delete all (…)", "Strip over the image while Annotate is on",
-     Now("Solar radii, undo, delete all", CARD)),
+     Now("Solar radii, Undo, Delete all", CARD)),
     ("undo", "Undo", "Image > Annotate", "undo"),
     ("redo", "Redo", "Image > Annotate", "redo"),
     ("region-table", "Regions (the table)", "Inspector > Statistics", Now("All regions with their numbers", REGIONS, "region_table")),
@@ -484,7 +529,7 @@ NOT_AS_BEFORE = {
     "in the range of the first, as before, press Enter in one of the two fields of the range, then play.",
     "zoom-1deg": "Zoom to 1° here, of the right click, takes two steps now: Centre here, on a right click, and then this.",
     "pan-keys": "While the whole image is shown, Left and Right go to the image before and after, Up and Down to the next frequency.",
-    "range-keep": "It finds one range that suits all images. To keep the numbers of this one, press Enter in Min or Max first.",
+    "range-keep": "It finds one range that suits all images. To keep the numbers of this one, press Enter in one of its two fields first.",
 }
 
 # What else they were known by, to look for them with: what was in their menus and lists
@@ -514,7 +559,7 @@ CONTOUR_SETTINGS, STYLE, OLD_SERVER, OLD_FILES = (
     "Contour settings", "Plot style", "Connect to remote server", "Open remote image")
 CONVERTERS = "Convert units, Convert image format, Transform coordinates"
 CONTOURS, DISK, BEAM, GRID = (
-    f"{ON_PICTURE}, the mark of {overlay}" for overlay in ("Contours", "Solar disk", "Beam", "Coordinate grid"))
+    f"{ON_PICTURE}, the settings button of {overlay}" for overlay in ("Contours", "Solar disk", "Beam", "Coordinate grid"))
 ALL_OF_CONTOURS = f"{CONTOURS} > All settings…"
 INTERFERENCE = f"{SPECTRUM} > Clean > Interference settings…"
 _ROWS = {
@@ -570,7 +615,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Mask, Keep, Profile, Drift", f"{VIEWER}, its toolbar", "Mask, Keep, Profile, Drift", f"{SPECTRUM}, its tools at the left"),
     ("Image at cursor", f"{VIEWER}, its toolbar", "SolarViewer's image at this time", f"{SPECTRUM} > Measure"),
     ("Drift: Fundamental, Harmonic", f"{VIEWER} > Drift", "Speed (F), Speed (H)", f"{SPECTRUM} > Measured"),
-    ("Cursor (Time, Frequency, Intensity)", VIEWER, "Time, Frequency, Value", f"{SPECTRUM}, the foot of its panel"),
+    ("Cursor (Time, Frequency, Intensity)", VIEWER, "Time, Frequency, Value", f"{SPECTRUM}, at the bottom of its panel"),
     ("Save CSV…, Save plot…", f"{VIEWER}, the window of a profile", "Save numbers…, Save figure…", f"{SPECTRUM}, the window of a profile"),
 
     ("Run on, Connect to a server…", f"{CREATE} > Data", "Run on, Connect…", FROM_SETS),
@@ -592,10 +637,10 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
      f"{FROM_SETS} > How it runs"),
     ("Slurm partition, Slurm memory, Slurm time limit", f"{CREATE} > Processing", "Partition, Memory, Time limit",
      f"{FROM_SETS} > How it runs"),
-    ("Create dynamic spectrum, Stop, Keep checking", CREATE, "Create dynamic spectrum, Stop, Keep checking", f"{FROM_SETS}, its foot"),
-    ("Hide log", CREATE, "Log", f"{FROM_SETS}, over its foot"),
+    ("Create dynamic spectrum, Stop, Keep checking", CREATE, "Create dynamic spectrum, Stop, Keep checking", f"{FROM_SETS}, at the bottom"),
+    ("Hide log", CREATE, "Log", f"{FROM_SETS}, near the bottom"),
     ("Re-attach, Forget job", CREATE, "Follow it, Forget the job", f"{FROM_SETS}, the card of an earlier job"),
-    ("Open in dynamic spectrum viewer, Retry download", CREATE, "Open it, Copy it again", f"{FROM_SETS}, its foot"),
+    ("Open in dynamic spectrum viewer, Retry download", CREATE, "Open it, Copy it again", f"{FROM_SETS}, at the bottom"),
 
     ("Load…", TABLES, "Open…", f"{CALIBRATION}, its first line", "Ctrl+O"),
     ("Bandpass, Selfcal", f"{TABLES}, its tabs", "Open…", f"{CALIBRATION}: it finds the kind of table by itself"),
@@ -607,7 +652,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("SNR heatmap, RMS per antenna", f"{TABLES} > View", "Signal to noise, Scatter", f"{CALIBRATION} > More"),
     ("Unwrapped phase", f"{TABLES} > View", "Unwrapped phase", f"{CALIBRATION} > More"),
     ("Closure phases", f"{TABLES} > View", "X − Y phase", f"{CALIBRATION} > More (closure phases are always zero)"),
-    ("Plots per page (2x2, 3x3, 4x4, 5x5)", TABLES, "As many as fit", f"{CALIBRATION}, its foot"),
+    ("Plots per page (2x2, 3x3, 4x4, 5x5)", TABLES, "As many as fit", f"{CALIBRATION}, at the bottom"),
     ("Help", f"{TABLES}, {LOG_VIEWER}", "Keyboard shortcuts", f"{CALIBRATION} > ⋯; {LOGS} > ⋯", "F1"),
     ("Home, Back, Forward", f"{TABLES}, Matplotlib's buttons", "Whole plot, The view before, The view after",
      f"{CALIBRATION}, right click on a plot", "R"),
@@ -673,12 +718,12 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Keep downloaded files", f"{SOLAR_DATA} > Options", "Keep the files as downloaded, too", f"{GET_IMAGES} > Prepare for SolarViewer"),
     ("Save to", SOLAR_DATA, "Save in", GET_IMAGES),
     ("Run in background", SOLAR_DATA, "Continue in the background", f"{GET_IMAGES}, while it downloads"),
-    ("Opens in SolarViewer when done", SOLAR_DATA, "Open when done", f"{GET_IMAGES}, its foot"),
+    ("Opens in SolarViewer when done", SOLAR_DATA, "Open when done", f"{GET_IMAGES}, at the bottom"),
     ("Show folder, Open in SolarViewer", SOLAR_DATA, "Show in folder, Open", f"{GET_IMAGES}, once it is done"),
     ("Save to", RADIO_SPECTRA, "Save in", GET_SPECTRA),
-    ("Opens in Dynamic Spectrum Viewer when done", RADIO_SPECTRA, "Open when done", f"{GET_SPECTRA}, its foot"),
+    ("Opens in Dynamic Spectrum Viewer when done", RADIO_SPECTRA, "Open when done", f"{GET_SPECTRA}, at the bottom"),
     ("Run in background, Show folder, Open spectrum", RADIO_SPECTRA, "Continue in the background, Show in folder, Open",
-     f"{GET_SPECTRA}, its foot"),
+     f"{GET_SPECTRA}, at the bottom"),
     ("Source", RADIO_SPECTRA, "Source, Station", GET_SPECTRA),
     ("Time range, Whole day", RADIO_SPECTRA, "Range, Whole day", GET_SPECTRA),
     ("Processing (Clean the spectrum), Options", RADIO_SPECTRA, "Processing", GET_SPECTRA),
@@ -719,7 +764,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Colormap, Stretch, Gamma", f"{CREATE_VIDEO} > Display", "Colormap, Stretch, Gamma", f"{VIDEO} > Colours"),
     ("Show colorbar", f"{CREATE_VIDEO} > Display", "Colorbar", f"{VIDEO} > Around the image"),
     ("Display presets (Auto min/max, AIA 171Å preset, HMI preset)", f"{CREATE_VIDEO} > Display", "Range, Colormap", f"{VIDEO} > Colours"),
-    ("Reference image", f"{CREATE_VIDEO} > Display", "By hand, Min, Max", f"{VIDEO} > Colours (the image is the one in the preview)"),
+    ("Reference image", f"{CREATE_VIDEO} > Display", "By hand, Lowest value, Highest value", f"{VIDEO} > Colours (the image is the one in the preview)"),
     ("Range scaling (Fixed range, Auto per frame, Global auto)", f"{CREATE_VIDEO} > Display", "Brightness", VIDEO),
     ("Values (Min, Max), Percentiles", f"{CREATE_VIDEO} > Display", "Range", f"{VIDEO} > Colours"),
     ("Difference (Running, Base)", f"{CREATE_VIDEO} > Display", "Minus the image before, Minus the first image", f"{VIDEO} > Difference"),
@@ -731,7 +776,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Quick presets (Center 25%, Center 50%, Center 75%)", f"{CREATE_VIDEO} > Region", "The middle", f"{VIDEO} > Part of the image"),
     ("Follow solar rotation", f"{CREATE_VIDEO} > Region", "Go with the Sun's rotation", f"{VIDEO} > Part of the image"),
     ("Solar disk, Beam, Coordinate grid, Style…", f"{CREATE_VIDEO} > Overlays", "Solar disk, Beam, Coordinate grid",
-     f"{VIDEO} > On the picture, the mark in their rows"),
+     f"{VIDEO} > On the picture, the settings button in their rows"),
     ("Add timestamp", f"{CREATE_VIDEO} > Overlays", "Time", f"{VIDEO} > Around the image"),
     ("Add frame number, Add filename", f"{CREATE_VIDEO} > Overlays", "Frame number, Name of the file", f"{VIDEO} > On the picture"),
     ("Main window annotations, Copy from main window", f"{CREATE_VIDEO} > Overlays", "Annotations", f"{VIDEO} > On the picture"),
@@ -748,7 +793,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Frames per second", f"{CREATE_VIDEO} > Output", "Speed", VIDEO),
     ("Performance (Use multiprocessing, CPU cores)", f"{CREATE_VIDEO} > Output", "At a time", f"{VIDEO} > File"),
     ("Render all frames", f"{CREATE_VIDEO}, under the preview", "Fetch all", f"{VIDEO}, under the picture"),
-    ("Save settings…, Load settings…", CREATE_VIDEO, "Save settings…, Load settings…", f"{VIDEO} > Settings, in its foot"),
+    ("Save settings…, Load settings…", CREATE_VIDEO, "Save settings…, Load settings…", f"{VIDEO} > Settings, at the bottom"),
 
     ("Time–distance", f"{SERIES}, its pages", "Along a line", f"{CURVES}, its pages"),
     ("Source position", f"{SERIES}, its pages", "Position of the source", f"{CURVES}, its pages"),
@@ -800,8 +845,8 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Use default region, X min, X max, Y min, Y max", f"{CONTOUR_SETTINGS} > RMS", "The image's noise box, X, from and to, Y, from and to",
      f"{ALL_OF_CONTOURS} > Noise"),
     ("Full extent, Downsample", CONTOUR_SETTINGS, "As far as they go, Every other pixel", f"{ALL_OF_CONTOURS} > Large images"),
-    ("Compute from the FITS header, Centre X, Centre Y, Diameter", "Solar disk settings > Position",
-     "By the image, By hand, Centre, Diameter", f"{DISK} > Place"),
+    ("Compute from the FITS header", "Solar disk settings > Position", "By the image, By hand", f"{DISK} > Place"),
+    ("Centre X, Centre Y, Diameter", "Solar disk settings > Position", "Centre, Diameter", f"{DISK} > Place"),
     ("Colour, Line style, Line width, Opacity", "Solar disk settings > Style", "Colour, Line, Opacity", DISK),
     ("Show centre marker (+)", "Solar disk settings > Style", "Cross at its centre", DISK),
     ("Edge colour, Edge width, Fill colour, Opacity", "Beam settings", "Edge, Fill, Opacity", BEAM),
@@ -811,7 +856,8 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Bins, Log scale, Fit", "Region histogram", "Bars, Logarithmic counts, Compare with", f"{REGION} > Histogram > Large…"),
     ("Line, Radial", "Profile cut method", "Along a line, Through a centre", PROFILE_CARD),
     ("Flux profile, Save CSV…", "Flux profile", "Profile, Save numbers…", PROFILE_CARD),
-    ("Fit result, Size (FWHM), Fit offset, Zero background", "Fit result", "Fitted source, Background, Fitted, Zero", REGION),
+    ("Fit result, Size (FWHM)", "Fit result", "Fitted source", REGION),
+    ("Fit offset, Zero background", "Fit result", "Fitted, Zero", f"{REGION} > Fitted source > Background"),
     ("Helioviewer frames, Dynamic spectrum slices", "Manage cache", "Images of the Sun, Parts of dynamic spectra", "Edit > Storage…"),
     ("Start X, Start Y, End X, End Y, Centre, Angle, Length, Extract profile", "Profile cut coordinates, Radial profile settings",
      "Position…", PROFILE_CARD),
@@ -836,7 +882,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Names, Save to, Stokes, Show folder", "Solar phase centre shift", "Names, Save in, Stokes, Show in folder", SUN_PLACE),
     ("Gaussian fit, Centre of mass, Threshold", "Solar phase centre shift > Method", "Gaussian fit, Centre of mass, Threshold",
      f"{SUN_PLACE} > Find the Sun by"),
-    ("Reference", "Solar phase centre shift", "This image", f"{SUN_PLACE} > Find it in"),
+    ("Reference", "Solar phase centre shift", "The one shown", f"{SUN_PLACE} > Find it in"),
     ("Move the Sun to the image centre", "Solar phase centre shift", "Put the Sun in the middle", SUN_PLACE),
     ("Apply shift", "Solar phase centre shift", "Move the Sun", SUN_PLACE),
 ))
@@ -860,9 +906,12 @@ SMALL_WINDOWS, FEW = "Smaller windows", 4  # those that have fewer rows are unde
 
 def by_place():
     """``BEFORE`` by the places that they had: [(heading, its records), ...], what was in
-    another window under the title of that."""
+    another window under the title of that; but for what is where it was, by its old name:
+    "File > New tab" beside "File > New tab" tells nothing."""
     under, of_windows = {heading: [] for heading in PLACES_BEFORE}, {}
     for one in BEFORE:
+        if one.stayed:
+            continue
         if one.key:
             heading = next(heading for heading, begins in PLACES_BEFORE.items() if one.place.startswith(begins))
             under[heading].append(one)
@@ -872,4 +921,4 @@ def by_place():
     under[SMALL_WINDOWS] = [one for rows in of_windows.values() if len(rows) < FEW for one in rows]
     # (what was in one menu stands together, in the order of the table)
     places = {place: at for at, place in reversed(list(enumerate(one.place for one in BEFORE)))}
-    return [(heading, sorted(rows, key=lambda one: places[one.place])) for heading, rows in under.items()]
+    return [(heading, sorted(rows, key=lambda one: places[one.place])) for heading, rows in under.items() if rows]

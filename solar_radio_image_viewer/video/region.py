@@ -297,7 +297,7 @@ def placed(options, name, header, report=None):
     frame, box = coordinate_type(header), one.box
     if frame != "hpc":
         if one.rotates:
-            say("does not follow the Sun's rotation: the images are not in helioprojective coordinates")
+            say("does not follow the Sun's rotation: the images are not in Solar XY")
         if frame == coordinate_type(fits_header(one.file)) == "radec":
             move = _way_in_radec(one, header, lambda why: say(f"stays at its pixels: {why}"))
             box = _by_whole_pixels(*_on_the_sun(one, move))

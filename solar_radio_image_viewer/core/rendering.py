@@ -134,9 +134,9 @@ def _strip_above(ax, gap_pt, height_pt):
 
 # What the pill and Cancel dialog say of a filter being worked out
 RADIAL_LABELS = {
-    "ratio": "Dividing by the radial median…",
-    "nrgf": "Working out the radial filter (NRGF)…",
-    "fnrgf": "Working out the radial filter (FNRGF)…",
+    "ratio": "Dividing by the median at each distance…",
+    "nrgf": "Evening out the fall-off (NRGF)…",
+    "fnrgf": "Evening out the fall-off (FNRGF)…",
 }
 NO_BACKGROUND = "The background in {} cannot be read"
 

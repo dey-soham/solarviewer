@@ -54,7 +54,7 @@ OF_THE_IMAGE = {
 }
 OF_THE_SUN = {
     "Centre": "Where the middle of the Sun is",
-    "Distance": "From the Sun to who took the image. 1 au is that of the Earth on average",
+    "Distance": "How far the telescope was from the Sun. The Earth is 1 au away on average",
     "Radius": "The apparent radius of the Sun: the size of the solar disk on the image",
     "P": "How far the Sun's north pole is turned from celestial north, through east",
     "B0": "The heliographic latitude of the middle of the disk: how far the Sun's north pole is tilted towards us",

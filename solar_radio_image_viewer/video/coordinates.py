@@ -103,10 +103,9 @@ def converted_file(path, target, cache_dir, again=False):
     if os.path.exists(out):
         return out
     failed = ConversionError(
-        "could not be converted to helioprojective coordinates "
-        "(that needs its time and the telescope's position)"
+        "could not be converted to Solar XY: that needs its time and the place of the telescope"
         if target == "hpc"
-        else "could not be converted to RA/Dec coordinates"
+        else "could not be converted to RA/Dec"
     )
     note = f"{out}.failed"
     if os.path.exists(note) and not again:

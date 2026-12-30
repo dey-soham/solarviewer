@@ -48,7 +48,7 @@ from ..ui.date_picker import attach_date_picker
 from ..ui.download_parts import abandon
 from ..ui.geometry import bring_forward
 from ..ui.indicator import STOP
-from ..ui.messages import fault, not_opened, toast
+from ..ui.messages import clear_fault, fault, not_opened, toast
 from ..ui.styles import SPACE_L, SPACE_S, set_tone
 from ..ui.widgets import ScrollPage, icon_button, link_button, segmented
 from ..ui.work_window import ViewWindow
@@ -139,7 +139,7 @@ DONKI_CREDIT = '<a href="https://ccmc.gsfc.nasa.gov/tools/DONKI/">NASA DONKI</a>
 EVENT_LIST_CREDIT = '<a href="https://www.spaceweather.gov/products/solar-and-geophysical-event-reports">{source}</a>'
 CALLISTO_CREDIT = '<a href="https://soleil.i4ds.ch/solarradio/">e-CALLISTO</a> (C. Monstein)'
 EVENT_TIPS = {
-    "Time (UTC)": f"From its begin to its end ({MARKS_NOTE})",
+    "Time (UTC)": f"From its start to its end ({MARKS_NOTE})",
     "Class": "The GOES class of an X-ray flare, the importance of an H-alpha one, the type of a radio burst: "
     "each says in its tooltip what it means",
     "Location or frequency": "Where on the disk: degrees north or south and east or west of its middle. Or the radio frequencies",
@@ -421,7 +421,8 @@ class NOAAEventsViewer(
 
     def begin_job(self, key, text, cancel):
         """Show ``text`` until ``end_job(key)``; ``cancel()`` is what Stop calls
-        to end this job early."""
+        to end this job early. That it failed the last time is said no more."""
+        clear_fault(self, key)
         self._jobs[key] = [text, cancel]
         self._follow_jobs()
 
@@ -737,7 +738,7 @@ class NOAAEventsViewer(
             pass
         elif event["day"] == self.shown_date:
             fill_menu(menu, [
-                Way("Mark its time", "The time marked goes to its peak, or its begin", lambda: self._go_to_event(event)),
+                Way("Mark its time", "Marks the time of its peak or, where that is not known, of its start", lambda: self._go_to_event(event)),
                 Way("Zoom to it", "The band, the spectra and the indices show the time about it", lambda: self._zoom_to(event)),
             ])
         else:

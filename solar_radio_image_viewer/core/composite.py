@@ -191,8 +191,10 @@ class CompositeMixin:
     _composite_stop = None  # an Event: nobody waits any more for what a thread works out
     _composite_view = None  # (the view before it as _sky_view() has it, the limits it began with)
     _view_carried = False  # those are of the image before, and the user had not moved the view of that
+    _view_alone = None  # the limits of the image alone, put back into the view it had before (show_composite)
     _view_asked = None  # what of the sky the next image is to show, as _sky_view() has it, None: as ever
     _composite_turned = False  # the pane went to Solar X/Y with it
+    _seen_before = None  # (the view of the composite, the shape of the image) while the image alone is shown whole
     _composite_seen = None, None  # the (view, size) of the picture drawn last
     _composite_key = None
     # (what it is of, the room it needed, its corner on the image: that of the next
@@ -293,6 +295,7 @@ class CompositeMixin:
         clear_fault(self, THE_PICTURE)
         self._end_turning()
         self._take_composite(made._replace(around=around or made.around))
+        self.see_as_before()
         self.composite_on = True
         self.close_overview()
         if had is None or _files(composite) - _files(had) and self._untouched():
@@ -480,7 +483,7 @@ class CompositeMixin:
         self.composite = self.composite_images = self._composite_drawing = self.composite_folder = None
         self.composite_ranges, self._composite_apart = None, (0, 0)
         self.composite_on, self._composite_view, self._composite_note = True, None, ""
-        self._view_carried = False
+        self._view_carried, self._seen_before, self._view_alone = False, None, None
         self._composite_turned, self._composite_seen = False, (None, None)
         self._composite_room = None, (), None
         _panes.discard(self)
@@ -495,6 +498,7 @@ class CompositeMixin:
         if self.composite is None:
             return
         self.page.player.hold()  # (what passes is a composite)
+        self.see_as_before()
         before = self._composite_view[0] if self._untouched() else None
         turned = self._composite_turned and self._view_kind()[0] == "solar"
         self.forget_composite()
@@ -506,28 +510,64 @@ class CompositeMixin:
             finally:
                 self._view_asked = None
         elif before is not None:
-            ax, limits = self._nav_axes(), self._limits_of(before) or self._whole_image()
-            ax.set_xlim(limits[0])
-            ax.set_ylim(limits[1])
-            if self.show_beam_checkbox.isChecked():
-                self._update_beam_position(ax)  # (a quick redraw leaves the beam where it is)
+            self._see_again(before)
         self.plot_from_controls()
 
-    def show_composite(self, on):
+    def _see_again(self, view):
+        """The ``view`` (of _sky_view()) that the image had before its composite."""
+        ax, limits = self._nav_axes(), self._limits_of(view) or self._whole_image()
+        ax.set_xlim(limits[0])
+        ax.set_ylim(limits[1])
+        if self.show_beam_checkbox.isChecked():
+            self._update_beam_position(ax)  # (a quick redraw leaves the beam where it is)
+
+    def show_composite(self, on, whole=False, view_too=False):
         """Have the composite on screen, or (``on`` False) the image alone, as
-        it was."""
+        it was: at the same place, for the two to be compared; ``whole`` where all of the
+        composite was to be seen and the image is smaller than that; ``view_too`` in the
+        view it had before the composite, unless the user has moved that since."""
         if self.composite is None or on == (self.shown_composite() is not None):
             return
         self.close_overview()
         self.page.player.stop()  # (what is then on screen is what it is made of)
+        before = self._composite_view[0] if view_too and self._untouched() and self._alone_on_page() else None
+        if not on:
+            self._seen_before = self._see_image_whole() if whole else None
         self.composite_on = on
         if on:
             self._composite_note = ""
             if self._composite_drawing is None:  # (the pane went to the image with that alone)
                 self.follow_composite()
+            if self._view_alone is not None and self._view_alone == self._limits() and self.shown_composite() is not None:
+                self._begin_view()
+            self._view_alone = None
+            self.see_as_before()
+        elif before is not None:
+            self._see_again(before)
+            self._view_alone = self._limits()
         self.plot_from_controls()
         what = "Composite" if self.shown_composite() is not None else "One image"
         self.show_status_message(" · ".join(filter(None, (what, self._composite_note))))
+
+    def _see_image_whole(self):
+        """If all of the composite is to be seen, and the image would leave a part of
+        that empty, the view is that of the whole image. Returns what it was, else None."""
+        limits, field, whole = self._limits(), self.composite_field(), self._whole_image()
+        if field is None or np.abs(np.subtract(limits, field)).max() > np.ptp(field) / 100:
+            return None
+        if not all(np.ptp(its) < np.ptp(seen) for its, seen in zip(whole, field)):
+            return None
+        self._nav_axes().set(xlim=whole[0], ylim=whole[1])
+        return limits, self.current_image_data.shape[:2]
+
+    def see_as_before(self):
+        """The view is that of the composite again, if that of the image alone took its
+        place and the user has not moved it since."""
+        before, self._seen_before = self._seen_before, None
+        if before is None or self._nav_axes() is None or before[1] != self.current_image_data.shape[:2]:
+            return
+        if self._limits() == self._whole_image():
+            self._nav_axes().set(xlim=before[0][0], ylim=before[0][1])
 
     def composite_or_image(self):
         """The key C: the composite, or the image alone; without a composite,

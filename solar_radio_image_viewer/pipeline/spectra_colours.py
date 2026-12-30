@@ -139,9 +139,9 @@ class SpectraColoursMixin:
         section.body.addWidget(self.levels)
 
         self.vminEntry, self.vmaxEntry = QLineEdit(), QLineEdit()
-        for entry, name, end in ((self.vminEntry, "Min", "lowest"), (self.vmaxEntry, "Max", "highest")):
-            entry.setAccessibleName(name)
-            entry.setToolTip(f"The value drawn in the {end} colour. Enter applies it")
+        for entry, end, side, colour in ((self.vminEntry, "lowest", "below", "first"), (self.vmaxEntry, "highest", "above", "last")):
+            entry.setAccessibleName(f"{end.capitalize()} value")
+            entry.setToolTip(f"The {end} value: it and all {side} it have the {colour} colour. Enter applies it")
             entry.returnPressed.connect(lambda: self.canvas.graphics_widget.setFocus())  # (the keys are the plot's again)
             entry.editingFinished.connect(self.onManualRangeChanged)
         take_comma(self.vminEntry, self.vmaxEntry)
@@ -355,7 +355,7 @@ class SpectraColoursMixin:
             self._set_range(vmin, vmax)
 
     def onManualRangeChanged(self):
-        """Min and Max were typed; what is no range goes back to the one in use."""
+        """The two ends were typed; what is no range goes back to the one in use."""
         if self._original_data is None:
             return
         in_use = self.canvas._vmin, self.canvas._vmax

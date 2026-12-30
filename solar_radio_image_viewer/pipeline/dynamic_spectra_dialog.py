@@ -1124,7 +1124,7 @@ def validate_params(p, summary=None):
     if p.get("mode") == "slurm":
         m = _TIME_LIMIT.match((p.get("time_limit") or "").strip())
         if not m:
-            err("time_limit", "Slurm time limit: use hours:minutes:seconds, e.g. 04:00:00.")
+            err("time_limit", "Type the time limit as hours:minutes:seconds, such as 04:00:00.")
         elif not any(int(g or 0) for g in m.groups()):
             err("time_limit", "The Slurm time limit must be more than zero.")
         if p.get("ncpu", 0) < 1:
@@ -2337,7 +2337,7 @@ class DynamicSpectraDialog(WorkWindow):
         try:
             from ..remote import ConnectionDialog
         except ImportError as e:
-            self.banner.say(f"The window for servers could not be loaded: {why_failed(e)}.", "error")
+            self.banner.say(f"“Connect to a server” could not be opened: {why_failed(e)}.", "error")
             return
         self._drop_connect_attempt()  # (nothing lands behind the dialog)
         dialog = ConnectionDialog(self)

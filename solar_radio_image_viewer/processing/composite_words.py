@@ -564,7 +564,7 @@ def meaning_text(facts):
         return "Grey is what stayed the same, a colour what was brighter at that time"
     said = [] if len(composite.layers) < 2 else ["The colour says which image is the strongest there, the brightness how strong it is"]
     if facts.coloured:
-        said.append("What is underneath is grey: the colours are those of the images over it. With Contour lines it has a colormap of its own")
+        said.append("What is underneath is grey: the colours are those of the images over it. With Contour lines it has a colormap of its own.")
     return ". ".join(said)
 
 

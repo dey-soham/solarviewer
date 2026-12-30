@@ -28,12 +28,12 @@ import warnings
 
 import numpy as np
 
-# mode -> (name in the Display tab and the Image menu, unit shown on the colorbar)
+# mode -> (name on the page Display, which has room for no longer one, and in the menu Image, unit shown on the colorbar)
 MODES = {
     "off": ("Off", None),
-    "ratio": ("Divide by radial median", "relative to radial median"),
-    "nrgf": ("Sigma from radial median", "sigma from radial median"),
-    "fnrgf": ("Sigma from Fourier background (FNRGF)", "sigma from local background"),
+    "ratio": ("Divided by the median", "relative to radial median"),
+    "nrgf": ("σ from the median (NRGF)", "sigma from radial median"),
+    "fnrgf": ("σ from local mean (FNRGF)", "sigma from local background"),
 }
 SMOOTH_RINGS = 9  # the radial profiles are smoothed over this many rings (odd, so nothing shifts)
 FOURIER_ORDER = 4  # harmonics in position angle for fnrgf

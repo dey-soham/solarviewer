@@ -121,7 +121,7 @@ class HelpMixin:
         pane = self.tab_widget.currentWidget()
         first = "All images" if pane is not None and pane.overview_open() else ""
         dialog = self._show_one(ShortcutsDialog, lambda: ShortcutsDialog(
-            self, first, (saved(KEYS_ON_PICTURE, False), self.show_keys_card)))
+            self, first, (saved(KEYS_ON_PICTURE, False), self.show_keys_card), self.find_command))
         if words:
             dialog.search.setText(words)
 

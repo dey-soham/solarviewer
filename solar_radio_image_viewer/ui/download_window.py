@@ -1133,7 +1133,7 @@ class GetData(WorkSides):
     def __init__(self, viewer=None, opener=None):
         # A window of its own, not owned by the viewer, so either can be in
         # front and it shows in the task switcher
-        super().__init__(NAME, SIDES, remembers="get_data")
+        super().__init__(NAME, SIDES, remembers="get_data", size=(1080, 540))  # (as high as what is in it)
         self.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
         self.setModal(False)
         self.viewer, self.opener = viewer, opener
@@ -1212,7 +1212,7 @@ class GetData(WorkSides):
         row.addWidget(role_label("At this time", "Label"))
         self.way_links = []
         for name, tip, slot in (
-            ("Solar activity", "The flares, radio bursts and mass ejections of the day", self.open_solar_activity),
+            ("Solar activity", "The flares, radio bursts and mass ejections of the day, and its images in radio and EUV", self.open_solar_activity),
             ("Images of the Sun", "Look at those of this time before anything is downloaded", self.open_helioviewer),
         ):
             way = link_button(name, lambda _checked=False, slot=slot: slot(), flush=True)

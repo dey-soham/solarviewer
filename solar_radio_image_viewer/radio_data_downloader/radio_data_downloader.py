@@ -977,7 +977,7 @@ def ecallisto_to_fits(input_file: str, output_file: Optional[str] = None, progre
     try:
         times, freqs, data, header = read_callisto(input_file)
     except Exception as e:
-        _say(progress_callback, f"Error converting e-CALLISTO file: {e}")
+        _say(progress_callback, f"The e-CALLISTO file could not be converted: {e}")
         return None
     if output_file is None:
         base = re.sub(r"\.fit(\.gz)?$", "", os.path.basename(input_file), flags=re.IGNORECASE)

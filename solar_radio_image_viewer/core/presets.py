@@ -51,13 +51,17 @@ class AutoRange:
 # Order here is the order in the menu Image > Range. The first three have a
 # button on the page Display.
 AUTO_RANGES = {
-    "minmax": AutoRange("Full", "The image's minimum to its maximum", "F5"),
-    "p1_99": AutoRange("1–99%", "The 1st to the 99th percentile", "F6"),
-    "p01_999": AutoRange("0.1–99.9%", "The 0.1 to the 99.9 percentile", "F7"),
-    "p5_95": AutoRange("5–95%", "The 5th to the 95th percentile"),
+    "minmax": AutoRange("Full", "From the lowest value in the image to the highest", "F5"),
+    "p1_99": AutoRange("1–99%", "Without the faintest 1% and the brightest 1% of the pixels", "F6"),
+    "p01_999": AutoRange("0.1–99.9%", "Without the faintest 0.1% and the brightest 0.1% of the pixels", "F7"),
+    "p5_95": AutoRange("5–95%", "Without the faintest 5% and the brightest 5% of the pixels"),
     # What pictures in the EUV open in, and a composite draws them in
-    "above_0": AutoRange("1–99.7% above 0", "The 1st to the 99.7th percentile of the values above 0: for pictures of the Sun's disk"),
-    "median_rms": AutoRange("Median ± 3 × noise", "The median, three times the noise (σ, in the noise box) either side"),
+    "above_0": AutoRange(
+        "1–99.7% above 0", "Of the pixels above 0, without the faintest 1% and the brightest 0.3%: for pictures of the Sun's disk"
+    ),
+    "median_rms": AutoRange(
+        "Median ± 3 × noise", "From three times the noise below the median to three times above it. The noise is that in the noise box"
+    ),
 }
 
 # --------------------------------------------------------------------------
@@ -374,7 +378,7 @@ class PresetsMixin:
         if cmap != preset.cmap:
             logger.warning(f"{preset.cmap} colormap not available, using {cmap}")
             self.show_status_message(
-                f"Warning: {preset.cmap} colormap not available, using {cmap}"
+                f"The colormap {preset.cmap} is not on this computer: {colormap_name(cmap)} is used"
             )
 
         self.show_range(vmin, vmax)

@@ -751,14 +751,11 @@ class CanvasMixin(PictureNotesMixin, PictureNamesMixin):
         dpr = self.canvas.device_pixel_ratio
         bx0, by0, bw, bh = ax.bbox.bounds
         fig_h = self.canvas.figure.bbox.height
-        # Inset so the axes frame stays put
-        inset = 2
-        rect = QRect(
-            int(np.ceil(bx0 / dpr)) + inset,
-            int(np.ceil((fig_h - by0 - bh) / dpr)) + inset,
-            int(bw / dpr) - 2 * inset,
-            int(bh / dpr) - 2 * inset,
-        )
+        # All that is inside the frame, which stays put: a pixel left out, and an edge of
+        # the picture would stay with it
+        left, top, right, foot = (round(edge / dpr, 3) for edge in self._inside_the_frame(ax))
+        left, top, right, foot = math.ceil(left), math.ceil(top), math.floor(right), math.floor(foot)
+        rect = QRect(left, top, right - left, foot - top)
         if rect.width() <= 0 or rect.height() <= 0:
             return False
 
@@ -797,6 +794,18 @@ class CanvasMixin(PictureNotesMixin, PictureNamesMixin):
         )
         self._refresh_overlays()
         return True
+
+    def _inside_the_frame(self, ax):
+        """The plot area without the line round it, in pixels of the screen: its left and
+        its top edge, its right and its foot. (Matplotlib draws a line on whole pixels: it
+        rounds the place, and one of an odd width is half a pixel right of that and below.)"""
+        frame = ax.coords.frame if hasattr(ax, "coords") else ax.spines["left"]
+        wide = frame.get_linewidth() * self.figure.dpi / 72
+        aside = math.floor(wide + 0.5) % 2 / 2
+        high = int(self.figure.bbox.height)
+        x0, y0, x1, y1 = ax.bbox.extents
+        left, top, right, foot = (math.floor(edge + 0.5) + aside for edge in (x0, high - y1, x1, high - y0))
+        return tuple(math.floor(edge + 0.5) for edge in (left + wide / 2, top + wide / 2, right - wide / 2, foot - wide / 2))
 
     def _overview_picture(self, ax):
         """A coarse picture of the image within a view's width/height of the view,

@@ -1832,7 +1832,7 @@ class RadioSpectraTabMixin:
     def _on_no_data_file(self, detail):
         if self._spectrum_file is not None:
             self.leave_data_file()
-            fault(self, "The file of the spectrum could not be written", detail)
+            fault(self, "The file of the spectrum could not be written", detail, about="data")
 
     def spectrum_menu(self, source, position):
         self.menu_of_spectrum(source).exec_(position)
@@ -1900,9 +1900,10 @@ class RadioSpectraTabMixin:
 
     def _start_fits(self, url, target, size):
         self._fits_saver = saver = FileSaver(url, target)
+        begun = time.monotonic()
         saver.received.connect(self._on_fits_received)
-        saver.saved.connect(self._on_fits_saved)
-        saver.error.connect(lambda error: self._on_fits_failed(error, url, target, size, saver.unwritten))
+        saver.saved.connect(lambda path: self._on_fits_saved(path, begun))
+        saver.error.connect(lambda error: self._on_fits_failed(error, url, target, size, saver.unwritten, begun))
         self.begin_job("fits", f"Saving FITS, {size_text(size)}…", self.cancel_lwa_fits)
         saver.start()
 
@@ -1910,20 +1911,20 @@ class RadioSpectraTabMixin:
         if self._fits_saver is not None:
             self.update_job("fits", f"Saving FITS, {progress_text(done, total)}…")
 
-    def _on_fits_saved(self, path):
+    def _on_fits_saved(self, path, begun=None):
         self.cancel_lwa_fits()  # (it is still running, having said how it ended)
-        toast(self, "FITS file saved", path=path)
+        toast(self, "FITS file saved", path=path, begun=begun)
 
-    def _on_fits_failed(self, error, url, target, size, unwritten=None):
+    def _on_fits_failed(self, error, url, target, size, unwritten=None, begun=None):
         """The file did not come whole, or could not be written (``unwritten``, why)."""
         self.cancel_lwa_fits()
         logger.warning("The FITS file could not be saved: %s", error)
         if unwritten is not None:
-            not_saved(self, target, unwritten, lambda: self._save_fits_as(url, size))
+            not_saved(self, target, unwritten, lambda: self._save_fits_as(url, size), begun)
             return
         fault(
             self, f"{os.path.basename(target)} could not be saved", error,
-            ("Try again", lambda: self._start_fits(url, target, size)), about=SAVING,
+            ("Try again", lambda: self._start_fits(url, target, size)), about=SAVING, begun=begun,
         )
 
     def cancel_lwa_fits(self):

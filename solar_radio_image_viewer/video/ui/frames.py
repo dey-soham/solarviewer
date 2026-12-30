@@ -220,13 +220,13 @@ class FramesMixin:
         self._apart = {}  # the rows that are no frames of a difference: what they are
         self._rows_in = []  # those of the video's frames
         table = self.frames_table = _FramesTable(0, 5)
-        table.setHorizontalHeaderLabels(["", "Time (UTC)", "Image", "Contours", "Layers"])
+        table.setHorizontalHeaderLabels(["", "Time (UTC)", "Image", "Contours", "Composite"])
         for column, tip in (
             (TIME, "When the image was observed, from its header or its name"),
             (IMAGE, "The image shown in the frame"),
             (
                 CONTOURS,
-                "The file of each contour series that is nearest in time to the image,\n"
+                "The file of each set of contours that is nearest in time to the image,\n"
                 "and how long after it (+) or before it (−) that was observed",
             ),
             (

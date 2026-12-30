@@ -93,14 +93,14 @@ def why_not_under(opener):
 
 
 def why_not_contours(opener):
-    """Why no contour layer can be added to the radio image, "" when one can."""
+    """Why no contours can be added to the radio image, "" when they can."""
     pane = pane_of(opener)
     if pane is None or not getattr(pane, "imagename", ""):
         return NO_RADIO_IMAGE
     from .processing.contour_layers import MAX_CONTOUR_LAYERS  # (loads CASA, too)
 
     if len(pane.contour_layers) >= MAX_CONTOUR_LAYERS:
-        return f"The image already has {MAX_CONTOUR_LAYERS} contour layers, the most it can"
+        return f"The image has {MAX_CONTOUR_LAYERS} sets of contours, and there can be no more: remove one first"
     return ""
 
 

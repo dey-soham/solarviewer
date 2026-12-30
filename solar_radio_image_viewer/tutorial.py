@@ -136,7 +136,7 @@ _PARTS_OF_THE_WINDOW = (
                          "figure, a copy or a video ([[exporting]])."),
     ("The tools", "**Move**, **Region**, **Ruler**, **Profile** and **Annotate**: one of them is in the hand "
                   "([[regions]], [[measuring]], [[annotations]]). Under them **Whole image**, **The Sun**, and closer or "
-                  "farther ([[navigation]])."),
+                  "further away ([[navigation]])."),
     ("The picture", "With its colorbar. A file dropped on it opens; a right click says what can be done at that place."),
     ("The strip", "The images of the folder in their order, to go through and to play ([[timeline]])."),
     ("The panel", "Its page **Display** has how the picture looks ([[display]], [[on-the-picture]]), **Measure** the "
@@ -327,7 +327,7 @@ SECTIONS = (
             "saturated saturation preset instrument reset radial filter nrgf fnrgf auto-apply instrument presets give images "
             "of known instruments their usual look", places=("Image > Range", "Image > Colormap")),
     Section("on-the-picture", "Images", "On the picture", (
-        Item("{Page Display > On the picture} has what helps to read the picture, each with a switch. The mark beside a "
+        Item("{Page Display > On the picture} has what helps to read the picture, each with a switch. The button beside a "
              "switch that is on has its settings.", "Page Display > On the picture"),
         Bullets((
             "**Beam**: the finest detail there can be.",
@@ -528,8 +528,8 @@ SECTIONS = (
             Item("{Measure > Fit a source|Ctrl+G} fits a 2D Gaussian to it, with CASA's imfit. Under the numbers of the "
                  "region stand its flux density, its peak, its place and its size, with their errors.",
                  "Measure > Fit a source"),
-            "The size is there **As seen** and **Without the blur** of the beam. **Left over** says how much the fit "
-            "does not explain. With **Background** you choose whether a constant one is fitted under the source.",
+            "The size is there **As seen** and **Without the blur** of the beam. **Left over (residual)** says how "
+            "much the fit does not explain. With **Background** you choose whether a constant one is fitted under the source.",
         )),
         Heading("A distance"),
         Item("`L`, the tool **Ruler**: click two places, or drag from one to the other. At the line stand how far apart "
@@ -602,7 +602,7 @@ SECTIONS = (
     Section("contours", "Measure and annotate", "Contours", (
         Para("Lines of equal brightness, of this image or of another over it."),
         Steps((
-            Item("Switch on **Contours**, under {Page Display > On the picture}. The mark beside the switch has their "
+            Item("Switch on **Contours**, under {Page Display > On the picture}. The button beside the switch has their "
                  "settings.", "Page Display > On the picture"),
             "**Levels**: a click on a number takes a line in, or leaves it out. They are parts of the peak (**% of "
             "peak**), so many **× noise**, or values in the unit of the image, such as Jy/beam.",
@@ -701,7 +701,7 @@ SECTIONS = (
              "put right; of a composite, **Show it in the composite** has the new one there at once.",
              "Tools > Move the Sun to its place…"),
         Bullets((
-            "Of several images, **Find it in** says whether they all move as **This image** does, or **Each image** by "
+            "Of several images, **Find it in** says whether they all move as **The one shown** does, or **Each image** by "
             "itself. Choose a quiet one: a burst draws the fit away.",
             "In both windows, what **You will get** is told before anything is written. **Stop** keeps what is done.",
         )),

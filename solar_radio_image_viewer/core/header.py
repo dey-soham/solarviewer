@@ -212,11 +212,20 @@ def what_is_shown(pane):
     return Shown(first, second, shorter_forms(first), whole, name if first.endswith(name) else "", own, briefer, keeps)
 
 
+_known = {}  # (a font, a text with 0 for each of its digits): how wide it is
+
+
 def _width(text, font):
     """What ``text`` needs, with room for every number that may come in the place
-    of its own while the images are gone through."""
-    metrics = QFontMetricsF(font)
-    return metrics.horizontalAdvance(with_widest_digits(metrics, re.sub(r"\b([\d,]+) of ([\d,]+)", r"\2 of \2", text)))
+    of its own while the images are gone through. (So it is measured for the first alone.)"""
+    text = re.sub(r"[0-9]", "0", re.sub(r"\b([\d,]+) of ([\d,]+)", r"\2 of \2", text))
+    known = font.key(), text
+    if known not in _known:
+        if len(_known) > 500:
+            _known.clear()
+        metrics = QFontMetricsF(font)
+        _known[known] = metrics.horizontalAdvance(with_widest_digits(metrics, text))
+    return _known[known]
 
 
 class ShownTitle(QAbstractButton):
