@@ -9,7 +9,7 @@ import os
 import re
 from datetime import date, datetime, time, timedelta
 from functools import partial
-from time import time as now
+from time import monotonic, time as now
 
 import numpy as np
 from PyQt5.QtWidgets import (
@@ -1340,15 +1340,15 @@ class ContextImagesTabMixin:
 
     def _start_saving(self, img_obj, file_path):
         """The window stays free meanwhile: this can take a while."""
-        saver = ImageSaver(img_obj.page_url, file_path, ci.image_day(img_obj) or self.shown_date)
+        saver, begun = ImageSaver(img_obj.page_url, file_path, ci.image_day(img_obj) or self.shown_date), monotonic()
         self.image_savers[file_path] = saver
         label = f"Saving {img_obj.title}…"
         self.begin_job(file_path, label, lambda: self._cancel_save(file_path))
         saver.received.connect(
             lambda done, total: self.update_job(file_path, f"{label} {progress_text(done, total)}")
         )
-        saver.saved.connect(self._on_image_saved)
-        saver.error.connect(lambda message: self._on_save_error(img_obj, file_path, message, saver.unwritten))
+        saver.saved.connect(lambda path: self._on_image_saved(path, begun))
+        saver.error.connect(lambda message: self._on_save_error(img_obj, file_path, message, saver.unwritten, begun))
         saver.start()
 
     def _leave_saver(self, file_path):
@@ -1363,24 +1363,24 @@ class ContextImagesTabMixin:
     def _cancel_save(self, file_path):
         self._leave_saver(file_path)
 
-    def _on_image_saved(self, file_path):
+    def _on_image_saved(self, file_path, begun=None):
         if not self._leave_saver(file_path):
             return
         self.end_job(file_path)
-        toast(self, "Image saved", path=file_path)
+        toast(self, "Image saved", path=file_path, begun=begun)
 
-    def _on_save_error(self, img_obj, file_path, message, unwritten=None):
+    def _on_save_error(self, img_obj, file_path, message, unwritten=None, begun=None):
         """The image did not come, or its file could not be written (``unwritten``, why)."""
         if not self._leave_saver(file_path):
             return
         self.end_job(file_path)
         if unwritten is not None:
-            not_saved(self, file_path, unwritten, lambda: self.save_high_res_image(img_obj))
+            not_saved(self, file_path, unwritten, lambda: self.save_high_res_image(img_obj), begun)
             return
         why = image_problem(message)
         fault(
             self, f"{os.path.basename(file_path)} could not be saved", message if why == NOT_LOADED else why,
-            ("Try again", lambda: self._start_saving(img_obj, file_path)), about=SAVING,
+            ("Try again", lambda: self._start_saving(img_obj, file_path)), about=SAVING, begun=begun,
         )
 
     def _process_download_queue(self):
