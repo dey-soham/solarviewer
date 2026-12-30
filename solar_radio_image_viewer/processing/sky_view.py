@@ -96,7 +96,7 @@ def axis_names(kind, unit="arcsec", system="J2000"):
         return "Galactic longitude", "Galactic latitude"
     else:
         # (those of ICRS are J2000's to 0.02 arcsec, and are called so in the figures of all versions)
-        year = "B1950" if system == "B1950" else "J2000"
+        year = "J2000" if system == "ICRS" else system
         return f"Right Ascension ({year})", f"Declination ({year})"
     return tuple(f"{name} ({unit})" for name in names) if unit in ("arcsec", "arcmin", "deg") else names
 

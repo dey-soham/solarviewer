@@ -108,8 +108,7 @@ class Image:
             return self._why
         if frame == "solar":
             return "" if self.place.shows_the_sun else self.place.why
-        no_time = self.place.kind == "solar" and self.place.observer is None
-        return "does not say when it was taken" if no_time else ""
+        return self.place.why if self.place.kind == "solar" else ""  # (for RA/Dec of Solar XY its time is needed)
 
     def sky(self, frame, x, y):
         """The coordinates in ``frame`` of the pixels (x, y), in degrees, or

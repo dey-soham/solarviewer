@@ -47,7 +47,7 @@ class SunThen(NamedTuple):
     dec: Optional[float]
     own_ra: Optional[float]  # the same in the RA/Dec of the image, which can be others
     own_dec: Optional[float]
-    own_system: str  # what these are of: "J2000", "ICRS", "B1950"
+    own_system: str  # what these are of (layer_geometry.radec_system): "J2000", "ICRS", "B1950"
     seen_from: str  # the telescope that this is as seen from, "" for the middle of the Earth
     distance: float  # in au
     radius: float  # its apparent one, in arcsec

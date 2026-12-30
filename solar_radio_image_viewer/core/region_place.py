@@ -11,11 +11,12 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QActionGroup, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QVBoxLayout, QWidget
 
 from ..coordinates.sky_grid import turned
+from ..processing.layer_geometry import radec_system
 from ..processing.region_files import degrees_text, hours_text
 from ..processing.regions import region_pixels
 from ..ui.controls import Choice
 from ..ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS, set_tone
-from ..ui.typed_position import angle_in, both_in, number_in, of_another_year
+from ..ui.typed_position import angle_in, both_in, number_in, wrong_year
 from ..ui.widgets import inline_unit, take_comma
 from .region_commands import region_image
 
@@ -187,6 +188,14 @@ class RegionPlace(QWidget):
         place = self._image.place
         return place.equinox if place is not None and place.kind == "radec" else None
 
+    @property
+    def _system(self):
+        """What the RA/Dec here are of: of an image in these its own, else J2000."""
+        pane, place = self._pane, self._image.place
+        if place is None or place.kind != "radec":
+            return "J2000"
+        return radec_system(pane._cached_fits_header, pane._cached_csys_record)
+
     def _scales(self, angle):
         """The size of a pixel (arcsec, or 1 in pixels) along and across a
         region turned by ``angle``."""
@@ -215,10 +224,10 @@ class RegionPlace(QWidget):
         )
         self.frames[frame].setChecked(True)
         lon, lat = (x, y) if frame == "pixels" else (float(v) for v in self._image.sky(frame, x, y))
-        old = frame == "radec" and self._to_2000 is not None
-        if old:
+        if frame == "radec" and self._to_2000 is not None:
             lon, lat = turned(lon, lat, self._to_2000.T)
-        self.frame_choice.setText(f"{FRAMES[frame]} (B1950)" if old else FRAMES[frame])
+        year = f" ({self._system})" if frame == "radec" and self._system not in ("J2000", "ICRS") else ""
+        self.frame_choice.setText(FRAMES[frame] + year)
         along, across = self._scales(angle)
         # To about a hundredth of a pixel
         decimals = 2 if frame == "pixels" else max(0, math.ceil(-math.log10(min(along, across) / 100)))
@@ -249,7 +258,7 @@ class RegionPlace(QWidget):
         field = self.sender()
         position = both_in(field.text()) if field in self.fields[:2] and field.pasted() else None
         if position is not None and self._region is not None and self.frame == "radec":
-            wrong = of_another_year(field.text(), "J2000" if self._to_2000 is None else "B1950")
+            wrong = wrong_year(field.text(), self._system)
             if wrong:
                 self._say_wrong(field, wrong)
                 return

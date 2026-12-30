@@ -63,6 +63,7 @@ OF_THE_SUN = {
 SUN_NAMES = {"P": "North pole angle P", "B0": "Centre latitude B0", "L0": "Centre longitude L0"}
 NAMES = [*OF_THE_IMAGE, *(SUN_NAMES.get(name, name) for name in OF_THE_SUN)]
 VIEWS = {"solar": "Solar XY", "radec": "RA/Dec", "k": "K", "jy": "Jy/beam"}
+MADE_OF = {"solar": "radec", "radec": "solar", "k": "jy", "jy": "k"}  # what an image is converted to them from
 REST_MS = 150  # the Sun is asked for once an image has been there for so long
 LATE_MS = 400  # then what is said of the one before is greyed until it is there, and the heading says why
 
@@ -256,10 +257,14 @@ class SunFacts(_LaterOn):
             return
         self.why_not.hide()
         self.table.show()
-        # (its place is that of the picture, as under the pointer; in Solar XY that of its file)
-        place = sky_place(sun.own_ra, sun.own_dec, sun.own_system)
+        # (its place is that of the picture, as under the pointer and in the fields of a region: in Solar XY
+        # that of its file, but of one whose RA/Dec are of another year, which are lost there, that of J2000)
+        ra, dec, system = sun.own_ra, sun.own_dec, sun.own_system
+        if self._pane._is_already_hpc() and system not in ("", "J2000", "ICRS"):
+            ra, dec, system = sun.ra, sun.dec, "J2000"
+        place = sky_place(ra, dec, system)
         seen = f"As {sun.seen_from} saw it" if sun.seen_from else "As seen from the middle of the Earth"
-        if (sun.own_ra, sun.own_dec) != (sun.ra, sun.dec):
+        if ra is not None and max(abs(ra - sun.ra), abs(dec - sun.dec)) > 1e-7:
             seen = f"Where this image has it. {seen}, it was at {sky_place(sun.ra, sun.dec)[0]} (J2000)"
         degrees = ".0f" if asked[2] else ".2f"  # (in a day P goes by a third of a degree)
         self.table.say("Centre", place[0], taken=place[1], about=seen)
@@ -373,7 +378,7 @@ class InfoPageMixin:
     # ----------------------------------------------- what is known of the image
     def conversion_in_words(self):
         """"Converted to Solar XY and K: the file is in RA/Dec and Jy/beam", or ""."""
-        views = [(VIEWS[to], VIEWS[own]) for to, own in zip(self.converted_to(), self.native_view or ()) if to]
+        views = [(VIEWS[to], VIEWS[MADE_OF[to]]) for to in self.converted_to() if to]
         to, own = (" and ".join(words) for words in zip(*views)) if views else ("", "")
         return f"Converted to {to}: the file is in {own}" if views else ""
 

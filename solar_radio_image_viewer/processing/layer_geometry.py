@@ -86,7 +86,7 @@ class Place:
         self.observer = observer  # None if it is not known
         self.sun = sun  # observer.solar_axes in its RA/Dec (of 2000), for an image in these whose Sun is known
         self.equinox = equinox  # makes RA/Dec of 2000 of the image's own, None if they are that
-        self.why = why  # why the Sun is not known, as the end of "The image ..."
+        self.why = why  # why the Sun, or the time, is not known, as the end of "The image ..."
         self.taken = taken  # (by which observatory, whether the image says itself where that was)
         self._prepare()
 
@@ -207,6 +207,15 @@ class Place:
 # ---------------------------------------------------------------- of an image
 
 
+def _no_time(header):
+    """Why there is no time for an image with the FITS ``header``, as the end of "The image ..."."""
+    from ..coordinates.observer import day_alone
+
+    if not header or header_time(header) is None:
+        return "does not say when it was taken"
+    return "gives the day it was taken, but not the time" if day_alone(header) else "has a date that cannot be read"
+
+
 def place_of(header, shape=None, wcs=None, path="", record=None):
     """The :class:`Place` of an image by its FITS ``header`` (an astropy
     Header; {} for a CASA image, with its coordsys ``record``).
@@ -238,11 +247,12 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     if axis.startswith("HPLN"):
         named = _named_observer(header)
         taken = observatory(header), named is not None
-        return Place(wcs, "solar", shape, named or _near_the_earth(header, when), taken=taken)
+        why = _no_time(header) if when is None else ""
+        return Place(wcs, "solar", shape, named or _near_the_earth(header, when), why=why, taken=taken)
 
     equinox = to_j2000(wcs, when)
     if when is None:
-        return Place(wcs, "radec", shape, equinox=equinox, why="does not say when it was taken")
+        return Place(wcs, "radec", shape, equinox=equinox, why=_no_time(header))
     sun, observer = _sun_of(header, record, path, when)
     turn = turn_to_2000(header or header_of_record(record), when, sun[0])
     if turn is not None:  # (of it only the equinox is in ``equinox``: the RA/Dec in a region file are those of this image)
@@ -323,7 +333,8 @@ def _system(header):
 
 def radec_system(header, record=None):
     """What papers and CASA call the system of an image's RA/Dec, by its
-    ``header`` or a CASA image's coordsys ``record``: "J2000", "ICRS", "B1950"."""
+    ``header`` or a CASA image's coordsys ``record``: "J2000", "ICRS", "B1950",
+    or that of the year it was taken in, as images of the Sun can have: "J1991.5"."""
     if header:
         system, equinox = _system(header)
     else:
@@ -331,7 +342,19 @@ def radec_system(header, record=None):
         system, equinox = str(sky.get("system") or "").strip().upper(), None
     if system == "ICRS":
         return system
-    return "B1950" if system.startswith(("FK4", "B1950")) or system in ("", "FK5") and equinox == 1950 else "J2000"
+    year = equinox if isinstance(equinox, (int, float)) and equinox > 1000 else None  # (AIPS has 0 for none)
+    if system.startswith(("FK4", "B1950")) or system in ("", "FK5") and year == 1950:
+        return f"B{year or 1950:.1f}".removesuffix(".0")
+    if system not in ("", "FK5") or year is None:
+        return "J2000"
+    # (as FITS has it: without a word they are Besselian up to 1984)
+    return f"{'B' if not system and year < 1984 else 'J'}{year:.1f}".removesuffix(".0")
+
+
+def of_another_year(header, record=None):
+    """:func:`radec_system` of an image whose RA/Dec are not of the year 2000, "B1950"; else ""."""
+    system = radec_system(header, record)
+    return "" if system in ("J2000", "ICRS") else system
 
 
 # What an image can say of its RA/Dec that is known here (RADESYS)

@@ -10,9 +10,12 @@ from ..ui.widgets import with_point
 _NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 # Between the two coordinates of a position pasted as one text (a comma between
 # digits may be the decimal sign; without one the second begins with its sign, or
-# with its degrees after a time), and the frame that may be named before them
+# with its degrees after a time), and what they are of, which may be named before
+# them, as Copy coordinates does, or after them, as Copy numbers
 _BETWEEN = re.compile(r"\s*[;\t]\s*|,\s+|,(?=[+-]|\d+[:hd°])|(?<=[\d.smd″\"])\s+(?=[+-])|(?<=s)\s+(?=\d+[d°])")
-_FRAME = re.compile(r"\s*(J2000|ICRS|FK5|B1950|FK4)\s+", re.IGNORECASE)
+_SYSTEM = r"([JB]\d{4}(?:\.\d+)?|ICRS|FK[45])"
+_NAMED = re.compile(rf"^\s*{_SYSTEM}\s+|\s*\({_SYSTEM}\)\s*$", re.IGNORECASE)
+_WHICH = re.compile(r"^(?:Centre:\s*)?(?:RA|Dec)\s+", re.IGNORECASE)
 # Nothing on an image is so far from 0 or so large: "1e400" is infinite, and an
 # outline that goes to 1e40 is two wedges over the picture, as Qt paints it
 TOO_FAR = 1e12
@@ -43,16 +46,21 @@ def angle_in(text, hours):
     return _within_reach(float(Angle(text, unit="hourangle" if hours else "deg").deg))
 
 
-def of_another_year(text, system):
-    """What is wrong with a position in one ``text`` that names what its RA/Dec are of, if
-    they are of another year than those in ``system`` ("J2000", "ICRS", "B1950"); else ""."""
-    named, of_1950 = _FRAME.match(text), ("B1950", "FK4")
-    if named is None or (named[1].upper() in of_1950) == (system in of_1950):
-        return ""
-    return f"This place is in {named[1].upper()}, and these fields are in {system}"
+def _year(system):
+    """The year that RA/Dec in ``system`` are of: ("J", 2000.0)."""
+    system = {"ICRS": "J2000", "FK5": "J2000", "FK4": "B1950"}.get(system, system)
+    return system[0], float(system[1:])
+
+
+def wrong_year(text, system):
+    """What is wrong with a position in one ``text`` that names what its RA/Dec are of, if they are
+    of another year than those in ``system`` (layer_geometry.radec_system has it); else ""."""
+    named = _NAMED.search(text)
+    its = (named[1] or named[2]).upper() if named else system
+    return "" if _year(its) == _year(system) else f"This place is in {its}, and these fields are in {system}"
 
 
 def both_in(text):
     """The two coordinates of a position in one ``text``, or None."""
-    parts = _BETWEEN.split(_FRAME.sub("", text.replace("−", "-"), count=1).strip())
-    return parts if len(parts) == 2 and all(parts) else None
+    parts = _BETWEEN.split(_NAMED.sub("", text.replace("−", "-"), count=1).strip())
+    return [_WHICH.sub("", part) for part in parts] if len(parts) == 2 and all(parts) else None

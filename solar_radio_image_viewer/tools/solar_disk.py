@@ -13,7 +13,7 @@ from matplotlib.patches import Circle
 from ..coordinates.sun_globe import sun_radius
 from ..processing.dependencies import NO_COORDINATES
 from ..processing.image_meta import casa_obs_time, header_of_record, plane_frequency
-from ..processing.layer_geometry import needs_casa, place_of, radec_system
+from ..processing.layer_geometry import needs_casa, of_another_year, place_of
 from ..processing.plot_style import USUAL_DIAMETER
 from ..processing.sun_artists import PlasmaLevels, remove_from
 from ..utils.reasons import why_failed
@@ -95,12 +95,12 @@ class SolarDiskMixin:
             centre = tuple(float(v) for v in wcs.wcs_world2pix(ra, dec, 0))
             place = f"Sun RA {ra:.4f}°, Dec {dec:.4f}°".replace("-", "−")
             own = own_sun(header or header_of_record(self._cached_csys_record), when)
-            of_1950 = radec_system(header, self._cached_csys_record) == "B1950"
+            year = of_another_year(header, self._cached_csys_record)
             if own.on_reference and math.dist(centre, wcs.wcs.crpix[:2] - 1) < 0.01:
-                return centre, diameter, f"{place}{' (B1950)' * of_1950}: at the reference pixel, where {own.whose} has it\n{size}"
+                return centre, diameter, f"{place}{f' ({year})' * bool(year)}: at the reference pixel, where {own.whose} has it\n{size}"
             seen_from = "" if own.for_the_earth else sun_radec(self.imagename, header, when)[2]
             whose = f", as {own.whose} has it" if own.for_the_earth else ""
-            return centre, diameter, f"{place} ({'B1950, ' * of_1950}seen from {seen_from or 'the centre of the Earth'}{whose})\n{size}"
+            return centre, diameter, f"{place} ({f'{year}, ' * bool(year)}seen from {seen_from or 'the centre of the Earth'}{whose})\n{size}"
         except Exception as e:
             logger.warning(f"The Sun on {self.imagename}: {e}")
             return None, diameter, f"the Sun could not be looked for: {why_failed(e)}"
