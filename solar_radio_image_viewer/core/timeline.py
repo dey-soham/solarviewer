@@ -1577,9 +1577,9 @@ class PaneTimeline(QObject):
         def look():
             try:
                 found = folders_beside(path, files)
-            except Exception as e:  # (as when a server is gone)
+            except Exception as e:  # (as when a server is gone: those that are known are there still)
                 logger.info(f"The folders of other frequencies could not be looked for: {e}")
-                found = []
+                return
             if not sip.isdeleted(self):
                 self._folders_found.emit(asked, found)
 
