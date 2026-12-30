@@ -13,7 +13,6 @@ import time
 import warnings
 from bisect import bisect_left
 from collections import Counter, OrderedDict
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import NamedTuple, Optional
 
@@ -40,7 +39,7 @@ from .planes import casa_planes, header_planes
 from .rotation import go_along, seen_from, turned
 from .series_pool import series_pool
 from .stokes import fits_stokes_labels, get_available_stokes, offered_planes, unit_name
-from .workers import damaged
+from .workers import damaged, on_threads
 
 MEASURE = f"{__package__}.series_measure"  # what the workers run
 # What is said of an image whose process ended before it was read, of one that
@@ -279,7 +278,7 @@ def read_frames(paths, workers=None, progress=None, cancelled=None, signed=None)
     """
     paths = [os.fspath(path) for path in paths]
     frames, unread = [None] * len(paths), []
-    for place, signature in enumerate(signatures(paths) if signed is None else signed):
+    for place, signature in enumerate(signatures(paths, cancelled) if signed is None else signed):
         frames[place] = _known_frame(signature, paths[place])
         if frames[place] is None:
             unread.append(place)
@@ -310,15 +309,19 @@ def read_frames(paths, workers=None, progress=None, cancelled=None, signed=None)
     return [frame or Frame(path, error=NOT_READ) for path, frame in zip(paths, frames)]
 
 
-def signatures(paths):
-    """The file_signature of each of ``paths``, in their order."""
+def signatures(paths, cancelled=None):
+    """The file_signature of each of ``paths``, in their order: None for those not asked
+    about yet when ``cancelled()`` says True."""
+
+    def ask(path):
+        return None if cancelled is not None and cancelled() else file_signature(path)
+
     first, rest = paths[:ASKING], paths[ASKING:]
     began = time.perf_counter()
-    found = [file_signature(path) for path in first]
+    found = [ask(path) for path in first]
     if rest and time.perf_counter() - began > FAR * len(first):
-        with ThreadPoolExecutor(ASKING) as threads:
-            return found + list(threads.map(file_signature, rest))
-    return found + [file_signature(path) for path in rest]
+        return found + on_threads(ask, rest, ASKING)
+    return found + [ask(path) for path in rest]
 
 
 def _known_frame(signature, path):
