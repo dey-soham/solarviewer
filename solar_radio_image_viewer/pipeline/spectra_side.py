@@ -218,6 +218,8 @@ class SpectraSideMixin:
         self.rfiCard = step = _Step(2, "Interference", self.rfiSettingsBtn, self.rfiBtn)
         step.say("What transmitters on the ground and the receiver add (radio frequency interference, RFI): spikes, "
                  "narrow lines, sharp edges. The slider above says how much is taken.")
+        self.edgesNote = step.say()  # (which of them are not looked for in the file shown, and why)
+        self.edgesNote.hide()
         return step
 
     def _background_step(self):
