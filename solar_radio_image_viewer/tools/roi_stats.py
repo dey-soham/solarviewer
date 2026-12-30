@@ -721,7 +721,7 @@ class RoiStatsMixin:
     ``chosen_annotations``, ``close_overview``, ``content_changed``,
     ``current_image_data``, ``current_wcs``, ``_downsample``,
     ``end_tool``, ``export_region_btn``, ``fit_gaussian_btn``, ``fits``, ``flux_of``,
-    ``histogram_btn``, ``info_label``, ``_is_already_hpc``,
+    ``histogram_btn``, ``homes_go_over``, ``info_label``, ``_is_already_hpc``,
     ``keep_card_clear``, ``measure_grab``, ``_measure_press``, ``_nav_axes``, ``noise_box``, ``own_label``,
     ``page``, ``_profile_quantity``, ``put_region_tool_away``, ``refresh_region_list``,
     ``_refresh_status_line``, ``refresh_tool_card``, ``region_drawn``, ``region_held``, ``_region_layer``, ``region_mode``,
@@ -931,6 +931,7 @@ class RoiStatsMixin:
             elif region is not None:
                 self._take_region_off(region)
                 self._tell_followers("region_deleted", key)
+        self.homes_go_over()
         self.select_region(self.region_by_key(selected))
         return till_now
 

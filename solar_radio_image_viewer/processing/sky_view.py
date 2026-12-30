@@ -394,6 +394,12 @@ def _same_sky(view, shape, wcs, header):
     return limits if _on_image(limits, shape) else None
 
 
+def sun_pixel(shape, wcs, header):
+    """The pixel (x, y) of the Sun's centre in an image of ``shape``, drawn with ``wcs``; None if that is not known."""
+    place = _place(shape, wcs, header)
+    return place.sun_centre() if place.shows_the_sun else None
+
+
 def _has_the_sun(view):
     """Whether all of the Sun's disk is in ``view``, of an image in Solar XY."""
     if wcs_kind(view.wcs) != "solar":

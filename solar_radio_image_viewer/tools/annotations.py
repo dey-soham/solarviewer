@@ -139,7 +139,7 @@ class AnnotationsMixin:
     Host attributes/methods used:
 
     ``annotate_action``, ``arrow_annotations``, ``canvas``, ``card_can_come_back``,
-    ``_data_in_axes``, ``end_tool``, ``figure``, ``homes_go_over``, ``homes_of``, ``keep_card_clear``,
+    ``_data_in_axes``, ``end_tool``, ``figure``, ``homes_go_over``, ``keep_card_clear``,
     ``_measure_press``, ``_nav_axes``, ``page``, ``refresh_tool_card``,
     ``_region_press_at``, ``region_tool_changed``, ``restore_cut``,
     ``restore_line``, ``restore_regions``, ``restore_ruler``, ``selected_region``,
@@ -409,10 +409,9 @@ class AnnotationsMixin:
             for kind, chosen in self.chosen_annotations
             for number, one in enumerate(lists[kind]) if one is chosen
         ]
-        homes = self.homes_of([one for items in lists.values() for one in items])
         for kind, items in lists.items():
             items[:] = copy.deepcopy(kept[kind])
-        self.homes_go_over(homes)
+        self.homes_go_over()
         self.chosen_annotations = [(kind, lists[kind][at]) for kind, at in places if at < len(lists[kind])]
         return till_now
 
