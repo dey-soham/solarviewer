@@ -783,7 +783,7 @@ class FetchWorker(StoppableThread):
             if images and not self.only_cached and (
                 not ci.has_its_own(images) or any(ci.image_day(img) is None for img in images)
             ):
-                self._say("Fetching the list of images again…", 5)
+                self._say("Fetching images again…", 5)
                 images = None
 
         if images is None and not self.only_cached:
@@ -811,7 +811,7 @@ class FetchWorker(StoppableThread):
 
         if ecallisto_bursts is None and not self.only_cached:
             try:
-                self._say("Fetching e-CALLISTO radio bursts…", 6)
+                self._say("Fetching radio bursts…", 6)
                 ecallisto_bursts = ne.fetch_and_parse_ecallisto_bursts(self.event_date)
                 if self._to_keep(ecallisto_bursts, cache.load_ecallisto_bursts):
                     keep(cache.save_ecallisto_bursts, self.event_date, ecallisto_bursts)
