@@ -2076,12 +2076,13 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         if self._matches(start, end):
             count = len(self.plan.downloads)
             gap = typical_gap([frame.observed for frame in self.plan.downloads]) or source.cadence
-            many = f"{count:,} images"
+            many = counted(count, "image")
         else:
             gap = max(self.step_seconds() or 0, source.cadence)
             count = max(1, int((end - start).total_seconds() // gap))
-            many = f"About {count:,} images"
-        said = f"{many}, one every {cadence_text(gap)}, {megabytes(count, view.width, view.height)}"
+            many = f"About {counted(count, 'image')}"
+        often = f", one every {cadence_text(gap)}" if count > 1 else ""
+        said = f"{many}{often}, {megabytes(count, view.width, view.height)}"
         if self.movie:  # (its strip says it)
             block.tell("")
             self._say_strip()
@@ -2122,6 +2123,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
                 link = ("Load the rest", self.retry_failed)
             else:
                 none = f"{len(failed):,} of {len(wanted):,} {each} could not" if ready else f"None of the {len(wanted):,} {each} could"
+                if len(wanted) == 1:
+                    none = f"The {each[:-1]} could not"
                 short = because(f"{none} be {done}", max(set(failed), key=failed.count))
                 tone, link = "warning" if ready else "error", ("Try again", self.retry_failed)
             text = f"{short} · {text}"
@@ -2135,7 +2138,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         index = self.current if index is None else index
         order = plan.order()
         if order:
-            self.begin_job("frames", f"Fetching {len(order):,} images", self.cancel_loading)
+            self.begin_job("frames", f"Fetching {counted(len(order), 'image')}", self.cancel_loading)
         self._replacing = True
         self.loader.start(plan, at=self.frames[index].observed if index is not None else None)
         self._replacing = False
@@ -2215,7 +2218,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _on_progress(self, done, failed, total):
         if self._gone() or self.lwa_mode or not self.movie:
             return
-        text = f"Fetching {total:,} images" + (f", {failed:,} did not come" if failed else "")
+        text = f"Fetching {counted(total, 'image')}" + (f", {failed:,} did not come" if failed else "")
         self.update_job("frames", text, done + failed, total)
 
     def _on_finished(self, cancelled):
