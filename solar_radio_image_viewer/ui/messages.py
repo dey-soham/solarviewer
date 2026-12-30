@@ -71,15 +71,15 @@ def notice_of(widget):
     return window._toast
 
 
-def toast(widget, text, *notes, path="", link=None, tone="success"):
+def toast(widget, text, *notes, path="", link=None, tone="success", stays=False):
     """Say ``text`` over the foot of the picture of the window ``widget`` is
     in, or of the window, for a few seconds. ``path`` is the file it is about,
     shown under it, with "Show in folder"; ``link`` is (a verb, what it does),
     such as ("Undo", self.undo), in the place of that. ``notes`` are lines
     under it. ``tone`` is "success", "info", "warning" or "error", which stays
-    until it is closed. Returns the notice."""
+    until it is closed, as any does that ``stays``. Returns the notice."""
     notice = notice_of(widget)
-    notice.say(text, *notes, path=path, link=link, tone=tone)
+    notice.say(text, *notes, path=path, link=link, tone=tone, stays=stays)
     if path and tone == "success":
         clear_fault(widget, SAVING)
     return notice
