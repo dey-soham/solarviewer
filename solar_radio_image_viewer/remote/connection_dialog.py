@@ -1559,7 +1559,7 @@ class ConnectionDialog(WorkWindow):
             self._asking.reject()
         if isinstance(error, UnknownHostKey):
             self._not_done()  # (the wait is now on the user)
-            self.foot.will.setFullText("Compare the key of the server to go on")
+            self.foot.say("Compare the key of the server to go on")
             if self._trust(error):
                 try:
                     trust_host_key(error.hostname, error.key)

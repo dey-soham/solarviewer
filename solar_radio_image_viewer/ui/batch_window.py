@@ -85,7 +85,7 @@ def look_at_place(tasks):
 
 class Waits(NamedTuple):
     """Why a run cannot begin: what stands in the place of the number of files ("" for
-    that number itself) and under it, and beside the main button what to do."""
+    that number itself) and under it, and in the foot what to do."""
 
     count: str
     said: str = ""
@@ -269,7 +269,7 @@ class BatchWindow(WorkWindow):
     VERB, DOING, DONE = "Convert", "Converting", "converted"
     AGAIN, GO_ON = "Convert again", "Convert the rest"  # the main button after a run, and after one that was stopped
     WHAT_FOR = ""  # shown while there are no images
-    WHAT_TO_CHOOSE = ""  # beside the main button, while it is idle()
+    WHAT_TO_CHOOSE = ""  # in the foot, while it is idle()
     LACKS = True  # whether it matters what the images lack for a conversion
 
     def __init__(self, parent, image, remembers, note="", size=(1080, 680)):
