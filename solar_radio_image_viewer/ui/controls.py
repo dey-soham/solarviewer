@@ -189,8 +189,8 @@ def show_state(control, on):
 class Segments(QFrame):
     """One of a few: words on a track, and a raised thumb under the one that is
     chosen, which glides to the next. The words are buttons, drawn by the style
-    sheet; the arrow keys go from one to the next and choose it. A group of
-    actions (closer, farther) takes the same track, without a thumb.
+    sheet; the arrow keys go from one to the next and choose it. A group of values
+    to take (0°, 45°, 90°) is on the same track, without a thumb.
 
     ``chosen`` sends the number of the one that the user chose."""
 

@@ -1607,7 +1607,6 @@ class SolarSide(DownloadSide):
 
     def _begin(self):
         self._arrived = 0  # files that were here before the last try
-        self._transferred = False  # whether all that the archive sends is here
         self._lost = self._unprepared = 0  # files that did not arrive, that could not be prepared
         self._why_lost = []
         self._warnings = Counter()  # what else went wrong, and how often

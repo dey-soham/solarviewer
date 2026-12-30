@@ -44,7 +44,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 from .network import not_reached
-from .reasons import NO_ANSWER, OFFLINE
+from .reasons import NO_ANSWER, NO_CONNECTIONS, NO_WAY, OFFLINE
 from .words import told_path
 
 logger = logging.getLogger(__name__)
@@ -611,7 +611,12 @@ def needs_reinstall(install: Install, before: str, after: str) -> bool:
 def failure_reason(output: str, exit_code: Optional[int] = None) -> str:
     """Why an installer failed, from what it printed, in one line."""
     low = output.lower()
-    known = (
+    known = (  # (the last of them that fits is told)
+        # (what git ends with over ssh, whatever went wrong)
+        ("could not read from remote repository", "git could not read the remote without asking for a password: pull in a terminal."),
+        ("connection refused", f"The server could not be reached: {NO_CONNECTIONS}."),
+        ("no route to host", f"The server could not be reached: {NO_WAY}."),
+        ("network is unreachable", f"The server could not be reached: {OFFLINE}."),
         ("externally-managed-environment", "This Python is managed by the system and may not be changed by pip. Install SolarViewer in an environment of its own."),
         ("no module named pip", "This environment has no pip."),
         ("permission denied", "Files cannot be written in the folder where SolarViewer is installed."),
@@ -623,11 +628,11 @@ def failure_reason(output: str, exit_code: Optional[int] = None) -> str:
         ("connection timed out", f"The server could not be reached: {NO_ANSWER}."),
         ("not possible to fast-forward", "The checkout has commits of its own that the remote does not: merge or rebase with git."),
         ("would be overwritten by merge", "The checkout has changes that the new commits would overwrite: commit or stash them, then pull."),
-        ("permission denied (publickey)", "git could not sign in to the remote without asking: pull in a terminal."),
-        ("could not read from remote repository", "git could not read the remote without asking for a password: pull in a terminal."),
+        # (ssh's, "(publickey,password)"; of a file uv says "(os error 13)")
+        (r"permission denied \((?!os error)", "git could not sign in to the remote without asking: pull in a terminal."),
     )
     for text, reason in reversed(known):
-        if text in low:
+        if re.search(text, low):
             return reason
     last = [line.strip() for line in output.splitlines() if line.strip()]
     code = f" with exit code {exit_code}" if exit_code is not None else ""
