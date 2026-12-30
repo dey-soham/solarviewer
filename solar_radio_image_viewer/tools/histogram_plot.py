@@ -67,6 +67,8 @@ class HistogramPlot(PaintedPlot):
 
     # ------------------------------------------ what moves it (ui/plot_moves.py)
     def look_at(self, low, high):
+        if self._histogram is None:
+            return  # (chosen in the menu, which was open as an image came that is blank there)
         if self._histogram.values.size <= AT_ONCE:
             width = np.diff(self._bars.edges[:2])
             self._bars = self._histogram.bars_over(self._bars, (low, high))
