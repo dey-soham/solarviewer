@@ -207,14 +207,11 @@ def _disconnect(connection):
 
 
 class _Measured(QObject):
-    """Brings what was found on a thread back to who asked for it, ``asker``, if
-    that is still there."""
+    """Brings what was found on a thread back to who asked for it, its parent, if that
+    is still there. (It goes with that: deleted by its own signal, it was now and then
+    gone before the thread had told all, and the page said "Measuring…" for good.)"""
 
     done = pyqtSignal(object)
-
-    def __init__(self, asker):
-        super().__init__(asker)
-        self.done.connect(self.deleteLater)
 
 
 # A silent server is given this long (s) to answer a health check's ping
