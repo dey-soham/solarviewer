@@ -14,6 +14,7 @@ of a thing in ``{key}_style``, its switch in ``show_{key}_checkbox`` (or
 import copy
 import math
 
+from PyQt5 import sip
 from PyQt5.QtCore import QPoint, Qt
 from PyQt5.QtWidgets import QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QPushButton, QWidget
 
@@ -30,6 +31,7 @@ from ..processing.sun_artists import ARC, MEGAMETRES, RADII
 from ..ui.card import Card
 from ..ui.controls import Switch
 from ..ui.icons import tile_icon
+from ..ui.messages import toast
 from ..ui.slider_field import SliderField
 from ..ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XL, theme_manager
 from ..ui.widgets import DecimalSpinBox, chips, segmented
@@ -102,9 +104,19 @@ class OverlayCard(Card):
         self.show_it(shown)
 
     def take_back(self):
-        if self._before is not None and self._state() != self._before:
-            self._restore(*self._before)
-            self.draw()
+        """What was changed since the card was opened is as before, which is said: a
+        click beside the card, which puts it away as well, keeps the changes."""
+        changed = self._state()
+        if self._before is None or changed == self._before:
+            return
+        self._go_to(self._before)
+        as_before = "are as they were" if self.title.endswith("s") else "is as it was"
+        toast(self.viewer, f"{self.title} {as_before} before the card was opened",
+              link=("Keep the changes", lambda: sip.isdeleted(self) or self._go_to(changed)), tone="info")
+
+    def _go_to(self, state):
+        self._restore(*state)
+        self.draw()
 
     # --- the fields and the look
 
