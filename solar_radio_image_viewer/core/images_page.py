@@ -490,14 +490,15 @@ class ImagesPage(QWidget):
         images = [image for _name, image in pane.images_of_composite()]
         if page.layout_size > 1:
             pane.show_composite(False)
+            pane.see_as_before()
             page.enlarge(pane)  # (all of them again)
         else:
             page.window().open_beside(pane, images, anew=True)
 
     @staticmethod
     def _show_alone(page, pane):
-        """The image of the pane, the others waiting."""
+        """The image of the pane, the others waiting: whole, where the composite was."""
         if pane.composite_is_on():
-            pane.show_composite(False)
+            pane.show_composite(False, whole=True)
         if page.layout_size > 1 and page.enlarged is None:
             page.enlarge(pane)
