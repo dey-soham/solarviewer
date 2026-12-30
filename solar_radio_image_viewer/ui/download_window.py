@@ -1133,7 +1133,7 @@ class GetData(WorkSides):
     def __init__(self, viewer=None, opener=None):
         # A window of its own, not owned by the viewer, so either can be in
         # front and it shows in the task switcher
-        super().__init__(NAME, SIDES, remembers="get_data")
+        super().__init__(NAME, SIDES, remembers="get_data", size=(1080, 540))  # (as high as what is in it)
         self.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
         self.setModal(False)
         self.viewer, self.opener = viewer, opener

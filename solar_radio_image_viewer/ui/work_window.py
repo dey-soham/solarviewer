@@ -58,9 +58,10 @@ its arrows), ``add_step()`` puts its next steps at the right of the same line,
 ``set_view()`` fills the rest, and there is no foot. Ctrl+W closes it.
 """
 
-from PyQt5.QtCore import QEvent, QSettings, QSize, Qt
+from PyQt5.QtCore import QElapsedTimer, QEvent, QSettings, QSize, Qt
 from PyQt5.QtGui import QIcon, QKeySequence
 from PyQt5.QtWidgets import (
+    QApplication,
     QDialog,
     QFrame,
     QGridLayout,
@@ -388,6 +389,8 @@ class _Foot(QFrame):
         self.will = ElidedLabel(role="Label", mode=Qt.ElideRight)
         self.why = IconLabel("info", ink="text_3")  # before it, where it is what the main button waits for
         self._waits = False
+        self._began = QElapsedTimer()  # since Stop has come
+        self._began.start()
         self.bar = job_bar(self)  # (along its upper edge)
         self.job = JobLine(bar=self.bar)
 
@@ -439,8 +442,12 @@ class _Foot(QFrame):
 
     def eventFilter(self, button, event):
         """The second half of a double click presses nothing: what stands there by then may be
-        another button, Stop or Close."""
-        return event.type() == QEvent.MouseButtonDblClick or super().eventFilter(button, event)
+        another button, Stop or Close. (If the pointer has moved meanwhile, it is a press like
+        any other: Stop takes none so soon.)"""
+        kind = event.type()
+        if kind == QEvent.MouseButtonPress and button is self.job.stop_button:
+            return self._began.elapsed() < QApplication.doubleClickInterval()
+        return kind == QEvent.MouseButtonDblClick or super().eventFilter(button, event)
 
     def add_action(self, verb, slot):
         button = QPushButton(verb)
@@ -501,6 +508,7 @@ class _Foot(QFrame):
 
     def at_work(self, text, stop):
         self.job.start(text, stop)
+        self._began.start()
         self._show(self.job)
 
     def over(self):
