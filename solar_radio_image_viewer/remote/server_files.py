@@ -392,7 +392,7 @@ class ServerDisk(Disk):
         return self.whole(text if text.startswith("~") else posixpath.join(folder, text))
 
     def copied(self):
-        return next((line for line in QApplication.clipboard().text().splitlines() if line.strip()), "")
+        return [line for line in QApplication.clipboard().text().splitlines() if line.strip()]
 
     def recent(self):
         return saved_list(f"remote_browser/recent/{self.key}")

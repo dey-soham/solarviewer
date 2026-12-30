@@ -18,6 +18,7 @@ from ..ui.icons import as_search_field
 from ..ui.row_list import ONE_LINE, Row, RowList
 from ..ui.styles import FONT_BODY, FONT_CAPTION, SPACE_M, SPACE_S, set_tone, text_font
 from ..ui.widgets import FIELDS_AT, ElidedLabel
+from ..utils.words import counted
 from .find_image import ROWS_KEYS, StripCard
 from .form import readable_number
 
@@ -195,7 +196,7 @@ class FrequencyCard(StripCard):
         rows, counts = self.rows, set(self._spectrum.counts)
         set_tone(self.search, "error" if wrong else None)
         self.said.setFullText(wrong or self._spectrum.words(rows.when, rows.unit, rows.in_powers))
-        self.counted.setFullText(f"{counts.pop():,} images at each" if len(counts) == 1 else "")
+        self.counted.setFullText(f"{counted(counts.pop(), 'image')} at each" if len(counts) == 1 else "")
         self.counted.setVisible(bool(self.counted.fullText()))
 
     def _typed(self, text):

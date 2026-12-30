@@ -232,10 +232,19 @@ def get_ready():
     series_pool.submit(small_pictures.__name__, "grid_of", {})
 
 
+class NoPicture(ValueError):
+    """There is none of an image: its words say why, to the user. ``coming``: for now, as the
+    file is still being written."""
+
+    def __init__(self, why, coming=False):
+        super().__init__(why)
+        self.coming = coming
+
+
 def image_in_small(path, most):
     """(values, norm, colormap) of the image in the file ``path``: its values [row,
     column], the first row at the bottom, some ``most`` pixels along its longer side,
-    and how they are coloured as it opens. Raises ValueError, saying why, where there
+    and how they are coloured as it opens. Raises NoPicture, saying why, where there
     is none. It waits for a worker process: on a thread."""
     import matplotlib
 
@@ -260,7 +269,7 @@ def image_in_small(path, most):
     everything = small_pictures.View((most, most), (0, 1), (0, 1), (0, 0), sky="")
     small = series_pool.submit(small_pictures.__name__, "small_picture", path, Reading(), look, everything).result()
     if small.left_out:
-        raise ValueError(small.left_out)
+        raise NoPicture(small.left_out, small.coming)
     values = small.values[::-1]
     there = np.isfinite(values)  # (the picture is a square: the image in it need not be)
     rows, columns = np.flatnonzero(there.any(axis=1)), np.flatnonzero(there.any(axis=0))
