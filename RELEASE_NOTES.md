@@ -90,6 +90,7 @@
 *   **Clean** is one switch for interference and background together, from **Gentle** to **Strong**. **Steps** has the two apart, with the masks; the settings act at once.
 *   **The Front of a Burst Stays In**: The search for interference took it out, 28% of the burst in the example, as it rises as steeply as interference comes on. Now sharp edges are left in where a burst rises; the panel says so, and a link takes them out all the same.
 *   **Spectra of One Channel** were an empty plot. Now they are drawn, and **Show the light curve** is one click away.
+*   **Zoomed In**, the window says which part of the file is in view, and a click with the right button copies the time, the frequency and the value there, shows the curves through it, or masks its channel.
 *   **Drift**: Draw a line along a burst, or click its two ends. It gives heights in solar radii beside the rate and the speeds, and can be saved as a table.
 *   **At This Time** leads from the pointer to the image of that time, to Solar activity and to Images of the Sun. An image of another day is no longer shown for it; the window says of when the images are.
 *   **Save Figure…** offers sizes for a paper or a slide, with a preview. The names of the times no longer run into each other in a figure one column wide.
@@ -163,6 +164,9 @@
 *   **A File That Does Not Open**: It is said what is wrong with it: cut short, and by how much; still being written; empty; or a web page that was saved under the name of an image.
 *   **Folders**: One link that leads round in a circle, or into a folder that is closed to you, no longer keeps the images beside it from opening; hidden files that macOS leaves on a disc (`._name.fits`) are not taken for images; and a CASA image can be saved as FITS where the name of a folder has brackets.
 *   **K or Solar XY** stays chosen from image to image. The choice was lost once a conversion was stopped, and after an image that is in K by its own file.
+*   **Your Own Files Stay**: An EUV image whose name has no ending, and an archive that you had put there, were deleted when a download had made use of them.
+*   **Names That Are Not UTF-8**, from an old disk, say: a dynamic spectrum with such a name did not open, and with one such file or folder among the tabs no session was kept.
+*   **A Label Near the Edge** of the image is whole in a figure, where its letters are larger than on the screen.
 *   **Closing SolarViewer** while it looked through a large folder on a slow disk left its process at work until the disk had answered for every file. It ends at once.
 
 ## Version 1.4.0
