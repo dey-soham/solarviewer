@@ -28,11 +28,14 @@ from PyQt5.QtWidgets import (
     QDialog,
     QFileDialog,
     QFileIconProvider,
+    QFileSystemModel,
     QInputDialog,
     QMessageBox,
+    QStyledItemDelegate,
     QTreeView,
 )
 
+from ..utils.sizes import size_text
 from . import geometry
 from .errors import dress
 from .icons import icon
@@ -108,10 +111,25 @@ def _file_icons():
     return _FileIcons()  # (one, which stays: a dialog does not keep its own)
 
 
+class _Sizes(QStyledItemDelegate):
+    """How large each file is as every other list says it: Qt counts in KiB and MiB."""
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        files = index.model()
+        if isinstance(files, QFileSystemModel) and not files.isDir(index):  # (a folder has no size)
+            option.text = size_text(files.size(index))
+
+
+@lru_cache(maxsize=None)
+def _sizes():
+    return _Sizes()  # (one as well)
+
+
 def dress_files(dialog):
     """Give the QFileDialog ``dialog``, about to show, the drawings of the
-    program, as large as in its other lists, and columns that hold what stands
-    in them: Qt has them for smaller letters, and nothing beside these."""
+    program, as large as in its other lists, their way to say a size, and columns
+    that hold what stands in them: Qt has them for smaller letters, and nothing beside these."""
     table = dialog.findChild(QTreeView, "treeView")
     if table is None:
         return  # (it is the desktop's own, which takes nothing from here)
@@ -120,6 +138,7 @@ def dress_files(dialog):
     for view in dialog.findChildren(QAbstractItemView):
         view.setIconSize(QSize(16, 16))
 
+    table.setItemDelegateForColumn(1, _sizes())
     dialog.resize(dialog.size().expandedTo(FILES_SIZE))
     width = table.fontMetrics().horizontalAdvance
     times = [QDateTime(2028, 12, 28, hour, 58).toString(Qt.SystemLocaleShortDate) for hour in (10, 22)]

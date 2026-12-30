@@ -18,11 +18,15 @@ Work that only waits (a server, a slow disk, a program) and is not CASA, or
 that cannot be pickled, goes to :func:`run_in_thread` instead, which waits for
 it in the same way. Until the dialog shows, the pill of ``ui.activity`` says
 what is going on.
+
+Work that need not hold the window up at all goes on beside it (beside.py), and
+waits for its parts with the same functions.
 """
 
 import logging
 import threading
 import time
+import weakref
 from concurrent.futures import Future, wait
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
@@ -56,7 +60,10 @@ WARM_MODULES = (
     "solar_radio_image_viewer.processing.maps",
 )
 
+beside = threading.local()  # its work: the work beside a window (beside.py) whose thread this is, if any
 _executor = None
+_has_it = threading.Lock()  # whoever gives _executor a job, or takes it: work beside the window does on its thread
+_given = weakref.WeakSet()  # its jobs: all that it has not done yet are among them
 _loaded_ahead = set()  # by the worker there is (load_ahead)
 _worker_ran = False  # whether a worker has finished a job (it can start here)
 _in_process = False  # worker processes cannot start here: run jobs inline
@@ -75,10 +82,14 @@ def run_in_background(parent, label, fn, *args, **kwargs):
     """
     global _in_process
     _stop_if_over()
-    if _in_process or not in_gui_thread():
+    work = _beside_the_window()
+    if _in_process or not (work or in_gui_thread()):
         return fn(*args, **kwargs)
+    submit, give_up, discard = _submit, _restart_worker, _discard_worker
+    if work:  # (it has a process of its own)
+        submit, give_up, discard = work.submit, work.close_process, work.close_process
     try:
-        future = _submit(fn, *args, **kwargs)
+        future = submit(fn, *args, **kwargs)
     except Exception as e:
         logger.warning(
             f"Could not start a worker process ({e}); "
@@ -87,9 +98,9 @@ def run_in_background(parent, label, fn, *args, **kwargs):
         _in_process = True
         return fn(*args, **kwargs)
     try:
-        return wait_for(parent, label, future, on_cancel=_restart_worker)
+        return wait_for(parent, label, future, on_cancel=give_up)
     except BrokenProcessPool:
-        _discard_worker()
+        discard()
         if not _worker_ran:
             logger.warning(
                 "Worker processes stop at once here; "
@@ -97,10 +108,7 @@ def run_in_background(parent, label, fn, *args, **kwargs):
             )
             _in_process = True
             return fn(*args, **kwargs)
-        raise RuntimeError(
-            "The background process stopped unexpectedly while working on this "
-            "(it may have run out of memory)."
-        ) from None
+        raise RuntimeError("The process at work stopped unexpectedly (it may have run out of memory).") from None
 
 
 def run_in_thread(parent, label, fn, *args, **kwargs):
@@ -113,9 +121,14 @@ def run_in_thread(parent, label, fn, *args, **kwargs):
     timeout) and :class:`Cancelled` is raised at once.
     """
     _stop_if_over()
-    if not in_gui_thread():
+    if not in_gui_thread() and not _beside_the_window():
         return fn(*args, **kwargs)
     return wait_for(parent, label, on_thread(fn, *args, **kwargs))
+
+
+def _beside_the_window():
+    """The work beside a window whose thread this is, or None."""
+    return getattr(beside, "work", None)
 
 
 def on_thread(fn, *args, **kwargs):
@@ -151,6 +164,8 @@ def wait_for(parent, label, future, on_cancel=None, so_far=None):
     with a fifth how long it still takes, if the work knows that better.
     """
     _stop_if_over()
+    if work := _beside_the_window():
+        return work.wait_for(label, future, on_cancel, so_far)
     if not future.done() and in_gui_thread():
         with waiting():  # (nothing else is to begin meanwhile: busy.is_busy)
             if _whole is not None:
@@ -164,7 +179,7 @@ def wait_for(parent, label, future, on_cancel=None, so_far=None):
             with begin_activity(label, parent, blocking=False) as task:
                 while not (future.done() or closed_by_interrupt()) and time.monotonic() < deadline:
                     if so_far is not None:
-                        _tell(task, *so_far())
+                        tell(task, *so_far())
                     app.processEvents(QEventLoop.ExcludeUserInputEvents)
                     wait([future], timeout=0.01)
             if closed_by_interrupt():
@@ -174,7 +189,7 @@ def wait_for(parent, label, future, on_cancel=None, so_far=None):
     return future.result()
 
 
-def _tell(task, label, done, total, words, left=""):
+def tell(task, label, done, total, words, left=""):
     """The pill of ``task`` says what the work says of itself (see wait_for)."""
     text = pill_text(label, left=" · ".join(filter(None, (words or pill_count(done, total), left))))
     if text != task.label:
@@ -205,6 +220,12 @@ def warm_up():
         _submit(import_modules, WARM_MODULES)
     except Exception as e:
         logger.warning(f"Could not start a worker process: {e}")
+
+
+def warm_up_again():
+    """The same where there was one, which work beside the window has now, or has ended."""
+    if _executor is None:
+        warm_up()
 
 
 def load_ahead(modules):
@@ -450,21 +471,47 @@ def _submit(fn, *args, **kwargs):
     """``fn`` sent to the worker (started if need be), as a Future."""
     global _executor
     for attempt in (1, 2):
-        if _executor is None:
-            _executor = process_pool_executor(1)
         try:
-            future = _executor.submit(fn, *args, **kwargs)
+            with _has_it:
+                if _executor is None:
+                    _executor = process_pool_executor(1)
+                future = _executor.submit(fn, *args, **kwargs)
+                _given.add(future)
         except (BrokenProcessPool, RuntimeError):
             # A worker that stopped (or a pool shut down): start afresh once
             _discard_worker()
             if attempt == 2:
                 raise
             continue
-        future.add_done_callback(_note_finished)
+        future.add_done_callback(note_finished)
         return future
 
 
-def _note_finished(future):
+def lend_worker():
+    """The worker, for work beside the window (beside.py), which gives it back or stops it;
+    if the window needs one meanwhile it gets another. None: there is none that is free."""
+    global _executor
+    with _has_it:
+        if not all(job.done() for job in _given):
+            return None
+        lent, _executor = _executor, None
+        _loaded_ahead.clear()
+        return lent
+
+
+def give_back(worker):
+    """``worker``, which was lent or takes the place of one that was, is the window's from
+    now on, or ends if that has another by now."""
+    global _executor
+    with _has_it:
+        if _executor is None:
+            _executor = worker
+            return
+    stop_at_once(worker)
+
+
+def note_finished(future):
+    """A job is done, or was not: whether worker processes can start here (_worker_ran)."""
     global _worker_ran
     if not future.cancelled() and not isinstance(future.exception(), BrokenProcessPool):
         _worker_ran = True
@@ -480,7 +527,9 @@ def _restart_worker():
 def _discard_worker():
     """Kill the worker, if any, and forget it."""
     global _executor
-    executor, _executor = _executor, None
-    _loaded_ahead.clear()
+    with _has_it:
+        executor, _executor = _executor, None
+        _loaded_ahead.clear()
+        _given.clear()
     if executor is not None:
         stop_at_once(executor)

@@ -23,6 +23,7 @@
 *   **On the Picture**: The solar limb is dashed, grids are quieter, and contours, regions and the beam have a thin dark edge that shows them on every colormap. With **Move** chosen, the pointer says what a line is. This is the screen alone: figures are drawn as before.
 *   **Full Screen** (F11) shows the picture alone, with its time, frequency and day beside it.
 *   **Tabs** are there from the second image on, and say time and frequency. A click with the right button on a recent file opens it in a tab of its own. The window opens as large as it was closed.
+*   **Folders of Frequencies With One Image Each** have the strip as well, with the frequencies to go through.
 *   **Files of One Moment**, as one observation cleaned in several ways: what their names have of their own stands in the line over the picture, on the tabs and in **All images**, and in the name proposed for a figure.
 *   **A Time You Type** can be `13:26`, `13:26:41.7`, `1326` or have its day, `2023-03-10 13:26`, in every window. What cannot be read is said at the field.
 *   **On Wayland With Two Monitors** menus, lists and cards open at their button on either screen. A window that is open already comes to the front when it is asked for again, which it could not do there before.
@@ -31,6 +32,7 @@
 ### Beginning
 *   **Start Page**: Open, Connect to a server, Get data or Try an example; under them the files and sessions you opened last, as small pictures with time, frequency and folder.
 *   **Open…** (Ctrl+O) is one window for images, CASA images, dynamic spectra, regions and sessions. It shows time and frequency beside each name, a small picture, and what the header says. A folder of images opens as one, and so does a folder of frequencies. Where another window wants a folder of images, this one asks for it, with **Use this folder**.
+*   **Files With Something Wrong** are told of in **Open** before you open them: cut short, and by how much, empty, or still being written. A folder opens at its first image that is whole, and of several paths that you copied those that are there open.
 *   **Help > Try an example** makes a burst of 72 images at three frequencies and its dynamic spectrum. They are made up, and say so.
 *   **Help > First steps** shows the main things on the window itself, on your own image, on a few small cards.
 *   **Find a Command** is a field at the right end of the menu bar. It takes everyday words ("brighter", "subtract"), an image's time or number, and settings.
@@ -104,6 +106,12 @@
 *   **Save Figure…** is the window you know from the image; **Save numbers…** writes the tables of 1.4. Where a broken image is left out of the mean of one region and not of another, the table of the mean spectrum has a column of image counts for each.
 *   **At This Time** leads from the image you are at to Solar activity, to Images of the Sun and to the archives' dynamic spectra.
 
+### Every Plot
+*   **The Same Hands Everywhere**: In light curves, spectra, profiles, histograms, the X-ray curve and calibration tables scrolling zooms at the pointer, a drag moves, a double-click goes closer, and a drag with the right button marks a part to zoom to. Backspace goes back to the view before, Shift+Backspace forward again, and a button shows the whole plot. This was Matplotlib's toolbar, which only some of the plots had. A double-click over light curves showed all times, and a drag with the right button stretched the axes of a dynamic spectrum.
+*   **Saved Alike**: Each window with a plot has **Save figure…**, with sizes for a paper, a slide and the screen. The profile over the picture and the histogram of a region can be saved, too, as a figure and as numbers.
+*   **What Can Be Read**: Times stand as 13:25, 13:26 and no longer run into each other in a figure one column wide. More than seventeen names of curves are no longer cut off. A value with a gap on both sides is a dot, and a curve that you point at in the list stands out.
+*   **Waterfall of a Calibration Table**: The amplitudes of X and Y had each a range of their own beside one scale, which was that of Y. Both go by the scale now.
+
 ### Data From the Archives
 *   **Get Data** is one window with a side for solar images and one for dynamic spectra. Opened from an image it begins with the one image nearest to it in time, and a line of ticks shows every other there is. It says beforehand how many files come, how large they are and where they go.
 *   **While It Downloads** the main window says how far it is. Then the image nearest to yours opens, and can be put on top of yours at once.
@@ -129,6 +137,12 @@
 *   **Messages of SolarViewer** (Ctrl+L), **Log console** before, can show warnings or errors alone, finds a text and has the times in a column.
 *   **When Something Goes Wrong**, the window says first what is still there, and after a crash it offers **Restore what was open**. **Help > Report a problem…** shows the whole report, and you can change it: SolarViewer sends nothing by itself.
 *   **Opening a Session** leaves what is open where it is. Its images come in new tabs, unless you choose **Replace what is open**.
+
+### Speed
+*   **Going Through Images** in K or in Solar XY takes less than half the time: each image is converted first and drawn once. It was read, drawn as it is in the file, converted, and drawn again.
+*   **What You Do Most** is quicker than in 1.4. On one laptop the next image took 0.16 s in place of 0.24, a new range 0.07 in place of 0.10, a second image beside the first 0.5 in place of 0.8, and the other theme with three tabs open 0.6 in place of 1.8.
+*   **The First Change to Solar XY** took 6.5 s on a laptop busy with other work, and takes 1.6 there: what it needs is loaded a second after an image has opened.
+*   **Windows**: **Save video**, **Light curves and spectra**, **Solar activity**, the dynamic spectrum viewer and the calibration tables open in about half the time.
 
 ### Put Right
 *   **Contour Levels in K** were multiplied again at each step to the next image. They stay as you typed them. In **Save video** a range and levels that you typed are converted with the unit; they kept their numbers.
