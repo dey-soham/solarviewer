@@ -849,10 +849,11 @@ class Page(QWidget):
         found = model.broken_chosen(regions) if model.series is not None else ()
         return self._of_apart(list(map(model.x_of, found)), what, model, "without_broken", "Count again")
 
-    def _of_apart(self, found, what, holder, name, back):
+    def _of_apart(self, found, what, holder=None, name="", back=""):
         """The same of those that are at ``found`` on the axis, None without any.
         They are left out of ``what`` while ``holder`` has True for that ``name``;
-        ``back``: what a link says that takes them in again."""
+        ``back``: what a link says that takes them in again. Without a ``holder``
+        they always are."""
         if not found:
             return None
         times = [self.time_text(x) if self.model.timed else f"{x:.0f}" for x in found]
@@ -861,6 +862,8 @@ class Page(QWidget):
             f"More than 10 times the value of the images before and after: {', '.join(times[:12])}.\n"
             "A broken image has that, or a burst that is in one image alone"
         )
+        if holder is None:
+            return f"{images(len(found))} left out of {what}: {named}", tip, None
 
         def choose(left_out):
             setattr(holder, name, left_out)

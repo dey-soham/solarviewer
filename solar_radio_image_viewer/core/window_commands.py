@@ -257,6 +257,7 @@ def window_entries(window):
     entries += _of_looks(pane)
     entries += _of_combinations(pane)
     entries += _of_conversions(window)
+    entries += _of_light_curves(window, pane)
     entries += _of_fields(page, pane)
     entries += _of_inspector_tabs(page)
     entries += _of_sections(page, pane)
@@ -524,6 +525,15 @@ def _of_conversions(window):
               window.commands["convert files"].statusTip(), also=CONVERT[what][0], first=CONVERT[what][1])
         for what, name in CONVERSIONS.items()
     ]
+
+
+def _of_light_curves(window, pane):
+    """The dynamic spectrum that the images make: a page of Light curves and spectra, whose name does not say so."""
+    return [Entry(
+        "Dynamic spectrum of these images", menu_path("light curves"), partial(window.show_time_series, "Dynamic spectrum"),
+        "What the whole image or a region measures, against time and frequency",
+        why_not=IMAGE_NEEDED if pane.current_image_data is None else "", also="dynspec burst folders frequencies",
+    )]
 
 
 def _of_fields(page, pane):

@@ -33,6 +33,7 @@ class Deed(NamedTuple):
 
 
 ONE, SEVERAL, ANY = range(1, 2), range(2, 1 << 40), range(1, 1 << 40)
+UNLIKE = 2  # images whose ranges end so many times as high are not as bright as they look beside each other
 
 
 class DeedsMixin:
@@ -155,7 +156,30 @@ class DeedsMixin:
         # (one that is not read yet opens in the range it has by itself, or in the one the user has set)
         unread = None if self._held is not None else (None, None)
         images = [(path, ranges.get(path) or unread) for path in paths]
-        self._pane.window().open_side_by_side(self._pane, images, self._pane.range_rule)
+        page = self._pane.window().open_side_by_side(self._pane, images, self._pane.range_rule)
+        if page is not None and not self._one_range.isChecked() and self._look_alike(paths, ranges):
+            self._say_own_ranges(page)
+
+    def _look_alike(self, paths, ranges):
+        """Whether images of one frequency and one kind are as bright as one another in their ``ranges``,
+        path -> (low, high), where the highest value of one is several times that of another."""
+        known = [self._known.get(self._numbers[path]) for path in paths]
+        if None in known or None in ranges.values() or len({one.kind for one in known}) > 1:
+            return False
+        tops = [ranges[path][1] for path in paths]
+        return len(set(self._frequencies(paths))) == 1 and max(tops) > UNLIKE * min(tops) > 0
+
+    @staticmethod
+    def _say_own_ranges(page):
+        """A burst beside the quiet Sun is no brighter than that on the ``page``: say why, and offer
+        the range for all."""
+        pane = page.active_pane
+
+        def one_for_all():
+            if not page.closed and pane in page.panes:
+                pane.keep_range_switch.setChecked(True)  # (of this page: the user's setting stays as it is)
+
+        toast(pane, "Each image is drawn in its own range", link=("Same range for all", one_for_all), tone="info")
 
     def _ranges_among(self, paths):
         """path -> the (vmin, vmax) in which each of the images at ``paths`` is

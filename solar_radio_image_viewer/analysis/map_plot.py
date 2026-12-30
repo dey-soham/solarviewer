@@ -10,7 +10,7 @@ from typing import NamedTuple
 import numpy as np
 import pyqtgraph as pg
 from PyQt5.QtCore import QPointF, QRectF, QSizeF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainterPath, QPen
+from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
 
 from ..tools.geometry import segment_distance
 from ..ui.plot_theme import name_style, style_axis
@@ -159,7 +159,13 @@ class MapMarks(Marks):
 
 
 class SpectrumMarks(MapMarks):
-    """The image on screen is at a ``level``, too: that of its frequency."""
+    """The image on screen is at a ``level``, too: that of its frequency. The images
+    that set no scale have an arrow at the edge, as they have over a curve."""
+
+    def _paint_still(self, painter):
+        super()._paint_still(painter)
+        painter.setRenderHint(QPainter.Antialiasing)
+        self._paint_beyond(painter, QPen(SHADOW, 2.4))
 
     def _paint_more(self, painter, palette, ground):
         """(Nothing else.)"""
@@ -363,6 +369,12 @@ class SpectrumPlot(MapPlot):
 
     over, values_axis = SpectrumMarks, FrequenciesUp
     drags_speed = False
+    apart = ()  # where on the axis the images are that set no scale
+
+    @property
+    def beyond(self):
+        low, high = self.view
+        return [(x, True) for x in self.apart if low <= x <= high]
 
     def _point_at(self, scene_position):
         return self._place(scene_position)[1] if self.map is not None else None
