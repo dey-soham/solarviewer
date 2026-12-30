@@ -1117,7 +1117,7 @@ class PipelineLoggerGUI(FileViewer):
 
         self.errors_label = QLabel()
         self.errors_label.setContentsMargins(SPACE_XS, 0, SPACE_XS, 0)
-        self.errors_label.setToolTip("Lines of the level ERROR or worse, among those shown")
+        self.errors_label.installEventFilter(self)  # (a click on it goes to the first)
         steps = [self._step(act) for act in (
             self.action_scroll_top, self.action_prev_error, self.action_next_error, self.action_scroll_bottom
         )]
@@ -1257,6 +1257,9 @@ class PipelineLoggerGUI(FileViewer):
         self.errors_label.setText(counted(count, "error") if count else "No errors")
         self.errors_label.setObjectName("" if count else "Hint")  # (a role's colour would win over the tone)
         set_tone(self.errors_label, "error" if count else None)
+        self.errors_label.setCursor(Qt.PointingHandCursor if count else Qt.ArrowCursor)
+        self.errors_label.setToolTip(
+            ("Go to the first. " if count else "") + "Counted are the lines of the level ERROR or worse, among those shown")
         self._steps.setVisible(shown > 0)
         for step in self._error_steps:
             step.setVisible(count > 0)
@@ -1429,7 +1432,11 @@ class PipelineLoggerGUI(FileViewer):
         self.search_input.setText(text)
 
     def eventFilter(self, watched, event):
-        """Down, in the search field, goes to the lines."""
+        """Down, in the search field, goes to the lines, and a click on the number of errors to the first."""
+        if watched is self.errors_label and event.type() == QEvent.MouseButtonRelease:
+            if event.button() == Qt.LeftButton and self.log_model.errors:
+                self._go_to_error(lambda _errors, _number: 0)
+                return True
         if watched is self.search_input and event.type() == QEvent.KeyPress and event.key() == Qt.Key_Down:
             if self.log_table.rowCount():
                 self._apply_search()
