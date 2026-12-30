@@ -39,7 +39,7 @@
 
 ### How an Image Looks
 *   **Colours**: The list of colormaps has a search and shows each on the image while you go through it. The looks of AIA, HMI, LASCO and others are in the same list.
-*   **Range**: The buttons are Full, 1–99% and 0.1–99.9%, and **More** has the others. The one you choose holds for the next image, too. **Same range for all images** is one switch in place of three, and finds a range that suits them all. To have the numbers of one image for all, press Enter in one of the two fields, or **Keep** under the switch.
+*   **Range**: The buttons are Full, 1–99% and 0.1–99.9%, and **More** has the others. The one you choose holds for the next image, too. **Same range for all images** is one switch in place of three, and finds a range that suits them all. Numbers you type are for the image you see; to have them for all, press Enter in one of the two fields, or **Keep** under the switch.
 *   **EUV Images** open brighter: between 1% and 99.7% of the values above 0, and not up to the brightest pixel.
 *   **K and Solar XY** are grey for an image that lacks what they need, a beam, a frequency, a time or a telescope, and say which. They could be pressed and ended in an error.
 *   **What Lies on the Picture** has a row each: beam, solar disk, solar grid, coordinate grid, contours and scale bar. The settings of each are a card beside its switch that acts at once; Esc takes back what was changed.
@@ -89,7 +89,7 @@
 *   **Clean** is one switch for interference and background together, from **Gentle** to **Strong**. **Steps** has the two apart, with the masks; the settings act at once.
 *   **The Front of a Burst Stays In**: The search for interference took it out, 28% of the burst in the example, as it rises as steeply as interference comes on. Now sharp edges are left in where a burst rises; the panel says so, and a link takes them out all the same.
 *   **Spectra of One Channel** were an empty plot. Now they are drawn, and **Show the light curve** is one click away.
-*   **Drift** gives heights in solar radii beside the rate and the speeds, and can be saved as a table.
+*   **Drift**: Draw a line along a burst, or click its two ends. It gives heights in solar radii beside the rate and the speeds, and can be saved as a table.
 *   **At This Time** leads from the pointer to the image of that time, to Solar activity and to Images of the Sun. An image of another day is no longer shown for it; the window says of when the images are.
 *   **Save Figure…** offers sizes for a paper or a slide, with a preview. The names of the times no longer run into each other in a figure one column wide.
 
@@ -140,7 +140,7 @@
 *   **Opening a Session** leaves what is open where it is. Its images come in new tabs, unless you choose **Replace what is open**.
 
 ### Speed
-*   **Going Through Images** in K or in Solar XY takes less than half the time: each image is converted first and drawn once. It was read, drawn as it is in the file, converted, and drawn again.
+*   **Going Through Images** in K or in Solar XY keeps the window busy for less than half the time: each image is converted first and drawn once. It was read, drawn as it is in the file, converted, and drawn again.
 *   **What You Do Most** is quicker than in 1.4. On one laptop the next image took 0.16 s in place of 0.24, a new range 0.07 in place of 0.10, a second image beside the first 0.5 in place of 0.8, and the other theme with three tabs open 0.6 in place of 1.8.
 *   **The First Change to Solar XY** took 6.5 s on a laptop busy with other work, and takes 1.6 there: what it needs is loaded a second after an image has opened.
 *   **Windows**: **Save video**, **Light curves and spectra**, **Solar activity**, the dynamic spectrum viewer and the calibration tables open in about half the time.
@@ -160,6 +160,8 @@
 *   **A Range Typed in the Dynamic Spectrum Viewer** was taken for the next file as well, which could be all black.
 *   **A File That Does Not Open**: It is said what is wrong with it: cut short, and by how much; still being written; empty; or a web page that was saved under the name of an image.
 *   **Folders**: One link that leads round in a circle, or into a folder that is closed to you, no longer keeps the images beside it from opening; hidden files that macOS leaves on a disc (`._name.fits`) are not taken for images; and a CASA image can be saved as FITS where the name of a folder has brackets.
+*   **K or Solar XY** stays chosen from image to image. The choice was lost once a conversion was stopped, and after an image that is in K by its own file.
+*   **Closing SolarViewer** while it looked through a large folder on a slow disk left its process at work until the disk had answered for every file. It ends at once.
 
 ## Version 1.4.0
 
