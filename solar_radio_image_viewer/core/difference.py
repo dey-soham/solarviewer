@@ -69,15 +69,16 @@ class DifferenceMixin:
     ``apply_auto_range``, ``_arriving``, ``background_subtracted``,
     ``cmap_combo``, ``compared_on_screen``, ``_current_gamma``,
     ``current_image_data``, ``current_rms_box``, ``_file_base_dir``,
-    ``_file_filter_pattern``, ``_file_list``,
+    ``_file_filter_pattern``, ``_file_list``, ``image_facts_block``,
     ``imagename``, ``_is_remote_mode``, ``_load_remote_file``,
     ``_loaded_sun_limit``, ``_loaded_threshold``, ``_looks``,
     ``_notes_shown``, ``on_visualization_changed``, ``open_combine_card``,
-    ``own_preset``, ``place_in_list``,
+    ``own_preset``, ``page``, ``place_in_list``,
     ``_place_of``, ``plane``, ``plane_count``, ``planes``,
     ``_plane_read``, ``plot_from_controls``, ``_prefetch_neighbour_files``,
     ``radial_filter``, ``range_by_hand``, ``range_chosen``, ``range_key``, ``range_locked``, ``range_rule``,
-    ``noise_box_in_full``, ``_remote_base_dir``, ``_server_connection``, ``_server_image``,
+    ``noise_box_in_full``, ``_remote_base_dir``, ``say_what_is_measured``, ``say_what_is_shown``,
+    ``_server_connection``, ``_server_image``,
     ``set_background_subtraction``, ``_set_look``, ``set_radial_filter``,
     ``show_range``, ``show_range_preset``, ``show_status_message``,
     ``_show_new_image``, ``_shown_display``, ``timeline``,
@@ -334,11 +335,18 @@ class DifferenceMixin:
     # ----------------------------------------------------- what is said of it
     def difference_title(self):
         """What the difference shown is, in words: "2023-03-10 13:25:05.6
-        minus 13:25:00.3 UTC". "" of the image itself."""
-        if self.compared is None:
-            return ""
-        words = in_words(self.compared)
-        return " · ".join(filter(None, [words.times, words.frequencies, words.planes, words.files]))
+        minus 13:25:00.3 UTC", or with the digits that the strip has. "" of the
+        image itself."""
+        return "" if self.compared is None else in_words(self.compared, self.timeline.strip.decimals).title
+
+    def digits_changed(self):
+        """The strip has other digits of a second now, as it knows when each image was
+        taken: what says the times of the image, or those of a difference, has them too."""
+        self.say_what_is_shown()
+        if self.compared is not None:
+            self.say_what_is_measured()
+            self.image_facts_block.refresh()
+        self.page.pane_changed(self)
 
     def difference_name(self):
         """What it is, for a sentence of it: "difference" or "ratio"."""
