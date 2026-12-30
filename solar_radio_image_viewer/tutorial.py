@@ -698,7 +698,8 @@ SECTIONS = (
         Item("The ionosphere, or a calibration without a good position, leaves the Sun beside its place. "
              "{Tools > Move the Sun to its place…|Ctrl+P} finds it by a **Gaussian fit**, by its **Centre of mass**, or "
              "**By hand**, and says how far it is from the ring where it belongs. The new files have the coordinates "
-             "put right.", "Tools > Move the Sun to its place…"),
+             "put right; of a composite, **Show it in the composite** has the new one there at once.",
+             "Tools > Move the Sun to its place…"),
         Bullets((
             "Of several images, **Find it in** says whether they all move as **This image** does, or **Each image** by "
             "itself. Choose a quiet one: a burst draws the fit away.",
