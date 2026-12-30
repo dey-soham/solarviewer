@@ -1335,7 +1335,9 @@ class ContextImagesTabMixin:
         suffix, kind = (".jpg", "JPEG image (*.jpg)") if name.endswith(".jpg") else (".png", "PNG image (*.png)")
         file_path, _ = ask_save_path(self, "Save image", name, kind, suffix)
 
-        if file_path and file_path not in self.image_savers:
+        if file_path in self.image_savers:
+            self.say(f"{os.path.basename(file_path)} is still being saved")
+        elif file_path:
             self._start_saving(img_obj, file_path)
 
     def _start_saving(self, img_obj, file_path):
