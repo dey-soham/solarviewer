@@ -90,7 +90,7 @@ class Profile:
         elif self.along_time:
             place = clock(x, digits_apart(self.x), crosses_days(self.x)), "UTC"
         else:
-            place = (f"{x * 1000:.6g}", "kHz") if self.kilohertz else (f"{x:.3f}", "MHz")
+            place = (f"{x * 1000:.6g}", "kHz") if self.kilohertz else (f"{x:.{digits_apart(self.x, 3)}f}", "MHz")
         unit = unit_in(self.values_name)
         return [("", *place), value_words(self.values_name.removesuffix(f" ({unit})"), self.values[i], unit)]
 
