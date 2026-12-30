@@ -30,6 +30,7 @@ from matplotlib.patches import Rectangle
 from matplotlib.ticker import FuncFormatter, Locator, MaxNLocator
 from matplotlib.transforms import nonsingular
 
+from ..dialogs.form import readable_number
 from .caltables import (
     SAME_TIME,
     NotShown,
@@ -193,6 +194,7 @@ class Choice:
     quantities: tuple = (AMPLITUDE,)  # of several one is over the other
     grid: tuple = (3, 3)  # the antennas of a page: the rows and the columns of them
     page: int = 0
+    one_scale: bool = False  # each antenna has the scale of all, those of the other pages too
 
     def antennas(self):
         """Those of the page."""
@@ -502,7 +504,7 @@ def _said(names, values, blank, unit=""):
     for name, column in zip(names, np.moveaxis(np.asarray(values), -1, 0)):
         column = column[np.isfinite(column)]
         if column.size:
-            low, high = f"{column.min():.4g}{unit}", f"{column.max():.4g}{unit}"
+            low, high = (readable_number(value) + unit for value in (column.min(), column.max()))
             said.append((name, low if low == high else f"{low} to {high}"))
         else:
             said.append((name, blank))
@@ -574,16 +576,34 @@ def as_many_as_fit(count, quantities, wide, tall):
     return min((way for way in ways if way[0] <= rows), key=lambda way: (math.prod(way), way[0]))
 
 
-def _antenna_grid(figure, table, choice, palette, xlabel, plot):
+def _on_one_scale(axes, low, high):
+    """The plots ``axes`` [row, column] go up and down together, all from ``low`` to
+    ``high``: at the first of a row are the numbers."""
+    first = axes[0, 0]
+    first.update_datalim([(0, low), (0, high)], updatex=False)
+    for ax in axes.flat[1:]:
+        ax.sharey(first)
+    for ax in axes[:, 1:].flat:
+        ax.tick_params(labelleft=False)
+
+
+def _antenna_grid(figure, table, choice, palette, xlabel, plot, values_of):
     """A page of plots, one per antenna, on one x axis. ``plot(ax, quantity,
     antenna, place)`` draws one, of the antenna at that ``place`` on the page, and
     says whether it had anything to draw. Of several quantities an antenna has them
-    under each other."""
+    under each other. ``values_of(quantity, antennas)`` are those that are drawn."""
     (rows, columns), count, several = choice.grid, len(table.antennas), len(choice.quantities)
     first = choice.antennas().start
     # (so few that they leave rows or columns of the page empty have it all)
     rows, columns = min(rows, math.ceil(count / columns)), min(columns, count)
     axes = figure.subplots(rows * several, columns, sharex=True, squeeze=False)
+    on_one = set()
+    for number, quantity in enumerate(choice.quantities if choice.one_scale else ()):
+        values = values_of(quantity, slice(None))
+        known = values[np.isfinite(values)]
+        if known.size:
+            _on_one_scale(axes[number::several], known.min(), known.max())
+            on_one.add(quantity)
     for place in range(rows * columns):
         antenna = first + place
         row, column = divmod(place, columns)
@@ -602,7 +622,8 @@ def _antenna_grid(figure, table, choice, palette, xlabel, plot):
             if plot(ax, quantity, antenna, place):
                 _not_too_close(ax, choice, quantity)
             else:
-                ax.set_yticks([])
+                if quantity not in on_one:  # (else they are those of the others, too)
+                    ax.set_yticks([])
                 ax.text(
                     0.5, 0.5, "All flagged" if _blank(choice, antenna) == "flagged" else "No solutions",
                     transform=ax.transAxes, ha="center", va="center", in_layout=False,
@@ -679,13 +700,15 @@ def over_frequency(figure, table, choice, palette):
     )
     # (a margin, so that no channel is cut at the frame)
     margin = 0.03 * np.ptp(channels.places) or channels.step / 2
-    page = {}
-    for quantity in choice.quantities:
-        values = np.concatenate([quantity.of(w, choice.solution, choice.antennas()) for w in choice.windows], axis=1)
+
+    def values_of(quantity, antennas):
+        values = np.concatenate([quantity.of(w, choice.solution, antennas) for w in choice.windows], axis=1)
         if joined:  # (from gap to gap: the turns across one are not known)
             runs = np.split(values, channels.gaps, axis=1)
             values = np.concatenate([np.apply_along_axis(unwrapped_phase, 1, run) for run in runs], axis=1)
-        page[quantity] = values
+        return values
+
+    page = {quantity: values_of(quantity, choice.antennas()) for quantity in choice.quantities}
 
     def plot(ax, quantity, antenna, place):
         values = page[quantity][place]
@@ -705,7 +728,7 @@ def over_frequency(figure, table, choice, palette):
         _reads(ax, reading)
         return np.isfinite(values).any()
 
-    _antenna_grid(figure, table, choice, palette, channels.name, plot)
+    _antenna_grid(figure, table, choice, palette, channels.name, plot, values_of)
     _titled(figure, table, choice, f"{choice.called()} vs frequency", palette, marker=style["marker"])
 
 
@@ -747,7 +770,7 @@ def waterfall(figure, table, choice, palette):
             channels.number(ax, 5, 40, color=palette["surface"], linewidth=2)
         _name_antennas(row[0].yaxis, table)
         scale = figure.colorbar(image, ax=list(row), label=quantity.axis, extend=extend, pad=0.01)
-        _reads(scale.ax, lambda _x, value, unit=quantity.unit: [("", f"{value:.4g}{unit}")])
+        _reads(scale.ax, lambda _x, value, unit=quantity.unit: [("", readable_number(value) + unit)])
         scale.ax.set_navigate(False)
     figure.supxlabel(channels.name, color=palette["text_3"], fontsize=FONT_SIZE)
     called = choice.called()
@@ -783,7 +806,7 @@ def scatter(figure, table, choice, palette):
     ax.set_ylim(0, top or 1)
     ax.axhline(limit, color=palette["text_3"], linestyle="--", linewidth=1)
     ax.annotate(
-        f"Median + 2σ ({limit:.2g})", (1, limit), xycoords=("axes fraction", "data"),
+        f"Median + 2σ ({readable_number(limit, 2, powers=False)})", (1, limit), xycoords=("axes fraction", "data"),
         xytext=(-4, 3), textcoords="offset points", ha="right",
         fontsize=FONT_SIZE, color=palette["text_3"],
     )
@@ -841,8 +864,12 @@ def over_time(figure, table, choice, palette):
         raise NotShown(f"This {this} has one solution: there is nothing to follow over time")
     times = window.time[solutions]
     places = date2num(utc(times))
-    page = {quantity: quantity.of(window, solutions, choice.antennas()) for quantity in choice.quantities}
     style = _marks(len(solutions) * len(window.freq))
+
+    def values_of(quantity, antennas):
+        return quantity.of(window, solutions, antennas)
+
+    page = {quantity: values_of(quantity, choice.antennas()) for quantity in choice.quantities}
 
     def plot(ax, quantity, antenna, place):
         values, names = page[quantity][:, place], _lines(table, quantity)
@@ -863,7 +890,7 @@ def over_time(figure, table, choice, palette):
         _reads(ax, reading)
         return np.isfinite(values).any()
 
-    axes = _antenna_grid(figure, table, choice, palette, time_axis_name(times[0], times[-1]), plot)
+    axes = _antenna_grid(figure, table, choice, palette, time_axis_name(times[0], times[-1]), plot, values_of)
     # (all the times, also those with every solution flagged)
     margin = 0.03 * (places[-1] - places[0])
     axes[0, 0].set_xlim(places[0] - margin, places[-1] + margin)
@@ -943,7 +970,7 @@ def crossphase(figure, result, palette):
 
     def reading(x, _y):
         channel = np.nanargmin(np.abs(freq - x))
-        said = f"{phase[channel]:.4g}°" if np.isfinite(phase[channel]) else "no data"
+        said = readable_number(phase[channel]) + "°" if np.isfinite(phase[channel]) else "no data"
         if result["flagged"][channel]:
             said += " (flagged)"
         elif not used[channel]:

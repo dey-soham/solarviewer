@@ -29,7 +29,7 @@ from ..processing.figure_files import INCH, NoRoom, Page
 from ..processing.plot_style import strip_beside
 from ..tools.preview import contrast_colors, halo
 from ..ui.busy import busy
-from .pane_figure import AS_ON_SCREEN, draw_in_look, write_region_names
+from .pane_figure import AS_ON_SCREEN, bring_in_labels, draw_in_look, write_region_names
 from .rendering import CB_GAP_PT, CB_WIDTH_PT
 
 # In inches of the page as it is drawn
@@ -498,6 +498,7 @@ class _Layout:
         self._fit_corners()
         renderer = self.figure.canvas.get_renderer()
         for panel in self.panels:
+            bring_in_labels(panel.drawing)
             corner = [panel.corner.get_window_extent(renderer).extents] if panel.corner is not None else []
             write_region_names(panel.drawing, corner)
 

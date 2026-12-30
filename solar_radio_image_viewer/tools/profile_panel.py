@@ -196,12 +196,12 @@ class ProfilePanel(PlotFiles, Floating):
         self.time_button.setToolTip("The values along this line in all images of the folder: a time–distance map")
         foot.addWidget(name)
         foot.addWidget(self.width_box)
-        foot.addSpacing(SPACE_S)
+        foot.addSpacing(SPACE_XS)  # (more, and the narrowest panel has no room for the switch's whole word)
         foot.addWidget(self.gaussian_switch)
         foot.addStretch()
         foot.addWidget(self.place_button)
         foot.addWidget(self.time_button)
-        foot.addSpacing(SPACE_S)
+        foot.addSpacing(SPACE_XS)
         return foot
 
     # ------------------------------------------------------------ what it shows

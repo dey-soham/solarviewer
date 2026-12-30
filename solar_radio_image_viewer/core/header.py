@@ -74,6 +74,8 @@ class Shown(NamedTuple):
     whole: str = ""  # where it is, for the tooltip, and the day if the second line has no room for that
     name: str = ""  # that of its file, where the first line has it
     own: str = ""  # what that has of its own, of several of one time: "…uniform.fits"
+    briefer: tuple = ()  # the second in ever less room: without the day, without the number
+    keeps: tuple = ()  # (first lines, second lines) that there is always room for: those of the image and of a difference
 
 
 def day_text(time):
@@ -103,6 +105,12 @@ def _clock_in_strip(time, strip, place):
         return clock_text(time)
     clock, whole = clock_text(time, 1), time_text(track.times[place], strip.decimals)
     return whole if clock and whole.startswith(clock) else clock
+
+
+def clock_on_screen(pane):
+    """The time of the day of the image on the screen of ``pane``, with the digits of its strip."""
+    line = pane.timeline
+    return _clock_in_strip(pane.image_on_screen()[2], line.strip, line.place_on_screen())
 
 
 def shorter_forms(first):
@@ -156,20 +164,32 @@ def what_is_shown(pane):
         place, total = pane.place_on_screen(), len(pane._file_list)
     at = f"image {place + 1:,} of {total:,}" if total > 1 and place >= 0 else ""
     when = str(time).replace("T", " ", 1)
+    if pane.shown_composite() is not None:
+        title = pane.own_name()  # (what it is itself: how much room that needs)
     parts = [part for part in str(title).split(" · ") if part != name and not (when and part.startswith(when))]
     cube = [of_cube(part) for part in parts]
     of_what = [without_spacecraft(part) for part, plane in zip(parts, cube) if not plane]
     cube = "" if of_times else " · ".join(filter(None, cube))
     day, clock = day_text(time), _clock_in_strip(time, line.strip, place)
+    own = line.own_part(path) if clock and path else ""
+    made_up = MADE_UP if is_made_up(pane.current_header) else ""
+    compared = pane.compared_on_screen()
+    if compared is not None:
+        sign, times = f" {SIGNS[compared.kind]} ", in_words(compared).times  # (as the title has them)
+        of_what = [part.replace(f" {WORDS[compared.kind]} ", sign) for part in of_what if part != times]
+    keeps = ()
+    if clock and at:
+        its = [" · ".join([when, *(of_what or [name])]) for when in (f"{clock} UTC", f"{clock} − {clock}")]
+        under = made_up or DIFFERENCES["running"]
+        keeps = its, [" · ".join(filter(None, said)) for said in ([made_up, own or day, cube, at], [under, cube, at])]
     clock = f"{clock} UTC" if clock else ""
     kind = ""
-    compared = pane.compared_on_screen()
     if pane.shown_composite() is not None:
         kind, cube = "Composite", ""
         caption = pane.composite_caption(whole=True).split(" · ")
         of_what = [part for part in caption if not re.fullmatch(r"\d\d:\d\d:\d\d", part)]
-        own = next((part for part in caption if part not in of_what), "")  # (to the second)
-        clock = clock if clock.startswith(own) else f"{own} UTC"
+        second = next((part for part in caption if part not in of_what), "")  # (its time to that)
+        clock = clock if clock.startswith(second) else f"{second} UTC"
         first = [*of_what, clock]
     elif compared is not None:
         kind, words = DIFFERENCES[compared.kind], in_words(compared, line.strip.decimals)
@@ -177,9 +197,6 @@ def what_is_shown(pane):
             from_first = pane.difference is not None and not pane.difference.base
             which = words.clocks.rpartition(" ")[2] or "another image"  # (its time, as it stands behind the other)
             kind = f"{kind} {'the first image' if from_first else which}"
-        sign = f" {SIGNS[compared.kind]} "
-        times = in_words(compared).times  # (as the title has them)
-        of_what = [part.replace(f" {WORDS[compared.kind]} ", sign) for part in of_what if part != times]
         first = [words.clocks or clock, *of_what]
     elif clock:
         first = [clock, *(of_what or [name])]  # (one whose header says no frequency goes by its name)
@@ -187,13 +204,12 @@ def what_is_shown(pane):
         height = " × ".join(f"{size:,}" for size in pane._full_image_shape[:2])
         second = " · ".join(filter(None, [*of_what, f"{height} pixels", cube, at]))
         return Shown(name, second, whole=_place_of(pane, path), name=name)
-    if is_made_up(pane.current_header):
-        kind = MADE_UP
+    kind = made_up or kind
     first = re.sub("^an image ", "An image ", " · ".join(filter(None, first))) or name  # (at three times, say)
-    own = line.own_part(path) if clock and path else ""
     second = " · ".join(filter(None, [kind, own or day, cube, at]))
-    whole = "\n".join(filter(None, [_place_of(pane, path), own and day]))
-    return Shown(first, second, shorter_forms(first), whole, name if first.endswith(name) else "", own)
+    briefer = tuple(" · ".join(filter(None, [kind, *more])) for more in ((cube, at), (cube,), ())) if kind else ()
+    whole = "\n".join(filter(None, [_place_of(pane, path), (own or kind) and day]))
+    return Shown(first, second, shorter_forms(first), whole, name if first.endswith(name) else "", own, briefer, keeps)
 
 
 def _width(text, font):
@@ -208,7 +224,11 @@ class ShownTitle(QAbstractButton):
     which of the images of its folder it is. A press opens what else there is to
     know of it. Too little room for all, the name of a file is shortened, the line
     under it goes, its frequency is rounded, and last it is as short as it can be:
-    the bar it is in says when."""
+    the bar it is in says when.
+
+    Where a difference can be made of the image it is as wide as that needs, too,
+    and the line under one says no more than there is room for: what is beside it
+    stands still."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -217,6 +237,7 @@ class ShownTitle(QAbstractButton):
         self.setFixedHeight(TITLE_HEIGHT)
         self._shown = Shown("")
         self._line = self._whole = self._uncut = True
+        self._more = 0  # pixels, the room of what stood beside it
 
     def show_image(self, shown):
         if shown == self._shown:
@@ -236,6 +257,17 @@ class ShownTitle(QAbstractButton):
     def has_file_name(self):
         """Whether it names the file: that does not say when it was taken, or at which frequency."""
         return bool(self._shown.name)
+
+    def keeps_room(self):
+        """Whether it is as wide as a difference of the image needs."""
+        return bool(self._shown.keeps and self._line)
+
+    def take_room(self, more):
+        """It is so much wider: what stood beside it is not there now, and what comes
+        after that stays where it is."""
+        if more != self._more:
+            self._more = more
+            self._changed()
 
     def show_line(self, shown):
         self._line = shown
@@ -266,7 +298,9 @@ class ShownTitle(QAbstractButton):
         lines = [(self._first(room, font), font, "text")]
         if self._shown.second and self._line:
             font = text_font(FONT_CAPTION)
-            lines.append((QFontMetricsF(font).elidedText(self._shown.second, Qt.ElideMiddle, room), font, "text_3"))
+            forms = self._shown.second, *self._shown.briefer
+            second = next((form for form in forms if _width(form, font) <= room), forms[-1])
+            lines.append((QFontMetricsF(font).elidedText(second, Qt.ElideMiddle, room), font, "text_3"))
         return lines
 
     def _first(self, room, font):
@@ -283,22 +317,23 @@ class ShownTitle(QAbstractButton):
         return metrics.elidedText(forms[-1], Qt.ElideMiddle, room)
 
     def _widths(self):
-        """What the first line needs in its longest form and in its shortest,
-        and what the second does."""
-        forms, font = self._forms(), text_font(FONT_BODY, "medium")
-        return (
-            _width(forms[0], font), _width(forms[-1], font),
-            _width(self._shown.second, text_font(FONT_CAPTION)) if self._line else 0,
-        )
+        """What the first line needs in its longest form and in its shortest, what
+        the second does, in its shortest where it has others, and what there is
+        always room for."""
+        forms, font, small = self._forms(), text_font(FONT_BODY, "medium"), text_font(FONT_CAPTION)
+        firsts, seconds = self._shown.keeps or ((), ())
+        kept = [_width(line, font) for line in firsts] + [_width(line, small) for line in seconds] if self._line else []
+        second = _width((self._shown.second, *self._shown.briefer)[-1 if firsts else 0], small) if self._line else 0
+        return _width(forms[0], font), _width(forms[-1], font), second, max(kept, default=0)
 
     def sizeHint(self):
-        first, _shortest, second = self._widths()
-        return QSize(int(max(first, second)) + 2 * SPACE_S + 1, TITLE_HEIGHT)
+        first, _shortest, second, kept = self._widths()
+        return QSize(int(max(first, second, kept + self._more)) + 2 * SPACE_S + 1, TITLE_HEIGHT)
 
     def minimumSizeHint(self):
-        whole, shortest = self.sizeHint().width(), int(self._widths()[1]) + 2 * SPACE_S + 1
+        first, shortest, second, _kept = (int(width) + 2 * SPACE_S + 1 for width in self._widths())
         room = NAMED_LEAST if self._shown.name else TITLE_LEAST
-        return QSize(min(whole, room) if self._uncut else min(shortest, TITLE_CUT), TITLE_HEIGHT)
+        return QSize(min(max(first, second), room) if self._uncut else min(shortest, TITLE_CUT), TITLE_HEIGHT)
 
     def enterEvent(self, event):
         self.update()
@@ -424,10 +459,24 @@ class PageHeader(_CanvasBar):
                 row.setSpacing(spacing)
             alone = pane.stokes_picker.isHidden()  # (then it is all there is to say)
             pane.stokes_label.setVisible(bool(pane.stokes_offered()) and (self._stokes_named or alone))
+            gone = pane.width_of_stokes(self._stokes_named)
+            self.title.take_room(gone and gone + spacing)
 
     def _set_step(self, step):
         super()._set_step(step)
         self._arrange()
+
+    def _need(self):
+        """Whole, it needs what it does with a difference or a composite, too: where
+        that has its parts stand closer they do before, and nothing moves."""
+        need, combine, title = super()._need(), self.combine_button, self.title
+        if self._step:
+            return need
+        width = combine.fontMetrics().horizontalAdvance
+        need += max(0, max(map(width, ("Difference", "Composite"))) - width(combine.text()))
+        if self.alone_button.isHidden():
+            need += self.alone_button.sizeHint().width()
+        return need + (title.sizeHint().width() - title.minimumSizeHint().width() if title.keeps_room() else 0)
 
     # --------------------------------------------------------- its state
     def refresh(self):
@@ -567,9 +616,20 @@ class HeaderMixin:
         """The Stokes parameters and correlations of the file, () of an image
         that has none (a picture of the Sun's disk or corona), and of a
         composite, each of whose images has its own."""
-        if self.current_image_data is None or self.image_kind() != "radio" or self.painted_composite() is not None:
-            return ()
-        return tuple(self._available_stokes)
+        return self._stokes_of_image() if self.painted_composite() is None else ()
+
+    def _stokes_of_image(self):
+        there = self.current_image_data is not None and self.image_kind() == "radio"
+        return tuple(self._available_stokes) if there else ()
+
+    def width_of_stokes(self, named):
+        """How wide they would be here, with the word before the letters if ``named``,
+        while a composite is in the way of them; else 0."""
+        its = () if self.stokes_offered() else self._stokes_of_image()
+        parts = [self.stokes_picker] if len(its) > 1 else []
+        if its and (named or not parts):
+            parts.append(self.stokes_label)
+        return sum(part.sizeHint().width() for part in parts) + SPACE_S * max(0, len(parts) - 1)
 
     def show_header_context(self):
         """What the header says of the image shown."""
@@ -579,8 +639,8 @@ class HeaderMixin:
             self.hpc_btn.clear()
             for button in (self.tb_btn, self.hpc_btn):
                 button.setEnabled(False)  # (loading an image enables them)
-        offered = self.stokes_offered()
-        self.stokes_picker.setVisible(len(offered) > 1)
-        self.stokes_label.setText("Stokes" if len(offered) > 1 else f"Stokes {''.join(offered)}")
+        its = self._stokes_of_image()
+        self.stokes_picker.setVisible(len(self.stokes_offered()) > 1)
+        self.stokes_label.setText("Stokes" if len(its) > 1 else f"Stokes {''.join(its)}")
         for control in (self.tb_btn, self.hpc_btn):
             control.setVisible(control.isEnabledTo(self.top_bar))

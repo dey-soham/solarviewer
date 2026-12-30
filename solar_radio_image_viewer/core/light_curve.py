@@ -184,7 +184,7 @@ class LightCurve(QObject):
                 return
             if drawn_on is not None and row.note.startswith("Not moved"):
                 lost.append(place)  # (it is not known where the region is in it)
-            elif row.values is not None:
+            elif row.values is not None and not row.error:  # (one cut short has no value, and is in no unit)
                 curve.units[place] = row.unit
                 for name, value in row.values[0].items():
                     curve.values[name][place] = np.nan if value is None else value
