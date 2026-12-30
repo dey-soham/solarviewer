@@ -1606,7 +1606,8 @@ class ImagePage(QWidget):
 
     def show_alone(self):
         """The image of the active pane alone: the other panes go, a composite
-        waits for the key C, a difference is the image itself again."""
+        waits for the key C, a difference is the image itself again. It is seen
+        as before the composite, which went closer to its sources by itself."""
         pane = self._active
         if self.layout_size > 1:
             for other in self.panes:
@@ -1614,7 +1615,7 @@ class ImagePage(QWidget):
                     self.remove_pane(other)
             self.set_layout(1)
         elif pane.shown_composite() is not None:
-            pane.show_composite(False)
+            pane.show_composite(False, view_too=True)
         elif pane.difference is not None:
             pane.show_difference("")
 

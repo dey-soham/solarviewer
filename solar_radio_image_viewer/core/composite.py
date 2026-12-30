@@ -191,6 +191,7 @@ class CompositeMixin:
     _composite_stop = None  # an Event: nobody waits any more for what a thread works out
     _composite_view = None  # (the view before it as _sky_view() has it, the limits it began with)
     _view_carried = False  # those are of the image before, and the user had not moved the view of that
+    _view_alone = None  # the limits of the image alone, put back into the view it had before (show_composite)
     _view_asked = None  # what of the sky the next image is to show, as _sky_view() has it, None: as ever
     _composite_turned = False  # the pane went to Solar X/Y with it
     _composite_seen = None, None  # the (view, size) of the picture drawn last
@@ -480,7 +481,7 @@ class CompositeMixin:
         self.composite = self.composite_images = self._composite_drawing = self.composite_folder = None
         self.composite_ranges, self._composite_apart = None, (0, 0)
         self.composite_on, self._composite_view, self._composite_note = True, None, ""
-        self._view_carried = False
+        self._view_carried, self._view_alone = False, None
         self._composite_turned, self._composite_seen = False, (None, None)
         self._composite_room = None, (), None
         _panes.discard(self)
@@ -506,25 +507,37 @@ class CompositeMixin:
             finally:
                 self._view_asked = None
         elif before is not None:
-            ax, limits = self._nav_axes(), self._limits_of(before) or self._whole_image()
-            ax.set_xlim(limits[0])
-            ax.set_ylim(limits[1])
-            if self.show_beam_checkbox.isChecked():
-                self._update_beam_position(ax)  # (a quick redraw leaves the beam where it is)
+            self._see_again(before)
         self.plot_from_controls()
 
-    def show_composite(self, on):
+    def _see_again(self, view):
+        """The ``view`` (of _sky_view()) that the image had before its composite."""
+        ax, limits = self._nav_axes(), self._limits_of(view) or self._whole_image()
+        ax.set_xlim(limits[0])
+        ax.set_ylim(limits[1])
+        if self.show_beam_checkbox.isChecked():
+            self._update_beam_position(ax)  # (a quick redraw leaves the beam where it is)
+
+    def show_composite(self, on, view_too=False):
         """Have the composite on screen, or (``on`` False) the image alone, as
-        it was."""
+        it was; ``view_too``: also in the view it had, unless the user has moved
+        that since. (Without it both are seen in one view, to compare them.)"""
         if self.composite is None or on == (self.shown_composite() is not None):
             return
         self.close_overview()
         self.page.player.stop()  # (what is then on screen is what it is made of)
+        before = self._composite_view[0] if view_too and self._untouched() and self._alone_on_page() else None
         self.composite_on = on
         if on:
             self._composite_note = ""
             if self._composite_drawing is None:  # (the pane went to the image with that alone)
                 self.follow_composite()
+            if self._view_alone is not None and self._view_alone == self._limits() and self.shown_composite() is not None:
+                self._begin_view()
+            self._view_alone = None
+        elif before is not None:
+            self._see_again(before)
+            self._view_alone = self._limits()
         self.plot_from_controls()
         what = "Composite" if self.shown_composite() is not None else "One image"
         self.show_status_message(" · ".join(filter(None, (what, self._composite_note))))
