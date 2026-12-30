@@ -30,7 +30,7 @@ who knows one of them knows them all:
 
 - Say what is going to happen with ``will()`` whenever a setting changes, and
   what a closed block holds with its ``set_aside()``, in a few words.
-  ``cannot(why)`` greys the main button and says beside it what is missing.
+  ``cannot(why)`` greys the main button and says in the same place what is missing.
 - While it works: ``start_job(text, stop)``, ``progress(done, total)`` and
   ``job_says(text)``. The settings are locked meanwhile, and Stop stands where
   the main button was. Then one of three: ``finish("Video saved", path,
@@ -386,6 +386,8 @@ class _Foot(QFrame):
         self.setObjectName("WorkFoot")
         self.setFixedHeight(FOOT)
         self.will = ElidedLabel(role="Label", mode=Qt.ElideRight)
+        self.why = IconLabel("info", ink="text_3")  # before it, where it is what the main button waits for
+        self._waits = False
         self.bar = job_bar(self)  # (along its upper edge)
         self.job = JobLine(bar=self.bar)
 
@@ -407,6 +409,7 @@ class _Foot(QFrame):
         for button in (self.job.stop_button, self.cancel_button, self.next_button, self.main_button):
             button.setProperty("foot", "true")
             button.setAutoDefault(False)
+            button.installEventFilter(self)
 
         self._enters = self.main_button  # what Enter presses
         self._leads = QWidget()  # what stands before what is said
@@ -416,6 +419,7 @@ class _Foot(QFrame):
         self._row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
         self._row.setSpacing(SPACE_S)
         self._row.addWidget(self._leads)
+        self._row.addWidget(self.why)
         for widget in (self.will, self.job, self.done):
             self._row.addWidget(widget, 1)
         self._before_buttons = QSpacerItem(SPACE_S, 0)
@@ -432,6 +436,11 @@ class _Foot(QFrame):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.bar.setGeometry(0, 0, self.width(), self.bar.sizeHint().height())
+
+    def eventFilter(self, button, event):
+        """The second half of a double click presses nothing: what stands there by then may be
+        another button, Stop or Close."""
+        return event.type() == QEvent.MouseButtonDblClick or super().eventFilter(button, event)
 
     def add_action(self, verb, slot):
         button = QPushButton(verb)
@@ -450,6 +459,12 @@ class _Foot(QFrame):
         self._leads.layout().addWidget(widget)
         self._leads.show()
 
+    def say(self, text, waits=False):
+        """``text`` is what is going to happen, or what the main button ``waits`` for."""
+        self.will.setFullText(text)
+        self._waits = waits and bool(text)
+        self.why.setVisible(self._waits and not self.will.isHidden())
+
     def take_enter(self):
         """Enter presses the main button, or what comes after it. (In a window
         with two sides that of the one that is seen.)"""
@@ -460,6 +475,7 @@ class _Foot(QFrame):
     def _show(self, line, *buttons):
         for each in (self.will, self.job, self.done):
             each.setVisible(each is line)
+        self.why.setVisible(line is self.will and self._waits)
         self._leads.setVisible(line is not self.done and self._leads.layout().count() > 0)
         for button in (*self.actions, self.cancel_button, self.main_button, self.next_button):
             button.setVisible(button in buttons)
@@ -467,8 +483,17 @@ class _Foot(QFrame):
         self._before_buttons.changeSize(SPACE_S if buttons else 0, 0)  # (the last button ends where the settings do)
         self._row.invalidate()
 
+    def _close_at_the_end(self, last):
+        """The button in the accent stands at the right end: once nothing comes next,
+        that is Close."""
+        row = self._buttons.layout()
+        if last != (row.indexOf(self.cancel_button) > row.indexOf(self.main_button)):
+            row.removeWidget(self.cancel_button)
+            row.insertWidget(row.indexOf(self.main_button) + int(last), self.cancel_button)
+
     def ready(self):
         self.cancel_button.setText(self._leave)
+        self._close_at_the_end(False)
         set_role(self.cancel_button, "GhostButton")
         set_role(self.main_button, "PrimaryButton")
         self._show(self.will, *self.actions, self.cancel_button, self.main_button)
@@ -489,7 +514,8 @@ class _Foot(QFrame):
         name, self._deed = go_on or ("", None)
         self.next_button.setText(name)
         self.cancel_button.setText("Close")
-        set_role(self.main_button, "")
+        self._close_at_the_end(not go_on)
+        set_role(self.main_button, "" if go_on else "GhostButton")
         set_role(self.cancel_button, "GhostButton" if go_on else "PrimaryButton")
         self._show(self.done, *self.actions, self.cancel_button, self.main_button, *([self.next_button] if go_on else []))
         self._enters = self.next_button if go_on else self.cancel_button
@@ -544,8 +570,15 @@ class _KeepsItsSize:
 
     def _open_as_left(self, name, size):
         closes_with_its_key(self)
+        self._size_as_left(name, size, self.least)
+
+    def _size_as_left(self, name, size, least):
+        """As large as it was left under this ``name``, or ``size``: a window that has a part
+        more at times has a size with it and one without."""
         self._size_key = f"windows/{name}"
-        self.setMinimumSize(self.least)
+        self.setMinimumSize(least)
+        if self.isMaximized() or self.isFullScreen():
+            return
         left = saved(self._size_key, QSize())
         size = left if left.isValid() else QSize(*size).boundedTo(OPENS_AT)
         fit_to_screen(self, size.width(), size.height())
@@ -608,6 +641,12 @@ class _WorkParts:
         self.settings.setVisible(shown)
         self._middle.setContentsMargins(SPACE_L, 0, 0 if shown else SPACE_L, SPACE_L)  # (their margin has the scroll bar)
 
+    def show_result(self, shown):
+        """The large part at the left is there only while ``shown``: without it the settings
+        take all the room."""
+        self.result_area.setVisible(shown)
+        self.settings.set_wide(COLUMN + SPACE_L if shown else None)
+
     def add_row(self, name, field, wide=False, note=None):
         """One of the few things that most people set: ``field`` (a widget or
         a layout) after its ``name``, or, if it is as ``wide`` as the column,
@@ -647,9 +686,7 @@ class _WorkParts:
         self._say(text)
 
     def _say(self, text, why_not=""):
-        self.foot.will.setFullText(text)
-        # (A reason stands beside the button that it is about)
-        self.foot.will.setAlignment(Qt.AlignVCenter | (Qt.AlignRight if why_not else Qt.AlignLeft))
+        self.foot.say(text, bool(why_not))
         if why_not and self.focusWidget() is self.main_button:  # (Qt would give it to another control)
             self.setFocus()
         self.main_button.setEnabled(not why_not)
@@ -660,8 +697,8 @@ class _WorkParts:
                 self.main_button.setFocus()
 
     def cannot(self, why):
-        """The main button waits, and ``why`` is said beside it: what is
-        missing, or wrong, and what to do."""
+        """The main button waits, and the foot says ``why``: what is missing, or
+        wrong, and what to do."""
         self._say(why, why)
 
     def start_job(self, text, stop=None):
@@ -712,7 +749,7 @@ class _WorkParts:
     def stopped(self, text="Stopped"):
         """The job has been stopped: ``text`` says what is left of it."""
         self._not_done()
-        self.foot.will.setFullText(text)
+        self.foot.say(text)
 
     # -------------------------------------------------------------- to leave it
     def work_to_stop(self):
@@ -725,7 +762,7 @@ class _WorkParts:
 
     def activity_area(self):
         """Where ui.activity and ui.messages.toast say something."""
-        return self.result_area
+        return self.settings if self.result_area.isHidden() else self.result_area
 
 
 class WorkWindow(_WorkParts, _KeepsItsSize, ReadingOrder, QDialog):

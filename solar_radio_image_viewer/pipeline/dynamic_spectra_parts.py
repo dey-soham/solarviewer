@@ -220,8 +220,8 @@ def on_pixels(painter, rect):
 
 class Coverage(QWidget):
     """What the data covers, drawn as the spectrum will be: time to the right,
-    frequency upwards, and a block for each piece of the band of each Measurement
-    Set. What the ranges chosen leave out is grey, and what no data covers stays
+    frequency upwards, and a grey block for each piece of the band of each Measurement
+    Set. The part that ranges choose is in the accent, and what no data covers stays
     empty."""
 
     AXIS = 18  # px, under it, for the times
@@ -240,9 +240,9 @@ class Coverage(QWidget):
         """``blocks``: (first time, last, lowest frequency, highest) of each piece;
         ``used``: the same of what the spectrum takes of them; ``times`` and
         ``frequencies``: what is written at the two ends of each side."""
-        self.blocks, self.used = blocks, used
         firsts, lasts, lows, highs = zip(*blocks) if blocks else ((0,), (1,), (0,), (1,))
         self.whole = min(firsts), max(lasts), min(lows), max(highs)
+        self.blocks, self.used = blocks, None if used == self.whole else used  # (all of it: nobody chose a part)
         self._marks = times, frequencies
         self.setAccessibleName(f"The data, {times[0]} to {times[1]}, {frequencies[0]} to {frequencies[1]}")
         self.update()

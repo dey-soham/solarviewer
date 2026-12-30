@@ -55,6 +55,7 @@ from PyQt5.QtGui import (
     QValidator,
 )
 from PyQt5.QtWidgets import (
+    QWIDGETSIZE_MAX,
     QAbstractButton,
     QAbstractSpinBox,
     QApplication,
@@ -1071,6 +1072,14 @@ class ScrollPage(QScrollArea):
         self.verticalScrollBar().rangeChanged.connect(self._make_room)
         self.setWidget(body)
         self._guard()
+        self._take_width()
+
+    def set_wide(self, wide):
+        """It is a column of ``wide`` pixels from now on, or takes the room there is (None)."""
+        self._wide = wide
+        if wide is None:
+            self.setMinimumWidth(0)
+            self.setMaximumWidth(QWIDGETSIZE_MAX)
         self._take_width()
 
     def _take_width(self):
