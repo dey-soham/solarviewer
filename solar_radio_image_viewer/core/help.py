@@ -8,6 +8,7 @@ from PyQt5.QtCore import Qt
 from ..dialogs import AboutDialog, ShortcutsDialog, UpdateDialog, whats_new
 from ..dialogs.whats_new import WhatsNewDialog
 from ..dialogs.where_is_it import WhereIsItDialog
+from ..ui.errors import IMAGE_NEEDED
 from ..ui.geometry import bring_forward
 from ..ui.messages import notice_of, toast
 from ..utils.saved_settings import saved
@@ -168,7 +169,14 @@ class HelpMixin:
         why = "" if action is None else self.why_not(command)
         if why:
             return f"Not in the menu now. {why}"
-        return _there_for(one) or "It is not to be seen just now"
+        return _there_for(one) or self._what_hides_the_picture() or "It is not to be seen just now"
+
+    def _what_hides_the_picture(self):
+        """What is where the picture would be, and what brings that; "" if it is there."""
+        pane = self.tab_widget.currentWidget()
+        if pane is None or pane.current_image_data is None:  # (the start page)
+            return IMAGE_NEEDED
+        return "All images hides it: O or Esc goes back to the picture" if pane.overview_open() else ""
 
     def say_place(self, one):
         """Point at where ``one`` is, or say in words where, and why it is not
