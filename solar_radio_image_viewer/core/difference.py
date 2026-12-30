@@ -11,7 +11,6 @@ those of the differences until the next one.
 """
 
 import os
-from contextlib import contextmanager
 from typing import NamedTuple, Optional
 
 from PyQt5.QtCore import QSettings, QTimer
@@ -22,7 +21,6 @@ from ..processing.image_meta import file_signature
 from ..processing.image_parts import write_shown
 from ..processing.radial_filter import range_through
 from ..processing.ranges import about_no_change
-from ..processing.temp_files import session_folder
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed
@@ -395,7 +393,14 @@ class DifferenceMixin:
     def write_difference(self, outfile):
         """Write the difference shown, all its pixels, to the FITS file
         ``outfile``; a worker process does. Raises Cancelled."""
-        run_in_background(self, f"Saving {os.path.basename(outfile)}…", *self.writer_of_difference(outfile))
+        self.writes_difference()(outfile)
+
+    def writes_difference(self):
+        """What writes the difference shown now to the FITS file it is given."""
+        function, image, _outfile, *more = self.writer_of_difference("")
+        return lambda outfile: run_in_background(
+            self, f"Saving {os.path.basename(outfile)}…", function, image, outfile, *more
+        )
 
     def writer_of_difference(self, outfile):
         """The function that writes it, and its arguments."""
@@ -411,17 +416,20 @@ class DifferenceMixin:
             Against(self.difference, self.compared.other.path, source=self._source_of(self.imagename, self.plane)),
         )
 
-    @contextmanager
-    def image_file(self):
-        """The file of the image shown, for what works on a file: the tab's
-        own, or of a difference one of that, gone afterwards."""
+    def makes_file(self):
+        """What gives, for the folder it is given, the file of the image shown now, for what
+        works on a file: the tab's own, or of a difference one of that, made there."""
         if self.compared is None:
-            yield self.imagename
-            return
-        with session_folder("export") as folder:
+            own = self.imagename
+            return lambda folder: own
+        write = self.writes_difference()
+
+        def make(folder):
             path = os.path.join(folder, "difference.fits")
-            self.write_difference(path)
-            yield path
+            write(path)
+            return path
+
+        return make
 
     # ------------------------------------------------------------- its look
     def is_ratio(self):
