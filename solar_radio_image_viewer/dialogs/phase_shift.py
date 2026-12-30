@@ -26,17 +26,18 @@ from ..processing.ranges import compute_range, display_range
 from ..processing.series_pool import series_pool
 from ..processing.sun_shift import shift_by_itself, shift_image, way_of
 from ..processing.temp_files import session_folder
+from ..remote.browser_parts import elide_name, where_it_differs, where_they_differ
 from ..ui.activity import Spinner
 from ..ui.batch import processes_at_once
-from ..ui.batch_window import APART, TOGETHER, BatchWindow, Waits, with_asides
-from ..ui.download_parts import LinkText, ask_in_background, escaped, role_label
+from ..ui.batch_window import APART, SMALL, TOGETHER, BatchWindow, FittedText, Waits
+from ..ui.download_parts import ask_in_background, role_label
 from ..ui.icons import set_icon
 from ..ui.images_choice import ONE, base
 from ..ui.looks import usual_look
 from ..ui.open_image import choose_image
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
 from ..ui.sun_preview import SunPreview
-from ..ui.widgets import DecimalSpinBox, ElidedLabel, as_typed, hint, link_button, segmented
+from ..ui.widgets import DecimalSpinBox, ElidedLabel, as_typed, hint, joined, link_button, segmented
 from ..ui.work_window import NAMES, set_role
 from ..utils.words import counted
 
@@ -45,7 +46,7 @@ NAMED = "centered_*.fits"  # suggested for the moved images
 FIT, MASS, HAND = range(3)  # how the Sun is found
 BEFORE, AFTER = range(2)
 THIS, EACH = range(2)  # by which shift the images move
-SMALL = 420, 360  # px: a page narrower or lower than this has less in it
+MOST_SAID = 8  # images of which the tooltip says why they cannot be moved
 
 
 def far(arcsec):
@@ -74,6 +75,16 @@ def coloured(values):
     stretch, cmap, gamma = usual_look()
     norm = stretch_norm(stretch, *display_range(*compute_range(values, "minmax")), gamma, values)
     return matplotlib.colormaps[cmap](norm(np.ma.masked_invalid(values)), bytes=True)
+
+
+class ImageName(ElidedLabel):
+    """The name of an image, of which one sees what ``tells`` it from the others of its
+    folder (elide_name) where there is no room for all of it."""
+
+    tells = 0, 0
+
+    def elided(self, mode, width):
+        return elide_name(self.fullText(), self.fontMetrics(), max(0, width - 2), self.tells)
 
 
 class SunPage(QWidget):
@@ -114,7 +125,7 @@ class SunPage(QWidget):
         self._grid = grid = QGridLayout()
         grid.setVerticalSpacing(0)  # (the space is above and below the words: rows with buttons and without are of one height)
         grid.setColumnStretch(1, 1)
-        self.image = ElidedLabel()
+        self.image = ImageName()
         self.back_button, self.on_button = self._step("chevron-left", "The image before"), self._step("chevron-right", "The next image")
         self.other_link = link_button("Another…", flush=True)
         self.other_link.setToolTip("Find the Sun in another image, which need not be one of these")
@@ -125,7 +136,7 @@ class SunPage(QWidget):
         shown.addWidget(self.image, 1)
         for button in (self.back_button, self.on_button, self.other_link):
             shown.addWidget(button)
-        self.place, self.files = LinkText(), LinkText()
+        self.place, self.files = FittedText(), FittedText()
         self._names = []
         for row, (name, value) in enumerate((("Image", self._image_row), ("Its place", self.place), ("New files", self.files))):
             label = role_label(name, "Label")
@@ -138,6 +149,7 @@ class SunPage(QWidget):
         column.addStretch()  # (the picture takes all there is, while there is one)
         self._place = "…", ""  # (its row has its place from the beginning)
         self._put = {}  # name -> (what is said of the new files, what is said beside it, its tone)
+        self._cannot = {}  # image -> why there will be no new file of it
         self._count = self._more = ""
         self._tone = None  # of the count
         self._beside = False  # whether there is one new file, beside its image
@@ -175,10 +187,11 @@ class SunPage(QWidget):
         self.said.setText(said)
         self.said.setVisible(bool(said))
 
-    def say_image(self, name, steps, another):
+    def say_image(self, name, steps, another, tells):
         """The image shown is called ``name`` ("": the head of the window says it already):
-        there are others to step to, back and on (``steps``, None: none), and ``another``
-        can be chosen."""
+        there are others to step to, back and on (``steps``, None: none), from which one sees
+        what ``tells`` it (elide_name), and ``another`` can be chosen."""
+        self.image.tells = tells
         self.image.setFullText(name)
         self._image_row.setVisible(bool(name))
         self._write()
@@ -200,7 +213,7 @@ class SunPage(QWidget):
             self.say_place("")
 
     # -------------------------------------------------------------- the new files
-    def say_ready(self, count, said, tasks):
+    def say_ready(self, count, said, tasks, _reading):
         image, output, *_ = tasks[0]
         self._count = base(output) if len(tasks) == 1 else count
         self._beside = len(tasks) == 1 and os.path.dirname(output) == os.path.dirname(image)
@@ -224,6 +237,10 @@ class SunPage(QWidget):
         self.say_sun(count, said, tone, busy)
         self._write()
 
+    def say_cannot(self, cannot):
+        self._cannot = cannot
+        self._write()
+
     def put(self, name, text="", aside="", tone=None):
         self._put[name] = text, aside, tone
         self._write()
@@ -231,11 +248,11 @@ class SunPage(QWidget):
     def _write(self, palette=None):
         palette = palette or theme_manager.palette
         place, seen_from = self._place
-        self.place.setText(with_asides(place, [(seen_from, None)], palette))
+        self.place.say(place, [(seen_from, None)], palette)
         folder, aside, tone = self._put.get("Folder", ("", "", None))
         there, left = (self._put.get(name, ("",))[0] for name in ("There already", "Left out"))
         refused = bool(tone and not aside)  # (nothing can be written there, and ``folder`` says why)
-        where = "" if self._beside or not folder or not self._count else f" in {base(folder)}"  # (its path stands under Save in)
+        where = "" if self._beside or not self._count else base(folder)  # (its path stands under Save in)
         asides = []
         if tone or not self._small:
             asides.append((aside, tone))
@@ -245,9 +262,20 @@ class SunPage(QWidget):
             asides.append(("there already" if there == "The file" else f"{there[0].lower()}{there[1:]} there already", None))
         if left:
             asides.append((f"{left} left out, made by an earlier run", None))
+        if self._cannot:
+            asides.append((f"{counted(len(self._cannot), 'image')} cannot be moved", "warning"))
         set_tone(self.files, tone if refused else self._tone)
-        self.files.setToolTip(as_typed(folder))
-        self.files.setText(escaped(folder) if refused else with_asides(f"{self._count}{where}", asides, palette))
+        said = [f"{base(image)}: {why}" for image, why in self._cannot.items()]
+        more = [f"… and {len(said) - MOST_SAID:,} more"] if len(said) > MOST_SAID else []
+        self.files.setToolTip(as_typed("\n".join(filter(None, (folder, *said[:MOST_SAID], *more)))))
+        count = self._count
+
+        def shortened(metrics, room):
+            within = metrics.elidedText(where, Qt.ElideMiddle, room - metrics.horizontalAdvance("in "))
+            return elide_name(count, metrics, room) + (f" in\u00a0{joined(within, at='…-')}" if where else "")
+
+        # (why it cannot be is a sentence, which takes its lines)
+        self.files.say(folder if refused else count if self._tone else shortened, () if refused else asides, palette)
         self._names[0].setVisible(bool(self.image.fullText()) and not self._small)
         for label, value, shown in zip(self._names[1:], (self.place, self.files), (self._place[0] and not self._small, self._count)):
             label.setVisible(bool(shown) and not self._small)
@@ -261,6 +289,7 @@ class PhaseShiftDialog(BatchWindow):
     NAME = NAME
     VERB, DOING, DONE = "Move the Sun", "Moving the Sun", "moved"
     AGAIN, GO_ON = "Move it again", "Move the rest"
+    LACKS = False
     WHAT_FOR = (
         "The ionosphere, or a calibration without a good position, leaves the Sun beside its place.\n"
         "Here new files are made of your images, with the Sun where it was in truth"
@@ -464,6 +493,10 @@ class PhaseShiftDialog(BatchWindow):
         self._plane = plane
         super().begin_with(image)
 
+    def why_not(self, kind):
+        by_one = not self.each() and isinstance(self._seen, sun_shift.Seen)
+        return sun_shift.why_not_moved(kind, self._seen.shift if by_one else None)
+
     def _look_at_main_window(self):
         plane = getattr(self.parent(), "plane_on_screen", None)
         if plane is not None and self._runner is None and not self.made_images:
@@ -512,9 +545,9 @@ class PhaseShiftDialog(BatchWindow):
             return Waits("The Sun was not found", f"{why}. Drag it into the ring", "Show where the Sun is")
         return None
 
-    def _say_ready(self, files, tasks, kinds, waits):
-        known = self._only_the_sun and not self._nothing_to_show()  # which new files there will be
-        super()._say_ready(files, tasks, kinds, None if known else waits)
+    def _say_ready(self, files, tasks, kinds, waits, cannot):
+        known = self._only_the_sun and tasks and not self._nothing_to_show()  # which new files there will be
+        super()._say_ready(files, tasks, kinds, None if known else waits, cannot)
         if known and waits is not None:
             self.sun_page.say_sun(waits.count, waits.said, waits.tone, waits.busy)
 
@@ -522,11 +555,11 @@ class PhaseShiftDialog(BatchWindow):
         """The page and the banner say what is known of the Sun and of its place."""
         page, seen, shown = self.sun_page, self._seen, self.reference()
         files = self.images.files()
-        steps = None
-        if several:
-            at = files.index(shown) if shown in files else -1
-            steps = at > 0, at + 1 < len(files)
-        page.say_image("" if self.images.which == ONE else base(shown), steps, several and not self.each())
+        at = files.index(shown) if shown in files else -1
+        steps = (at > 0, at + 1 < len(files)) if several else None
+        name, beside = base(shown), [base(path) for path in files[max(at - 1, 0):at + 2]]
+        tells = where_they_differ([base(path) for path in files]), where_it_differs(name, beside)
+        page.say_image("" if self.images.which == ONE else name, steps, several and not self.each(), tells)
         known = isinstance(seen, sun_shift.Seen)
         page.sides.setEnabled(known and self._centre() is not None and seen.place is not None)
         by_hand, no_ring = self.method.layout().itemAt(HAND).widget(), known and seen.place is None
@@ -549,7 +582,9 @@ class PhaseShiftDialog(BatchWindow):
         way = seen.way(centre) if seen.place else way_of(shift)
         size, words = math.hypot(*way), along(way, shift["is_hpc"])
         at_place = size <= 3600 * seen.shift["grid"][2]
-        page.say_sun("The Sun is at its place" if at_place else f"The Sun is {far(size)} from its place", self._moves(size, words, at_place, len(files)))
+        cannot = self.cannot_be()
+        number = sum(path not in cannot for path in self.files())
+        page.say_sun("The Sun is at its place" if at_place else f"The Sun is {far(size)} from its place", self._moves(size, words, at_place, number))
 
     def _moves(self, size, words, at_place, number):
         said = f"{far(size)} from it, less than a pixel" if at_place else f"It moves into the ring, by {words}"

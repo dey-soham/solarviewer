@@ -1046,9 +1046,16 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     # ------------------------------------------------------------ the range
 
     def _fields(self) -> Tuple[Optional[datetime], Optional[datetime]]:
-        """What Start and End read as (None for one that does not)."""
+        """What Start and End read as (None for one that does not). An End without its
+        day is the first such time after Start: past midnight, too, but for one that would
+        make the movie longer than half a day (then Start goes along: _take_typed)."""
         first, last = self._filled
-        return parse_field(self.start_edit.text(), first), parse_field(self.end_edit.text(), last)
+        start, end = parse_field(self.start_edit.text(), first), parse_field(self.end_edit.text(), last)
+        if None not in (start, end) and typed_time(self.end_edit.text()).day is None:
+            end = datetime.combine(start, end.time())
+            if start - end >= timedelta(hours=12):
+                end += timedelta(days=1)
+        return start, end
 
     def _other_end(self, field) -> Optional[datetime]:
         start, end = self._fields()
@@ -2227,7 +2234,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             request, plan, events = before
             self._leave_movie()
             self._take_plan(request, same_times(plan, plan.view, request.layers), events=events, known=True)
-            self._warn(f"{ended(max(set(failed), key=failed.count))} The movie cannot be made now.", retry=self.make_movie)
+            self._warn(f"{sentence(max(set(failed), key=failed.count))} The movie cannot be made now.", retry=self.make_movie)
             return
         self._find_base()  # (the base may be among those that did not come)
         self._say_strip()
@@ -2842,7 +2849,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             self._refresh_saving()
 
     def did_not_come(self, what, error, again):
-        plain = hv.plain_error(error)
+        plain = hv.plain_error(error, "")
         said = ended(because(f"{what} could not be fetched", plain))
         self._warn(said, hv.advice(error), str(error) if str(error) != plain else None, again, about="image")
 

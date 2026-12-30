@@ -13,7 +13,7 @@ import numpy as np
 
 from .conversions import kind_of, why_not
 from .fits_io import as_fits
-from .image_meta import header_time, sky_frame, utc_time
+from .image_meta import FRAMES, NO_SKY, header_time, sky_frame, utc_time
 from .outputs import complete
 
 ROUND = 6  # solar radii round the Sun: the part of the image that is shown
@@ -51,7 +51,7 @@ def measure_reference(reference, use_gaussian, sigma, export, plane=None, look=N
     ``plane`` with that number), as cal_solar_phaseshift gives it. A CASA image, or a
     plane, is read as the FITS file ``export``, which is gone afterwards: what else is
     wanted of the image is ``look(FITS file, shift)``, which is returned instead."""
-    from ..coordinates.move_phasecenter import NO_SKY, SolarPhaseCenter
+    from ..coordinates.move_phasecenter import SolarPhaseCenter
 
     try:
         with as_fits(reference, export, plane) as image:
@@ -156,6 +156,26 @@ def way_of(shift):
     """How far cal_solar_phaseshift moves the Sun, as :meth:`Seen.way` has it."""
     east = (shift["true_ra"] - shift["apparent_ra"] + 180) % 360 - 180
     return 3600 * east * math.cos(math.radians(shift["apparent_dec"])), 3600 * (shift["true_dec"] - shift["apparent_dec"])
+
+
+def unlike(pixels, frame, shift):
+    """What an image with so many ``pixels`` (along x and y) in the coordinates ``frame``
+    has not as the reference image has it, in which ``shift`` was measured; "" if all."""
+    reference, other = tuple(shift["grid"][:2]), "solar" if shift["is_hpc"] else "radec"
+    if tuple(pixels) != reference:
+        sizes = [f"{nx:,} × {ny:,}" for nx, ny in (pixels, reference)]
+        return f"It has {sizes[0]} pixels, and the reference image {sizes[1]}"
+    if frame is None:
+        return NO_SKY
+    return "" if frame == other else f"It is in {FRAMES[frame]}, and the reference image in {FRAMES[other]}"
+
+
+def why_not_moved(kind, shift=None):
+    """Why an image of this ``kind`` (conversions.Kind) cannot be moved, by the ``shift`` of
+    another if there is one, in words for the user; "" if nothing that is known is in the way."""
+    if kind.trouble or kind.frame is None:
+        return kind.trouble or NO_SKY
+    return unlike(kind.pixels, kind.frame, shift) if shift else ""
 
 
 def shift_image(task):

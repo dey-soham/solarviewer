@@ -5,6 +5,7 @@ options all of them have, and a time typed after one. No Qt here.
 """
 
 import argparse
+from datetime import datetime, timezone
 
 from ..version import __version__
 from .typed_times import typed_time
@@ -35,6 +36,10 @@ def utc(text):
     on how to type one."""
     typed = typed_time(text)
     when = typed and typed.on()
-    if when is None:
-        raise argparse.ArgumentTypeError(f"{text!r} is not a time like 2023-03-10 or 2023-03-10T13:25")
-    return typed.day if typed.clock is None else when
+    if when is not None:
+        return typed.day if typed.clock is None else when
+    try:
+        when = datetime.fromisoformat(text.strip())  # (what a script may write besides: an hour alone)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a time like 2023-03-10 or 2023-03-10T13:25") from None
+    return when if when.tzinfo is None else when.astimezone(timezone.utc).replace(tzinfo=None)
