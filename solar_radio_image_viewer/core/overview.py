@@ -43,7 +43,7 @@ from ..processing.image_meta import observation_time
 from ..ui.controls import Choice, Switch, show_state
 from ..ui.errors import IMAGE_NEEDED, NOT_ON_SERVER
 from ..ui.geometry import COVERED
-from ..ui.messages import say
+from ..ui.messages import say, settle_notice
 from ..ui.picture_grid import CAPTIONED, Headings, Marks, PictureGrid
 from ..ui.popups import note
 from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, theme_manager
@@ -691,7 +691,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         was_there = self.grid.cells.holds(self.grid.current)
         self.grid.arrange(numbers, self._picture_size(), headings, named)
         self._find_all_ranges()
-        self._one_range_part.want(bool(numbers.size))
+        self._offer_one_range()
         if self.empty:
             self._none.setText(self._why_none())
         self._say_left_out(self._pane.timeline.left_out if table is None else [])
@@ -850,6 +850,12 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         """The images are in one range now, or in one each; or what that is found by may be another."""
         show_state(self._one_range, self._pane.range_locked)
         self.follow()
+
+    def _offer_one_range(self):
+        """The switch is here while the inspector is away, whose page Display has it."""
+        wanted = not self.empty and self._pane.page.inspector.isHidden()
+        if wanted != self._one_range_part.wanted:
+            self._one_range_part.want(wanted)
 
     def _tell_ranges(self):
         """In which range they are; and where the quiet Sun cannot be seen in it what shows it."""
@@ -1078,6 +1084,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._offer_one_range()  # (the inspector has come, or gone)
         if self._foot.isHidden() == self._has_foot():
             self._show_foot()
         self._suit_size(SETTLE_MS)
@@ -1249,8 +1256,10 @@ class OverviewMixin:
         self._overview.begin()
 
     def keep_foot_free(self):
-        """What is said over the pictures stands above the buttons under them."""
+        """What is said over the pictures stands above the buttons under them, also what was
+        said before they came (of the example, that stays until it is closed)."""
         self._canvas_stack.setProperty(COVERED, self._overview.foot_height() if self.overview_open() else 0)
+        settle_notice(self)
 
     def _overview_came_or_went(self, _index):
         shown = self.overview_open()

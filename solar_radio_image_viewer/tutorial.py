@@ -248,6 +248,8 @@ SECTIONS = (
         Bullets((
             Item("{Page Time > Play} has the speed, in images a second, and what comes after the last one: **Loop**, "
                  "**Back and forth** or **Once**.", "Page Time > Play"),
+            Item("Each image has a range of its own, so a burst is not drawn brighter than the quiet Sun. With **Same "
+                 "range for all images** it is.", "Image > Range > Same range for all images"),
             "`Shift` and a drag along the strip mark a part to play alone. A double-click takes the mark away.",
             "Zoom, or choose other colours, while they play: they go on that way. `Esc` stops them.",
         )),
@@ -280,8 +282,8 @@ SECTIONS = (
             "and so is one that seems broken.",
             "**By time and frequency** has a row for each frequency and a column for each time: what drifts is a "
             "diagonal.",
-            "With **Same range for all images** their brightness can be compared. Without it each has a range of its "
-            "own.",
+            "With **Same range for all images** (page Display) their brightness can be compared. Without it each has a "
+            "range of its own.",
         )),
         Heading("Go on with some of them"),
         Para("Drag over the pictures, or click with `Ctrl`, to select several. What can be done with them stands under "
@@ -635,7 +637,7 @@ SECTIONS = (
         Bullets((
             Item("{File > Save figure…|Ctrl+S} shows the figure as it will be. Choose a **Size**: one or two columns of a "
                  "paper, a **Slide**, or the **Screen**. Its text has the size that suits it.", "File > Save figure…"),
-            "**Paper** is black on white, **Screen** light on dark. PDF and SVG stay sharp at any size; PNG is a "
+            "**Paper** is black on white, **Dark** light on dark. PDF and SVG stay sharp at any size; PNG is a "
             "picture for a mail or a slide.",
             "**What is shown** leaves out what is not wanted, and puts in the regions. With several images in the tab, "
             "the figure has one of them, or all.",
@@ -696,7 +698,8 @@ SECTIONS = (
         Item("The ionosphere, or a calibration without a good position, leaves the Sun beside its place. "
              "{Tools > Move the Sun to its place…|Ctrl+P} finds it by a **Gaussian fit**, by its **Centre of mass**, or "
              "**By hand**, and says how far it is from the ring where it belongs. The new files have the coordinates "
-             "put right.", "Tools > Move the Sun to its place…"),
+             "put right; of a composite, **Show it in the composite** has the new one there at once.",
+             "Tools > Move the Sun to its place…"),
         Bullets((
             "Of several images, **Find it in** says whether they all move as **This image** does, or **Each image** by "
             "itself. Choose a quiet one: a burst draws the fit away.",
@@ -799,7 +802,7 @@ SECTIONS = (
         )),
         Heading("Measure, and go on"),
         Bullets((
-            "**Drift** (`D`): click where a burst begins, then where it ends, for its drift rate, the heights in the "
+            "**Drift** (`D`): draw a line along a burst, or click its two ends, for its drift rate, the heights in the "
             "corona, and the speed of its source.",
             "**Profile** (`P`): a click has the light curve of that frequency, and the spectrum of that time.",
             "A click holds a time. The foot of the panel opens what else there is of it: your own **Image**, **Solar "
@@ -835,6 +838,7 @@ SECTIONS = (
             "**Amplitude**, **Phase** or **Both** (`T`, `B`), **Over frequency**, **Over time**, **By antenna**, or as a "
             "**Waterfall** (`1` to `4`).",
             "`[` and `]` turn the pages of the antennas, and `Ctrl+F` finds one by its name.",
+            "With **One scale for all** every antenna has the same scale: one that is unlike the others is seen at once.",
             "The plots zoom and move as the images do.",
         )),
         Heading("Log files"),

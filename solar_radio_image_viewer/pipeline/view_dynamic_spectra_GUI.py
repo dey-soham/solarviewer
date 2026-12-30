@@ -489,6 +489,7 @@ class MainWindow(
         self.canvas.samplePicked.connect(self._pin_image_time)
         self.canvas.pickTakenBack.connect(self._take_pin_back)
         self.canvas.view.changed.connect(self._offer_views)
+        self.canvas.view.changed.connect(self._say_what_is_in_view)
         self.canvas.view.menuRequested.connect(self._show_plot_menu)
         self.canvas.driftMeasured.connect(self.onDriftMeasured)
         self.canvas.profileTaken.connect(self.onProfileTaken)
@@ -571,6 +572,7 @@ class MainWindow(
             button.clicked.connect(lambda _=False, v=value: self.navModeCombo.setCurrentText(v))
             group.addButton(button)
             self._modeButtons[value] = button
+        self._modeButtons["Full Spectrum"].clicked.connect(self._show_whole_file)
 
         # Left: the mode and its setting (the page length, or the range's
         # times); middle: where in the file (the pager, the span shown);
@@ -733,10 +735,51 @@ class MainWindow(
         dt = self._sample_dt() * times
         step = f"{dt:.3g} s" if dt < 60 else f"{dt / 60:.3g} min"
         samples, channels = max(1, (stop - start) // times), max(1, self._channel_count() // channels)
-        said = f"{part}, {counted(samples, 'sample')} of {step}, {counted(channels, 'channel')}"
+        samples_said, channels_said, where = counted(samples, "sample"), counted(channels, "channel"), ""
+        seen = self.canvas.in_view()
+        if seen is not None:  # (zoomed: the axes say other times and frequencies than the file has)
+            part = "Part of the file" if self._nav_mode == "Full" else part
+            first, end = self._times_in_view()
+            samples_said = f"{min(samples, max(1, (end - first) // times)):,} of {samples_said}"
+            if len(seen[1]) < channels:
+                channels_said, where = f"{len(seen[1]):,} of {channels_said}", self._frequencies_in_view(seen[1])
+        said = f"{part}, {samples_said} of {step}, {channels_said}{where}"
         if self._previewing():
             said += " · preview" if self._pending_page >= 0 else " · preview only"
         return said
+
+    def _times_in_view(self):
+        """(first, end) of the file's samples on the plot: all of the part shown, or as
+        many as it was zoomed to."""
+        seen = self.canvas.in_view()
+        if seen is None:
+            start, stop = self._page_bounds(self._current_page)
+            return start, max(start + 1, stop)
+        samples, last = self.canvas._layouts[0], len(self._full_time_axis) - 1
+        first, end = np.searchsorted(self._full_time_axis, (samples.lo[seen[0][0]], samples.hi[seen[0][-1]]))
+        first = min(int(first), last)  # (the plot may still have the file before)
+        return first, max(first + 1, int(end))
+
+    def _frequencies_in_view(self, channels):
+        """" (42 to 66 MHz)", those of the ``channels`` shown; "" where the file gives none."""
+        if self.canvas._freq_axis is None:
+            return ""
+        freqs = np.asarray(self.canvas._freq_axis)[channels]
+        return f" ({self._frequencies(float(np.min(freqs)), float(np.max(freqs)), len(freqs))})"
+
+    def _say_what_is_in_view(self):
+        """The time bar and the line at the foot, of what is on the plot: "Whole file" is
+        lit while that is all of it."""
+        there = self.hdul is not None and self._full_time_axis is not None and len(self._full_time_axis) > 0
+        zoomed = there and self.canvas.in_view() is not None
+        if there:
+            first, end = self._times_in_view()
+            self.pageSpanLabel.setText(self._span_text(first, end - 1))
+        else:
+            self.pageSpanLabel.setText("")
+        self.navGroup.set_wanted(self.pageSpanLabel, zoomed or self._nav_mode != "Range")  # (its fields say it, of the whole range)
+        self.status_line.pointed.show_line(self._shown_part() if there else "")
+        self._light_mode()
 
     def _cleaning_words(self):
         """What is taken out of the spectrum shown, in words; "" for nothing."""
@@ -761,17 +804,12 @@ class MainWindow(
             self.status_line.style().unpolish(self.status_line)
             self.status_line.style().polish(self.status_line)
         times = self._full_time_axis
-        span = ""
         if times is not None and len(times):
             self.set_subject(self._subject())
-            start, stop = self._page_bounds(self._current_page)
-            span = self._span_text(start, max(start, stop - 1))
-        self.pageSpanLabel.setText(span)
-        self.navGroup.set_wanted(self.pageSpanLabel, self._nav_mode != "Range")
+        self._say_what_is_in_view()
         self.pagerWidget.setVisible(self._nav_mode == "Windowed")
         if not there:
             self.emptyCanvas.refresh()
-        self.status_line.pointed.show_line(self._shown_part() if there else "")
         self.cleanStatus.setText(self._cleaning_words() if there else "")
         self.cleanStatus.setVisible(bool(self.cleanStatus.text()))
         self.rangeSection.set_aside(self._unit_shown() if there else "")
