@@ -16,7 +16,7 @@ or with the mouse: take_what_is_typed().
 
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QObject, Qt, QTimer
-from PyQt5.QtGui import QKeySequence
+from PyQt5.QtGui import QKeySequence, QMouseEvent
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
@@ -51,6 +51,16 @@ def take_what_is_typed():
 def _is_selected(widget):
     """Whether some of the words of ``widget`` are selected."""
     return isinstance(widget, QLabel) and widget.hasSelectedText()
+
+
+def _release_of(press):
+    """The end of the click that began with ``press``, at the same place. (An image that was
+    read again for what was typed takes a while: the wait window was before the button as the
+    mouse let go, and Qt gives that to nobody. The button stayed down, and nothing was clicked.)"""
+    return QMouseEvent(
+        QEvent.MouseButtonRelease, press.localPos(), press.windowPos(), press.screenPos(),
+        press.button(), Qt.NoButton, press.modifiers(),
+    )
 
 
 class KeysHome(QObject):
@@ -92,7 +102,10 @@ class KeysHome(QObject):
         kind = event.type()
         if kind == QEvent.MouseButtonPress:
             if isinstance(watched, QWidget) and self._is_elsewhere(watched):
+                held = QApplication.mouseButtons()
                 take_what_is_typed()
+                if held != Qt.NoButton and QApplication.mouseButtons() == Qt.NoButton:
+                    QApplication.postEvent(watched, _release_of(event))
         elif kind == QEvent.MouseButtonRelease:
             if isinstance(watched, QWidget) and self._is_ours(watched):
                 self._let_go(watched)

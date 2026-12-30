@@ -45,6 +45,7 @@ FOLLOW_TIPS = {
     "frames": "A step in one picture goes to the image nearest in time in the others",
     "range": "One range for all that show the same: what is equally bright looks equally bright",
 }
+NOBODY_FOLLOWS = "No two of the pictures follow each other now: “Link all” has them do so again"
 # What is drawn on all of the pictures at once: the pane's own switch for it, what it is called, what it does
 OVERLAYS = (
     ("beam", "Beam", "Draw the beam of every image that has one"),
@@ -337,11 +338,16 @@ class PanesBlock(QWidget):
         self.layout_row.setVisible(len(there) > 1)
 
     def refresh_following(self):
-        """What they follow each other on, and whether any goes its own way."""
+        """What they follow each other on, and whether any goes its own way. (Where all
+        but one do, no switch has anything to do.)"""
         page = self._page
+        linked = [pane for pane in page.panes if pane.linked]
+        nobody = len(linked) < 2 <= len(page.panes)
         for key, switch in self.switches.items():
             show_state(switch, page.sync.on[key])
-        self.all_button.setVisible(any(not pane.linked for pane in page.panes))
+            switch.setEnabled(not nobody)
+            switch.setToolTip(NOBODY_FOLLOWS if nobody else FOLLOW_TIPS[key])
+        self.all_button.setVisible(len(linked) < len(page.panes))
 
     def refresh_overlays(self):
         """An overlay is on here while every picture that can have it has it."""
