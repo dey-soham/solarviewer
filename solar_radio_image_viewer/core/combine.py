@@ -609,6 +609,7 @@ class CombineCommandsMixin:
             images, own = _at_most(MAX_PANES, images, own)
         if anew and len(page.panes) > 1:
             return self._open_in_new_tab(pane, images, one_range)
+        pane.close_overview()  # (its image is to be seen beside the others)
         together = anew and pane.composite_is_on()
         if together:
             pane.show_composite(False)  # (each is to be seen by itself)

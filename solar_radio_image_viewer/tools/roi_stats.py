@@ -22,6 +22,7 @@ from ..processing.fits_io import image_stem
 from ..processing.regions import put_on_pixels, region_pixels
 from ..processing.sky_view import OFF, snap
 from ..ui.product_names import product_words
+from ..ui.saving import NOT_IN_NAMES
 from ..ui.styles import DARK_TOKENS
 from ..utils.words import counted
 from .fitting import ellipse_outline
@@ -773,7 +774,8 @@ class RoiStatsMixin:
             f"{image}, {product_words(self.stokes_combo.currentText())}: {shape}pixel {x1}, {y1} to {x2 - 1}, {y2 - 1}"
             for image in (name, name_in_title(self, name, 380))
         )
-        stem = f"{image_stem(self.source_path())}{self.shown_suffix()}_{region.name.replace(' ', '_')}_histogram"
+        named = NOT_IN_NAMES.sub("_", region.name)  # ("AR 13234/36" is no folder)
+        stem = f"{image_stem(self.source_path())}{self.shown_suffix()}_{named}_histogram"
         return Histogram(values, *self._profile_quantity(), title, short, os.path.join(self.source_folder(), stem))
 
     # ------------------------------------------------------------------
@@ -1026,12 +1028,12 @@ class RoiStatsMixin:
         return self.tool_in_hand() in ("region", "move")
 
     # ------------------------------------------------------------------
-    # The mouse. With the Rectangle or Ellipse tool a drag draws a region, a
-    # click selects one, and the selected one is dragged to move it, by its
-    # handles to resize it and by its round handle to turn it. With Move a
-    # click selects one, too, and a drag in the selected one moves it while all
-    # of it is in view. Who has gone closer, into it, drags the picture there,
-    # as everywhere else, and moves it by its edge
+    # The mouse. With the Rectangle or Ellipse tool a drag draws a region, in
+    # another one, too, a click selects one, and the selected one is dragged by
+    # its edge to move it, by its handles to resize it and by its round handle
+    # to turn it. With Move a click selects one, too, and a drag in the selected
+    # one moves it while all of it is in view. Who has gone closer, into it,
+    # drags the picture there, as everywhere else, and moves it by its edge
     # ------------------------------------------------------------------
 
     def _grab_at(self, event):
@@ -1057,12 +1059,11 @@ class RoiStatsMixin:
         handle = nearest_handle(layer.shown_handles(region.corners, region.angle), mouse, HANDLE_GRAB_PX)
         if handle is not None:
             return ("handle", handle)
-        inside = event.xdata is not None and region.contains(event.xdata, event.ydata)
-        if self._region_tool():
-            held = inside
-        else:
-            outline = [(point.x(), point.y()) for point in layer.to_widget(region.outline())]
-            held = outline_distance((mouse.x(), mouse.y()), outline) <= GRAB_PX or inside and self._inside_holds(event)
+        outline = [(point.x(), point.y()) for point in layer.to_widget(region.outline())]
+        held = outline_distance((mouse.x(), mouse.y()), outline) <= GRAB_PX
+        if not held and not self._region_tool():  # (with that a drag in it draws another one there)
+            inside = event.xdata is not None and region.contains(event.xdata, event.ydata)
+            held = inside and self._inside_holds(event)
         return ("move", None) if held else None
 
     def _inside_holds(self, event):
@@ -1192,6 +1193,7 @@ class RoiStatsMixin:
         press, self._region_press_at = self._region_press_at, None
         if press is None:
             return
+        self._held_soon.stop()  # (it is measured as it is let go, and what is said after that stays)
         layer = self._region_layer
         preview, layer.preview = layer.preview, None
         edited, layer.edited = layer.edited, None

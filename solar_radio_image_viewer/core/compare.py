@@ -776,7 +776,7 @@ class ImagePage(QWidget):
         self.sharing_tool = False  # (a pane is giving the others its tool)
         self.tool_card = None  # of the tool in the hand (core/tool_card.py)
         self.put_line = None  # of an image that came beside one of another instrument (core/put_it.py)
-        self.undo_offered = None  # (the notice with Undo, what it says of the last change)
+        self.undo_offered = None  # (the notice with Undo or Redo, what it says of the last change)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -1078,7 +1078,7 @@ class ImagePage(QWidget):
         self._editing_badge.setProperty("letter", letter)
         _repolish(self._editing_badge)
         name = pane_name(pane)
-        self._editing_name.setFullText(self.told(pane)[0], name)
+        self._editing_name.setFullText(self._told_apart(pane), name)
         self._editing_apply.setVisible(len(self.panes) > 1)
         self._editing_apply.setEnabled(bool(name))
         self._editing_apply.setToolTip(
@@ -1315,6 +1315,12 @@ class ImagePage(QWidget):
         """(what the image of ``pane`` is, the name of its file where another pane
         says the same of its own: two versions of one image)."""
         return self._told(dict.fromkeys([*self.panes, pane]))[pane]
+
+    def _told_apart(self, pane):
+        """The same in fewer words: of images that are all of one time, without it."""
+        its, all_ = self.told(pane)[0], [said for said, _name in self._told(self.panes).values()]
+        time, _, rest = its.partition(" · ")
+        return rest if rest and len(all_) > 1 and all(said.startswith(f"{time} · ") for said in all_) else its
 
     def _told(self, panes):
         """{pane: what :meth:`told` says of it}."""
