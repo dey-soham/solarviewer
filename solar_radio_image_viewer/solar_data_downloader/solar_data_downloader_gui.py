@@ -1607,6 +1607,7 @@ class SolarSide(DownloadSide):
 
     def _begin(self):
         self._arrived = 0  # files that were here before the last try
+        self._transferred = False  # whether all that the archive sends is here
         self._lost = self._unprepared = 0  # files that did not arrive, that could not be prepared
         self._why_lost = []
         self._warnings = Counter()  # what else went wrong, and how often
@@ -1634,6 +1635,8 @@ class SolarSide(DownloadSide):
         m = re.match(r"Retrying \d+ failed downloads? .*; (\d+) files? (?:is|are) here", message)
         if m:
             self._arrived = int(m.group(1))
+        if self._transferred and re.match(r"(Downloading|Arriving): \d", message):
+            return  # (of a table that the calibration gets, not of an image)
         m = re.match(r"Downloading: (\d+)/(\d+) files", message)
         if m:  # the progress bars are figures, not log lines (another try counts from 0)
             self._fetched, self._total = self._arrived + int(m.group(1)), self._arrived + int(m.group(2))
@@ -1645,7 +1648,7 @@ class SolarSide(DownloadSide):
             return
         m = re.match(r"Successfully downloaded (\d+) files?", message)
         if m:
-            self._fetched = int(m.group(1))
+            self._fetched, self._transferred = int(m.group(1)), True
         whole, status = message, ""
         m = re.match(r"\[(\d+)/\d+\] ", message)
         if m:  # one of the files is done with
@@ -1665,7 +1668,7 @@ class SolarSide(DownloadSide):
         """What a line of the download says went wrong, for its end."""
         m = re.match(r"WARNING: (\d+) files? failed to download", message)
         if m:
-            self._lost = int(m.group(1))
+            self._lost, self._transferred = int(m.group(1)), True
         elif "DISABLED (aiapy" in message:
             self._warnings["aiapy is not installed: the images are as downloaded (pip install aiapy)"] += 1
         elif re.match(r"(- )?Warning: ", message):  # (without the file it is about: they are counted)
