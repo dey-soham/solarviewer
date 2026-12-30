@@ -1557,6 +1557,11 @@ class PaneTimeline(QObject):
             return -1
         return next((at for at, (_mhz, folder) in enumerate(self._folders) if folder == own), -1)
 
+    @property
+    def folders(self):
+        """The folders of the other frequencies, beside that of its images."""
+        return [folder for _mhz, folder in self._folders]
+
     def _look_for_folders(self, known=()):
         """The pane goes through the images of another folder, or others came to
         it: which frequencies have a folder beside it is found out on a thread.

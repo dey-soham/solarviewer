@@ -157,7 +157,7 @@ GROUPS = (
         Row(("M",), "Tool Mask: drag a box over what to hide"),
         Row(("K",), "Tool Keep: drag a box over what is no interference, such as a burst"),
         Row(("P",), "Tool Profile: click a point for its light curve and its spectrum"),
-        Row(("D",), "Tool Drift: click where a burst begins, then where it ends"),
+        Row(("D",), "Tool Drift: draw a line along a burst, or click its two ends"),
         Row(("Esc",), "Step back: from half a drift, the box selected, the time held, and last from the tool"),
         Row(("Click",), "Hold that time, for the image and the windows \"At this time\""),
         Row(("Delete",), "Remove the box that is selected"),
