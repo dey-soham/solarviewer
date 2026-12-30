@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import threading
+import time
 import traceback
 from contextlib import contextmanager
 from typing import NamedTuple
@@ -42,7 +43,7 @@ from ..ui.background import Cancelled, on_thread, run_in_background, run_in_thre
 from ..ui.beside import Beside, going_on
 from ..ui.busy import asking
 from ..ui.errors import ask, say_image_needed, say_region_needed
-from ..ui.messages import NOT_SAVED, SAVING, THE_IMAGE, fault, toast
+from ..ui.messages import NOT_SAVED, SAVING, THE_IMAGE, fault, fault_since, toast
 from ..ui.product_names import product_name, product_words
 from ..ui.saving import (
     ELSEWHERE,
@@ -54,7 +55,7 @@ from ..ui.saving import (
     telling_name,
 )
 from ..ui.work_window import WorkWindow
-from ..utils.reasons import because, clause, lost
+from ..utils.reasons import because, clause, lost, together
 from ..utils.sizes import progress_text
 from ..utils.whole_files import full_disk_told
 
@@ -330,10 +331,10 @@ def _of_all(title, tab, alone):
     return title if alone or tab.plane_count < 2 else f"{title}: all {tab.plane_count:,} channels of the cube"
 
 
-def _export_failed(parent, of, path, error, again):
+def _export_failed(parent, of, path, error, again, others=""):
     """Say in the window ``parent`` that ``path``, ``of`` an image, could not be
     saved (called while handling ``error``). ``again()``, if it is there still, saves
-    it elsewhere."""
+    it elsewhere. ``others``: what is said there of those that were not, either."""
     logger.error(f"{path} could not be saved", exc_info=error)
     what, why, link = f"{_name(path)} could not be saved", reason(error), again and (ELSEWHERE, again)
     away = next(filter(None, (lost(image, of.name) for image in of.files)), "")
@@ -343,6 +344,8 @@ def _export_failed(parent, of, path, error, again):
         what, why = could_not_save(path, error)
     if isinstance(parent, WorkWindow):  # (one goes on from there)
         parent.fail(because(what, clause(why)), link)
+    elif others:  # (one link cannot save them all)
+        fault(parent, together(others, what), why, about=SAVING)
     else:
         fault(parent, what, why, link, detail=traceback.format_exc(), about=SAVING)
 
@@ -467,17 +470,19 @@ class ExportsMixin:
         """``write()``, run on a thread, writes ``path`` of ``tab``'s image: say then that
         this, ``what``, is saved, with the ``notes``, or that it is not and why. ``again()``
         saves it elsewhere, as long as the image is there. Not so if the file it is read from
-        (for that sky ``frame``) was written again while the user was asked where."""
+        (for that sky ``frame``) was written again while the user was asked where. What the
+        banner says meanwhile of another one that was not saved stays: this does not put it right."""
         if not self._still_in_file(tab, frame):
             return
-        of, name, release = _of(tab), _name(path), copies_stay()
+        of, name, release, begun = _of(tab), _name(path), copies_stay(), time.monotonic()
 
         def ended(future):
             release()
             there = self.tab_widget.currentWidget() is tab and _of(tab) == of
-            with self._saving_of(of, path, again if there else None):
+            others = fault_since(self, SAVING, begun)
+            with self._saving_of(of, path, again if there else None, others=others):
                 future.result()
-                self._saved(what, path, *notes)
+                self._saved(what, path, *notes, puts_right=not others)
 
         Beside(self, f"Saving {name}…", f"{name} is being saved", write, ended, path)
 
@@ -488,8 +493,9 @@ class ExportsMixin:
         return self._saving_of(_of(tab), path, again, parent)
 
     @contextmanager
-    def _saving_of(self, of, path, again, parent=None):
-        """The same of an image that need not be on the screen any more (``Of``)."""
+    def _saving_of(self, of, path, again, parent=None, others=""):
+        """The same of an image that need not be on the screen any more (``Of``). ``others``:
+        what is said already of those that were being saved beside it."""
         try:
             yield
         except Cancelled:
@@ -498,12 +504,12 @@ class ExportsMixin:
             else:
                 self.statusBar().showMessage(NOT_SAVED, 8000)
         except Exception as e:
-            _export_failed(parent or self, of, path, e, again)
+            _export_failed(parent or self, of, path, e, again, others)
 
-    def _saved(self, what, path, *notes):
+    def _saved(self, what, path, *notes, puts_right=True):
         """Say that ``what`` is saved, and what the user may not expect of it."""
         logger.info(f"{what} saved to {path}")
-        toast(self, f"{what} saved", *notes, path=path)
+        toast(self, f"{what} saved", *notes, path=path, puts_right=puts_right)
 
     def _image_area(self):
         """Where on the window the image is that was saved."""

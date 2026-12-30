@@ -71,16 +71,17 @@ def notice_of(widget):
     return window._toast
 
 
-def toast(widget, text, *notes, path="", link=None, tone="success", stays=False):
+def toast(widget, text, *notes, path="", link=None, tone="success", stays=False, puts_right=True):
     """Say ``text`` over the foot of the picture of the window ``widget`` is
     in, or of the window, for a few seconds. ``path`` is the file it is about,
     shown under it, with "Show in folder"; ``link`` is (a verb, what it does),
     such as ("Undo", self.undo), in the place of that. ``notes`` are lines
     under it. ``tone`` is "success", "info", "warning" or "error", which stays
-    until it is closed, as any does that ``stays``. Returns the notice."""
+    until it is closed, as any does that ``stays``. That a file is saved ``puts_right``
+    that one was not, which the banner says. Returns the notice."""
     notice = notice_of(widget)
     notice.say(text, *notes, path=path, link=link, tone=tone, stays=stays)
-    if path and tone == "success":
+    if path and tone == "success" and puts_right:
         clear_fault(widget, SAVING)
     return notice
 
@@ -131,6 +132,14 @@ def clear_fault(widget, about):
     banner = _banner_of(widget)
     if banner is not None and banner.about == about and (about != THE_PICTURE or banner.whose and banner.whose() is widget):
         banner.hide()
+
+
+def fault_since(widget, about, begun):
+    """What the banner where ``widget`` is says went wrong ``about`` something, if that was
+    told after ``begun`` (``time.monotonic``); "" if there is none."""
+    banner = _banner_of(widget)
+    there = banner is not None and not banner.isHidden() and banner.about == about and banner.told_at > begun
+    return banner.text.text() if there else ""
 
 
 def _banner_of(widget):
@@ -198,7 +207,7 @@ class Banner(QFrame):
         for widget, stretch in ((self._icon, 0), (self.text, 1), (self.link, 0), (self.close_button, 0)):
             row.addWidget(widget, stretch)
         self._deed, self._stays = None, False
-        self._told = 0  # so many things
+        self._told, self.told_at = 0, 0.0  # so many things, and the last then
         self.about, self.whose = "", None  # what it says something of (as ``fault`` has it), and for which widget
         self.hide()
 
@@ -209,7 +218,7 @@ class Banner(QFrame):
         only if what it does returns True has that put it right. With ``stays``
         the link only shows something, such as the log: what is said about it
         stays beside it."""
-        self._told += 1
+        self._told, self.told_at = self._told + 1, time.monotonic()
         text = ended(text)
         set_tone(self, tone)
         self._icon.show_icon(TONE_ICONS[tone], ink=tone)

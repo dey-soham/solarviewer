@@ -511,7 +511,7 @@ class PresetsMixin:
             self._apply_settings_state(before)
             self._say_not_loaded(path, "is damaged: some of its values are not those of video settings")
             return
-        toast(self, "Settings loaded", path=path)
+        toast(self, "Settings loaded", path=path, puts_right=False)
         return True
 
     def _say_not_loaded(self, path, why):
