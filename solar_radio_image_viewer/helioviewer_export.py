@@ -465,6 +465,8 @@ def write_mp4(images, stamps, refs, file_path, fps, progress, cancelled, frames=
     as Save video does). Raises _Stop if ``cancelled()``."""
     import imageio
 
+    from .video.output import check_video
+
     total = len(images)
     with _unfinished(file_path) as unfinished:
         out = imageio.get_writer(
@@ -490,6 +492,7 @@ def write_mp4(images, stamps, refs, file_path, fps, progress, cancelled, frames=
             out.close()
         if cancelled():
             raise _Stop()
+        check_video(unfinished, total)
 
 
 def write_frames(images, stamps, refs, folder, names, progress, cancelled, frames=(), overlay=None):
