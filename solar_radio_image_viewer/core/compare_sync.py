@@ -33,15 +33,17 @@ import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QPen
 
+from ..coordinates.sky_grid import turned
 from ..dialogs.form import readable_number
 from ..processing.fits_io import IMAGE
+from ..processing.image_meta import header_of_record
 from ..tools.geometry import pixel_at
 from ..tools.preview import contrast_colors, halo_pen, measure_preview
 from ..tools.roi_stats import Region
 from ..ui.activity import begin_activity
 from ..ui.busy import busy
 from ..processing.regions import with_its_pixels
-from ..processing.sky_view import moved_boxes
+from ..processing.sky_view import moved_boxes, to_2000
 from ..processing.sky_view import snap as _snap
 from ..processing.sky_view import unit_scales as _unit_scales
 from ..processing.sky_view import wcs_kind
@@ -89,8 +91,19 @@ def frame_kind(pane):
     return wcs_kind(wcs)
 
 
+def _to_2000(pane, wcs):
+    """What makes RA/Dec of the year 2000 of those of the image in ``pane``, drawn with ``wcs``: in
+    these all images have the Sun at one place (sky_view.to_2000). None if they are that."""
+    header, record = pane._cached_fits_header, pane._cached_csys_record
+    known = getattr(pane, "_turn_known", None)
+    if known is None or known[0] is not header or known[1] is not record:
+        pane._turn_known = known = header, record, to_2000(header or header_of_record(record))
+    return known[2] if wcs_kind(wcs) == "radec" else None
+
+
 def to_world(pane, x, y):
-    """The sky position (lon, lat) in degrees at pixel (x, y), or None."""
+    """The sky position (lon, lat) in degrees at pixel (x, y), or None. (RA/Dec of the
+    year 2000, whatever those of the image are.)"""
     _ax, wcs = _axes_wcs(pane)
     if wcs is None:
         return None
@@ -98,6 +111,9 @@ def to_world(pane, x, y):
         lon, lat = wcs.pixel_to_world_values(x, y)
         sx, sy = _unit_scales(wcs)
         lon, lat = float(lon) * sx, float(lat) * sy
+        turn = _to_2000(pane, wcs)
+        if turn is not None:
+            lon, lat = map(float, turned(lon, lat, turn))
     except Exception:
         return None
     if not (math.isfinite(lon) and math.isfinite(lat)):
@@ -106,11 +122,14 @@ def to_world(pane, x, y):
 
 
 def to_pixel(pane, lon, lat):
-    """The pixel (x, y) at the sky position (lon, lat) in degrees, or None."""
+    """The pixel (x, y) at the sky position (lon, lat) in degrees, as to_world has it, or None."""
     _ax, wcs = _axes_wcs(pane)
     if wcs is None:
         return None
     try:
+        turn = _to_2000(pane, wcs)
+        if turn is not None:
+            lon, lat = turned(lon, lat, turn.T)
         sx, sy = _unit_scales(wcs)
         x, y = wcs.world_to_pixel_values(lon / sx, lat / sy)
         x, y = float(x), float(y)
