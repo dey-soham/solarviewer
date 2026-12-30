@@ -1195,6 +1195,7 @@ class RoiStatsMixin:
         press, self._region_press_at = self._region_press_at, None
         if press is None:
             return
+        self._held_soon.stop()  # (it is measured as it is let go, and what is said after that stays)
         layer = self._region_layer
         preview, layer.preview = layer.preview, None
         edited, layer.edited = layer.edited, None
