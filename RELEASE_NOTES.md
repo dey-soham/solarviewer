@@ -153,6 +153,7 @@
 *   **Fast Load** changed two things that it should leave alone: the noise box came back a pixel beside its place, and a fraction (Lfrac, Vfrac) was saved with some pixels more than without it.
 *   **Headers With an Odd Line** are read, as AIA images of level 1 have them: such an image had no time and no place on the Sun. A LASCO image whose history has tabs can be shown in RA/Dec.
 *   **A Number Still Being Typed** as Max, Min or Gamma counts for what Ctrl+S saves. The one before it was saved.
+*   **A Region With Nothing to Fit**, blank or all of one value, says so at once. The fit ran for up to 19 seconds there.
 *   **A Range Typed in the Dynamic Spectrum Viewer** was taken for the next file as well, which could be all black.
 *   **A File That Does Not Open**: It is said what is wrong with it: cut short, and by how much; still being written; empty; or a web page that was saved under the name of an image.
 *   **Folders**: One link that leads round in a circle, or into a folder that is closed to you, no longer keeps the images beside it from opening; hidden files that macOS leaves on a disc (`._name.fits`) are not taken for images; and a CASA image can be saved as FITS where the name of a folder has brackets.
