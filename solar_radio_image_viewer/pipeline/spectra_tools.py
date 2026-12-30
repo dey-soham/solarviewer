@@ -9,6 +9,7 @@ SolarViewer's image, the Sun's activity, Helioviewer.
 from types import SimpleNamespace
 from typing import NamedTuple
 
+import numpy as np
 from PyQt5.QtCore import QPoint, QRect, Qt
 from PyQt5.QtWidgets import (
     QAction,
@@ -25,11 +26,11 @@ from PyQt5.QtWidgets import (
 from ..core.floating import Floating
 from ..ui.busy import busy
 from ..ui.controls import Glide
-from ..ui.messages import not_opened
+from ..ui.messages import not_opened, toast
 from ..ui.rail import TOOL, ZOOM, Rail, SmallTool, rail_tool
 from ..ui.styles import SPACE_M
 from ..ui.widgets import quiet_button, rule
-from .spectra_common import clock, set_tip, utc
+from .spectra_common import clock, digits_apart, set_tip, utc
 
 
 class Tool(NamedTuple):
@@ -65,7 +66,7 @@ TOOLS = {
     "drift": Tool(
         "Drift", "drift", "D",
         "how fast a burst drifts down in frequency, and how fast its source moves out from the Sun",
-        "Click where a burst begins",
+        "Draw a line along a burst, or click its two ends",
     ),
 }
 
@@ -221,11 +222,13 @@ class SpectraToolsMixin:
 
     Host attributes/methods used:
 
-    ``_copy_measured``, ``_drift_rate``, ``_image_time``,
+    ``_copy_measured``, ``_drift_rate``, ``_file_ranges``,
+    ``_global_masked_freq_indices``, ``_hide_always``, ``_image_time``,
     ``_image_time_pinned``, ``_keep_roi_values``, ``_mask_roi_values``,
     ``_original_data``, ``_range``, ``_rfi_enabled``, ``_select_region``,
     ``_selected_region``, ``_set_range_edits``, ``_show_keep_boxes``,
-    ``_update_status_summary``, ``activityBtn``, ``atTimeLabel``,
+    ``_time_axis``, ``_unit_shown``, ``_update_status_summary``,
+    ``_why_blank``, ``activityBtn``, ``atTimeLabel``,
     ``atTimeNote``, ``canvas``, ``deleteSelectedRegion``, ``gotoEdit``,
     ``helioviewerBtn``, ``imageAtTimeBtn``, ``onExtendSelectedMask``,
     ``rangeFromEdit``, ``rangeToEdit``, ``resetViewAct``, ``rfiBtn``,
@@ -351,12 +354,12 @@ class SpectraToolsMixin:
             elif name == "keep" and not self._rfi_enabled:
                 deeds = [self._card_flag]
         elif name == "drift":
-            lines.append("Now click where it ends")
+            lines.append("Let go where it ends" if self.canvas.drawing else "Now click where it ends")
             step = len(self.canvas._drift_points)
             if step == 1:
                 line = lines[-1]
             elif step == 2:
-                line = f"{self._drift_rate}. Click where another burst begins"
+                line = f"{self._drift_rate}. Draw along another burst, or click its ends"
                 deeds = [self._card_copy]
         self.toolCard.show_tool(name, line, deeds, lines)
 
@@ -386,6 +389,9 @@ class SpectraToolsMixin:
         menu = QMenu(self)
         menu.setAttribute(Qt.WA_DeleteOnClose)
         menu.setToolTipsVisible(True)
+        if self.canvas.sample_at(at) is not None:
+            self._offer_sample(menu, at)
+            menu.addSeparator()
         menu.addActions([self.viewBeforeAct, *([self.viewAfterAct] if self.viewAfterAct.isEnabled() else []), self.resetViewAct])
         menu.addSeparator()
         if self._selected_region is not None:
@@ -394,6 +400,43 @@ class SpectraToolsMixin:
         menu.addActions([self.copyPictureAct, self.exportAct])
         view = self.canvas.graphics_widget
         menu.popup(view.viewport().mapToGlobal(view.mapFromScene(at)))
+
+    def _offer_sample(self, menu, at):
+        """In the ``menu`` of a right click what one may want with the sample there, at
+        ``at`` of the scene."""
+        ti, fi = self.canvas.sample_at(at)
+        text = self._sample_text(ti, fi)
+        menu.addAction("Copy time, frequency and value", lambda: self._copy_sample(text))
+        curves = menu.addAction("Light curve and spectrum here", lambda: self._profiles_at(at))
+        curves.setToolTip("The values along time and along frequency through this point, in a window")
+        first, end = self._file_ranges(ti, ti, fi, fi)[2:]
+        channels = frozenset(range(first, end)) - self._global_masked_freq_indices
+        if channels:
+            hide = menu.addAction(
+                "Mask this channel" if len(channels) == 1 else f"Mask these {len(channels)} channels",
+                lambda: self._hide_always(channels),
+            )
+            hide.setToolTip("Hide it at all times of the file. Undo brings it back")
+
+    def _sample_text(self, ti, fi):
+        """Sample (``ti``, ``fi``) of what is shown, for the clipboard: its time with the day,
+        its frequency and its value, which a table takes as three cells."""
+        when, frequency = self.canvas._sample_labels(ti, fi)
+        if self._time_axis is not None:
+            digits, unit = (6, "microseconds") if digits_apart(self._time_axis) > 3 else (3, "milliseconds")
+            when = f"{utc(self._time_axis[ti], digits).isoformat(timespec=unit)} UTC"
+        value = self.canvas._data[ti, fi]
+        value = f"{value:.6g} {self._unit_shown()}".rstrip() if np.isfinite(value) else self._why_blank(ti, fi)
+        return "\t".join((when, frequency, value))
+
+    def _copy_sample(self, text):
+        QApplication.clipboard().setText(text)
+        toast(self, "Time, frequency and value copied", text.replace("\t", " · "))
+
+    def _profiles_at(self, at):
+        sample = self.canvas.sample_at(at)  # (what is shown may be another since the click)
+        if sample is not None:
+            self.canvas.show_profiles(*sample)
 
     # ----------------------------------------- what there is at a time elsewhere
     def _on_cursor_sample(self, t, f):

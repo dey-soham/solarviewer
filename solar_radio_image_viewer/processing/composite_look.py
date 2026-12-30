@@ -547,7 +547,8 @@ class Key:
 
     def _to_be_seen(self):
         """[row, column] over the view, small: how bright it is, much more
-        inside the contours, and most of all where the axes have a legend."""
+        inside the contours, and most of all where the axes have a legend or
+        the user has written on them."""
         from matplotlib.path import Path
 
         (x0, x1), (y0, y1) = self.axes.get_xlim(), self.axes.get_ylim()
@@ -560,9 +561,9 @@ class Key:
             for path in line.paths:
                 path = path[np.isfinite(path).all(axis=1)][:: max(1, len(path) // 60)]
                 busy[Path(path).contains_points(cells).reshape(size, size)] += _IN_LINES
-        legend = self.axes.get_legend()
-        if legend is not None:
-            box = legend.get_window_extent(self.axes.figure.canvas.get_renderer()).get_points()
+        labels = (text for text in self.axes.texts if getattr(text, "_text_annotation", False))
+        for written in filter(None, (self.axes.get_legend(), *labels)):
+            box = written.get_window_extent(self.axes.figure.canvas.get_renderer()).get_points()
             (left, low), (right, high) = np.clip(self.axes.transAxes.inverted().transform(box), 0, 1) * size
             busy[int(low) : math.ceil(high), int(left) : math.ceil(right)] += _TAKEN
         return busy

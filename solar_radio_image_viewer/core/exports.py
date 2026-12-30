@@ -81,8 +81,9 @@ def figure_kinds(first):
     return [FileKind(f"{kind} files", figure_files.KINDS[kind]) for kind in kinds]
 
 
-# What the sky frame or unit an image is converted to adds to its name
+# What the sky frame or unit an image is converted to adds to its name, and what it is called
 CONVERTED = {"solar": "_hpc", "radec": "_radec", "k": "_TB", "jy": "_flux"}
+IN_WORDS = {"solar": "Solar XY", "radec": "RA/Dec", "k": "K", "jy": "Jy/beam"}
 
 
 class Of(NamedTuple):
@@ -251,16 +252,16 @@ def _reproject(parent, label, task, source, output, **kwargs):
     wait_for_task(parent, label, CasaTask(task, None, kwargs, HPC_MODULE))
 
 
-def facts_of(pane):
+def facts_of(pane, converted=IN_WORDS):
     """What the title of ``pane`` says of its image, one by one: when it was
     taken, its frequency or what took it, its Stokes product... and what it is
-    converted to."""
+    ``converted`` to, in words, or as the names of files have it."""
     if hasattr(pane, "facts"):  # (an image that is open in no pane)
         return pane.facts()
     if pane.shown_composite() is not None:
         return [*pane.plot_title.split(" · "), "composite"]
     facts = [*pane.plot_title.split(" · "), product_title(pane.stokes_combo.currentText())]
-    facts += [CONVERTED[to].strip("_") for to in pane.converted_to() if to]
+    facts += [converted[to].strip("_") for to in pane.converted_to() if to]
     return [fact for fact in facts if fact]
 
 
@@ -507,9 +508,10 @@ class ExportsMixin:
 
     def _image_area(self):
         """Where on the window the image is that was saved; all of them while there are
-        several side by side: one is narrower than what is said there."""
+        several side by side: one is narrower than what is said there. Not where one of
+        them shows All images: what is said would lie over the buttons at its foot."""
         tab = self.tab_widget.currentWidget()
-        if tab is not None and tab.page.layout_size > 1:
+        if tab is not None and tab.page.layout_size > 1 and not any(pane.overview_open() for pane in tab.page.panes):
             return self.activity_area()
         return getattr(tab, "_canvas_stack", None) or self
 
@@ -560,7 +562,7 @@ class ExportsMixin:
         """When what is on it was taken, and at which frequency; of an image that is not
         told by these from the others of its folder also what that is: the parts of the
         second, or the name of its file. "" if that is not known."""
-        tab, facts = panes[0], [facts_of(pane) for pane in panes]
+        tab, facts = panes[0], [facts_of(pane, CONVERTED) for pane in panes]
         line, path = tab.timeline, tab.source_path()
         digits = line.strip.track.decimals
         clock = line.clock_of(path)

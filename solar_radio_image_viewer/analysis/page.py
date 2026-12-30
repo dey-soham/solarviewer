@@ -19,7 +19,6 @@ from PyQt5.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QButtonGroup,
     QCheckBox,
-    QComboBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -41,6 +40,7 @@ from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
 from ..ui.controls import Section, Switch, show_state
+from ..ui.download_parts import SteadyCombo
 from ..ui.geometry import bring_forward
 from ..ui.plot_window import how_to_go_about
 from ..ui.product_names import product_words
@@ -230,10 +230,10 @@ def scale_choice(linear, logarithmic, chosen):
 
 
 def one_of(names, tip=""):
-    """A list to choose from as wide as its place, however long its texts are:
-    ``names`` are (text, what it stands for, its tooltip) of each."""
-    box = QComboBox()
-    box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    """A list to choose from as wide as its place, however long its texts are (one that
+    has no room there ends in "…"): ``names`` are (text, what it stands for, its tooltip)
+    of each."""
+    box = SteadyCombo("")
     box.setMinimumContentsLength(8)
     box.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
     box.setProperty("tight", True)  # (its words go as far as the arrow)

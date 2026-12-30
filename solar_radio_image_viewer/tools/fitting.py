@@ -36,6 +36,10 @@ PAUSE_MS = 400  # what has not changed for so long stays, for now
 AT_ONCE = 2  # fits of all the panes: each is a process of its own
 # What is left over is measured in at most this many pixels along each side
 MOST_PIXELS = 400
+# A background is far below what is there from these parts of the peak on: below all values of the region, or below zero.
+# (What it adds to the flux is three to four times as much, in parts of that: the source comes out higher and wider.)
+FAR_BELOW_ALL, FAR_BELOW_ZERO = 0.02, 0.05
+BELOW_ALL, BELOW_ZERO = "every value in the region", "zero"
 # What a source that was found has, of the numbers of processing/imfit.py
 SOURCE = {"ra_rad", "dec_rad", "peak_flux", "major_arcsec", "minor_arcsec", "pa_deg"}
 
@@ -111,6 +115,19 @@ def ellipse_outline(ellipse, count=73):
     return middle + np.outer(np.cos(turn), along) + np.outer(np.sin(turn), across)
 
 
+def _sunk(found, values):
+    """What the background ``found`` under a source came out far below, of the
+    ``values`` it was fitted to: BELOW_ALL, BELOW_ZERO or "". A source that is no
+    Gaussian (the Sun has a flat top) in a region with little around it is
+    followed best with a background that is nowhere in the image."""
+    level, peak = found.get("offset", 0.0), found["peak_flux"]
+    if peak < 0:  # (darker than what is around it: all the other way round)
+        level, peak, values = -level, -peak, -values
+    if level < -FAR_BELOW_ALL * peak and level < np.nanmin(values):
+        return BELOW_ALL
+    return BELOW_ZERO if level < -FAR_BELOW_ZERO * peak else ""
+
+
 class Fit:
     """The source looked for in a region: with what, in what, and what was found."""
 
@@ -127,6 +144,7 @@ class Fit:
         self.ellipse = None  # where it is half as high as its peak, in pixels shown: its middle and its two half axes
         self.settled = True  # it is a source of the region
         self.is_cut = False  # the region has less of it than what is half as high as its peak
+        self.sunk = ""  # what its background came out far below, BELOW_ALL or BELOW_ZERO: the source is not as large
         self.left = None  # the RMS of what it leaves over, None where that is not known
 
     @property
@@ -183,6 +201,22 @@ class SourceFits(QObject):
         del self._fits[region.key]
         self.changed.emit()
         self._soon.start(0)
+
+    def asked(self, region):
+        """What a session keeps of the fit in ``region``, None without one: what was
+        found is found again."""
+        fit = self.of(region)
+        return fit and {"background": fit.background}
+
+    def ask_again(self, region, asked):
+        """The fit of a session, as it was ``asked`` for: made once the image is there."""
+        fit = self._fits[region.key] = Fit()
+        fit.background = asked.get("background") is not False
+
+    def take_keys(self, keys):
+        """The regions have other keys, {the one before: the one now}."""
+        self._fits = {keys.get(key, key): fit for key, fit in self._fits.items()}
+        self._key = keys.get(self._key, self._key)
 
     def follow(self):
         """The regions, or the image, may be others: what was found in what is no
@@ -352,6 +386,7 @@ class SourceFits(QObject):
         fit.is_cut = bool(np.any(2 * reach > (x2 - x1, y2 - y1)))
         if fit.product or not np.hypot(*across) > 0:
             return
+        fit.sunk = _sunk(found, fit.image[x1:x2, y1:y2])
         every = math.ceil(max(x2 - x1, y2 - y1) / MOST_PIXELS)
         at_x, at_y = np.mgrid[x1:x2:every, y1:y2:every]
         # (in half axes from the middle)

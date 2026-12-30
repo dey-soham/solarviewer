@@ -19,7 +19,7 @@ from PyQt5.QtCore import QCoreApplication, QThread, pyqtSignal
 from ..processing.conversions import why_not
 from ..processing.outputs import discard_part
 from ..processing.stokes import get_available_stokes
-from ..processing.workers import job_starts, jobs_started, process_pool, reason
+from ..processing.workers import job_ends, job_starts, jobs_started, process_pool, reason
 from ..utils.saved_settings import saved
 from .saving import no_writing_in, told_path
 
@@ -31,6 +31,7 @@ def _run_task(job):
     job_starts(index)
     try:
         value = worker(task)
+        job_ends(index)
         # Here, where the index is known: the pool would fail to send it back
         ForkingPickler.dumps(value)
         return index, True, value
@@ -115,8 +116,8 @@ class BatchRunner(QThread):
 
     ``result(index, value)`` is emitted as each task finishes, in any order
     (a slow file does not hide those done after it), with what the worker
-    returned; ``error(index, message)`` instead if the worker raised, or its
-    process ended in the middle of it.
+    returned (None: it was done, but that was lost); ``error(index, message)``
+    instead if the worker raised, or its process ended in the middle of it.
     QThread's ``finished`` follows the last one, and ``aborted`` then says
     whether abort() stopped the batch early. ``cleanup(task)``, if given, is
     called for each task that was not done by then.
@@ -136,8 +137,8 @@ class BatchRunner(QThread):
         QCoreApplication.instance().aboutToQuit.connect(self.stop)
 
     def abort(self):
-        """Stop the batch: tasks still running are killed, and no further
-        results are emitted."""
+        """Stop the batch: tasks still running are killed. The results of those that
+        were done by then still come."""
         self.aborted = True
 
     def stop(self):
@@ -174,7 +175,7 @@ class BatchRunner(QThread):
                     # system stopped it for its memory. The pool starts another
                     # and says nothing of the task, which would never be done.
                     # (Twice: the last result may be on its way)
-                    ended = {i for i in waiting if started[i] and not psutil.pid_exists(started[i])}
+                    ended = {i for i in waiting if started[i] and not psutil.pid_exists(abs(started[i]))}
                     for index in sorted(ended & suspects):
                         waiting.discard(index)
                         undone.add(index)
@@ -188,17 +189,37 @@ class BatchRunner(QThread):
                     for index in sorted(waiting):
                         self.error.emit(index, reason(e))
                     break
+                self._tell(index, worked, value)
                 waiting.discard(index)
-                if worked:
-                    self.result.emit(index, value)
-                else:
-                    self.error.emit(index, value)
         finally:
             if self.aborted or broken or undone:  # (it waits for a task undone)
                 pool.terminate()
             else:
                 pool.close()
             pool.join()
+            if self.aborted:
+                self._tell_the_last(results, started, waiting)
             if self.cleanup is not None:
                 for index in waiting | undone:
                     self.cleanup(self.tasks[index])
+
+    def _tell(self, index, worked, value):
+        if worked:
+            self.result.emit(index, value)
+        else:
+            self.error.emit(index, value)
+
+    def _tell_the_last(self, results, started, waiting):
+        """What became of the tasks ``waiting`` that were done while the batch was being
+        stopped: their files are there. (Else the next run would ask about them.)"""
+        while True:
+            try:
+                index, worked, value = results.next(timeout=0)
+            except Exception:  # (no more of them have come)
+                break
+            self._tell(index, worked, value)
+            waiting.discard(index)
+        for index in sorted(waiting):
+            if started[index] < 0:  # (it was on its way)
+                self._tell(index, True, None)
+                waiting.discard(index)
