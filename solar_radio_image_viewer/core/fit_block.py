@@ -13,7 +13,7 @@ from ..dialogs.form import readable_number
 from ..processing.layer_geometry import radec_system
 from ..processing.maps import beam_shape
 from ..tools.fitting import BELOW_ALL, BELOW_ZERO, NOT_SETTLED, angle_text, with_error
-from ..tools.image_stats import FLUX, flux_unit
+from ..tools.image_stats import FLUX
 from ..ui.activity import Spinner
 from ..ui.controls import Section
 from ..ui.errors import show_error
@@ -139,7 +139,7 @@ class FitBlock(Section):
     def _say_source(self, found):
         pane, rows = self._pane, self.source
         flux, peak = found.get("flux", math.nan), found.get("peak_flux", math.nan)
-        unit, jansky = flux_unit(flux)
+        unit, jansky = pane.flux_unit(flux)
         self._say(FLUX, flux / jansky, found.get("flux_err", 0) / jansky, unit)
         self._say("Peak", peak, found.get("peak_err"), found.get("peak_unit", ""))
         solar = pane._is_already_hpc()
