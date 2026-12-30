@@ -47,6 +47,7 @@ from .compare import MAX_PANES
 from .composite import NO_COMPOSITE
 from .header import of_cube, without_spacecraft
 from .session import Files
+from .session_panes import without_fits
 
 logger = logging.getLogger(__name__)
 
@@ -704,7 +705,7 @@ def state_of(image, state, files):
     named = {**named, "path": image.path} if "server" in named and image.like else files.name(image.path)
     if not image.like:
         return {"file": named}
-    own = {name: kept for name, kept in state.items() if name != "composite"}
+    own = without_fits({name: kept for name, kept in state.items() if name != "composite"})
     own["file"] = named
     if own.get("display"):  # (in the range that its rule gives it)
         own["display"] = {**own["display"], "range": [None, None], "by_hand": None}

@@ -202,6 +202,22 @@ class SourceFits(QObject):
         self.changed.emit()
         self._soon.start(0)
 
+    def asked(self, region):
+        """What a session keeps of the fit in ``region``, None without one: what was
+        found is found again."""
+        fit = self.of(region)
+        return fit and {"background": fit.background}
+
+    def ask_again(self, region, asked):
+        """The fit of a session, as it was ``asked`` for: made once the image is there."""
+        fit = self._fits[region.key] = Fit()
+        fit.background = asked.get("background") is not False
+
+    def take_keys(self, keys):
+        """The regions have other keys, {the one before: the one now}."""
+        self._fits = {keys.get(key, key): fit for key, fit in self._fits.items()}
+        self._key = keys.get(self._key, self._key)
+
     def follow(self):
         """The regions, or the image, may be others: what was found in what is no
         longer there is put away, and looked for anew in a moment."""
