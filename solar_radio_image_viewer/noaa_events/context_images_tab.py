@@ -1227,7 +1227,7 @@ class ContextImagesTabMixin:
         self._look_images_up(day, when)
 
     def _look_images_up(self, day, when):
-        label = f"Finding the images at {when:%H:%M}…"
+        label = f"Images at {when:%H:%M}…"
         self.images_lookup = ImagesNearTime(day, when)
         self.images_lookup.looked_up.connect(
             lambda done, total: self.update_job("images_at", f"{label} {done} of {total}")

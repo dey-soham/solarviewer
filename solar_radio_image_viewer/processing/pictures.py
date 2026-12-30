@@ -27,7 +27,7 @@ from ..coordinates.sun_globe import globe_seen, meridian_zero, no_frame, sun_rad
 from ..utils.reasons import cannot_be_read
 from .display_resolution import draw_at_screen_resolution
 from .fits_io import SPECTRUM, fits_kind, still_being_written
-from .image_data import read_background, read_new_image
+from .image_data import default_rms_box, read_background, read_new_image
 from .image_meta import (
     beam_in_pixels,
     casa_obs_time,
@@ -447,14 +447,18 @@ def put_image(ax, read, facts, shown, factor, reading, look):
     from matplotlib.path import Path
 
     path, compared = facts.path, read.compared
+    # The noise is measured where the window does: in another image where it usually
+    # is (a box moved by hand is of the image shown, and in the pixels of its view)
+    box = reading.rms_box if look.in_view else default_rms_box(read.pix.shape)
     if isinstance(look.range, str) and shown != path and not look.in_view:
         # The window finds the range in the file as it is, then converts it
-        low, high = _range(_read(path, reading, path).pix, look, reading.rms_box, compared)
+        own = _read(path, reading, path).pix
+        low, high = _range(own, look, default_rms_box(own.shape), compared)
         if not (uses_rms(read.stokes) or _is_ratio(compared)):
             low, high = low * factor, high * factor
         look = look._replace(range=(low, high))
     data = _drawn(shown, read, look, facts)
-    vmin, vmax = _range(data, look, reading.rms_box, compared)
+    vmin, vmax = _range(data, look, box, compared)
     _know(look.cmap)
     norm = look.stretch, vmin, vmax, look.gamma, data
     norm = stretch_norm(*norm) if compared is None else difference_norm(*norm, _is_ratio(compared))

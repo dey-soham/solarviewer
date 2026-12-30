@@ -118,6 +118,7 @@ class DayRecordsMixin:
         self.lists_note = QLabel()
         self.lists_note.setObjectName("Hint")
         self.lists_note.setWordWrap(True)
+        self.lists_note.hide()
         layout.addWidget(self.lists_note)
         layout.addWidget(source_note(LIST_CREDITS))
 
@@ -188,11 +189,17 @@ class DayRecordsMixin:
         self._filter_lists()
         if was is not None:  # (each list that comes in fills the table anew)
             self.choose(next((e for e in map(table.event_of, range(table.rowCount())) if e == was), None))
-        self.lists_note.setText(" ".join(part for part in said if part))
         features = (self.day_records.get("hek") or {}).get("features") or ()
-        self.lists_note.setToolTip("\n".join(
-            f"{feature['name'].capitalize()}: {', '.join(feature['where'])}" for feature in features
-        ))
+        self._say_of_lists(
+            " ".join(part for part in said if part),
+            "\n".join(f"{feature['name'].capitalize()}: {', '.join(feature['where'])}" for feature in features),
+        )
+
+    def _say_of_lists(self, text, tip=""):
+        """What is under the table, which has that line as well while there is nothing to say."""
+        self.lists_note.setText(text)
+        self.lists_note.setToolTip(tip)
+        self.lists_note.setVisible(bool(text))
 
     def _say_lists_empty(self, ended=False):
         """What the table says with no row in it. ``ended``: no other list is
@@ -232,7 +239,7 @@ class DayRecordsMixin:
         self.records_worker.found.connect(self._on_day_record)
         self.records_worker.finished.connect(lambda worker=self.records_worker: self._on_records_ended(worker))
         if not only_cached:
-            self.begin_job("records", "Fetching the indices and flare lists…", self._cancel_day_records)
+            self.begin_job("records", "Fetching indices and lists…", self._cancel_day_records)
         self.records_worker.start()
 
     def _leave_day_records(self):
@@ -273,8 +280,7 @@ class DayRecordsMixin:
         self.day_band.set_protons_text(text)
         self.indices.clear(text)
         self.lists_table.clear_rows()
-        self.lists_note.setText("")
-        self.lists_note.setToolTip("")
+        self._say_of_lists("")
         self.lists_table.set_empty_text(text)
         self.wind_card.hide()
         self.forecast_card.hide()

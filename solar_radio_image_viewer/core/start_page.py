@@ -9,7 +9,7 @@ from pathlib import Path
 from PyQt5.QtWidgets import QMenu
 
 from ..dialogs import whats_new
-from ..processing.example_data import FREQUENCIES, example_folder, make_example
+from ..processing.example_data import FREQUENCIES, example_folder, is_of_example, make_example
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.empty_canvas import EmptyCanvas, Recent, Small, Start, about_file, picture_of
 from ..ui.file_facts import facts_of, folder_text, joined
@@ -177,8 +177,9 @@ class StartPageMixin:
         menu.deleteLater()
 
     def open_example(self):
-        """Open the example at the image in which its burst begins. It is made the
-        first time. Its spectrum is among the recent files from then on."""
+        """Open the example at the image in which its burst begins, in a new tab if one
+        of the user's own is open here. It is made the first time. Its spectrum is
+        among the recent files from then on."""
         try:
             example = run_in_thread(self, "Making the example…", make_example)
         except Cancelled:
@@ -188,12 +189,31 @@ class StartPageMixin:
             return
         remember_image(example.spectrum)
         window = self.window()
-        if self.open_path(example.first) and getattr(window, "first_steps", None) is None:
-            toast(
-                self, f"A made-up burst: {example.images} images, {FREQUENCIES[0]:.0f} to {FREQUENCIES[-1]:.0f} MHz",
-                link=("First steps", window.show_first_steps) if hasattr(window, "show_first_steps") else None,
-                tone="info",
-            )
+        if self.imagename and not is_of_example(self.source_path()):
+            opened = window.open_path(example.first, new_tab=True)
+        else:
+            opened = self.open_path(example.first)
+        if opened and getattr(window, "first_steps", None) is None:
+            self._offer_first_steps(
+                window, f"A made-up burst: {example.images} images, {FREQUENCIES[0]:.0f} to {FREQUENCIES[-1]:.0f} MHz")
+
+    def _offer_first_steps(self, window, text):
+        """Say ``text`` of the example with the way to the first steps. It stays while the
+        example is on the screen: there is much else to look at first."""
+        if not hasattr(window, "show_first_steps"):
+            toast(self, text, tone="info")
+            return
+        notice = toast(self, text, link=("First steps", window.show_first_steps), tone="info", stays=True)
+
+        def follow():
+            pane, still = window.tab_widget.currentWidget(), notice.text.fullText() == text and not notice.isHidden()
+            if still and pane is not None and is_of_example(pane.source_path()):
+                return
+            window.pane_changed.disconnect(follow)
+            if still:  # (else it says something else by now)
+                notice.hide()
+
+        window.pane_changed.connect(follow)
 
     def open_example_spectrum(self):
         """The dynamic spectrum of the burst whose images are open, in its viewer."""
