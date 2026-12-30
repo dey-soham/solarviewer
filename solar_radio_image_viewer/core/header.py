@@ -252,6 +252,10 @@ class ShownTitle(QAbstractButton):
         """Whether it names the file: that does not say when it was taken, or at which frequency."""
         return bool(self._shown.name)
 
+    def keeps_room(self):
+        """Whether it is as wide as a difference of the image needs."""
+        return bool(self._shown.keeps and self._line)
+
     def take_room(self, more):
         """It is so much wider: what stood beside it is not there now, and what comes
         after that stays where it is."""
@@ -455,6 +459,18 @@ class PageHeader(_CanvasBar):
     def _set_step(self, step):
         super()._set_step(step)
         self._arrange()
+
+    def _need(self):
+        """Whole, it needs what it does with a difference or a composite, too: where
+        that has its parts stand closer they do before, and nothing moves."""
+        need, combine, title = super()._need(), self.combine_button, self.title
+        if self._step:
+            return need
+        width = combine.fontMetrics().horizontalAdvance
+        need += max(0, max(map(width, ("Difference", "Composite"))) - width(combine.text()))
+        if self.alone_button.isHidden():
+            need += self.alone_button.sizeHint().width()
+        return need + (title.sizeHint().width() - title.minimumSizeHint().width() if title.keeps_room() else 0)
 
     # --------------------------------------------------------- its state
     def refresh(self):
