@@ -66,8 +66,8 @@ class SpectraMasksMixin:
                 st = os.stat(self.current_filename)
             except OSError:
                 return None
-            key = hashlib.sha1(
-                f"{os.path.realpath(self.current_filename)}\0{st.st_size}\0{st.st_mtime}".encode()
+            key = hashlib.sha1(  # (fsencode: a name need not be UTF-8)
+                os.fsencode(f"{os.path.realpath(self.current_filename)}\0{st.st_size}\0{st.st_mtime}")
             ).hexdigest()
         folder = os.path.join(os.path.expanduser("~"), ".cache", "solarviewer", "dynspec_masks")
         return os.path.join(folder, f"{key}.json")
