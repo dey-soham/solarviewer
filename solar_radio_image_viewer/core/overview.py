@@ -43,7 +43,7 @@ from ..processing.image_meta import observation_time
 from ..ui.controls import Choice, Switch, show_state
 from ..ui.errors import IMAGE_NEEDED, NOT_ON_SERVER
 from ..ui.geometry import COVERED
-from ..ui.messages import say
+from ..ui.messages import say, settle_notice
 from ..ui.picture_grid import CAPTIONED, Headings, Marks, PictureGrid
 from ..ui.popups import note
 from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, theme_manager
@@ -1256,8 +1256,10 @@ class OverviewMixin:
         self._overview.begin()
 
     def keep_foot_free(self):
-        """What is said over the pictures stands above the buttons under them."""
+        """What is said over the pictures stands above the buttons under them, also what was
+        said before they came (of the example, that stays until it is closed)."""
         self._canvas_stack.setProperty(COVERED, self._overview.foot_height() if self.overview_open() else 0)
+        settle_notice(self)
 
     def _overview_came_or_went(self, _index):
         shown = self.overview_open()

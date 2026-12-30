@@ -203,9 +203,15 @@ class Notice(QFrame):
         settle_pills()
         self._begin()  # (also when its window was minimized, and is there again)
 
+    def settle_soon(self):
+        """What it stands over is of another size now, or something came over its foot: it
+        goes to its place once all that is in the window has its own."""
+        if not self.isHidden():
+            QTimer.singleShot(0, self._settle)
+
     def eventFilter(self, watched, event):
-        if event.type() == QEvent.Resize and not self.isHidden():
-            QTimer.singleShot(0, self._settle)  # (once what is in the window has its new place)
+        if event.type() == QEvent.Resize:
+            self.settle_soon()
         return super().eventFilter(watched, event)
 
     # ------------------------------------------- it waits while one reads it
