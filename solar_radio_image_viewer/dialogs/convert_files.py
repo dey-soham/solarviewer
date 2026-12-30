@@ -12,7 +12,7 @@ from operator import attrgetter
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QWidget
 
-from ..processing.conversions import SOLAR_GROWS, Wanted, convert_image, seconds_for
+from ..processing.conversions import SOLAR_GROWS, Wanted, convert_image, seconds_for, why_not_made
 from ..processing.maps import in_unit
 from ..processing.stokes import unit_name
 from ..ui.batch import processes_at_once
@@ -198,6 +198,11 @@ class ConvertFiles(BatchWindow):
             if wanted is not None and change.value is None:
                 change.wish_for(wanted)
 
+    def _say_of_all(self, note, said):
+        """``said`` stands in the ``note`` once the images have been looked at: at first
+        only one of them is known, and what can be chosen is as that one has it."""
+        note.setText(READING if self.images.reading() else said)
+
     def _follow_unit(self, kinds, cannot):
         scales = {kind.scale for kind in kinds}
         units = sorted({unit_name(kind.unit) for kind in kinds}, key=lambda unit: (not unit, unit.lower()))
@@ -205,29 +210,30 @@ class ConvertFiles(BatchWindow):
             unit = units[0] if len(units) == 1 else "Several"
             self.unit.say(unit or "Not said")
             why = "Only Jy/beam and K can be converted" if any(units) else "The images do not say what their unit is"
-            self.unit_note.setText(READING if self.images.reading() else why)
+            self._say_of_all(self.unit_note, why)
             return
         now = [unit for unit in UNITS if all(in_unit(kind.unit, unit) for kind in kinds)]
         self.unit.offer(now[0] if now else None, but=cannot)
         units = listed([unit or "no unit" for unit in units], "or")
         said = "K is the brightness temperature" if now else f"Now in {units}"
-        self.unit_note.setText(said if self.unit.can_change() else next(iter(cannot.values())))
+        self._say_of_all(self.unit_note, said if self.unit.can_change() else next(iter(cannot.values())))
 
     def _follow_frame(self, kinds, cannot):
         frames = {kind.frame for kind in kinds}
         if frames == {None}:
             self.frame.say("None")
-            self.frame_note.setText(READING if self.images.reading() else "The images do not say where on the sky they are")
+            self._say_of_all(self.frame_note, "The images do not say where on the sky they are")
             return
         now = frames.pop() if len(frames) == 1 else None
         said = "In Solar XY the north of the Sun is up" if now else "Now in RA/Dec or in Solar XY"
         if self.makes_casa_images():
-            cannot = {**cannot, "solar": "A CASA image is always in RA/Dec"}
+            said = "A CASA image is always in RA/Dec"
+            cannot = {**cannot, "solar": said}
             self.frame.offer(None if now == "solar" else now, usual="radec" if now == "solar" else None, but=cannot)
         else:
             self.frame.offer(now, but=cannot)
             said = said if self.frame.can_change() else next(iter(cannot.values()))
-        self.frame_note.setText(said)
+        self._say_of_all(self.frame_note, said)
 
     def _follow_format(self, kinds, no_radec):
         """``no_radec``: why they cannot be in RA/Dec, as a CASA image is."""
@@ -239,7 +245,8 @@ class ConvertFiles(BatchWindow):
             self.format.offer(FITS, but=cannot)
         else:
             self.format.offer(None, usual=FITS, but=cannot)
-        self.format_note.setText("They are compressed now, the new files are not" if packed else "A CASA image is a folder, in RA/Dec")
+        folders = "A CASA image is a folder" + ("" if self.makes_casa_images() else ", in RA/Dec")  # (else the coordinates say that)
+        self.format_note.setText("They are compressed now, the new files are not" if packed else folders)
 
     # -------------------------------------------------------------- what was chosen
     def _stay_casa(self):
@@ -259,6 +266,10 @@ class ConvertFiles(BatchWindow):
         the order in which the names have them."""
         rows = [(self.unit, UNITS), (self.frame, FRAMES), (self.format, FORMATS)]
         return [choices[change.value] for change, choices in rows if change.value is not None]
+
+    def why_not(self, kind):
+        stokes = self.stokes()
+        return why_not_made(kind, self.wanted(), None if stokes in (TOGETHER, APART) else stokes)
 
     def idle(self):
         if self._changes() or self.stokes() != TOGETHER:

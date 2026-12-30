@@ -2234,7 +2234,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             request, plan, events = before
             self._leave_movie()
             self._take_plan(request, same_times(plan, plan.view, request.layers), events=events, known=True)
-            self._warn(f"{ended(max(set(failed), key=failed.count))} The movie cannot be made now.", retry=self.make_movie)
+            self._warn(f"{sentence(max(set(failed), key=failed.count))} The movie cannot be made now.", retry=self.make_movie)
             return
         self._find_base()  # (the base may be among those that did not come)
         self._say_strip()
@@ -2849,7 +2849,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             self._refresh_saving()
 
     def did_not_come(self, what, error, again):
-        plain = hv.plain_error(error)
+        plain = hv.plain_error(error, "")
         said = ended(because(f"{what} could not be fetched", plain))
         self._warn(said, hv.advice(error), str(error) if str(error) != plain else None, again, about="image")
 

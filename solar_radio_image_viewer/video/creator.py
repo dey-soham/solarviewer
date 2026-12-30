@@ -91,7 +91,7 @@ from .frame_data import (
     why_no_product,
 )
 from .frame_difference import apply_difference, compare, is_ratio, name_of
-from .output import H264_EXTENSIONS, StagedFiles, png_frame, with_extension
+from .output import H264_EXTENSIONS, StagedFiles, check_video, png_frame, with_extension
 from .lightcurve import (
     COLORS,
     LEGEND_PT,
@@ -1549,12 +1549,14 @@ def video_writer(output_file, options):
     writer = _new_writer(output_file, options)
     try:
         yield writer
+        writer.close()
     except BaseException:
-        # (imageio leaves its encoder running after an error)
+        # (imageio leaves its encoder running after an error, and makes a GIF that
+        # could not be written once more each time that this is closed, or goes)
+        getattr(getattr(writer, "instance", None), "images_to_write", []).clear()
         with suppress(Exception):
             writer.close()
         raise
-    writer.close()
 
 
 def _new_writer(output_file, options):
@@ -2086,6 +2088,7 @@ def _render_video(
                 status_callback("Finishing the file", 0, 0)
     finally:
         frames.close()
+    check_video(output_file, written)
 
     render_time = time.time() - render_start
     logger.info(

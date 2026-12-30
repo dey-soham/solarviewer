@@ -50,7 +50,7 @@ from ..utils.saved_settings import saved
 from .compare_sync import frame_kind, to_pixel
 from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
-from .finding import find, on_either_side
+from .finding import find, how_chosen, on_either_side
 from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of, standing_out
 from .marks import before_it_left
@@ -239,7 +239,8 @@ class PaneTimeline(QObject):
         self._with_composite = False  # whether the pane had a composite on screen then
         self._cube = None  # the cube whose planes are on the track: (its file, how many it has)
         self._on_track = []  # the steps the strip was given
-        self._beside = None  # [whether there are images beside the one just read], till its folder is listed
+        # [whether there are images beside the one just read, _folders where there are none], till its folder is listed
+        self._beside = None
         self._looking = None  # the thread that finds that out while it is read, and its list
         self._folders, self._folders_asked = [], None  # [(MHz, folder)] of other frequencies, beside the images' own
         self._elsewhere = {}  # image of one of those -> when it was taken, in seconds
@@ -504,7 +505,8 @@ class PaneTimeline(QObject):
 
     def look_beside(self, path):
         """The pane is to open ``path``: whether there are more images beside
-        it is found out meanwhile, on a thread. None: it did not open."""
+        it, or folders of other frequencies, is found out meanwhile, on a
+        thread. None: it did not open."""
         self._beside = self._looking = None
         if path is None:
             return
@@ -512,7 +514,8 @@ class PaneTimeline(QObject):
 
         def look():
             try:
-                beside.append(more_beside(path))
+                more = more_beside(path)
+                beside.extend((more, [] if more else folders_beside(path)))
             except OSError:
                 pass  # (listing the folder will tell)
 
@@ -617,7 +620,8 @@ class PaneTimeline(QObject):
         """There are other files: what their headers say is read on a thread.
         Till then they are in the order of the list, unless only some came or
         went."""
-        pane, self._beside = self._pane, None
+        was_there = self.strip_wanted
+        pane, beside, self._beside = self._pane, self._beside, None
         before, self._files = self._files, pane._file_list
         if self.following and (pane._is_remote_mode or (pane._file_base_dir,) != self._watch.folders):
             self._follow_it(False)
@@ -625,20 +629,26 @@ class PaneTimeline(QObject):
             self._to_follow = False
             self._follow_it(True)
         others = self._find_cube()
+        if was_there and self._awaits_folder() and not self.along_planes:
+            self._beside = [True, []]  # (the strip stays till it is known what else is there)
         self._reading = None
         if self._series is None or set(before).isdisjoint(self._files):
             self._series, self._along, self._lines, others = None, None, {}, True
             self._signed, self._found, self._anew = {}, set(), set()
             self._by_names = by_names(self._files) if 1 < len(self._files) <= NAMES_AT_ONCE else None
             self._between = None
-        self._look_for_folders()
+        self._look_for_folders(beside[1] if beside else ())
         if others:
             self._arrange()
         if pane._is_remote_mode:
             if len(self._files) > 1:
                 self._ask_for_few()
-        elif len(self._files) > 1 or self._series is not None:  # (of several one may be left, or none)
-            self._read_series()
+        elif len(self._files) > 1 or self._series is not None or self._files and self._folders:
+            self._read_series()  # (of several one may be left, or none; or each frequency has one)
+
+    def _awaits_folder(self):
+        """Whether the folder of the image is being listed, on a server."""
+        return self._pane._is_remote_mode and self._pane.folder_awaited and not self._files
 
     def _ask_for_few(self):
         """Of images on a server no more headers are read than it takes to know
@@ -891,9 +901,8 @@ class PaneTimeline(QObject):
         if self._player is not None:
             self._player.steps_changed(self._pane)
             self._pane.page.series_changed()
-            if self.strip.decimals != digits:  # (what is said of a difference has as many)
-                self._pane.say_what_is_shown()
-                self._pane.page.pane_changed(self._pane)
+            if self.strip.decimals != digits:
+                self._pane.digits_changed()
         self._show_player()
         self.renew_curve()
         track.look_again()
@@ -902,11 +911,17 @@ class PaneTimeline(QObject):
     def _alone(self):
         """What the strip says of an image that has none beside it in time. (It is
         there for that of another pane, or for the other frequencies.)"""
-        if len(self.steps) != 1 or self.along_planes or self.on_server:
+        if self._awaits_folder():
+            return f"Listing {self._pane._folder_name()}…"
+        if len(self.steps) != 1 or self.along_planes:
             return ""
-        if not self._others:
+        chosen = self._pane.files_chosen()
+        if chosen:
+            return f"The only image {how_chosen(chosen)}"  # (its folder can have others)
+        if not self.strip_wanted:
             return "The only image in its folder"
-        return f"The only image at {self.frequency_name()}" if self.frequency_name() else ""
+        at = self.frequency_choices()[1]
+        return f"The only image at {self.frequency_names()[at]}" if at >= 0 else ""
 
     @property
     def _others(self):
@@ -921,6 +936,12 @@ class PaneTimeline(QObject):
     def wanted(self):
         """Whether there are images to go through."""
         return self.along_planes or self._others
+
+    @property
+    def strip_wanted(self):
+        """Whether the strip is there: for those, or where the folder has one image
+        alone for the other frequencies, each of which has a folder."""
+        return self.wanted or bool(self._beside[1] if self._beside else self._folders)
 
     @property
     def on_server(self):
@@ -1494,17 +1515,21 @@ class PaneTimeline(QObject):
 
     def _own_folder(self):
         """Which of the folders the images are in, -1 for none."""
-        if not self._files:
-            return -1
         paths = posixpath if self._pane._is_remote_mode else os.path
-        own = paths.dirname(paths.abspath(self._files[0]))
+        if self._files:
+            own = paths.dirname(paths.abspath(self._files[0]))
+        elif self._awaits_folder():
+            own = paths.abspath(self._pane._remote_base_dir)
+        else:
+            return -1
         return next((at for at, (_mhz, folder) in enumerate(self._folders) if folder == own), -1)
 
-    def _look_for_folders(self):
+    def _look_for_folders(self, known=()):
         """The pane goes through the images of another folder, or others came to
-        it: which frequencies have a folder beside it is found out on a thread."""
+        it: which frequencies have a folder beside it is found out on a thread.
+        ``known``: those found while the image was read, if any were."""
         if self._own_folder() < 0:
-            self._folders, self._folders_asked = [], None
+            self._folders, self._folders_asked = list(known), None
         if not self._files:
             return
         files = self._pane.composite_files()[0] if self._pane._is_remote_mode else HERE
@@ -1526,6 +1551,10 @@ class PaneTimeline(QObject):
         if asked is not self._folders_asked or found == self._folders:
             return
         self._folders = found
+        if found and self._reading is None and self._series is None and not self._pane._is_remote_mode:
+            self._read_series()  # (of an image alone in its folder: the strip is there for the others)
+        self.strip.track.alone = self._alone()
+        self.strip.track.update()
         self._show_frequencies()
         self._show_player()  # (a part of a session can be of images in one of them)
         if self._player is not None:

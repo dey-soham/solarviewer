@@ -11,7 +11,7 @@ from PyQt5.QtCore import QAbstractTableModel, QRect, QRectF, QSize, Qt, pyqtSign
 from PyQt5.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QPainterPath
 from PyQt5.QtWidgets import QAbstractItemView, QApplication, QFrame, QHeaderView, QMenu, QStyle, QStyledItemDelegate, QTreeView
 
-from ..remote.browser_parts import elide_name, where_they_differ
+from ..remote.browser_parts import elide_name, where_it_differs, where_they_differ
 from .icons import draw_icon
 from .saving import show_in_folder
 from .styles import CONTROL_HEIGHT, FONT_BODY, FONT_CAPTION, RADIUS, SPACE_M, SPACE_S, text_font, theme_manager
@@ -22,10 +22,11 @@ HEADERS = "Image", "New file"
 ROW = CONTROL_HEIGHT
 SIGN = 16  # px: the icon at the end of a row
 
-# What has become of a new file
-PLANNED, THERE, WAITS, MADE, SKIPPED, FAILED = "", "there", "waits", "made", "skipped", "failed"
-SIGNS = {MADE: ("check", "success"), FAILED: ("circle-alert", "error")}  # the icon and its ink
-INKS = {THERE: "text_2", WAITS: "text_3", SKIPPED: "text_3", FAILED: "error"}  # of its name (else "text")
+# What has become of a new file, or will not come of it
+PLANNED, THERE, WAITS, MADE, SKIPPED, FAILED, CANNOT = "", "there", "waits", "made", "skipped", "failed", "cannot be"
+WITHOUT = FAILED, CANNOT  # there is none: its row says why
+SIGNS = {MADE: ("check", "success"), FAILED: ("circle-alert", "error"), CANNOT: ("circle-alert", "warning")}  # the icon and its ink
+INKS = {THERE: "text_2", WAITS: "text_3", SKIPPED: "text_3", FAILED: "error", CANNOT: "warning"}  # of its name (else "text")
 
 
 class Line(NamedTuple):
@@ -68,7 +69,7 @@ class _Lines(QAbstractTableModel):
         if role == Qt.DisplayRole:
             if index.column() == IMAGE:
                 return _name(line.image)
-            return line.said if line.state == FAILED else _name(line.output)
+            return line.said if line.state in WITHOUT else _name(line.output)
         if role == Qt.ToolTipRole:
             path = line.image if index.column() == IMAGE else line.output
             return as_typed("\n".join(filter(None, (path, index.column() == OUTPUT and line.said))))
@@ -123,7 +124,7 @@ class _Cell(QStyledItemDelegate):
                 draw_icon(painter, sign, QRect(rect.right() + 1 - SIGN, rect.center().y() - SIGN // 2 + 1, SIGN, SIGN), palette[sign_ink])
             if sign or self.parent().signs:  # (their place is kept, so that what is said stands in line)
                 rect.setRight(rect.right() - SIGN - SPACE_S)
-            if line.said and line.state != FAILED:
+            if line.said and line.state not in WITHOUT:
                 small = text_font(FONT_CAPTION)
                 painter.setFont(small)
                 painter.setPen(QColor(palette["text_3"]))
@@ -133,11 +134,11 @@ class _Cell(QStyledItemDelegate):
         metrics = QFontMetrics(font)
         painter.setFont(font)
         painter.setPen(QColor(palette[ink if option.state & QStyle.State_Enabled else "text_off"]))
-        as_name = index.column() == IMAGE or line.state != FAILED
+        as_name = index.column() == IMAGE or line.state not in WITHOUT
         if not as_name:
             text = metrics.elidedText(text, Qt.ElideRight, rect.width())
         elif metrics.horizontalAdvance(text) > rect.width():
-            text = elide_name(text, metrics, rect.width(), self.parent().tells(index.column()))
+            text = elide_name(text, metrics, rect.width(), self.parent().tells(index.row(), index.column()))
         painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
         painter.restore()
 
@@ -155,7 +156,7 @@ class FilesTable(QTreeView):
         self.setHeader(_Head(self))
         self.setItemDelegate(_Cell(self))
         self.signs = False  # whether rows have an icon at their end
-        self._tells = {}  # what tells() found out of each column
+        self._tells = {}  # column -> where all the names in it differ
         self._lines = _Lines(self)
         self.setModel(self._lines)
         self.header().setMinimumSectionSize(60)
@@ -191,10 +192,10 @@ class FilesTable(QTreeView):
         self._lines.lines = list(lines)
         self._lines.endResetModel()
         self._tells = {}
-        self.setColumnHidden(OUTPUT, not any(line.output for line in self._lines.lines))
+        self.setColumnHidden(OUTPUT, not any(line.output or line.said for line in self._lines.lines))
         # (why there is no new file is a sentence)
-        failed = any(line.state == FAILED for line in self._lines.lines)
-        self._image_has = 1.0 if self.isColumnHidden(OUTPUT) else 0.4 if failed else 0.5
+        without = any(line.state in WITHOUT for line in self._lines.lines)
+        self._image_has = 1.0 if self.isColumnHidden(OUTPUT) else 0.4 if without else 0.5
         self._share_the_width()
         self.verticalScrollBar().setValue(0)
 
@@ -208,11 +209,13 @@ class FilesTable(QTreeView):
     def lines(self):
         return self._lines.lines
 
-    def tells(self, column):
-        """Where in the names of a ``column`` one can tell them apart (see elide_name)."""
+    def tells(self, row, column):
+        """Where the name in a ``column`` of a ``row`` differs from all the others there,
+        and from those above and below it (see elide_name)."""
         if column not in self._tells:
-            self._tells[column] = where_they_differ([_name(line[column]) for line in self.lines()])
-        return self._tells[column]
+            self._tells[column] = where_they_differ([_name(line[column]) for line in self.lines() if line[column]])
+        beside = [_name(line[column]) for line in self.lines()[max(row - 1, 0):row + 2]]
+        return self._tells[column], where_it_differs(_name(self.lines()[row][column]), beside)
 
     def put(self, row, line):
         self._lines.lines[row] = line

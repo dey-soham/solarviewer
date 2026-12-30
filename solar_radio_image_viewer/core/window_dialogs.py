@@ -125,9 +125,12 @@ class WindowDialogsMixin:
 
     def show_phase_shift_dialog(self):
         """Show the window that moves the Sun of images to its place."""
-        from ..dialogs import PhaseShiftDialog
+        try:
+            from ..dialogs import PhaseShiftDialog
 
-        self._show_batch(PhaseShiftDialog, plane=self.plane_on_screen())
+            self._show_batch(PhaseShiftDialog, plane=self.plane_on_screen())
+        except Exception:
+            not_opened(self, "Move the Sun to its place")
 
     def show_create_video_dialog(self, only=None, limits=None):
         """Show the dialog for creating videos from FITS files: the one that is
@@ -183,15 +186,18 @@ class WindowDialogsMixin:
 
     def show_radio_calculator(self):
         """The Solar radio calculator, beside the image: the one window of it."""
-        from ..dialogs import RadioCalculatorDialog
-        from ..ui.geometry import stand_beside
+        try:
+            from ..dialogs import RadioCalculatorDialog
+            from ..ui.geometry import stand_beside
 
-        def made():
-            window = RadioCalculatorDialog(self)
-            stand_beside(window, self)
-            return window
+            def made():
+                window = RadioCalculatorDialog(self)
+                stand_beside(window, self)
+                return window
 
-        self._show_one(RadioCalculatorDialog, made)
+            self._show_one(RadioCalculatorDialog, made)
+        except Exception:
+            not_opened(self, "The Solar radio calculator")
 
     def show_time_series(self, page=None, region=None, quantity=None):
         """Light curves and more of the images of the folder, beside them: the one
