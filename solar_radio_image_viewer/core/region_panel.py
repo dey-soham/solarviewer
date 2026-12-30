@@ -4,6 +4,7 @@ none, a table of all of them once there are several to choose from, and the
 selected one: its name, its numbers, where it is and what can be done with it.
 """
 
+import os
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -31,7 +32,7 @@ from ..processing.image_meta import flux_scale, pixel_scales_deg
 from ..processing.maps import beam_shape, flux_density, is_kelvin, kelvin_by
 from ..processing.regions import STATISTICS, region_pixels, statistics
 from ..tools.fitting import SourceFits
-from ..tools.image_stats import FLUX, IN_A_REGION, NUMBERS, PIXELS, flux_unit, names_of, tips_of
+from ..tools.image_stats import FLUX, IN_A_REGION, NUMBERS, PIXELS, SFU, flux_unit, names_of, tips_of
 from ..tools.roi_stats import LONGEST_NAME, NO_REGION_HINT, Region, blank_count, pixels_left_out
 from ..ui.controls import Section
 from ..ui.errors import say_region_needed
@@ -214,7 +215,7 @@ class RegionTable(QTableWidget):
             return
         self._late = False
         numbers = [pane.measured(region) for region in regions]
-        unit, (flux, jansky) = pane.value_unit(), flux_unit(*(found.flux for found in numbers))
+        unit, (flux, jansky) = pane.value_unit(), pane.flux_unit(*(found.flux for found in numbers))
         for column in (PEAK, MEAN):
             text = self.horizontalHeaderItem(column).text()
             self.horizontalHeaderItem(column).setToolTip(f"{text} in {unit}" if unit else text)
@@ -329,13 +330,14 @@ class RegionPanelMixin:
     ``delete_region``, ``_downsample``, ``_fit_gaussian``, ``image_frequency``, ``measure_page``,
     ``own_label``, ``page``, ``place_text``, ``psf``, ``rect_action``, ``_region_layer``, ``_region_press_at``,
     ``region_in_short``, ``regions``, ``region_marks``, ``selected_region``, ``series_layers``,
-    ``show_status_message``, ``show_words``, ``stokes_combo``, ``value_unit``, ``window``
+    ``show_status_message``, ``show_words``, ``source_path``, ``stokes_combo``, ``timeline``, ``value_unit``, ``window``
     """
 
     def create_region_blocks(self, values_at, page):
         """What the page Measure has of the regions, from top to bottom, made on
         ``page``. Its values and fields begin ``values_at`` pixels from the left."""
         self._measured_of, self._measured_regions = None, {}  # the plane measured, and what is in its regions
+        self._in_sfu = set()  # the folders whose images have their flux densities in sfu
         return self._draw_block(), self._regions_section(page), self._region_section(values_at, page)
 
     # ------------------------------------------------------ none is selected
@@ -470,6 +472,9 @@ class RegionPanelMixin:
 
     def _fits_changed(self):
         self.show_fit()
+        if self.current_roi is not None and self.stats_table.unit(FLUX) != self.flux_unit()[0] == "sfu":
+            self.show_flux(self.measured(self.selected_region).flux)  # (one unit for both)
+            self.region_table.refresh()
         self._region_layer.refresh()
 
     def show_fit(self):
@@ -657,10 +662,19 @@ class RegionPanelMixin:
             return np.nan
         return np.nan if flux is None else flux
 
+    def flux_unit(self, *fluxes):
+        """What ``fluxes`` (Jy) of the image shown are told in: see image_stats.flux_unit.
+        Once those of one image were in sfu, those of all in its folder are, and at its
+        other frequencies: as a burst became brighter 4,607 Jy went over to 2.2 sfu."""
+        unit, folder = flux_unit(*fluxes), os.path.dirname(self.source_path() or "")
+        if unit[1] == SFU:
+            self._in_sfu = {folder, *self.timeline.folders}
+        return ("sfu", SFU) if folder in self._in_sfu else unit
+
     def show_flux(self, flux):
         """The first row of the selected region's numbers, if it is known (Jy)."""
         known = bool(np.isfinite(flux))
-        unit, jansky = flux_unit(flux, *(self.measured(region).flux for region in self.regions))  # (as in the table)
+        unit, jansky = self.flux_unit(flux, *(self.measured(region).flux for region in self.regions))  # (as in the table)
         self.stats_table.say(
             FLUX, readable_number(flux / jansky, 6), unit, f"{flux / jansky:.9g}",
             f"{readable_number(flux, 6)} Jy" if known and jansky != 1 else "",
