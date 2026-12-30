@@ -1046,9 +1046,16 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     # ------------------------------------------------------------ the range
 
     def _fields(self) -> Tuple[Optional[datetime], Optional[datetime]]:
-        """What Start and End read as (None for one that does not)."""
+        """What Start and End read as (None for one that does not). An End without its
+        day is the first such time after Start: past midnight, too, but for one that would
+        make the movie longer than half a day (then Start goes along: _take_typed)."""
         first, last = self._filled
-        return parse_field(self.start_edit.text(), first), parse_field(self.end_edit.text(), last)
+        start, end = parse_field(self.start_edit.text(), first), parse_field(self.end_edit.text(), last)
+        if None not in (start, end) and typed_time(self.end_edit.text()).day is None:
+            end = datetime.combine(start, end.time())
+            if start - end >= timedelta(hours=12):
+                end += timedelta(days=1)
+        return start, end
 
     def _other_end(self, field) -> Optional[datetime]:
         start, end = self._fields()
