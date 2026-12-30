@@ -347,7 +347,8 @@ class RegionAndNumbers(Step):
 
     def asks(self, now):
         if self._drawn(now):
-            return "Drag the region to another place"
+            # (with Keep drawing the tool is in the hand still: a drag in it draws another one)
+            return "Drag the region by its edge to another place" if self._in_hand(now) else "Drag the region to another place"
         if self._in_hand(now):
             burst = "the burst, at the upper right" if is_made_up(now.pane.current_header) else "something bright"
             return f"Drag from corner to corner, round {burst}"
