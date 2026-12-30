@@ -353,6 +353,7 @@ class ServerDisk(Disk):
 
     paths = posixpath
     read_at_once = 50
+    reads_named = False  # (they would have to be fetched, for each step along the list)
     counted = FOLDER, CASA
     RECENT = 6  # folders kept
 
