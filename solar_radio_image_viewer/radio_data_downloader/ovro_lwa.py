@@ -323,7 +323,7 @@ def lwa_spectrum(start, end, output_dir, whole_day=None, progress=None, counts=N
         rdd.write_spectrum(path, data, times, group[0][2], "OVRO-LWA", "OVRO-LWA", history,
                            bunit=first.unit or "arbitrary", extra={"ORIGIN": "OVRO-LWA", "POLARIZA": "I"})
         outputs.append(path)
-        _say(progress, f"Wrote {os.path.basename(path)} ({len(times):,} times × {data.shape[1]:,} channels)")
+        _say(progress, f"Wrote {os.path.basename(path)} ({len(times):,} time steps × {data.shape[1]:,} channels)")
     if counts:
         counts(total, total, total)
     return outputs

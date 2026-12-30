@@ -637,7 +637,7 @@ SECTIONS = (
         Bullets((
             Item("{File > Save figure…|Ctrl+S} shows the figure as it will be. Choose a **Size**: one or two columns of a "
                  "paper, a **Slide**, or the **Screen**. Its text has the size that suits it.", "File > Save figure…"),
-            "**Paper** is black on white, **Screen** light on dark. PDF and SVG stay sharp at any size; PNG is a "
+            "**Paper** is black on white, **Dark** light on dark. PDF and SVG stay sharp at any size; PNG is a "
             "picture for a mail or a slide.",
             "**What is shown** leaves out what is not wanted, and puts in the regions. With several images in the tab, "
             "the figure has one of them, or all.",
@@ -698,7 +698,8 @@ SECTIONS = (
         Item("The ionosphere, or a calibration without a good position, leaves the Sun beside its place. "
              "{Tools > Move the Sun to its place…|Ctrl+P} finds it by a **Gaussian fit**, by its **Centre of mass**, or "
              "**By hand**, and says how far it is from the ring where it belongs. The new files have the coordinates "
-             "put right.", "Tools > Move the Sun to its place…"),
+             "put right; of a composite, **Show it in the composite** has the new one there at once.",
+             "Tools > Move the Sun to its place…"),
         Bullets((
             "Of several images, **Find it in** says whether they all move as **This image** does, or **Each image** by "
             "itself. Choose a quiet one: a burst draws the fit away.",
@@ -801,7 +802,7 @@ SECTIONS = (
         )),
         Heading("Measure, and go on"),
         Bullets((
-            "**Drift** (`D`): click where a burst begins, then where it ends, for its drift rate, the heights in the "
+            "**Drift** (`D`): draw a line along a burst, or click its two ends, for its drift rate, the heights in the "
             "corona, and the speed of its source.",
             "**Profile** (`P`): a click has the light curve of that frequency, and the spectrum of that time.",
             "A click holds a time. The foot of the panel opens what else there is of it: your own **Image**, **Solar "

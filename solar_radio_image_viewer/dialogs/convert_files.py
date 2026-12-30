@@ -203,13 +203,18 @@ class ConvertFiles(BatchWindow):
         only one of them is known, and what can be chosen is as that one has it."""
         note.setText(READING if self.images.reading() else said)
 
+    def _by_number(self, one, several):
+        """What is said of ``one`` image alone, or of ``several``."""
+        return one if len(self.images.files()) == 1 else several
+
     def _follow_unit(self, kinds, cannot):
         scales = {kind.scale for kind in kinds}
         units = sorted({unit_name(kind.unit) for kind in kinds}, key=lambda unit: (not unit, unit.lower()))
         if scales == {None}:
             unit = units[0] if len(units) == 1 else "Several"
             self.unit.say(unit or "Not said")
-            why = "Only Jy/beam and K can be converted" if any(units) else "The images do not say what their unit is"
+            why = "Only Jy/beam and K can be converted" if any(units) else self._by_number(
+                "The image does not say what its unit is", "The images do not say what their unit is")
             self._say_of_all(self.unit_note, why)
             return
         now = [unit for unit in UNITS if all(in_unit(kind.unit, unit) for kind in kinds)]
@@ -222,7 +227,8 @@ class ConvertFiles(BatchWindow):
         frames = {kind.frame for kind in kinds}
         if frames == {None}:
             self.frame.say("None")
-            self._say_of_all(self.frame_note, "The images do not say where on the sky they are")
+            self._say_of_all(self.frame_note, self._by_number(
+                "The image does not say where on the sky it is", "The images do not say where on the sky they are"))
             return
         known = frames - {None}  # (of one without coordinates the table says that)
         now = known.pop() if len(known) == 1 else None

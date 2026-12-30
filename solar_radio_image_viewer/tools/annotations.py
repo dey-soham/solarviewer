@@ -432,7 +432,9 @@ class AnnotationsMixin:
             return  # (in the middle of a drag, which Esc drops)
         pane, change = self._last_change(history)
         if change is None:
-            self.show_status_message(f"Nothing to {do}")
+            # (it may have been pressed for the colours, or a switch)
+            its_use = ": Ctrl+Z is for regions and annotations" if do == "undo" else ""
+            self.show_status_message(f"Nothing to {do}{its_use}")
             return
         text = f"{said}: {done(self, back=do == 'undo')}"
         getattr(pane, history).remove(change)

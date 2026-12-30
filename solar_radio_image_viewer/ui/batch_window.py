@@ -12,11 +12,13 @@ are done.
 """
 
 import os
+import re
 import shutil
 from functools import partial
 from typing import NamedTuple, Optional
 
-from PyQt5.QtCore import QEvent, Qt, QTimer
+from PyQt5.QtCore import QEvent, QRect, Qt, QTimer
+from PyQt5.QtGui import QPainter
 from PyQt5.QtWidgets import (
     QFileDialog,
     QGridLayout,
@@ -45,8 +47,9 @@ from .download_parts import LinkText, ask_in_background, escaped, in_colour, rol
 from .errors import ask, message_box
 from .files_table import CANNOT, FAILED, MADE, SKIPPED, THERE, WAITS, FilesTable, Line
 from .geometry import bring_forward
-from .icons import icon
+from .icons import draw_icon, icon
 from .images_choice import FOLDER, ImagesChoice, base
+from .notice import TONE_ICONS
 from .start_page import StartPage
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
 from .widgets import PathEdit, as_typed, elided_path, hint, kicker, segmented
@@ -85,13 +88,14 @@ def look_at_place(tasks):
 
 class Waits(NamedTuple):
     """Why a run cannot begin: what stands in the place of the number of files ("" for
-    that number itself) and under it, and beside the main button what to do."""
+    that number itself) and under it, and in the foot what to do."""
 
     count: str
     said: str = ""
     to_do: str = ""
     tone: Optional[str] = "warning"
     busy: bool = False
+    heading: str = ""  # what the number is of, where that is not what one will get
 
 
 class NameEdit(PathEdit):
@@ -106,28 +110,58 @@ class FittedText(LinkText):
     one. The text may be a function that shortens the names in it to a line of so many
     pixels, ``text(metrics, room)``: it is written anew for each width."""
 
+    SIGN = 16  # px
+
     def __init__(self):
         super().__init__()
         self._said = "", (), theme_manager.palette
+        self._warns = False
 
     def say(self, text, asides, palette):
         self._said = text, asides, palette
         self._write()
 
+    def warn(self, on):
+        """It is a warning, which the sign before it says, not its colour alone."""
+        self._warns = on
+        _left, top, right, bottom = self.getContentsMargins()
+        self.setContentsMargins(self.SIGN + SPACE_S if on else 0, top, right, bottom)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._warns:
+            painter = QPainter(self)
+            top = self.contentsRect().top() + (self.fontMetrics().height() - self.SIGN) // 2
+            draw_icon(painter, TONE_ICONS["warning"], QRect(0, top, self.SIGN, self.SIGN), self._said[2]["warning"])
+            painter.end()
+
     def _write(self):
         text, asides, palette = self._said
-        metrics, room = self.fontMetrics(), self.width() - SPACE_XS
+        metrics, room = self.fontMetrics(), self.contentsRect().width() - SPACE_XS
         words = [escaped(text(metrics, room) if callable(text) else text)]
         for said, tone in asides:
             if said:
                 words[-1] += in_colour("\u00a0·", palette["text_3"])
                 whole = metrics.horizontalAdvance(said) <= room  # (else it takes several lines)
                 words.append(in_colour(said.replace(" ", "\u00a0") if whole else said, palette[tone or "text_3"]))
-        self.setText(" ".join(words))
+        self.setText(" ".join(words).replace("\n", "<br>"))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._write()
+
+
+_FOLDER = re.compile(r"(?<!\S)(~|[A-Za-z]:)?[/\\].*?(?= is a file, not a folder$|$)")
+
+
+def with_short_path(said, metrics, room):
+    """``said``, why nothing can be written into a folder. If that is too long for a line of
+    so many pixels, the path in it has a line to itself, shortened to it (``elided_path``)."""
+    path = _FOLDER.search(said)
+    if path is None or metrics.horizontalAdvance(said) <= room:
+        return said
+    lines = said[:path.start()].strip(), elided_path(metrics, path.group(), room), said[path.end():].strip()
+    return "\n".join(filter(None, lines))
 
 
 class FolderText(FittedText):
@@ -137,12 +171,13 @@ class FolderText(FittedText):
 
     def say_folder(self, text, aside, tone, palette):
         def shortened(metrics, room):
-            shown = text
-            if aside or not tone:  # (else that is a sentence)
+            if tone and not aside:
+                shown = with_short_path(text, metrics, room)
+            else:
                 shown = elided_path(metrics, text, room - metrics.horizontalAdvance(f"\u00a0· {aside}" if aside else ""))
                 if aside and not shown.endswith(os.path.basename(text)):
                     shown = elided_path(metrics, text, room - metrics.horizontalAdvance("\u00a0·"))
-            self.setToolTip("" if shown == text else as_typed(text))
+            self.setToolTip("" if shown.replace("\n", " ") == text else as_typed(text))
             return shown
 
         self.say(shortened, [(aside, tone)], palette)
@@ -247,6 +282,7 @@ class FilesPage(QWidget):
         for widget in self.values[name]:
             widget.setVisible(bool(text))
         set_tone(self.values[name][1], None if aside else tone)
+        self.values[name][1].warn(tone == "warning" and bool(text) and not aside)
         self._write()
 
     def _write(self, palette=None):
@@ -269,7 +305,7 @@ class BatchWindow(WorkWindow):
     VERB, DOING, DONE = "Convert", "Converting", "converted"
     AGAIN, GO_ON = "Convert again", "Convert the rest"  # the main button after a run, and after one that was stopped
     WHAT_FOR = ""  # shown while there are no images
-    WHAT_TO_CHOOSE = ""  # beside the main button, while it is idle()
+    WHAT_TO_CHOOSE = ""  # in the foot, while it is idle()
     LACKS = True  # whether it matters what the images lack for a conversion
 
     def __init__(self, parent, image, remembers, note="", size=(1080, 680)):
@@ -608,7 +644,7 @@ class BatchWindow(WorkWindow):
             unread = f"{base(files[0])}: {kinds[0].trouble}" if len(files) == 1 else f"None of them can be read. {base(files[0])}: {kinds[0].trouble}"
             return Waits("No images", unread, "Choose other images")
         if self.idle():
-            return Waits("Nothing yet", self.idle(), self.WHAT_TO_CHOOSE, tone=None)
+            return Waits(counted(len(files), "image"), self.idle(), self.WHAT_TO_CHOOSE, None, heading="You have")
         if self._places_problem():
             return Waits("", "", self._places_problem())
         problem = self._names_problem(tasks)
@@ -683,6 +719,8 @@ class BatchWindow(WorkWindow):
         said = said[:1].upper() + said[1:]
         if waits is None:
             page.say_ready(counted(len(tasks), *noun), said, tasks, self.images.reading())
+        elif waits.heading:
+            page.say(waits.heading, waits.count, waits.said, waits.tone)
         elif waits.count:
             page.say_waits(waits.count, waits.said, waits.tone, waits.busy)
         else:
@@ -926,7 +964,7 @@ class BatchWindow(WorkWindow):
         self._left = left
         self.made_images = [line.output for line in lines if line.state == MADE]
         self.main_button.setText(self.AGAIN)
-        if runner.aborted:
+        if any(line.state == WAITS for line in lines):  # (else it was stopped as it ended)
             self._stopped()
         elif self.made_images:
             self._done()
