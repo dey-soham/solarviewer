@@ -33,7 +33,6 @@ from .icons import set_icon
 from .messages import copy_picture
 from .plot_moves import KEY_PAN_FRACTION, place_of
 from .status_line import UnderPointer
-from .styles import CONTROL_HEIGHT
 from .work_window import ViewWindow
 
 HOW_TO_MOVE = "Drag to move, scroll to zoom, double-click to go closer"
@@ -87,7 +86,6 @@ def zoom_buttons(moves):
         if not icon:
             continue
         button = buttons[does] = QToolButton()
-        button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
         set_icon(button, icon)
         button.setAccessibleName(name)
         button.setToolTip(f"{name} ({keys[0]})")
