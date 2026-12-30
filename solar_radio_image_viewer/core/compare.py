@@ -86,7 +86,7 @@ from .compare_sync import (
     frame_kind,
     has_steps,
 )
-from .header import PageHeader, clock_on_screen, clock_text, of_cube, without_spacecraft
+from .header import PageHeader, clock_on_screen, of_cube, without_spacecraft
 from .image_range import share_anew
 from .playback import Player
 from .region_commands import is_region_file
@@ -1953,7 +1953,7 @@ class ImagePage(QWidget):
             composite = self._active.composite_caption() if self._active is not None else ""
             return composite or self._pane_names.get(self._active, "") or self.objectName()
         first = self.panes[0]
-        clock = clock_text(first.image_on_screen()[2]) or self._pane_names.get(first) or pane_name(first)
+        clock = clock_on_screen(first) or self._pane_names.get(first) or pane_name(first)
         return " · ".join(filter(None, (f"{len(self.panes)} images", clock)))
 
     def update_title(self):
