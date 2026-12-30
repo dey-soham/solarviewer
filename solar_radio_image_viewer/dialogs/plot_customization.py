@@ -248,7 +248,7 @@ class PlotCustomizationDialog(LiveWindow):
         self.filling = False
         self._follow_sizes()
         least, most = min(sizes), max(sizes)
-        self.blocks["sizes"].set_aside("The usual" if usual else f"{least} pt" if least == most else f"{least} to {most} pt")
+        self.blocks["sizes"].set_aside("the usual" if usual else f"{least} pt" if least == most else f"{least} to {most} pt")
 
         chosen = [name for name, key, _tip in COLOURS if self._colors[key] != "auto"]
         self._grounds.setExclusive(False)
@@ -258,13 +258,13 @@ class PlotCustomizationDialog(LiveWindow):
             if its and color != "auto":
                 chosen[:2] = [name]
         self._grounds.setExclusive(True)
-        self.blocks["colours"].set_aside(", ".join(chosen) if len(chosen) < 3 else f"{len(chosen)} of your own")
+        self.blocks["colours"].set_aside(", ".join(chosen).lower() if len(chosen) < 3 else f"{len(chosen)} of your own")
         if not chosen:
-            self.blocks["colours"].set_aside("As the theme")
+            self.blocks["colours"].set_aside("as the theme")
 
-        self.blocks["ticks"].set_aside(f"{self.fields['tick_direction'].currentText()}, {self.fields['tick_length'].value()} pt")
+        self.blocks["ticks"].set_aside(f"{self.fields['tick_direction'].currentText().lower()}, {self.fields['tick_length'].value()} pt")
         automatic = self.fields["use_tight_layout"].isChecked()
-        self.blocks["margins"].set_aside("As the text needs" if automatic else "Of your own")
+        self.blocks["margins"].set_aside("as the text needs" if automatic else "of your own")
         for row in self._margin_rows:
             self.show_row(row, not automatic)
 
