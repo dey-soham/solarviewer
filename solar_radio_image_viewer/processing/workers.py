@@ -235,7 +235,7 @@ _DAMAGED = (
     "Error opening FITS input",
 )
 _NOT_OPENED = re.compile(r"Unable to open image (.+)\.")
-_PART_NOT_READ = re.compile(r"RegularFileIO: error in open (?!.*: Permission denied)|incorrect number of bytes read for file")
+_PART_NOT_READ = re.compile(r"RegularFileIO: error in open .*: No such file|incorrect number of bytes read for file")
 
 
 def damaged(said):

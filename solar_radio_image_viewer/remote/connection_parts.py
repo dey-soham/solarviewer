@@ -454,6 +454,7 @@ class TrustDialog(SnugDialog):
 
     def __init__(self, error, on_the_way_to="", parent=None):
         super().__init__("New server", "Is this the right computer?", parent=parent, wide=480)
+        self.setMinimumWidth(480)  # (a fingerprint that is cut off cannot be compared)
         way = f", which is on the way to {on_the_way_to}" if on_the_way_to else ""
         self.body.addWidget(WrappedLabel(
             f"This computer has never connected to {_plainly(error.hostname)} before{way}. It answered with a key that no "

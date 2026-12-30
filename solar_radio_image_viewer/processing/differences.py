@@ -137,8 +137,8 @@ class Words(NamedTuple):
 
 
 def in_words(compared, decimals=0):
-    """The :class:`Words` of a :class:`Compared`: its ``clocks`` to so many ``decimals``
-    of a second, or to those that tell them apart."""
+    """The :class:`Words` of a :class:`Compared`: its ``clocks``, and the time in what is
+    ``short``, to so many ``decimals`` of a second, or to those that tell them apart."""
     word, own, other = WORDS[compared.kind], compared.own, compared.other
     times = frequencies = planes = clocks = ""
     short = []
@@ -149,9 +149,8 @@ def in_words(compared, decimals=0):
         if not day and clock == clock_before:
             clock, clock_before = when, before
         clocks = f"{clock} {SIGNS[compared.kind]} {day}{clock_before}"
-        before = day + before
-        times = f"{own.time:%Y-%m-%d} {when} {word} {before} UTC"
-        short.append(f"{before} UTC")
+        times = f"{own.time:%Y-%m-%d} {when} {word} {day}{before} UTC"
+        short.append(f"{day}{max(before, clock_before, key=len)} UTC")
     if own.frequency and other.frequency and own.frequency != other.frequency:
         number, _, unit = own.frequency.rpartition(" ")
         both = other.frequency.endswith(f" {unit}")
