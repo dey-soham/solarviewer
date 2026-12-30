@@ -85,10 +85,9 @@ def _image_words(pane):
     return f"{pane.shown_title()}, {product_words(pane.stokes_combo.currentText())}"
 
 
-def regions_sheet(pane, for_file=True):
+def regions_sheet(pane):
     """All the regions of ``pane`` with where they are and what is in them:
-    an analysis.output.Sheet, a row each. The numbers are in the order of a file,
-    or in that of the page Measure."""
+    an analysis.output.Sheet, a row each."""
     from ..analysis.output import Column, Sheet
 
     image, unit = region_image(pane), pane.value_unit()
@@ -121,8 +120,7 @@ def regions_sheet(pane, for_file=True):
         *(column(name, v, "deg" if name in ("ra", "dec") else size) for name, v in zip(names, (x, y))),
         column("width", width, size), column("height", height, size), column("angle", np.degrees(turn), "deg"),
         *(
-            column(IN_A_FILE[key], *numbers[key], title=NUMBERS[key][0])
-            for key in (IN_A_FILE if for_file else IN_A_REGION) if key in IN_A_FILE
+            column(name, *numbers[key], title=NUMBERS[key][0]) for key, name in IN_A_FILE.items()
         ),
     ]
     when, frequency = pane.observation_time, pane.image_frequency()
@@ -336,13 +334,14 @@ class RegionCommandsMixin:
 
     def copy_regions_table(self):
         """Copy, over the table of the regions: all of them, for a spreadsheet, with
-        the names and in the order that Copy of one region has."""
+        the names that Copy of one region has, in the order of the file: that of 1.4,
+        as rows go under those that were copied before."""
         pane = self._pane_with_regions()
         if pane is None:
             return
         from ..analysis.output import as_text
 
-        QApplication.clipboard().setText(as_text(regions_sheet(pane, for_file=False)))
+        QApplication.clipboard().setText(as_text(regions_sheet(pane)))
         toast(self, f"Table of {counted(len(pane.regions), 'region')} copied")
 
     def _save_table(self, pane, path, again):
