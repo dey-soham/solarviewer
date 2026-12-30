@@ -859,8 +859,8 @@ class MainWindow(
         (Backspace is the key of the first, but while a box is selected it removes that.)"""
         self.viewBeforeAct.setShortcut("" if self._selected_region else "Backspace")
         there, view = self.hdul is not None, self.canvas.view
-        set_usable(self.viewBeforeAct, "" if there and view.has_before() else "It is as it was at first")
-        set_usable(self.viewAfterAct, "" if there and view.has_after() else "Nothing was gone back from")
+        set_usable(self.viewBeforeAct, "" if there and view.has_before() else "There is no view before this one")
+        set_usable(self.viewAfterAct, "" if there and view.has_after() else "There is no view after this one")
 
     # --------------------------------------------------------- the pointer
     def updateHoverInfo(self, time_str, freq_str, val):
@@ -1199,8 +1199,8 @@ class MainWindow(
 
     def _update_undo_actions(self):
         """Undo and Redo, greyed out when there is nothing to undo or redo."""
-        set_usable(self.undoAct, "" if self.undo_stack else "There is no change to take back")
-        set_usable(self.redoAct, "" if self.redo_stack else "There is no change taken back to make again")
+        set_usable(self.undoAct, "" if self.undo_stack else "There is nothing to undo")
+        set_usable(self.redoAct, "" if self.redo_stack else "There is nothing to redo")
 
     def undo(self):
         self._step_edits(self.undo_stack, self.redo_stack)
@@ -1274,10 +1274,8 @@ class MainWindow(
             return
         self._bin = binning
         self._redisplay()
-        self.statusBar().showMessage(
-            "Averaging off" if binning == (1, 1)
-            else f"Averaged: every {binning[0]} time samples × {binning[1]} channels", 5000
-        )
+        every = " × ".join(f"{count} {what}" for count, what in zip(binning, ("time samples", "channels")) if count > 1)
+        self.statusBar().showMessage(f"Averaged: every {every}" if every else "Averaging off", 5000)
 
     def _apply_set(self):
         """What was just set, and a number still being typed, applied now and not

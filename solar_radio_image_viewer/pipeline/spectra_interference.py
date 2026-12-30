@@ -88,7 +88,7 @@ class InterferenceCard(Card):
         self.reach = QSpinBox()
         self.reach.setRange(1, 50)
         self.reach.setSuffix(" pixels")
-        self.reach.setToolTip("What is farther than this from any good pixel stays blank")
+        self.reach.setToolTip("What is further than this from any good pixel stays blank")
         self.reach.valueChanged.connect(lambda value: self._set(reach=value))
         self._reach_name = self.add_row("As far as", self.reach)
         self._not_masks = self.add_note("What you hide with Mask stays blank")
@@ -173,7 +173,7 @@ class InterferenceCard(Card):
         """What has no meaning with the others as they are cannot be set, or is
         not there."""
         options = self._options
-        set_usable(self.edges, "" if options["convrfi"] else "It goes with the search for spikes and narrow lines")
+        set_usable(self.edges, "" if options["convrfi"] else "Only together with “Spikes and narrow lines”: switch that on first")
         self.edges_note.setVisible(bool(self._edges_stay) and options["edges"] is None)
         for part in (self._reach_name, self.reach, self._not_masks):
             part.setVisible(options["fill"] != "blank")
