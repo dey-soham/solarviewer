@@ -6,13 +6,14 @@ as they are until the new are complete.
 
 import os
 import shutil
+import subprocess
 
 from ..processing.temp_files import folder_beside, remove_abandoned
 from .lightcurve import lightcurve_csv_path
 
 # What a video's file name can end in: the formats offered, and the other
-# containers that take MP4's H.264
-H264_EXTENSIONS = (".mp4", ".avi", ".mov", ".mkv", ".m4v")
+# containers that take MP4's H.264 (imageio writes no .m4v)
+H264_EXTENSIONS = (".mp4", ".avi", ".mov", ".mkv")
 EXTENSIONS = H264_EXTENSIONS + (".webm", ".gif", ".png")
 
 
@@ -65,6 +66,23 @@ def existing_files(output_file, frames=0, csv=False):
     if csv and os.path.exists(lightcurve_csv_path(output_file)):
         found.append(lightcurve_csv_path(output_file))
     return found
+
+
+def check_video(path, frames):
+    """Raise unless the video ``path`` holds all the ``frames`` that went into it. FFmpeg
+    keeps the last of them, and all of a short video, until there are no more to come:
+    what goes wrong as it writes those it tells the terminal, and nobody else. (What
+    writes a GIF or PNG frames raises.)"""
+    from imageio_ffmpeg import get_ffmpeg_exe
+
+    if os.path.splitext(path)[1].lower() in (".gif", ".png"):
+        return
+    listed = subprocess.run(
+        [get_ffmpeg_exe(), "-v", "error", "-i", path, "-map", "0:v:0", "-c", "copy", "-f", "framecrc", "-"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    ).stdout
+    if sum(not line.startswith(b"#") for line in listed.splitlines()) < frames:
+        raise OSError("not all of it could be written")
 
 
 def cannot_save(output_file):

@@ -15,6 +15,7 @@ from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtWidgets import QDialogButtonBox, QFrame, QGridLayout, QLabel, QLineEdit, QMessageBox, QTextEdit, QVBoxLayout
 
 from ..core.places import menu_path, menu_path_and_key
+from .busy import asking
 from .icons import icon_pixmap
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, themed
 from .widgets import as_typed
@@ -197,7 +198,8 @@ def ask(parent, title, message, yes, no="Cancel", icon=QMessageBox.Question, har
         go_on.setObjectName("DangerButton")
     box.setDefaultButton(go_on if harmless else stop)
     box.setEscapeButton(stop)
-    box.exec_()
+    with asking():
+        box.exec_()
     return box.clickedButton() is go_on
 
 

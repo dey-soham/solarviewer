@@ -40,7 +40,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.image_meta import header_time, offset_text, utc_time
 from ..utils.reasons import FULL, because, clause, ended
-from ..utils.sizes import size_text
+from ..utils.sizes import progress_text, size_text
 from ..utils.typed_times import TYPE_A_TIME, typed_time
 from ..utils.words import counted
 from .activity import Spinner, activity
@@ -296,6 +296,7 @@ class DownloadSide(WorkSide):
         self._fetched = self._processed = self._total = 0
         self._unit = ("file", "files")  # what the running download counts
         self._waiting_for = ""  # what a download with no figures yet is waiting for
+        self._coming = 0, 0  # bytes that are here of the files on their way, and of how many (0: not known)
         self._estimate = {}
         self._found = None  # (request key, answer) once the archive has answered
         self._found_at = 0  # and when
@@ -788,7 +789,7 @@ class DownloadSide(WorkSide):
         self.files = []
         self._stopping = False
         self._fetched = self._processed = 0
-        self._waiting_for = ""
+        self._waiting_for, self._coming = "", (0, 0)
         self._total = self._estimate.get("units") or self._estimate.get("files") or 0
         self._started = time.time()
         self._log_lines = []
@@ -891,8 +892,21 @@ class DownloadSide(WorkSide):
         column.addLayout(log, 1)
         return page
 
+    def update_coming(self, here, of):
+        """``here`` of the ``of`` bytes (0: not known) of the files on their way have
+        come: that is said till the first of them is whole, which can take minutes."""
+        self._coming = here, of
+        if not self._fetched:
+            self._render_progress()
+
+    def _part(self):
+        """How much of the only file of a download is here, 0 to 1. None where there
+        are more files, or nobody said how large it is."""
+        here, of = self._coming
+        return min(here / of, 1) if of and not self._fetched and self._total == 1 else None
+
     def _render_progress(self):
-        total = max(self._total, self._fetched, self._processed)
+        total, part = max(self._total, self._fetched, self._processed), self._part()
         if self._phase == "ended":
             n = len(self.files)
             if n:
@@ -903,6 +917,10 @@ class DownloadSide(WorkSide):
                 count = "Nothing has arrived"
         elif self._fetched or self._processed:
             count = f"{self._fetched:,} of {counted(total, *self._unit)}" if total else counted(self._fetched, *self._unit)
+        elif part is not None:
+            count = progress_text(*self._coming)
+        elif self._coming[0]:
+            count = f"{size_text(self._coming[0])} so far"
         else:
             count = self._waiting_for or "Starting…"
         self.progress_count.setText(count)
@@ -915,6 +933,8 @@ class DownloadSide(WorkSide):
                 self.job_says(self._making() if making and self._making() else "Downloading")
             if self._fetched or self._processed:  # (at 0 of 13 it would look stuck)
                 self.progress(self._processed if making else self._fetched, total)
+            elif part is not None:
+                self.foot.job.progress(int(1000 * part), 1000, f"{100 * part:.0f}%")
         self.changed.emit()
 
     def _progress_facts(self):
@@ -927,8 +947,11 @@ class DownloadSide(WorkSide):
         return ""
 
     def how_far(self):
-        """"5 of 13" for the main window's status line, "" while it is not known."""
-        total = max(self._total, self._fetched)
+        """"5 of 13", or "45%" of a single file, for the main window's status line. ""
+        while it is not known."""
+        total, part = max(self._total, self._fetched), self._part()
+        if part is not None:
+            return f"{100 * part:.0f}%"
         return f"{self._fetched:,} of {total:,}" if self._fetched and total else ""
 
     def _log(self, message, status="", whole=None):
