@@ -138,7 +138,9 @@ an image's own RA/Dec to J2000. What SolarViewer did to a file, `left_by_earlier
 reads from its HISTORY, step by step, and says what its RA/Dec are by now: as it
 came, with the aberration, or of 2000. Each conversion and each move writes a line
 with the version in it, which no version up to 1.4 did, nor in ORIGIN. The lines
-that all this goes by are `telling()`: a CASA image and a session keep these. An
+that all this goes by are `telling()`: a CASA image and a session keep these. A
+CASA image keeps what the pipelines' headers say, too, and what tells of 1.0 to 1.3
+once its ORIGIN is CASA's (`image_meta._said_of_the_sun()`). An
 image in Solar XY is drawn as it is, and `beside_the_sun()` knows those that an
 earlier version converted 20″ off. A new way of making such files needs a line of
 that kind, and one of `EARLIER` or `KINDS` in `tests/test_one_sun.py`, which takes

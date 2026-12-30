@@ -267,7 +267,8 @@ class SunFacts(_LaterOn):
         if ra is not None and max(abs(ra - sun.ra), abs(dec - sun.dec)) > 1e-7:
             seen = f"Where this image has it. {seen}, it was at {sky_place(sun.ra, sun.dec)[0]} (J2000)"
         degrees = ".0f" if asked[2] else ".2f"  # (in a day P goes by a third of a degree)
-        self.table.say("Centre", place[0], taken=place[1], about=seen)
+        year = f" ({system})" * (system not in ("", "J2000", "ICRS"))
+        self.table.say("Centre", f"{place[0]}{year if place[0] else ''}", taken=place[1], about=seen)
         self.table.say("Distance", f"{sun.distance:.4f}", "au", f"{sun.distance:.9g}")
         self.table.say("Radius", f"{sun.radius:.1f}", "″", f"{sun.radius:.7g}")
         for name, angle in (("P", sun.p), ("B0", sun.b0), ("L0", sun.l0)):

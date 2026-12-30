@@ -881,8 +881,8 @@ def _write_centred(imagename):
 
 def main():
     """
-    Main function to run from command line. Returns 1 if something that was
-    asked for was not done, 0 otherwise
+    Main function to run from command line. Returns 1 if an image or a
+    Measurement Set that was to be shifted could not be, 0 otherwise
     """
     parser = argparse.ArgumentParser(
         description="Calculate and apply phase shifts to solar images"
@@ -981,6 +981,10 @@ def main():
     )
 
     args = parser.parse_args()
+    if (args.ra is None) != (args.dec is None):
+        parser.error("the Sun's centre needs both --ra and --dec")
+    if args.output:
+        args.output = args.output.rstrip("/") or args.output
 
     # Initialize the object
     spc = SolarPhaseCenter(
@@ -1073,8 +1077,12 @@ def main():
             failed = True
     elif args.imagename and args.output and not needs_shift:
         # User requested output file but no shift needed
-        with complete(args.output.rstrip("/")) as part:
-            _copy(args.imagename, part)
+        try:
+            with complete(args.output) as part:
+                _copy(args.imagename, part)
+        except Exception as e:
+            print(f"No phase shift needed, and the image could not be copied: {reason(e)}")
+            return 1
         print(f"No phase shift needed. Copied original image to {args.output}")
 
         # If visual centering was requested but no shift needed, still create it

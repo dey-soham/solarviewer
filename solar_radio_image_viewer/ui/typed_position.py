@@ -14,7 +14,7 @@ _NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 # them, as Copy coordinates does, or after them, as Copy numbers
 _BETWEEN = re.compile(r"\s*[;\t]\s*|,\s+|,(?=[+-]|\d+[:hd°])|(?<=[\d.smd″\"])\s+(?=[+-])|(?<=s)\s+(?=\d+[d°])")
 _SYSTEM = r"([JB]\d{4}(?:\.\d+)?|ICRS|FK[45])"
-_NAMED = re.compile(rf"^\s*{_SYSTEM}\s+|\s*\({_SYSTEM}\)\s*$", re.IGNORECASE)
+_NAMED = re.compile(rf"^\s*{_SYSTEM}\s+|[\s(]+{_SYSTEM}\)?\s*$", re.IGNORECASE)
 _WHICH = re.compile(r"^(?:Centre:\s*)?(?:RA|Dec)\s+", re.IGNORECASE)
 # Nothing on an image is so far from 0 or so large: "1e400" is infinite, and an
 # outline that goes to 1e40 is two wedges over the picture, as Qt paints it

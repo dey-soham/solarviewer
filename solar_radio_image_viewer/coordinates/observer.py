@@ -446,12 +446,14 @@ def left_by_earlier(header):
     arcsec beside, and there and back it was AS_IT_CAME. Those since then write true Solar XY, and RA/Dec OF_2000.
 
     1.0 to 1.3 left no word of it in an image of two axes that they took to Solar XY, but their ORIGIN. CASA puts its own
-    in the place of that, but keeps the FREQUNIT that they gave the image, and that no other program does."""
+    in the place of that, but keeps the unit of the frequency that they wrote, if the image gave one, and "Unknown" for the
+    instrument, if it named none."""
     steps = [(found.lastgroup, found[found.lastgroup]) for line in _history(header) if (found := _STEP.search(line))]
     converted = [to for to, _how in steps if to != "moved"]
     solar = converted[0] == "radec" if converted else header_frame(header) == "solar"
     origin = str(header.get("ORIGIN")).strip()
-    lost = "solar" not in converted and (origin == ORIGIN or origin.startswith("CASA") and "FREQUNIT" in header)
+    theirs = header.get("FREQUNIT") == "Hz" or header.get("INSTRUME") == "Unknown"
+    lost = "solar" not in converted and (origin == ORIGIN or origin.startswith("CASA") and theirs)
     kind = AS_SEEN if solar and not lost else AS_IT_CAME
     for to, how in steps:
         since, solar = how[-1].isdigit(), solar if to == "moved" else to == "solar"
@@ -513,7 +515,8 @@ def _came_from_a_pipeline(header, steps, when=None, axes=None):
     """Whether the image with the FITS ``header``, which has the RA/Dec it came with (left_by_earlier, whose ``steps``
     these are), came from a pipeline that has the Sun as SIMPL has it (own_sun). The keywords that say so are lost
     on the way to Solar XY; the folders of SIMPL in the HISTORY are not. Where that is lost, too, and for MWA, whose
-    P-AIRCARS leaves no word there, it is a guess: it did if the reference pixel is where they put it."""
+    P-AIRCARS leaves no word there, it is a guess: it did if the reference pixel is where they put it. (1.3 and 1.4 put
+    it on the Sun as the telescope saw it, in all images that they took back to RA/Dec: nothing tells in those.)"""
     if _SIMPL.search("".join(_history(header))):
         return True
     lost = "solar" not in [to for to, _how in steps]
