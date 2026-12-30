@@ -697,7 +697,7 @@ SECTIONS = (
              "**By hand**, and says how far it is from the ring where it belongs. The new files have the coordinates "
              "put right.", "Tools > Move the Sun to its place…"),
         Bullets((
-            "Of several images, **Find it in** says whether they all move as **This image** does, or **Each image** by "
+            "Of several images, **Find it in** says whether they all move as **The one shown** does, or **Each image** by "
             "itself. Choose a quiet one: a burst draws the fit away.",
             "In both windows, what **You will get** is told before anything is written. **Stop** keeps what is done.",
         )),
