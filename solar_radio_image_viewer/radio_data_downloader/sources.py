@@ -416,7 +416,7 @@ class OvroLwa(Source):
             return ""
         return f"OVRO-LWA observes about {_hours_text(lwa.LWA_HOURS)}; this time range falls in its night"
 
-    def download(self, p, **hooks):
+    def download(self, p, coming=None, **hooks):  # (its channels are counted, not the bytes of a file)
         return lwa.lwa_spectrum(p["start"], p["end"], p["output_dir"], whole_day=p["whole_day"], **hooks)
 
 

@@ -135,20 +135,23 @@ def fetch(url, path, should_stop=None, progress=None):
     too. The file appears only when complete (a part file until then), so a
     stopped or failed download never leaves something that looks finished.
     Raises NotSent when the archive refuses the file or answers with a page,
-    ArchiveUnreachable when it cannot be asked or stops in the middle."""
+    ArchiveUnreachable when it cannot be asked or stops in the middle.
+    ``progress(here, of)`` follows its bytes (``of`` 0: not known)."""
     from ..utils.whole_files import NotWhole, check_whole
 
     _prefer_ipv4()
     part = path + ".part"
     try:
         with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT_S) as response, open(part, "wb") as out:
+            promised = response.headers.get("Content-Length")
             while True:
                 _check(should_stop)
                 chunk = response.read(1 << 16)
                 if not chunk:
                     break
                 out.write(chunk)
-            promised = response.headers.get("Content-Length")
+                if progress:
+                    progress(out.tell(), int(promised or 0))
             if promised is not None and out.tell() != int(promised):  # (a lost connection just ends the reads)
                 logger.warning("%s of %s bytes came from %s", out.tell(), promised, url)
                 raise ConnectionError(BROKE_OFF)
@@ -631,13 +634,13 @@ def rstn_output_name(site, start, end, whole_day=None, do_flag=True, flag_cal_ti
 
 def rstn_spectrum(
     site, start, end, output_dir, whole_day=None, do_flag=True, flag_cal_time=True, bkg_sub=False,
-    keep_raw=False, progress=None, counts=None, should_stop=None,
+    keep_raw=False, progress=None, counts=None, coming=None, should_stop=None,
 ):
     """Download the station's files for [start, end] (UTC) or for the
     observing day ``whole_day`` (a date), clean them and write one dynamic
     spectrum. Returns the FITS path, or None when there is no data (the
     reason is said through ``progress``). ``counts(fetched, processed,
-    total)`` follows the files."""
+    total)`` follows the files, ``coming(here, of)`` the bytes of one."""
     if site not in RSTN_SITES:
         raise ValueError(f"Unknown RSTN station: {site}")
     _say(progress, f"Asking the archive for {site}'s files…")
@@ -655,7 +658,7 @@ def rstn_spectrum(
         with brings(raw, keep_raw, raw_paths):
             if not is_here(raw):
                 _say(progress, f"Downloading {item['name']}")
-                fetch(item["url"], raw, should_stop)
+                fetch(item["url"], raw, should_stop, coming)
         if counts:
             counts(i + 1, i, total)
         times, freqs, levels = read_srs(raw)
@@ -865,7 +868,7 @@ def _ecallisto_write(output_dir, station, focus, times, freqs, data, subtract_ba
 
 def ecallisto_spectra(
     start, end, station, output_dir, join=True, crop=True, subtract_background=False, keep_raw=False,
-    progress=None, counts=None, should_stop=None,
+    progress=None, counts=None, coming=None, should_stop=None,
 ):
     """Download ``station``'s files (every station's when None) for
     [start, end] (UTC) and write dynamic spectra: with ``join``, one per
@@ -891,7 +894,7 @@ def ecallisto_spectra(
         try:
             with brings(raw, keep_raw, raw_paths):
                 if not is_here(raw):
-                    fetch(item["url"], raw, should_stop)
+                    fetch(item["url"], raw, should_stop, coming)
         except Cancelled:
             raise
         except Exception as e:

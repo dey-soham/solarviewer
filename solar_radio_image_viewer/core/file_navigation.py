@@ -28,6 +28,7 @@ from ..processing.fits_io import (
     is_folder,
     named_as_fits,
     still_being_written,
+    what_is_wrong,
 )
 from ..processing.image_meta import file_signature, own_view
 from ..processing.plot_style import clear_figure
@@ -156,9 +157,10 @@ _TABLE_USE = {
 def what_to_open(path):
     """What opening the local ``path`` means, as (kind, path): IMAGE,
     SPECTRUM, SESSION or REGIONS, and the file to open, which for a folder is
-    the first image in it, else the first dynamic spectrum, else the first file
-    named like one (to be told what is wrong with it); and for one that has
-    folders of images at several frequencies the first image at the middle one.
+    the first image in it that is all there, else the first dynamic spectrum,
+    else the first file named like one (to be told what is wrong with it); and
+    for one that has folders of images at several frequencies the first image at
+    the middle one.
     Or (None, why there is nothing to open, for the user). Reads folders and
     headers, so on a thread."""
     name = os.path.basename(path.rstrip("/")) or path
@@ -185,8 +187,8 @@ def what_to_open(path):
         return None, f"The folder {name} could not be read: {why_failed(e)}."
     others = {}
     for image in images:
-        kind = fits_kind(image)
-        if kind == IMAGE:
+        kind = fits_kind(image)  # (None of a compressed file that is cut short)
+        if kind == IMAGE and (image.lower().endswith(".gz") or not what_is_wrong(image)[0]):
             return IMAGE, image
         others.setdefault(kind or IMAGE, image)
     for kind in (SPECTRUM, IMAGE):
@@ -315,6 +317,7 @@ class FileNavigationMixin:
     _ending_download = None
     _arriving = None  # the ServerImage whose copy is being opened (_open_from)
     _folder_unlisted = False  # the server's folder could not be listed
+    folder_awaited = False  # it is being listed
     _step_view = None  # what the pane showed when it went over to the image of a step (a sky_view.KeptView)
     _step_display = None  # the display that a step under way keeps (a _shown_display)
     _view_due = None  # (the image a step led to, the sky frame and unit asked for: the next step's, though it may lack them)
@@ -921,7 +924,7 @@ class FileNavigationMixin:
         ``on_done()``, if given, is called when that has ended, however it
         went."""
         connection, folder = self._server_connection(), self._remote_base_dir
-        self._folder_unlisted = connection is None
+        self._folder_unlisted, self.folder_awaited = connection is None, connection is not None
         self._update_nav_buttons()
         if connection is None:
             if on_done is not None:
@@ -979,6 +982,7 @@ class FileNavigationMixin:
     def _take_server_listing(self, entries):
         """Step through the images among the ``entries`` of the server's
         folder, FITS or CASA."""
+        self.folder_awaited = False
         self._remote_file_list = images_listed(entries)
         self._filter_server_images()
         self._update_nav_buttons()
