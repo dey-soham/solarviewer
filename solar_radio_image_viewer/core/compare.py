@@ -1326,9 +1326,12 @@ class ImagePage(QWidget):
         return told
 
     def _name_panes(self):
-        """The heads say what the images are, each what tells it from the others."""
+        """The heads say what the images are, each what tells it from the others, and so
+        does the inspector of the one that it is about."""
         for pane, told in self._told(self.panes).items():
             self.frames[pane].say(*told)
+            if pane is self._active:
+                self._editing_name.setFullText(told[0], pane_name(pane))
 
     def letter(self, pane):
         """The letter of ``pane``'s slot (its badge)."""
