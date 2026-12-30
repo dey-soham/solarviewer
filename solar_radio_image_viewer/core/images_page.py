@@ -439,7 +439,7 @@ class ImagesPage(QWidget):
         layout.addStretch()
 
     def layouts_of_blocks(self):
-        """Those that hold what is on it, but for its own: of one of the two that is in sight."""
+        """Of what is on it under the ways: their parts stand as far from each other as they do."""
         return [block.layout() for block in (self.panes, self.composites.currentWidget()) if block is not None]
 
     def way(self):
