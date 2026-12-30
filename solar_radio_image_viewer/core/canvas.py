@@ -205,6 +205,8 @@ class _ImageCanvas(FigureCanvas):
         high, wide = drawn.shape[:2]
         painter = QPainter(self)
         painter.eraseRect(event.rect())
+        # (At a scale such as 125% the figure can be a pixel short of the canvas: no line of another colour there)
+        painter.fillRect(event.rect(), QColor.fromRgbF(*self.figure.get_facecolor()))
         painter.scale(1 / self.device_pixel_ratio, 1 / self.device_pixel_ratio)
         top = int(self.figure.bbox.height) - high  # (drawn for another height it stands at the foot)
         painter.drawImage(0, top, QImage(drawn, wide, high, QImage.Format_RGBA8888))
