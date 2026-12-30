@@ -285,8 +285,9 @@ class _Veil(QWidget):
 
 def _plot_due(pane):
     """Whether ``pane`` has a plot scheduled (drawn compact, say): it is not
-    there yet, a draw now being of the old picture at the new size."""
-    timer = getattr(pane, "_plot_timer", None)
+    there yet, a draw now being of the old picture at the new size. (One that
+    was closed meanwhile has none.)"""
+    timer = None if _qt_deleted(pane) else getattr(pane, "_plot_timer", None)
     return timer is not None and timer.isActive()
 
 
