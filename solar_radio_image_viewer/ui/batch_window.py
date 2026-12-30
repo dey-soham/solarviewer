@@ -968,7 +968,7 @@ class BatchWindow(WorkWindow):
 
     def _done(self):
         made, failed = counted(len(self.made_images), *FILES), len(self._failed)
-        self.files_page.say("Done", made, self._facts)
+        self.files_page.say("Done", f"{len(self.made_images):,} of {counted(self._total, *FILES)}" if failed else made, self._facts)
         path = self.made_images[0] if len(self.made_images) == 1 else os.path.dirname(self.made_images[0])
         folders = len(set(map(os.path.dirname, self.made_images)))  # (the first of them stands beside it)
         said = f"{made} saved in {folders} folders" if folders > 1 else f"{made} saved"

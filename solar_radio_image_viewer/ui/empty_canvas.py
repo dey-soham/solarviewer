@@ -237,7 +237,15 @@ class _Card(_Way):
         """Say what the way in is now."""
         self.run = start.run
         self.line.setFullText(start.line)
-        self.tell(f"{start.line} ({start.keys})" if start.keys else start.line, f"{start.text} {start.line}")
+        self.tell(f"{start.line} ({start.keys})" if start.keys else start.line, start.text)
+        self.setAccessibleDescription(start.line)
+
+    def event(self, event):
+        """It has a tooltip only where there is no room for all of its words."""
+        if event.type() == QEvent.ToolTip and all(label.text() == label.fullText() for label in (self.name, self.line)):
+            event.ignore()
+            return True
+        return super().event(event)
 
 
 class _Tile(_Way):
