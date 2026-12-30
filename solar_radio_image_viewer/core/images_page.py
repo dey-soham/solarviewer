@@ -450,7 +450,9 @@ class ImagesPage(QWidget):
         self.panes.setVisible(way == BESIDE)
         waits = "The other image waits" if others == 1 else f"The other {others} images wait"
         self.waiting.setText(f"{waits}: “{WAYS[BESIDE]}” shows {'both' if others == 1 else 'all'}")
-        self.waiting.setVisible(way == ALONE and others > 0)
+        # (that they wait as a composite, its own block says already)
+        told = pane is not None and pane.composite is not None and self._all_in_composite(pane)
+        self.waiting.setVisible(way == ALONE and others > 0 and not told)
         self.composites.setVisible(pane is not None and pane.composite is not None and (way != BESIDE or pane.composite_is_on()))
 
     def show_as(self, way):
@@ -461,12 +463,17 @@ class ImagesPage(QWidget):
         self.refresh()  # (it may not have come to it)
 
     @staticmethod
+    def _all_in_composite(pane):
+        """Whether the images of the page are all in the composite of ``pane``."""
+        there = {image.path for image in (*pane.composite.layers, *pane.composite.pictures)}
+        return {one.source_path() for one in pane.images_beside()} <= there
+
+    @staticmethod
     def _put_together(page, pane):
         """In one picture: the composite that waits, where it is of these images, or
         a new one of them."""
-        there = {image.path for image in (*pane.composite.layers, *pane.composite.pictures)} if pane.composite else set()
         waits = pane.composite is not None and not pane.composite_is_on()
-        if page.layout_size == 1 or waits and {one.source_path() for one in pane.images_beside()} <= there:
+        if page.layout_size == 1 or waits and ImagesPage._all_in_composite(pane):
             pane.show_composite(True)
         elif pane.shown_composite() is None or page.enlarged is None:
             pane.make_composite("page")

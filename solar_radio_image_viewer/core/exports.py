@@ -512,8 +512,11 @@ class ExportsMixin:
         toast(self, f"{what} saved", *notes, path=path, puts_right=puts_right)
 
     def _image_area(self):
-        """Where on the window the image is that was saved."""
+        """Where on the window the image is that was saved; all of them while there are
+        several side by side: one is narrower than what is said there."""
         tab = self.tab_widget.currentWidget()
+        if tab is not None and tab.page.layout_size > 1:
+            return self.activity_area()
         return getattr(tab, "_canvas_stack", None) or self
 
     # ------------------------------------------------------------ the figure
