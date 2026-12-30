@@ -356,14 +356,16 @@ class AnnotationsMixin:
         if self._annot_undo and self._annot_undo[-1].kept is kept:
             self._annot_undo.pop()
 
-    def say_undoable(self, text, *notes):
+    def say_undoable(self, text, *notes, link=None):
         """What was done, over the foot of the picture, with Undo: the last
-        change there is. ``notes`` are lines under it."""
+        change there is; or with the ``link`` Redo, if that was taken back.
+        ``notes`` are lines under it."""
         self.window().statusBar().clearMessage()  # (it may be about what is gone)
-        self.page.undo_offered = toast(self, text, *notes, link=("Undo", self.undo_annotation)), text
+        self.page.undo_offered = toast(self, text, *notes, link=link or ("Undo", self.undo_annotation)), text
 
     def _withdraw_undo(self):
-        """The notice with Undo goes: that would take back another change now."""
+        """The notice with Undo, or Redo, goes: that would be of another change
+        now, or of none."""
         page = getattr(self, "page", None)
         if page is not None and page.undo_offered is not None:
             (notice, said), page.undo_offered = page.undo_offered, None
@@ -392,6 +394,8 @@ class AnnotationsMixin:
     def forget_annotation_history(self):
         """The annotations and regions were placed afresh (another image,
         another frame): what they were before is no longer where to go back to."""
+        if self._annot_undo or self._annot_redo:
+            self._withdraw_undo()
         self._annot_undo.clear()
         self._annot_redo.clear()
         self._history_off = 0.0
@@ -412,20 +416,25 @@ class AnnotationsMixin:
 
     def undo_annotation(self):
         """Undo the last change to the annotations or the regions."""
-        self._go_back("_annot_undo", "_annot_redo", "undo", "undone")
+        self._go_back("_annot_undo", "_annot_redo", "undo", "Undone", ("Redo", self.redo_annotation))
 
     def redo_annotation(self):
         """Make the change that was undone last again."""
-        self._go_back("_annot_redo", "_annot_undo", "redo", "redone")
+        self._go_back("_annot_redo", "_annot_undo", "redo", "Redone", ("Undo", self.undo_annotation))
 
-    def _go_back(self, history, other, do, done):
+    def _go_back(self, history, other, do, said, link):
+        """The last change in ``history`` is taken back, into the ``other``. What
+        it was is told over the picture, with the way back: it may be on a page
+        that is not in front, and not what the user had in mind."""
+        from ..core.last_change import done  # (which knows the tools from here)
+
         if self._annot_press_at is not None or self._region_press_at is not None:
             return  # (in the middle of a drag, which Esc drops)
         pane, change = self._last_change(history)
         if change is None:
             self.show_status_message(f"Nothing to {do}")
             return
-        self._withdraw_undo()
+        text = f"{said}: {done(self, back=do == 'undo')}"
         getattr(pane, history).remove(change)
         restore = {
             "Region": pane.restore_regions, "Line": pane.restore_line, "Ruler": pane.restore_ruler,
@@ -433,7 +442,7 @@ class AnnotationsMixin:
         }.get(change.what, pane._annot_restore)
         getattr(pane, other).append(Change(next(_numbers), change.what, restore(change.kept)))
         self._annot_changed()
-        self.show_status_message(f"{change.what} change {done}")
+        self.say_undoable(text, link=link)
 
     def _last_change(self, history):
         """(pane, change): the last change in this pane's ``history``, or a
