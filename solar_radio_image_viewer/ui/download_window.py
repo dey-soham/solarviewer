@@ -930,7 +930,7 @@ class DownloadSide(WorkSide):
         self.progress_said.setText(said)
         self.progress_said.setVisible(bool(said))
         if self._phase == "running":
-            making = self._making() if total and (self._fetched >= total or self._transferred) else ""
+            making = self._made_now()
             if not self._stopping:
                 self.job_says(making or "Downloading")
             if making:
@@ -950,9 +950,20 @@ class DownloadSide(WorkSide):
         """What is done once all has arrived ("Preparing the images")."""
         return ""
 
+    def _made_now(self):
+        """That, if all that comes is here; "" before."""
+        return self._making() if self._transferred or self._fetched >= max(self._total, self._processed, 1) else ""
+
+    def doing(self):
+        """What it is at, for the main window's status line: "Downloading 5 of
+        13", then "Preparing 5 of 13"."""
+        making = self._made_now()
+        if making:
+            return f"{making.split()[0]} {self._processed:,} of {self._fetched:,}"
+        return f"Downloading {self.how_far() or self.request_name()}"
+
     def how_far(self):
-        """"5 of 13", or "45%" of a single file, for the main window's status line. ""
-        while it is not known."""
+        """"5 of 13", or "45%" of a single file. "" while it is not known."""
         total, part = max(self._total, self._fetched), self._part()
         if part is not None:
             return f"{100 * part:.0f}%"
@@ -1352,7 +1363,7 @@ class BehindButton(QPushButton):
 
     def say(self, sides):
         if len(sides) == 1:
-            self.setText(f"Downloading {sides[0].how_far() or sides[0].request_name()}")
+            self.setText(sides[0].doing())
         else:
             self.setText(f"{len(sides)} downloads")
 
