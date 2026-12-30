@@ -22,7 +22,7 @@ from ..ui.messages import toast
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS
 from ..ui.tab_order import ReadingOrder
 from ..ui.widgets import ScrollPage, button_bar, key_caps, link_button, linked
-from ..ui.work_window import _KeepsItsSize
+from ..ui.work_window import _KeepsItsSize, layout_with_foot
 from ..utils.saved_settings import saved
 from ..utils.update_checker import NOTES_PAGE
 from .news_pictures import WIDTH, Picture
@@ -163,7 +163,7 @@ class WhatsNewDialog(_KeepsItsSize, ReadingOrder, QDialog):
         self.links = []  # (what shows a thing, that Thing)
         QSettings(*SETTINGS).setValue(READ, VERSION)
 
-        layout = QVBoxLayout(self)
+        layout, foot = layout_with_foot(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self._head())
@@ -182,15 +182,12 @@ class WhatsNewDialog(_KeepsItsSize, ReadingOrder, QDialog):
         self.page.setFocusPolicy(Qt.StrongFocus)  # (the keys turn the page)
         layout.addWidget(self.page, 1)
 
-        foot = QHBoxLayout()
-        foot.setContentsMargins(SPACE_XL, SPACE_M, SPACE_XL, SPACE_M)
         self.notes_link = link_button("All changes on GitHub", lambda: QDesktopServices.openUrl(QUrl(NOTES_PAGE)), flush=True)
         self.notes_link.setToolTip("The release notes of every version, in the browser")
         self.notes_link.setAutoDefault(False)
         box, _buttons = button_bar(secondary=("Close", self.reject))
         foot.addWidget(self.notes_link)
         foot.addWidget(box, 1)
-        layout.addLayout(foot)
         self.say_how()
         self._open_as_left("whats_new", (720, 680))
         self.page.setFocus()

@@ -435,6 +435,7 @@ class _Foot(QFrame):
 
     def add_action(self, verb, slot):
         button = QPushButton(verb)
+        button.setObjectName("GhostButton")  # (no louder than Cancel beside it)
         button.setProperty("foot", "true")
         button.setAutoDefault(False)
         button.clicked.connect(lambda: slot())
@@ -511,6 +512,24 @@ def _under(rest, *banners):
     column.addLayout(above)
     column.addLayout(rest, 1)
     return column
+
+
+def layout_with_foot(window):
+    """The layout of a ``window`` that only shows something, and the row of its foot. That is as
+    the foot of those that work: the hand finds Close at one place."""
+    whole, layout, foot = QVBoxLayout(window), QVBoxLayout(), QFrame()
+    whole.setContentsMargins(0, 0, 0, 0)
+    whole.setSpacing(0)
+    layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, 0)
+    layout.setSpacing(SPACE_M)
+    foot.setObjectName("WorkFoot")
+    foot.setFixedHeight(FOOT)
+    row = QHBoxLayout(foot)
+    row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
+    row.setSpacing(SPACE_S)
+    whole.addLayout(layout, 1)
+    whole.addWidget(foot)
+    return layout, row
 
 
 def closes_with_its_key(window):

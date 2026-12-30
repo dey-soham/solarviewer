@@ -1011,15 +1011,25 @@ class StatusDotButton(QPushButton):
         painter.end()
 
 
-class _FootFade(QWidget):
-    """Over the foot of a page with more below: what is there fades into the
-    ``ground``, a colour of the palette by its name."""
+class FootFade(QWidget):
+    """Over the foot of a ``page`` that scrolls, while there is more below: what is
+    there fades into the ``ground``, a colour of the palette by its name. A page
+    that has another size has it ``follow()``."""
 
-    def __init__(self, page, ground):
+    def __init__(self, page, ground="window"):
         super().__init__(page)
         self._ground = ground
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.hide()  # (until there is more below)
+        bar = page.verticalScrollBar()
+        bar.rangeChanged.connect(self.follow)
+        bar.valueChanged.connect(self.follow)
+
+    def follow(self, *_):
+        page = self.parentWidget()
+        bar, seen = page.verticalScrollBar(), page.viewport().geometry()
+        self.setGeometry(seen.x(), seen.y() + seen.height() - SPACE_XL, seen.width(), SPACE_XL)
+        self.setVisible(bar.value() < bar.maximum())
 
     def paintEvent(self, event):
         ground = QColor(theme_manager.palette[self._ground])
@@ -1050,7 +1060,7 @@ class ScrollPage(QScrollArea):
     def __init__(self, body, fades=False, parent=None, wide=None):
         super().__init__(parent)
         self._wide = wide
-        self._fade = _FootFade(self, "window" if fades is True else fades) if fades else None
+        self._fade = FootFade(self, "window" if fades is True else fades) if fades else None
         self._growing = None  # the block that the user has just opened
         self._growing_until = None  # the time it has for that
         self.setWidgetResizable(True)
@@ -1059,9 +1069,6 @@ class ScrollPage(QScrollArea):
         self.setFocusPolicy(Qt.NoFocus)  # (Tab goes to the controls in it)
         self._taken = 0  # of the body's right margin, by the bar
         self.verticalScrollBar().rangeChanged.connect(self._make_room)
-        if fades:
-            self.verticalScrollBar().rangeChanged.connect(self._fade_out)
-            self.verticalScrollBar().valueChanged.connect(self._fade_out)
         self.setWidget(body)
         self._guard()
         self._take_width()
@@ -1112,19 +1119,10 @@ class ScrollPage(QScrollArea):
         else:
             self.verticalScrollBar().setValue(block.mapTo(self.widget(), QPoint(0, 0)).y())
 
-    def _fade_out(self, *_):
-        bar = self.verticalScrollBar()
-        self._place_fade()
-        self._fade.setVisible(bar.value() < bar.maximum())
-
-    def _place_fade(self):
-        seen = self.viewport().geometry()
-        self._fade.setGeometry(seen.x(), seen.y() + seen.height() - SPACE_XL, seen.width(), SPACE_XL)
-
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if self._fade is not None:
-            self._place_fade()
+            self._fade.follow()
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.LayoutRequest and watched is self.widget():
