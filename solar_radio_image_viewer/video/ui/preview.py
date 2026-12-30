@@ -698,7 +698,7 @@ class PreviewPanel(QWidget):
         if not missing:
             self.stop_fetch_button.hide()
         self.remote_note.setText(
-            f"{fetched:,} of {counted(total, 'image')} are here, and the brightness goes by these. The video fetches the rest"
+            f"{fetched:,} of {counted(total, 'image')} are here, and the brightness goes by these. The video fetches the rest."
         )
 
     # --- going through the frames

@@ -22,7 +22,7 @@ WORDS = {
     FLUX: "all the radiation that comes from the region. 1 sfu = 10,000 Jy",
     "RMS": "the typical size of the values, whatever their sign",
     "Box RMS": "how much the image varies where there is no source",
-    "Pos. DR": "peak over noise: the higher it is, the fainter the things one can trust",
+    "Pos. DR": "the peak over the noise. The higher it is, the fainter the things one can trust",
 }
 
 

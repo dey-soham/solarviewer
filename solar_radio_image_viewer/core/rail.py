@@ -145,7 +145,7 @@ class RailMixin(ToolCardMixin):
         self._tool_tips = {action: action.toolTip() for action in tools}
 
         self.zoom_in_action = self._tool_action("Zoom in (+): closer to what is under the pointer", self.zoom_in)
-        self.zoom_out_action = self._tool_action("Zoom out (-): farther away", self.zoom_out)
+        self.zoom_out_action = self._tool_action("Zoom out (-): further away", self.zoom_out)
         self.reset_view_action = self._tool_action(
             "Whole image (R): all of it, as large as there is room for",
             lambda: self.reset_view(show_status_message=True, animate=True),

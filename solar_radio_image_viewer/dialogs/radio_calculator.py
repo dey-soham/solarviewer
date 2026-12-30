@@ -92,7 +92,7 @@ _KELVIN_TIP = (
 _SFU_TIP = "1 sfu is 10⁴ Jy, or 10⁻²² W m⁻² Hz⁻¹"
 _SPEED_TIP = (
     "How fast the source moves along the radius if it radiates at {}:\n"
-    "(h₂ - h₁) / (t₂ - t₁), h the heights the frequencies come from in the model.\n"
+    "(h₂ − h₁) / (t₂ − t₁), h the heights the frequencies come from in the model.\n"
     "As Drift in the dynamic spectrum viewer has it"
 )
 _LENGTH_TIP = "At the Sun's distance then, by its radius: 1 R☉ is 695,700 km (IAU 2015 Resolution B3)"
@@ -437,7 +437,7 @@ class _Plasma(_Part):
             "From the Sun's centre, where the model has that density. 1 R☉ is a radius of the Sun", self._typed,
         )
         self.altitude = self.add_value(
-            "Above the surface", "Mm", "The same height from the photosphere. 1 Mm is 1000 km", self._typed
+            "Above the surface", "Mm", "The same height from the photosphere. 1 Mm is 1,000 km", self._typed
         )
         self._given = self.frequency
         self.emission = _segments(
