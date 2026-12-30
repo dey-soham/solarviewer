@@ -5,6 +5,7 @@ a Measurement Set; the window "Move the Sun to its place" asks for it, and the c
 """
 
 import os
+import sys
 import numpy as np
 import glob
 from ..processing import dependencies  # noqa: F401  (sqlite3 goes before casatools)
@@ -30,23 +31,12 @@ from .observer import day_alone
 from .sky_grid import sky_wcs, turned
 
 
-def _remove(*paths):
-    """Delete each path that exists: a file, or a folder such as a CASA image.
-    Failures are ignored, as ``rm -rf`` ignored them."""
-    for path in paths:
-        try:
-            if os.path.isdir(path) and not os.path.islink(path):
-                shutil.rmtree(path, ignore_errors=True)
-            elif os.path.lexists(path):
-                os.remove(path)
-        except OSError:
-            pass
-
-
-def _replace_with_copy(source, destination):
-    """Replace ``destination`` with a copy of the CASA image ``source``."""
-    _remove(destination)
-    shutil.copytree(source, destination, symlinks=True)
+def _copy(source, destination):
+    """Copy the FITS file or CASA image ``source`` to ``destination``, where nothing is yet."""
+    if os.path.isdir(source):
+        shutil.copytree(source, destination, symlinks=True)
+    else:
+        shutil.copy(source, destination)
 
 
 def _overlap(offset, n):
@@ -671,10 +661,10 @@ class SolarPhaseCenter:
 
         return result
 
-    def shift_phasecenter(self, imagename, ra=None, dec=None, phase_result=None):
+    def shift_phasecenter(self, imagename, ra=None, dec=None, phase_result=None, outfile=None):
         """
-        Shift the coordinates of the image, in place, so that the apparent solar
-        position maps to the true one.
+        Shift the coordinates of the image, in place or in the copy ``outfile``,
+        so that the apparent solar position maps to the true one.
 
         This sets:
         - CRPIX = apparent pixel position (where sun appears due to refraction)
@@ -691,6 +681,9 @@ class SolarPhaseCenter:
             True solar DEC in degrees, as ``ra``
         phase_result : dict, optional
             Result from cal_solar_phaseshift() containing true and apparent positions
+        outfile : str, optional
+            Name of the shifted image, of the same kind, if it is not to be the
+            image itself. It is there once it is shifted
 
         Returns
         -------
@@ -702,11 +695,15 @@ class SolarPhaseCenter:
             print("Error: No true solar position available")
             return 2
         try:
-            if os.path.isdir(imagename):
-                self._shift_casa_image(imagename.rstrip("/"), shift)
-            else:
-                with complete(imagename) as part:
+            if not os.path.isdir(imagename):
+                with complete(outfile or imagename) as part:
                     write_shifted(imagename, part, shift)
+            elif outfile:
+                with complete(outfile.rstrip("/")) as part:
+                    _copy(imagename, part)
+                    self._shift_casa_image(part, shift)
+            else:
+                self._shift_casa_image(imagename.rstrip("/"), shift)
         except Exception as e:
             print(f"Error in shift_phasecenter: {reason(e)}")
             return 2
@@ -722,6 +719,8 @@ class SolarPhaseCenter:
         x, y = shift.get("apparent_pix_x"), shift.get("apparent_pix_y")
         with as_fits(imagename, f"{imagename}.wcs.fits") as path:
             header = fits.getheader(path)
+        if shift.get("grid") is None and header_frame(header) == "solar":
+            raise ValueError("It is in Solar XY, not in RA/Dec")
         if x is None or y is None:
             x, y = _pixel_at(header, ra, dec, needed=True)
         ra, dec = _in_2000(header, ra, dec, back=True)
@@ -882,7 +881,8 @@ def _write_centred(imagename):
 
 def main():
     """
-    Main function to run from command line
+    Main function to run from command line. Returns 1 if something that was
+    asked for was not done, 0 otherwise
     """
     parser = argparse.ArgumentParser(
         description="Calculate and apply phase shifts to solar images"
@@ -952,7 +952,8 @@ def main():
         type=float,
         default=None,
         help="RA of the Sun's centre in degrees (J2000), with --dec: instead of looking for it in the image. "
-        "An image keeps its coordinates then: its reference pixel is put at that place",
+        "An image keeps its coordinates then: its reference pixel is put at that place. (One of a pipeline that "
+        "has the Sun beside its place in J2000 gets the RA/Dec of J2000)",
     )
     parser.add_argument(
         "--dec",
@@ -970,7 +971,7 @@ def main():
         "--input_pattern",
         type=str,
         default=None,
-        help="Shift every image of this pattern by the same amount (for example \"/path/to/*.fits\")",
+        help="Do this to every image of this pattern, by the shift of --imagename (for example \"/path/to/*.fits\")",
     )
     parser.add_argument(
         "--output_pattern",
@@ -1007,7 +1008,7 @@ def main():
                 + (f" ({why})" if why else "")
                 + ": nothing was shifted"
             )
-            return
+            return 1
         ra, dec = phase_result["true_ra"], phase_result["true_dec"]
         needs_shift = phase_result["needs_shift"]
         print(f"Calculated solar centre: RA = {ra} deg, DEC = {dec} deg")
@@ -1016,8 +1017,9 @@ def main():
         print(
             "Error: give an image to look for the Sun in (--imagename), or its position (--ra and --dec)"
         )
-        return
+        return 1
 
+    failed = False
     # Handle MS phase shift
     if args.apply_to_ms and args.msname:
         if needs_shift:
@@ -1026,6 +1028,7 @@ def main():
                 print(f"Successfully applied phase shift to MS: {args.msname}")
             else:
                 print(f"Failed to apply phase shift to MS: {args.msname}")
+                failed = True
         else:
             print("No phase shift needed for the MS")
 
@@ -1041,57 +1044,44 @@ def main():
                 args.visual_center,
                 phase_result=phase_result,
             )
-            if success_count == total_count:
+            if success_count == total_count > 0:
                 print(f"Successfully applied phase shift to all {total_count} files")
             else:
                 print(
                     f"Applied phase shift to {success_count} out of {total_count} files"
                 )
+                failed = True
         else:
             print("No phase shift needed for the image files")
 
     # Handle single image (original functionality)
     elif args.imagename and args.apply_shift and needs_shift:
-        if args.output:
-            # Make a copy of the image
-            if os.path.isdir(args.imagename):
-                _replace_with_copy(args.imagename, args.output)
-                target = args.output
-            else:
-                import shutil
-
-                shutil.copy(args.imagename, args.output)
-                target = args.output
-        else:
-            target = args.imagename
-
         result = spc.shift_phasecenter(
-            imagename=target,
+            imagename=args.imagename,
             ra=ra,
             dec=dec,
             phase_result=phase_result,
+            outfile=args.output,
         )
 
         if result == 0:
             print("Phase shift successfully applied")
             if args.visual_center and args.output:
-                _write_centred(target)
+                _write_centred(args.output)
         else:
             print("Error applying phase shift")
+            failed = True
     elif args.imagename and args.output and not needs_shift:
         # User requested output file but no shift needed
-        if os.path.isdir(args.imagename):
-            _replace_with_copy(args.imagename, args.output)
-        else:
-            import shutil
-
-            shutil.copy(args.imagename, args.output)
+        with complete(args.output.rstrip("/")) as part:
+            _copy(args.imagename, part)
         print(f"No phase shift needed. Copied original image to {args.output}")
 
         # If visual centering was requested but no shift needed, still create it
         if args.visual_center:
             _write_centred(args.output)
+    return int(failed)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
