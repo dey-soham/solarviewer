@@ -75,7 +75,7 @@ class Shown(NamedTuple):
     name: str = ""  # that of its file, where the first line has it
     own: str = ""  # what that has of its own, of several of one time: "…uniform.fits"
     briefer: tuple = ()  # the second in ever less room: without the day, without the number
-    keeps: tuple = ()  # (first lines, a second one) that there is always room for: those of the image and of its difference
+    keeps: tuple = ()  # (first lines, second lines) that there is always room for: those of the image and of a difference
 
 
 def day_text(time):
@@ -173,8 +173,9 @@ def what_is_shown(pane):
         of_what = [part.replace(f" {WORDS[compared.kind]} ", sign) for part in of_what if part != times]
     keeps = ()
     if clock and at:
-        itself = " · ".join(filter(None, [made_up, own or day, cube, at]))
-        keeps = tuple(" · ".join([when, *(of_what or [name])]) for when in (f"{clock} UTC", f"{clock} − {clock}")), itself
+        its = [" · ".join([when, *(of_what or [name])]) for when in (f"{clock} UTC", f"{clock} − {clock}")]
+        under = made_up or DIFFERENCES["running"]
+        keeps = its, [" · ".join(filter(None, said)) for said in ([made_up, own or day, cube, at], [under, cube, at])]
     clock = f"{clock} UTC" if clock else ""
     kind = ""
     if pane.shown_composite() is not None:
@@ -310,8 +311,8 @@ class ShownTitle(QAbstractButton):
         the second does, in its shortest where it has others, and what there is
         always room for."""
         forms, font, small = self._forms(), text_font(FONT_BODY, "medium"), text_font(FONT_CAPTION)
-        firsts, itself = self._shown.keeps or ((), "")
-        kept = [_width(line, font) for line in firsts] + [_width(itself, small)] if self._line else []
+        firsts, seconds = self._shown.keeps or ((), ())
+        kept = [_width(line, font) for line in firsts] + [_width(line, small) for line in seconds] if self._line else []
         second = _width((self._shown.second, *self._shown.briefer)[-1 if firsts else 0], small) if self._line else 0
         return _width(forms[0], font), _width(forms[-1], font), second, max(kept, default=0)
 
