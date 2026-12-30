@@ -9,6 +9,7 @@ had, and against the window: every one of them has its place, and its keys.
 """
 
 import re
+from functools import cache
 from typing import NamedTuple
 
 from .places import BETWEEN, COMMANDS, CONVERSIONS
@@ -107,6 +108,7 @@ class Moved(NamedTuple):
         return (self.name.rstrip("…"), self.place) == (self.new_name.rstrip("…"), self.new_place)
 
     @property
+    @cache  # (the finder asks for those of all rows each time that it opens)
     def one_by_one(self):
         """What it is now, each thing of its row by itself, with the names that it had: of "Re-attach, Forget
         job" this for "Follow it", with "Re-attach", and for "Forget the job", with "Forget job"."""

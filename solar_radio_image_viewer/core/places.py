@@ -242,7 +242,8 @@ COMMANDS = {
                             "solar phase centre center shift align offset wrong position gaussian fit of mass"),
     "calculator": Command("Tools > Solar radio calculator…", (),
                           "plasma frequency density height ephemeris type iii burst drift rate speed brightness temperature baseline resolution "
-                          "sfu solar flux units jansky gyrofrequency magnetic field p angle b0 l0 carrington rotation"),
+                          "sfu solar flux units jansky gyrofrequency magnetic field p angle b0 l0 carrington rotation",
+                          first=("burst speed", "speed of a burst")),
     "log files": Command("Tools > Log files", (), "log viewer pipeline casa simpl viewlogs"),
     # ------------------------------------------------------------------ Help
     "first steps": Command("Help > First steps", (), "tutorial manual guide introduction learn how tour help"),
