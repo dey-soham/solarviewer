@@ -35,6 +35,7 @@ from ..ui.open_window import (
     Said,
     about,
     as_changed,
+    ends_of,
     in_two_words,
     say_by_header,
     say_of_file,
@@ -545,18 +546,18 @@ class ServerDisk(Disk):
             images = images_as_named(left[0], entries)
             alike, these = max(alike, images, key=len), set(images)
             left = [path for path in left[1:] if path not in these]
-        return Folder(len(alike), (), 0.0, alike[0], alike[-1]) if alike else Folder()
+        return Folder(len(alike), (), 0.0, alike[0], ends_of(alike)) if alike else Folder()
 
     def say_of_folder(self, folder, holds):
-        ends = holds.first, holds.last
-        facts = list(map(by_name, ends))
+        those = holds.first, *holds.ends
+        facts = list(map(by_name, those))
         if not all(each.begins and each.source for each in facts):
-            headers = self._headers([path for path in dict.fromkeys(ends) if not named_as_casa_image(path)])
+            headers = self._headers([path for path in dict.fromkeys(those) if not named_as_casa_image(path)])
             facts = [
                 read if read.kind else named
-                for named, read in zip(facts, (_facts(path, headers.get(path)) for path in ends))]
+                for named, read in zip(facts, (_facts(path, headers.get(path)) for path in those))]
         copy = self.files.cached(holds.first, ask=False)
-        return say_what_it_holds(folder, holds, *facts, as_changed(copy) if copy else ())
+        return say_what_it_holds(folder, holds, facts[0], facts[1:], as_changed(copy) if copy else ())
 
     def say_of_file(self, file):
         if file.here:  # (that says all, a CASA image's header too)
