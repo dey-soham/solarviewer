@@ -441,6 +441,8 @@ def _foot_of_frequencies(facts, kelvin):
             lines = f"line{'s' if len(every) > 1 else ''} at {listed([short_number(part) for part in every])}%"
             if len(shown) > 1 and any(part != every for part in parts):
                 lines += " where clear of the noise"
+            elif len(shown) == 1 and not colour and _to_their_peaks(facts):  # (else the line over it says of what)
+                lines += " of the peak"
         else:
             lines = "no lines, too close to the noise"
     said = f"{colour}, {lines}"
@@ -453,7 +455,9 @@ def _foot_of_frequencies(facts, kelvin):
         said.append("The strongest gives the colour")
     short = scale.partition(",")[0]
     if not colour and lines.endswith("%") and _to_their_peaks(facts):
-        short = f"{lines} of {'each' if len(shown) > 1 else 'the'} peak"
+        short = f"{lines} of each peak"
+    elif lines.endswith(" of the peak"):
+        short = lines
     return [line for line in (scale, *said) if line], short
 
 

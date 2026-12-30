@@ -521,6 +521,18 @@ class CompositeLayersMixin:
             if of_layers and self.composite_files()[1] == path:
                 self._show_part_of(composite, image)
 
+    def take_moved(self, path):
+        """The file ``path`` in the place of the image of the pane, of which it was made
+        (dialogs/phase_shift.py), in the pane and in its composite: that keeps the colours,
+        the levels and the view it has."""
+        composite, number, before = self.composite, self.own_number(), self.source_path()
+        layers, pictures = (
+            tuple(image._replace(path=path) if image.path == before else image for image in images)
+            for images in (composite.layers, composite.pictures)
+        )
+        if self.set_composite(composite._replace(layers=layers, pictures=pictures)):
+            self.go_to_layer(number)
+
     def _show_part_of(self, composite, layer):
         """The channel of the cube, or the Stokes parameter, that a ``layer`` of
         the file shown is of."""
@@ -575,14 +587,16 @@ class CompositeLayersMixin:
         if why:
             self.show_status_message(f"{why}: hide it with its eye instead")
             return
-        name = self.layer_name(number)
+        name, path = self.layer_name(number), images[number].path
         images[number] = None
         layers = tuple(image for image in images[:count] if image)
         pictures = tuple(image for image in images[count:] if image)
         left = len(layers) + len(pictures) > 1 and composite._replace(
             layers=layers, pictures=pictures, every=composite.every and number >= count
         )
-        self._change_with_undo(left or None, said or f"{name} taken out" + ("" if left else ": one image is left"))
+        beside = any(pane is not self and pane.source_path() == path for pane in self.images_beside())
+        alone = ": it stays beside this image" if beside else ": one image is left"  # (as the page Images has it)
+        self._change_with_undo(left or None, said or f"{name} taken out" + ("" if left else alone))
 
     def _why_it_stays(self, number):
         """Why an image cannot be taken out, "" if it can."""
@@ -617,12 +631,11 @@ class CompositeLayersMixin:
         shown = (*self.composite.layers, *self.composite.pictures)[number].shown
         self._draw_one(number, (*made.layers, *made.pictures)[number]._replace(shown=shown))
 
-    @staticmethod
-    def _as_made(composite):
+    def _as_made(self, composite):
         """The ``composite`` with nothing of what a user can set."""
         from ..processing.composite import as_it_began, new_composite
 
-        return new_composite(
+        made = new_composite(
             composite.kind,
             [layer._replace(colour="", shown=True, low=None, high=None) for layer in composite.layers],
             [as_it_began(picture) for picture in composite.pictures],
@@ -630,6 +643,20 @@ class CompositeLayersMixin:
             contours=composite.kind not in ("times", "channels"),  # (as composite_choices makes them)
             every=composite.every,
         )
+        colour = self._colour_of_lines(composite)
+        return made._replace(layers=(made.layers[0]._replace(colour=colour),)) if colour else made
+
+    def _colour_of_lines(self, composite):
+        """The colour for the lines of one image over pictures that have their own colours by
+        now, "" where it is the one that it has over a grey picture."""
+        from ..processing.colour_mixing import seen_best_on
+        from ..processing.colormaps import named_or_grey
+
+        drawing = self.shown_composite()
+        if composite.colour or len(composite.layers) != 1 or drawing is None:
+            return ""
+        under = [drawn.colormap for drawn in drawing.facts.pictures if drawn.colormap]
+        return seen_best_on(named_or_grey(under[0])) if under else ""
 
     def _draw_layers_otherwise(self, fields):
         """The ``fields`` of the composite are to be these."""
@@ -638,6 +665,8 @@ class CompositeLayersMixin:
         if self.composite is None:  # (closed while a number of it was being typed)
             return
         composite = self.composite._replace(**fields)
+        if "colour" in fields:  # (what is under them is grey the one way, and in its colours the other)
+            composite = self._in_first_colours(composite)
         if not (composite.colour or composite.contours):
             self.show_layers()  # (without its last level: one of the two has to stay)
             return
@@ -647,6 +676,15 @@ class CompositeLayersMixin:
             self.turn_composite(composite)
         else:
             self.set_composite(composite)
+
+    def _in_first_colours(self, composite):
+        """The layers of ``composite`` that have the colour they got by themselves in the one
+        they get as it is drawn now; a colour that was chosen stays."""
+        before, now = self._as_made(self.composite).layers, self._as_made(composite).layers
+        return composite._replace(layers=tuple(
+            layer._replace(colour=new.colour) if layer.colour == old.colour else layer
+            for layer, old, new in zip(composite.layers, before, now)
+        ))
 
     def _draw_one_otherwise(self, field, value):
         """The ``field`` of the image that is chosen is to be ``value``."""
