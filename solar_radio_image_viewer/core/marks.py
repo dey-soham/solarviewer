@@ -207,15 +207,22 @@ class _Home(NamedTuple):
 def _image_of(view):
     """What there is to know of the image of ``view`` (a KeptView) to have back
     from it what was marked there, as a session can keep it."""
+    from ..coordinates.observer import telling
+
     header = {key: value for key, value in view.header.items() if key and isinstance(value, (str, int, float))}
-    # (of its HISTORY, which can be long, what tells where the Sun is in it)
-    header["HISTORY"] = [str(line) for line in view.header.get("HISTORY") or [] if "SolarViewer" in str(line)]
+    header["HISTORY"] = telling(view.header)  # (of what can be long, that by which the Sun is found in it)
     # (by these an earlier version tells a FITS file, of which it asks for more than a CASA image has)
     axes = {} if "NAXIS1" in header else {key: header.pop(key) for key in ("CTYPE1", "CTYPE2") if key in header}
     return {
         "pixels": list(view.shape), "frame": view.kind, "wcs": dict(view.wcs.to_header(relax=True)), "header": header,
         "axes": axes, "path": view.path, "along": bool(view.along),
     }
+
+
+def _is_that_of(view, onto):
+    """Whether the image that ``onto`` is of (MarksMixin._move_marks) is that of ``view``, shown again."""
+    there = onto.keywords
+    return (tuple(view.shape), view.kind, view.header) == (tuple(there["shape"]), wcs_kind(there["wcs"]), there["header"] or {})
 
 
 def _view_of(image):
@@ -476,22 +483,28 @@ class MarksMixin:
         of ``view``, the one before. In Solar XY what was put on an image before that,
         and only steps have moved since, goes from there: from image to image a
         little would add up, round and round a series. (In RA/Dec the pixels stay
-        the same, wherever the Sun is.) What has no place there leaves the image;
+        the same, wherever the Sun is.) On that image itself it is as it was put, in
+        RA/Dec too: from another spacecraft's, what is off the limb would come back
+        beside its place, or not at all. What has no place there leaves the image;
         returns that."""
         if move is None:
             return []
         homes, self._homes, lost, groups = self._homes, {}, [], {}
-        solar = view is not None and onto is not None and view.kind == wcs_kind(onto.keywords["wcs"]) == "solar"
-        solar = solar and view.another and self.marks_asked() is None
+        step = view is not None and onto is not None and view.another and self.marks_asked() is None
+        solar = step and view.kind == wcs_kind(onto.keywords["wcs"]) == "solar"
+        its_own = {id(home.view): _is_that_of(home.view, onto) for home in homes.values()} if step else {}
         for mark in marks:
-            home = homes.get(id(mark.of)) if solar else None
-            if home is None or home.here != mark.place or view.along and not home.view.along:
+            home = homes.get(id(mark.of)) if step else None
+            if home is None or home.here != mark.place or not (solar or its_own[id(home.view)]) or view.along and not home.view.along:
                 home = _Home(view, mark.place)
             groups.setdefault(id(home.view), []).append((mark, home))
         moves = {}  # (all are known before the first mark goes: one may not be)
         for key, ((_mark, home), *_others) in groups.items():
             first = home.view
-            moves[key] = move if first is view else onto(self._on_to(first._replace(another=True, turned=view.turned)))
+            if its_own.get(key):
+                moves[key] = None
+            else:
+                moves[key] = move if first is view else onto(self._on_to(first._replace(another=True, turned=view.turned)))
         for key, group in groups.items():
             for mark, home in group:
                 mark.put(home.place)
@@ -499,7 +512,7 @@ class MarksMixin:
             away = _away(group[0][1].view, onto) if gone else None
             for mark in gone:
                 mark.leave(away)
-            if solar:
+            if step:
                 self._homes.update((id(mark.of), home._replace(here=mark.place)) for mark, home in group if not mark.away)
             lost += gone
         return lost
