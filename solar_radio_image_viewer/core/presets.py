@@ -16,7 +16,6 @@ itself) and, if it should be applied automatically on load, a rule in
 """
 
 import logging
-from contextlib import suppress
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Dict, Optional, Tuple, Union
@@ -26,9 +25,7 @@ import numpy as np
 
 from ..dialogs.form import readable_number
 from ..processing.colormaps import ensure_solar_colormaps
-from ..processing.fits_io import is_fits
 from ..processing.image_data import default_rms_box
-from ..processing.image_meta import fits_header
 from ..processing.instruments import WAVELENGTHS, colormap_of, detect_instrument
 from ..processing.ranges import display_range, range_found
 from ..processing.stokes import uses_rms
@@ -239,7 +236,7 @@ class PresetsMixin:
     ``current_header``, ``current_image_data``, ``current_rms_box``, ``difference_of``, ``display_data``,
     ``display_unit``, ``_factor``, ``gamma_entry``, ``imagename``, ``is_ratio``, ``plot_image``, ``put_gamma``,
     ``read_as_it_is``, ``set_range``, ``show_range``, ``show_range_preset``,
-    ``show_status_message``, ``stretch_combo``, ``update_gamma_slider_state``,
+    ``show_status_message``, ``source_header``, ``source_path``, ``stretch_combo``, ``update_gamma_slider_state``,
     ``usual_range``, ``vmax_entry``, ``vmin_entry``
     """
 
@@ -408,9 +405,8 @@ class PresetsMixin:
         """What detect_instrument tells of the image. The header of its file says more
         of that than one of a converted copy does."""
         path, header = self.source_path(), getattr(self, "current_header", None)
-        if path != self.imagename and is_fits(path):
-            with suppress(OSError):  # (the file may be gone since)
-                header = fits_header(path)
+        if path != self.imagename:
+            header = self.source_header()[0] or header
         return detect_instrument(header or {}, path)
 
     # ------------------------------------------------------------- reset
