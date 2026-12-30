@@ -551,8 +551,15 @@ class _KeepsItsSize:
 
     def _open_as_left(self, name, size):
         closes_with_its_key(self)
+        self._size_as_left(name, size, self.least)
+
+    def _size_as_left(self, name, size, least):
+        """As large as it was left under this ``name``, or ``size``: a window that has a part
+        more at times has a size with it and one without."""
         self._size_key = f"windows/{name}"
-        self.setMinimumSize(self.least)
+        self.setMinimumSize(least)
+        if self.isMaximized() or self.isFullScreen():
+            return
         left = saved(self._size_key, QSize())
         size = left if left.isValid() else QSize(*size).boundedTo(OPENS_AT)
         fit_to_screen(self, size.width(), size.height())
@@ -614,6 +621,12 @@ class _WorkParts:
         the window could work on, there is nothing to set either."""
         self.settings.setVisible(shown)
         self._middle.setContentsMargins(SPACE_L, 0, 0 if shown else SPACE_L, SPACE_L)  # (their margin has the scroll bar)
+
+    def show_result(self, shown):
+        """The large part at the left is there only while ``shown``: without it the settings
+        take all the room."""
+        self.result_area.setVisible(shown)
+        self.settings.set_wide(COLUMN + SPACE_L if shown else None)
 
     def add_row(self, name, field, wide=False, note=None):
         """One of the few things that most people set: ``field`` (a widget or
@@ -730,7 +743,7 @@ class _WorkParts:
 
     def activity_area(self):
         """Where ui.activity and ui.messages.toast say something."""
-        return self.result_area
+        return self.settings if self.result_area.isHidden() else self.result_area
 
 
 class WorkWindow(_WorkParts, _KeepsItsSize, ReadingOrder, QDialog):

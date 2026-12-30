@@ -1,12 +1,12 @@
 """
 Connecting to a server.
 
-At the left are the saved servers, as cards: a click connects. Without any there
-is what a connection is good for. At the right is the server in question: its
-address, the name there and the password, or a key; and in a closed block its port,
-the way to it through another server and what it is called here. The foot says
-where all that leads, and shows connecting and testing, which run in a thread
-(they can take the whole timeout) and can be stopped.
+At the left are the saved servers, as cards: a click connects. At the right is the
+server in question: its address, the name there and the password, or a key; and in a
+closed block its port, the way to it through another server and what it is called
+here. Until a server is saved that form is all there is, and says over it what a
+connection is like. The foot says where all that leads, and shows connecting and
+testing, which run in a thread (they can take the whole timeout) and can be stopped.
 
 Passwords and passphrases are kept in the system keyring only, and only when
 the user has them remembered there: the file of saved servers never has them.
@@ -37,7 +37,6 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -49,8 +48,8 @@ from ..ui.icons import add_icon, set_icon
 from ..ui.messages import toast
 from ..ui.saving import not_written
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
-from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, WrappedLabel, discard, link_button, quiet_button
-from ..ui.work_window import WorkWindow, YouWillGet
+from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, WrappedLabel, discard, hint, link_button, quiet_button
+from ..ui.work_window import WorkWindow
 from ..utils.reasons import capital, not_installed, why_failed
 from ..utils.words import counted
 from .browser_parts import waited
@@ -257,6 +256,9 @@ class ConnectionDialog(WorkWindow):
     STATE_FILE = Path.home() / ".config" / "solarviewer" / "ssh_dialog.json"
 
     least = QSize(680, 440)
+    # How it opens, beside its saved servers and without any: (the name its size is kept under, that size, the least)
+    WITH_LIST = "connect", (860, 560), least
+    ALONE = "connect/first", (600, 440), QSize(560, 400)
 
     # Connections being made, kept until their threads end (closing the
     # window does not wait for them)
@@ -266,7 +268,7 @@ class ConnectionDialog(WorkWindow):
     _made = weakref.WeakSet()
 
     def __init__(self, parent=None):
-        super().__init__(parent, "Connect to a server", "Connect", "connect", (860, 560))
+        super().__init__(parent, "Connect to a server", "Connect", *self.WITH_LIST[:2])
         self._ssh_connection: Optional[SSHConnection] = None
         self._attempt: Optional[_ConnectThread] = None  # connecting now
         self._asking: Optional[AskDialog] = None  # with what the server asks
@@ -293,6 +295,7 @@ class ConnectionDialog(WorkWindow):
         self._usual_port = 22  # the port it has there
         self._key_state = ""  # of the key file typed: "missing", or what try_key says
         self._cards = []
+        self._has_list = True  # the saved servers stand at the left
         self._list_used = False  # the arrows went through the list since it opened
         self._load_profiles()
 
@@ -310,26 +313,16 @@ class ConnectionDialog(WorkWindow):
         self._key_answered.connect(self._on_key_answered)
         self._config_answered.connect(self._on_config_answered)
         self._show_servers()
+        self._make_room_for_list()
         self._select_initial()
         _in_background(self._ask_agent)
 
     # ------------------------------------------------------------------ UI
 
     def _build_servers(self):
-        """The left side: the saved servers, or what a connection is for."""
-        self.teach = YouWillGet("Once you are connected")
-        self.teach.layout().setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_L)
-        self.teach.say(
-            ("You choose images in a window like Open…", "With their times and frequencies, read from the server"),
-            ("Only what you open is copied", "The copy is kept on this computer, so that it opens at once the next time"),
-            (
-                "Nothing has to be installed on the server",
-                "You sign in as with ssh: its address, your user name there, your password",
-            ),
-        )
-
-        self.servers_page = QWidget()
-        page = QVBoxLayout(self.servers_page)
+        """The left side: the saved servers."""
+        self.left = QWidget()
+        page = QVBoxLayout(self.left)
         page.setContentsMargins(SPACE_L, SPACE_M, 0, SPACE_L)
         page.setSpacing(SPACE_S)
         line = QHBoxLayout()
@@ -353,19 +346,21 @@ class ConnectionDialog(WorkWindow):
         self.rows_layout.setSpacing(SPACE_XS)
         self.rows_scroll = ScrollPage(self.rows_host, fades="surface")
         page.addWidget(self.rows_scroll, 1)
-
-        self.left = QStackedWidget()
-        for each in (self.teach, self.servers_page):
-            self.left.addWidget(each)
         self.set_result(self.left)
 
     def _build_form(self):
         self.form_heading = ElidedLabel(role="Heading")
-        self._blocks.insertWidget(0, self.form_heading)
+        self.form_heading.setFixedHeight(CONTROL_HEIGHT)  # (in line with "Saved servers", beside a button)
+        self.what_it_is = hint(
+            "You sign in as with ssh, and nothing has to be installed there. Then you choose images in a window like "
+            "Open…, and only what you open is copied to this computer")
+        top = QVBoxLayout()
+        top.setSpacing(0)
+        top.addWidget(self.form_heading)
+        top.addWidget(self.what_it_is)
+        self._blocks.insertLayout(0, top)
         left, _top, right, bottom = self._blocks.getContentsMargins()
         self._blocks.setContentsMargins(left, SPACE_M, right, bottom)
-        for heading in (self.teach.heading, self.form_heading):  # (in line, as beside the button "New server")
-            heading.setFixedHeight(CONTROL_HEIGHT)
 
         self.host_edit = QLineEdit()
         self.host_edit.setPlaceholderText("server.institute.org")
@@ -537,8 +532,17 @@ class ConnectionDialog(WorkWindow):
             self._cards.append(card)
         self.rows_layout.addStretch()
         self.rows_host.setFocusPolicy(Qt.StrongFocus if self._profiles else Qt.NoFocus)
-        self.left.setCurrentWidget(self.servers_page if self._profiles else self.teach)
         self._show_selected()
+
+    def _make_room_for_list(self):
+        """The saved servers stand at the left once there are some. Without any the form is
+        all there is."""
+        some = bool(self._profiles)
+        if some != self._has_list:
+            self._has_list = some
+            self.show_result(some)
+            self._size_as_left(*(self.WITH_LIST if some else self.ALONE))
+        self.what_it_is.setVisible(not some)
 
     def _show_selected(self):
         """Mark the server in the form, and have it in view."""
@@ -1200,6 +1204,7 @@ class ConnectionDialog(WorkWindow):
         chosen = self._selected
         self._selected = -1 if index == chosen else chosen - (index < chosen)
         self._show_servers()
+        self._make_room_for_list()
         if index == chosen:
             self._select(min(index, len(self._profiles) - 1))
 
@@ -1258,6 +1263,7 @@ class ConnectionDialog(WorkWindow):
                 ))
         self._save_profiles()
         self._show_servers()
+        self._make_room_for_list()
 
     @staticmethod
     def _config_hosts():
