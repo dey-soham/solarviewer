@@ -79,21 +79,23 @@ def settle_notice(widget):
         notice.settle_soon()
 
 
-def toast(widget, text, *notes, path="", link=None, tone="success", stays=False):
+def toast(widget, text, *notes, path="", link=None, tone="success", stays=False, puts_right=True, begun=None):
     """Say ``text`` over the foot of the picture of the window ``widget`` is
     in, or of the window, for a few seconds. ``path`` is the file it is about,
     shown under it, with "Show in folder"; ``link`` is (a verb, what it does),
     such as ("Undo", self.undo), in the place of that. ``notes`` are lines
     under it. ``tone`` is "success", "info", "warning" or "error", which stays
-    until it is closed, as any does that ``stays``. Returns the notice."""
+    until it is closed, as any does that ``stays``. That a file is saved ``puts_right``
+    that one was not, which the banner says; but not one that failed since this one was
+    ``begun`` (see ``fault``). Returns the notice."""
     notice = notice_of(widget)
     notice.say(text, *notes, path=path, link=link, tone=tone, stays=stays)
-    if path and tone == "success":
+    if path and tone == "success" and puts_right and not _fault_since(widget, SAVING, begun):
         clear_fault(widget, SAVING)
     return notice
 
 
-def fault(widget, what, why="", link=None, advice="", detail=None, about="", stays=False):
+def fault(widget, what, why="", link=None, advice="", detail=None, about="", stays=False, begun=None):
     """Say what went wrong where ``widget`` is, in the banner there, or over the foot
     of the picture of a window that has none; it stays until it is closed.
     ``what`` ("sun.png could not be saved") and ``why`` ("the disk is full", or the
@@ -102,7 +104,13 @@ def fault(widget, what, why="", link=None, advice="", detail=None, about="", sta
     that a report of it needs, is behind "Show details…", unless what is said leaves
     nothing to report (the disk is full). ``about`` is what, done after all, takes this
     away (``clear_fault``): SAVING, say, or THE_IMAGE that is shown (FaultsOf: another
-    one does, too). What is said ``stays`` beside what the link shows, such as a log."""
+    one does, too). What is said ``stays`` beside what the link shows, such as a log.
+    ``begun`` (``time.monotonic``) is when that did which failed, if others like it can go
+    on at once: what the banner says of one that failed since then stays before this,
+    without a link, as one cannot help them all."""
+    others = _fault_since(widget, about, begun)
+    if others:
+        what, link, detail = together(others, what), None, None
     why = why_failed(why) if isinstance(why, BaseException) else clause(why)
     text = ended(because(what, why))
     if detail and link is None and (stays or not says_enough(text)):
@@ -118,11 +126,11 @@ def fault(widget, what, why="", link=None, advice="", detail=None, about="", sta
         toast(widget, what, sentence(why), advice, link=link, tone="error")
 
 
-def not_saved(widget, path, error, again):
+def not_saved(widget, path, error, again, begun=None):
     """Say where ``widget`` is that ``path`` could not be written, and why: ``error``.
-    ``again()`` asks for another place."""
+    ``again()`` asks for another place. ``begun``: see ``fault``."""
     logger.error("%s could not be written: %r", path, error)
-    fault(widget, *could_not_save(path, error), (ELSEWHERE, again), about=SAVING)
+    fault(widget, *could_not_save(path, error), (ELSEWHERE, again), about=SAVING, begun=begun)
 
 
 def not_opened(widget, window):
@@ -139,6 +147,15 @@ def clear_fault(widget, about):
     banner = _banner_of(widget)
     if banner is not None and banner.about == about and (about != THE_PICTURE or banner.whose and banner.whose() is widget):
         banner.hide()
+
+
+def _fault_since(widget, about, begun):
+    """What the banner where ``widget`` is says went wrong ``about`` something, if that was
+    told after ``begun``; "" for nothing, or if that is None."""
+    banner = _banner_of(widget)
+    if begun is None or banner is None or banner.isHidden() or banner.about != about or banner.told_at < begun:
+        return ""
+    return banner.text.text()
 
 
 def _banner_of(widget):
@@ -206,7 +223,7 @@ class Banner(QFrame):
         for widget, stretch in ((self._icon, 0), (self.text, 1), (self.link, 0), (self.close_button, 0)):
             row.addWidget(widget, stretch)
         self._deed, self._stays = None, False
-        self._told = 0  # so many things
+        self._told, self.told_at = 0, 0.0  # so many things, and the last then
         self.about, self.whose = "", None  # what it says something of (as ``fault`` has it), and for which widget
         self.hide()
 
@@ -217,7 +234,7 @@ class Banner(QFrame):
         only if what it does returns True has that put it right. With ``stays``
         the link only shows something, such as the log: what is said about it
         stays beside it."""
-        self._told += 1
+        self._told, self.told_at = self._told + 1, time.monotonic()
         text = ended(text)
         set_tone(self, tone)
         self._icon.show_icon(TONE_ICONS[tone], ink=tone)
