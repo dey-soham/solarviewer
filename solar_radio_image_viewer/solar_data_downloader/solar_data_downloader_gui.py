@@ -478,6 +478,12 @@ except Exception as e:
 """
 
 
+# parfive's bar of a single file ("a.fits:  45%|####5     | 2.70M/6.00M [00:10<00:12, ..."): its
+# name, how much of it is here, and of how much, if the archive said that ("a.fits: 2.70MB [00:10, ...")
+_SINGLE_BAR = re.compile(r"(.+?): +(?:\d+%\|.*?\| )?([\d.]+)([kMG]?)(?:/([\d.]+)([kMG]?)|B) \[")
+_TIMES = {"": 1, "k": 1e3, "M": 1e6, "G": 1e9}
+
+
 def _result_line(line):
     """("files" or "failure", what it says) of the last line of
     _DOWNLOAD_SCRIPT, (None, None) of any other line."""
@@ -545,6 +551,7 @@ class DownloadWorker(QThread):
             stdout_buffer = ""
             stderr_buffer = ""
             last_stderr = ""
+            whole, coming = 0, {}  # files that are here, and how much is of those on their way: (here, of)
 
             def stdout_line(line):
                 nonlocal files, failure
@@ -561,14 +568,21 @@ class DownloadWorker(QThread):
                     self.progress.emit(line)
 
             def stderr_line(line):
-                """One of parfive's bars (they end in \\r or \\n): that of all the files
-                says how many are here, those of the single ones nothing that is shown."""
-                nonlocal last_stderr
+                """One of parfive's bars (they end in \\r or \\n): that of all the files says
+                how many are here, and those of the single ones how much, till there is one."""
+                nonlocal last_stderr, whole
                 clean_line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
                 match = re.search(r"Files Downloaded:\s*(\d+)%.*?(\d+)/(\d+)", clean_line)
+                single = _SINGLE_BAR.match(clean_line)
                 if match:
                     pct, completed, total = match.groups()
+                    whole = int(completed)
                     self.progress.emit(f"Downloading: {completed}/{total} files ({pct}%)")
+                elif single and not whole:
+                    name, here, unit, of, of_unit = single.groups()
+                    coming[name] = float(here) * _TIMES[unit], float(of or 0) * _TIMES[of_unit or ""]
+                    here, of = map(sum, zip(*coming.values()))
+                    self.progress.emit(f"Arriving: {here:.0f}/{of:.0f} bytes")
                 elif clean_line.startswith("Warning: "):  # the calibrations say theirs here
                     self.progress.emit(clean_line)
                 elif clean_line and "%" not in clean_line:
@@ -1624,6 +1638,10 @@ class SolarSide(DownloadSide):
         if m:  # the progress bars are figures, not log lines (another try counts from 0)
             self._fetched, self._total = self._arrived + int(m.group(1)), self._arrived + int(m.group(2))
             self._render_progress()
+            return
+        m = re.match(r"Arriving: (\d+)/(\d+) bytes", message)
+        if m:
+            self.update_coming(int(m.group(1)), int(m.group(2)))
             return
         m = re.match(r"Successfully downloaded (\d+) files?", message)
         if m:
