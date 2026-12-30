@@ -7,11 +7,12 @@
 *   **Better throughout**: every window, message, icon and word was gone through again, in the dark theme and the light one.
 
 ### Coming From an Earlier Version
-*   **Where Is It Now?** in the menu Help lists what the commands were called, in 1.3 and in 1.4, and what they are called now. Type the old name; a click on the row points at the place in the window. **Find a command…** (Ctrl+K) takes the old names as well, and the programs of the terminal (`viewds`, `viewlogs`).
+*   **Where Is It Now?** in the menu Help lists what the commands were called, in 1.3 and in 1.4, and what they are called now. Type the old name; a click on the row points at the place in the window. What the other windows had is in the list, too, under headings. **Find a command…** (Ctrl+K) takes the old names as well, and the programs of the terminal (`viewds`, `viewlogs`).
 *   **Menus**: There are nine, by what you want to do: File, Edit, View, Image, Measure, Time, Combine, Tools and Help. None has more than fifteen rows, each shows the keys, and what cannot act now says why.
 *   **Keys**: All are as they were but two. Space, which drew the picture again in 1.3, plays the images; Enter still draws it again. And while the whole image is shown, the arrow keys go through the images, Left and Right in time, Up and Down in frequency; once you have zoomed in they move the image as before. New are D for the difference, Ctrl+F to find an image, Ctrl+V for a path you copied, Ctrl+0, Ctrl++ and Ctrl+- to zoom, I to put the panel away and ? for the list of keys.
-*   **Files and Numbers**: Figures, exported images, region files and tables are what 1.4 wrote. The numbers of a region have plainer names on the screen (Peak, Noise, Dynamic range) and in what you copy, and keep their old ones in files and scripts.
+*   **Files and Numbers**: Figures, exported images, region files and tables are what 1.4 wrote. The size of a file is counted in thousands everywhere (kB, MB, GB), as the file managers do it; the downloaders and the files of a server counted in steps of 1,024, so the same file may seem a few per cent larger. The numbers of a region have plainer names on the screen (Peak, Noise, Dynamic range) and in what you copy, and keep their old ones in files and scripts.
 *   **What Comes Out Differently**: A dynamic spectrum that is cleaned keeps the front of its bursts, and its figure shows the mean of the samples in each pixel instead of one of them. The key of an image's own contours names their levels. A new video has larger letters and one range for all of its images; with settings saved by 1.4 it is the same, byte for byte.
+*   **The Icon** of the program has a clear ground now, at every size. For the one in the desktop's menu run `solarviewer --install` once more.
 *   **Settings** of 1.3 and 1.4 and the sessions of 1.4 are read, and an earlier version can be used beside this one with the same settings. A composite saved by 2.0 with an image that stays at every step, or with a colormap of its own, cannot be read by 1.4.
 
 ### The Window
@@ -23,12 +24,13 @@
 *   **Full Screen** (F11) shows the picture alone, with its time, frequency and day beside it.
 *   **Tabs** are there from the second image on, and say time and frequency. A click with the right button on a recent file opens it in a tab of its own. The window opens as large as it was closed.
 *   **Files of One Moment**, as one observation cleaned in several ways: what their names have of their own stands in the line over the picture, on the tabs and in **All images**, and in the name proposed for a figure.
+*   **A Time You Type** can be `13:26`, `13:26:41.7`, `1326` or have its day, `2023-03-10 13:26`, in every window. What cannot be read is said at the field.
 *   **On Wayland With Two Monitors** menus, lists and cards open at their button on either screen. A window that is open already comes to the front when it is asked for again, which it could not do there before.
 *   **What Went Wrong** stands where the image would be, with what to do about it, and not in a box to press away. What was done is said at the foot of the picture for some seconds, with **Undo** where there is something to undo.
 
 ### Beginning
 *   **Start Page**: Open, Connect to a server, Get data or Try an example; under them the files and sessions you opened last, as small pictures with time, frequency and folder.
-*   **Open…** (Ctrl+O) is one window for images, CASA images, dynamic spectra, regions and sessions. It shows time and frequency beside each name, a small picture, and what the header says. A folder of images opens as one, and so does a folder of frequencies.
+*   **Open…** (Ctrl+O) is one window for images, CASA images, dynamic spectra, regions and sessions. It shows time and frequency beside each name, a small picture, and what the header says. A folder of images opens as one, and so does a folder of frequencies. Where another window wants a folder of images, this one asks for it, with **Use this folder**.
 *   **Help > Try an example** makes a burst of 72 images at three frequencies and its dynamic spectrum. They are made up, and say so.
 *   **Help > First steps** shows the main things on the window itself, on your own image, on a few small cards.
 *   **Find a Command** is a field at the right end of the menu bar. It takes everyday words ("brighter", "subtract"), an image's time or number, and settings.
@@ -48,7 +50,7 @@
 *   **By Time and Frequency** is there about a second after it is asked for, with ten thousand images, too. It took 25 seconds.
 
 ### Measuring
-*   **The Page Measure** opens by itself when a region is drawn, and its numbers change while it is dragged. It gives the place of the peak, and a click on a number copies it with all its digits.
+*   **The Page Measure** opens by itself when a region is drawn, and its numbers change while it is dragged. It gives the place of the peak, and a click on a number copies it with all its digits. With **Move** the region goes with a drag in it, as long as all of it is in view.
 *   **Fit a Source** (Ctrl+G) fits at once and draws the ellipse on the picture. The fit follows the region and the image.
 *   **Ruler and Profile** show their length and their curve at the line, whose ends can be dragged. The profile follows the images, keeps an earlier one in grey, and fits a Gaussian.
 *   **The Noise Box** is put on the picture and dragged to where there is no source.
@@ -58,7 +60,7 @@
 ### Combining Images
 *   **One Button, Combine** (C): a composite, images side by side, or a difference. It lists what can be made of the images there are, and says why not of others.
 *   **Side by Side**: this time at every frequency, which then go on to the next time together, or before, now and after, in one click; **With other images…** takes files. Three images can stand in a row. An EUV image beside a radio image is upright, at the same scale.
-*   **Differences**: D shows the last kind and goes back to the image. A label on the picture says what is taken away.
+*   **Differences**: D shows the last kind and goes back to the image. A label on the picture says what is taken away. **Minus the first image** takes the first in time, and no longer the one that was chosen last; another can still be chosen, and its time stands over the picture.
 *   **An Image of Another Kind** opened while one is there offers to go on top of it, beside it or in its place.
 *   **The Page Images** has all that is in the picture. A layer taken out comes back with **Undo**, and an EUV image under contour lines can have a colormap of its own.
 
@@ -67,7 +69,7 @@
 *   **Names** of figures, videos and sessions begin with time and frequency: `2023-03-10 13.25.00 UTC 110.74 MHz.png`.
 
 ### Saving a Video
-*   **Save Video…** (menu File) begins with what the window shows, and draws the picture at once as the video will have it. Seven rows are enough for most: times, what is shown, brightness, speed, size, what is in the picture, and the file. The rest is in blocks under them, each of which says what is set.
+*   **Save Video…** (menu File) begins with what the window shows, and draws the picture at once as the video will have it. Seven rows are enough for most: times, what is shown, brightness, speed, size, what stands around the image, and the file. The rest is in blocks under them, each of which says what is set.
 *   **One Range for All Images** is how it begins, so that brightness can be compared from picture to picture. Broken images do not count for it, and a line says how many there are: those whose peak is more than ten times that of both images beside them, taken within 25 seconds.
 *   **While It Is Made** you see its pictures, how long it will take, and **Stop**. Then **Open video** and **Show in folder** are there.
 *   **Its Name** says time and frequency, and it goes to the folder of your last video. Letters are as large as a slide needs them.
@@ -129,9 +131,10 @@
 *   **Opening a Session** leaves what is open where it is. Its images come in new tabs, unless you choose **Replace what is open**.
 
 ### Put Right
-*   **Contour Levels in K** were multiplied again at each step to the next image. They stay as you typed them.
+*   **Contour Levels in K** were multiplied again at each step to the next image. They stay as you typed them. In **Save video** a range and levels that you typed are converted with the unit; they kept their numbers.
 *   **An Image Without a Time** among others had the time of the one before it. It says **No time** now, and has the name of its file in **All images**.
 *   **Names of What Is Saved**: A curve or a comparison that was kept open got the name of the spectrum opened after it, and an image or movie from Helioviewer that of the instrument still loading. Each has its own name now.
+*   **An Image That Came In Behind an Open Save Window**, asked for from the spectrum viewer, say, was saved under the name of the one before it. It waits now until the window is closed.
 *   **A File Written Again** since it was opened was saved as it had become, unseen. Now you are asked whether to read it again first.
 *   **Fast Load** changed two things that it should leave alone: the noise box came back a pixel beside its place, and a fraction (Lfrac, Vfrac) was saved with some pixels more than without it.
 *   **Headers With an Odd Line** are read, as AIA images of level 1 have them: such an image had no time and no place on the Sun. A LASCO image whose history has tabs can be shown in RA/Dec.
