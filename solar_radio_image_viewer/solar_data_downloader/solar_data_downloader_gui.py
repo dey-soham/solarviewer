@@ -853,7 +853,7 @@ class SolarSide(DownloadSide):
         self.level.chosen.connect(self.on_channel_changed)
         self.level_label = self.add_row("Level", self.level)
 
-        self.when = segmented([NEAREST_TO_IMAGE, "A time range"], stretch=True)
+        self.when = segmented([NEAREST_TO_IMAGE, "Range"], stretch=True)
         self.when_buttons = self.when.findChildren(QPushButton)
         self.when_buttons[0].setToolTip("One image: the one taken nearest to this time")
         self.when_buttons[1].setToolTip("All that was taken between two times, or one every so often")
