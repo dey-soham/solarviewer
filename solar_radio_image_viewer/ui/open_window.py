@@ -163,12 +163,13 @@ _ROOT = QModelIndex()  # the one parent of a flat table model
 class File:
     """A row of the list: a file, or a folder."""
 
-    __slots__ = ("name", "path", "kind", "size", "changed", "facts", "read", "holds", "here", "table")
+    __slots__ = ("name", "path", "kind", "size", "changed", "facts", "read", "began", "holds", "here", "table")
 
     def __init__(self, name, path, kind, size, changed):
         self.name, self.path, self.kind, self.size, self.changed = name, path, kind, size, changed
         self.facts = None  # its Facts: what its name says, or once that is ``read`` its header
         self.read = False
+        self.began = None  # its exposure, by its header, where ``facts`` are what its name says: that can be the middle
         self.holds = ""  # of a folder: "208 images"; how large a CASA image is, where that is known
         self.here = ""  # of a server's file: the copy of it on this computer
         self.table = False  # a folder that holds a table of CASA, and no image
@@ -186,6 +187,10 @@ class File:
         if self.facts is None:
             self.facts = Facts() if self.kind in (SESSION, OTHER) else by_name(self.path)
         return self.facts
+
+    def seen(self):
+        """The same to be shown: with the time of its header, where that was read."""
+        return self.said() if self.began is None else self.said()._replace(begins=self.began)
 
 
 class Listing(NamedTuple):
@@ -230,6 +235,7 @@ class Disk:
     key = "local"  # what is kept of it in the settings is kept under this
     paths = os.path
     read_at_once = READ_AT_ONCE
+    reads_named = True  # also the headers of images whose names say when that was: it can be the middle of the exposure
     counted = FOLDER, CASA  # what it is asked how much there is in
 
     # (at once)
@@ -478,7 +484,7 @@ def say_of_files(files):
     return Said(
         counted(len(files), one_of(files)), sources.pop() if len(sources) == 1 else "", "",
         _known((
-            ("Time (UTC)", times_text([file.said() for file in files])),
+            ("Time (UTC)", times_text([file.seen() for file in files])),
             ("Together", "" if None in sizes else size_text(sum(sizes))),
         )), "", "images")
 
@@ -555,7 +561,7 @@ def say_of_row(file):
     a file for as long as the disk has not answered."""
     if file.kind == FOLDER:
         return Said(file.name, file.holds, "", (("Changed", full_day(file.changed)),), "", file.icon)
-    return say_by_header(file, file.said(), None)
+    return say_by_header(file, file.seen(), None)
 
 
 def _header_of(file):
@@ -675,7 +681,7 @@ class FileList(QAbstractTableModel):
             return file.holds if file.kind in (FOLDER, CASA) else size_text(file.size)
         if column == CHANGED:
             return short_day(file.changed)
-        facts = file.said()
+        facts = file.seen()
         if column == FREQUENCY:
             return facts.source
         if facts.begins is None:
@@ -712,7 +718,7 @@ class FileList(QAbstractTableModel):
         for file in files:
             before = read.get((file.path, file.size, file.changed))
             if before is not None:
-                file.facts, file.kind, file.read = before.facts, before.kind, True
+                file.facts, file.kind, file.began, file.read = before.facts, before.kind, before.began, True
 
     def _shown(self, file):
         if not (self.hidden or not file.name.startswith(".")) or not (self.every or file.kind != OTHER):
@@ -752,12 +758,15 @@ class FileList(QAbstractTableModel):
 
     def know(self, answers):
         """The headers of some files were read: ``answers`` has (File, its Facts)."""
+        learned = False
         for file, facts in answers:
-            file.read = True
-            if facts.kind or facts.begins or facts.source:
-                file.facts = facts
+            by_name, file.read = not file.read and _says_enough(file), True
+            if by_name and facts.kind == IMAGE:
+                file.began = facts.begins  # (the order stays that of the names: those out of sight have no other)
+            elif facts.kind or facts.begins or facts.source:
+                file.facts, learned = facts, True
                 file.kind = facts.kind if facts.kind and file.kind != CASA else file.kind
-        self.in_order = self.in_order and self.order[0] not in (TIME, FREQUENCY)
+        self.in_order = self.in_order and not (learned and self.order[0] in (TIME, FREQUENCY))
         self.look_at_days()
         self._widest = None
         self.tell(TIME, CHANGED)
@@ -811,13 +820,18 @@ class FileList(QAbstractTableModel):
             self.dataChanged.emit(self.index(0, first), self.index(len(self.rows) - 1, last))
 
 
-def _unread(files, at_most):
+def _unread(files, at_most, named=False):
     """The first of ``files``, ``at_most`` so many (None: all), whose names do not say when and
-    at which frequency they were taken, and whose headers were not read."""
+    at which frequency they were taken, and whose headers were not read; ``named``: those whose
+    names do."""
     return list(islice((
         file for file in files
-        if file.kind in (IMAGE, SPECTRUM, CASA) and not file.read
-        and not (file.kind == IMAGE and file.said().begins and file.said().source)), at_most))
+        if file.kind in (IMAGE, SPECTRUM, CASA) and not file.read and _says_enough(file) == named), at_most))
+
+
+def _says_enough(file):
+    """Whether the name of an image says when and at which frequency it was taken."""
+    return file.kind == IMAGE and bool(file.said().begins and file.said().source)
 
 
 def _place_of(source):
@@ -2006,8 +2020,9 @@ class OpenWindow(QDialog):
             return False
         first = self.view.indexAt(self.view.viewport().rect().topLeft()).row()
         last = first + self.view.viewport().height() // ROW + 2
-        wanted = _unread(self.model.rows[max(first, 0) : last], self.disk.read_at_once)
-        wanted = wanted or unread[: 10 * self.disk.read_at_once]  # (nobody sees them come)
+        in_sight, at_once = self.model.rows[max(first, 0) : last], self.disk.read_at_once
+        wanted = _unread(in_sight, at_once) or unread[: 10 * at_once]  # (nobody sees these come)
+        wanted = wanted or (_unread(in_sight, at_once, named=True) if self.disk.reads_named else [])
         if wanted and wanted != self._being_read:
             self._being_read = wanted
             self._ask("headers", self.folder, partial(self.disk.facts_of, wanted), partial(self._know, wanted))
