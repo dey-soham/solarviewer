@@ -604,16 +604,30 @@ def what_is_wrong(path):
         if not begins.startswith(b"SIMPLE  ="):
             page = begins.lstrip().lower().startswith((b"<!doctype html", b"<html"))
             return "The file is a web page, whatever its name says." if page else "It is not a FITS file.", ""
-        lacks = (_bytes_it_needs(path) or 0) - size
-        if lacks <= 0:
+        needs = _bytes_it_needs(path)
+        in_header = needs is None and _ends_in_its_header(path)
+        if not in_header and (needs or 0) <= size:
             return "", ""
         growing = still_being_written(path)
-        return not_whole(size, lacks, growing), "" if growing else GET_IT_AGAIN
+        if in_header:
+            said = "The file is still being written." if growing else "The file is cut short: it ends within its header."
+        else:
+            said = not_whole(size, needs - size, growing)
+        return said, "" if growing else GET_IT_AGAIN
     except OSError:
         return "", ""
 
 
 GET_IT_AGAIN = "Copy or download it again."
+
+
+def _ends_in_its_header(path):
+    """Whether the FITS file ``path`` is over before its first header is."""
+    with open(path, "rb") as f:
+        while card := f.read(80):
+            if card.rstrip() == b"END" or not card.isascii() or not card.decode().isprintable():
+                return False  # (or it is no header that this file has)
+    return True
 
 
 def why_not_read(path):
