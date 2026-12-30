@@ -585,7 +585,7 @@ def sun_axes(image, header, obstime):
     from ..processing.layer_geometry import turn_to_2000
 
     axes = _sun_for(image, header, obstime)[1]
-    turn = turn_to_2000(header or _said_by_casa(image), obstime, axes[0])
+    turn = turn_to_2000(header or _said_by_casa(image), obstime, axes[0], guess=True)
     return axes if turn is None else axes @ turn
 
 

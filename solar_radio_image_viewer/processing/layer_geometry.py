@@ -396,10 +396,11 @@ def points_to(header):
     return direction_of(*wcs.wcs.crval[[wcs.wcs.lng, wcs.wcs.lat]])
 
 
-def turn_to_2000(header, when, sun=None):
+def turn_to_2000(header, when, sun=None, guess=False):
     """The matrix that makes such RA/Dec (of_2000) of those of the image with
-    the FITS ``header``, taken at ``when``; None if they are that, or not known
-    to be others (what they are said to be may be a word that nobody else has).
+    the FITS ``header``, taken at ``when``; None if they are that. ValueError if
+    what they are said to be is a word that nobody knows, unless they may then be
+    taken for that: a ``guess`` for what is shown, not for a file.
     ``sun`` is the direction of the Sun's centre then, in J2000, for who took
     the image, where that is known."""
     if header_frame(header) != "radec":
@@ -407,7 +408,7 @@ def turn_to_2000(header, when, sun=None):
     from ..coordinates.observer import direction_of, own_sun, sun_radec, without_aberration
     from ..coordinates.sky_grid import sky_wcs
 
-    plain = says_2000(header) or _system(header)[0] not in _KNOWN
+    plain = says_2000(header) or guess and _system(header)[0] not in _KNOWN
     own, turn = own_sun(header, when), None if plain else to_j2000(sky_wcs(header), when)
     if when is None or not any(own):
         return turn

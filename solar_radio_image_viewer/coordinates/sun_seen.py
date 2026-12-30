@@ -171,7 +171,7 @@ def _group_seen(images):
 
 def _in_own_radec(axes, radius, placed, header, when):
     """The SunSeen of the Sun's ``axes`` of J2000, in the RA/Dec of the image with the FITS ``header``."""
-    turn = turn_to_2000(header, when, axes[0])
+    turn = turn_to_2000(header, when, axes[0], guess=True)
     axes = axes if turn is None else axes @ turn
     return SunSeen(*radec_of(axes[0]), solar_north_angle(axes), radius, placed)
 
