@@ -106,7 +106,7 @@ class HelpMixin:
                 return  # (what is wrong comes first)
             self.settings.setValue(whats_new.TOLD, whats_new.VERSION)
             self.banner.say(
-                f"New in {whats_new.VERSION}: the menus and many names are others, and Space plays the images.",
+                f"New in {whats_new.VERSION}: the menus and many names have changed, and Space plays the images.",
                 "info", ("Where is it now?", self.show_where_is_it))
         self.pane_changed.disconnect(self._tell_of_the_menus)
 
