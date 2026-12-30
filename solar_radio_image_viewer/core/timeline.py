@@ -715,13 +715,15 @@ class PaneTimeline(QObject):
                 reading, files, at, lambda paths: [read_frame(path) for path in paths if not is_casa_image(path)]
             )
         new = [path for path in files if path not in known]
+
+        def cancelled():
+            return self._reading is not reading
+
         try:
-            signed = signatures(new)
+            signed = signatures(new, cancelled)
             growing = {path for path in new if still_being_written(path)}
             # (a process stays free, for the pictures of the images)
-            frames = read_frames(
-                new, max(1, WORKERS - 1), cancelled=lambda: self._reading is not reading, signed=signed
-            )
+            frames = read_frames(new, max(1, WORKERS - 1), cancelled=cancelled, signed=signed)
             read = dict(zip(new, frames))
             series = Series([known.get(path) or read[path] for path in files])
         except Exception:
@@ -790,7 +792,7 @@ class PaneTimeline(QObject):
 
         def look():
             began = time.monotonic()
-            found = signatures(files)
+            found = signatures(files, cancelled=lambda: self._files is not files)
             if not sip.isdeleted(self):
                 self._looked.emit(files, found, time.monotonic() - began)
 
