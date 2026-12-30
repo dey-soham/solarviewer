@@ -26,6 +26,7 @@ waits for its parts with the same functions.
 import logging
 import threading
 import time
+import weakref
 from concurrent.futures import Future, wait
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
@@ -61,6 +62,8 @@ WARM_MODULES = (
 
 beside = threading.local()  # its work: the work beside a window (beside.py) whose thread this is, if any
 _executor = None
+_has_it = threading.Lock()  # whoever gives _executor a job, or takes it: work beside the window does on its thread
+_given = weakref.WeakSet()  # its jobs: all that it has not done yet are among them
 _loaded_ahead = set()  # by the worker there is (load_ahead)
 _worker_ran = False  # whether a worker has finished a job (it can start here)
 _in_process = False  # worker processes cannot start here: run jobs inline
@@ -217,6 +220,12 @@ def warm_up():
         _submit(import_modules, WARM_MODULES)
     except Exception as e:
         logger.warning(f"Could not start a worker process: {e}")
+
+
+def warm_up_again():
+    """The same where there was one, which work beside the window has now, or has ended."""
+    if _executor is None:
+        warm_up()
 
 
 def load_ahead(modules):
@@ -462,10 +471,12 @@ def _submit(fn, *args, **kwargs):
     """``fn`` sent to the worker (started if need be), as a Future."""
     global _executor
     for attempt in (1, 2):
-        if _executor is None:
-            _executor = process_pool_executor(1)
         try:
-            future = _executor.submit(fn, *args, **kwargs)
+            with _has_it:
+                if _executor is None:
+                    _executor = process_pool_executor(1)
+                future = _executor.submit(fn, *args, **kwargs)
+                _given.add(future)
         except (BrokenProcessPool, RuntimeError):
             # A worker that stopped (or a pool shut down): start afresh once
             _discard_worker()
@@ -474,6 +485,29 @@ def _submit(fn, *args, **kwargs):
             continue
         future.add_done_callback(note_finished)
         return future
+
+
+def lend_worker():
+    """The worker, for work beside the window (beside.py), which gives it back or stops it;
+    if the window needs one meanwhile it gets another. None: there is none that is free."""
+    global _executor
+    with _has_it:
+        if not all(job.done() for job in _given):
+            return None
+        lent, _executor = _executor, None
+        _loaded_ahead.clear()
+        return lent
+
+
+def give_back(worker):
+    """``worker``, which was lent or takes the place of one that was, is the window's from
+    now on, or ends if that has another by now."""
+    global _executor
+    with _has_it:
+        if _executor is None:
+            _executor = worker
+            return
+    stop_at_once(worker)
 
 
 def note_finished(future):
@@ -493,7 +527,9 @@ def _restart_worker():
 def _discard_worker():
     """Kill the worker, if any, and forget it."""
     global _executor
-    executor, _executor = _executor, None
-    _loaded_ahead.clear()
+    with _has_it:
+        executor, _executor = _executor, None
+        _loaded_ahead.clear()
+        _given.clear()
     if executor is not None:
         stop_at_once(executor)
