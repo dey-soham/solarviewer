@@ -186,11 +186,11 @@ def product_words(product):
     return f"Stokes {product}" if product in ("I", "Q", "U", "V") else _PRODUCTS.get(product, product)
 
 
-def _few(levels):
-    """Up to eight numbers in full, of more the first and the last."""
+def _few(levels, sign=""):
+    """Up to eight numbers in full, of more the first and the last, each behind its ``sign``."""
     from .composite_words import figure_text
 
-    numbers = [figure_text(level) for level in levels]
+    numbers = [sign + figure_text(level) for level in levels]
     return ", ".join(numbers) if len(numbers) <= 8 else f"{', '.join(numbers[:3])} … {numbers[-1]}"
 
 
@@ -208,7 +208,7 @@ def level_words(layer, above=None, below=None, of=None):
     if above == below:
         numbers = f"±{_few(above)}" if above else ""
     else:
-        numbers = " and ".join(filter(None, [_few(above), ", ".join(f"−{one}" for one in _few(below).split(", ")) if below else ""]))
+        numbers = " and ".join(filter(None, [_few(above), _few(below, "−")]))
     if not numbers:
         return "No levels"
     if layer["level_type"] == "absolute":

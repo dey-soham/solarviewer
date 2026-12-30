@@ -21,7 +21,9 @@ from PyQt5.QtWidgets import (
 
 from ..dialogs.form import readable_number
 from ..processing.regions import STATISTICS
-from ..tools.image_stats import FLUX, IMAGE_STATISTICS, IN_A_REGION, IN_AN_IMAGE, IN_THE_BOX, OF_THE_NOISE, flux_unit, names_of, tips_of
+from ..tools.image_stats import (
+    FLUX, IMAGE_STATISTICS, IN_A_REGION, IN_AN_IMAGE, IN_THE_BOX, OF_THE_NOISE, SFU, flux_unit, names_of, tips_of
+)
 from ..ui.controls import Section, Switch, show_state
 from ..ui.image_rows import ImageRows, PaneLine, PaneRow
 from ..ui.styles import FONT_BODY, SPACE_L, SPACE_S, SPACE_XL, text_font
@@ -151,6 +153,7 @@ class Numbers(QWidget):
         self._keys, self._first = keys, first  # ``first``: those that are there without being asked for
         self._letters, self._pictures, self._parts, self._shown, self.tables = [], [], [], [], []
         self.all = False  # all of them are there, not the ``first`` alone
+        self.in_sfu = False  # the flux densities are, however small (RegionPanelMixin.flux_unit)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
@@ -179,7 +182,7 @@ class Numbers(QWidget):
                 self.layout().addWidget(table)
                 table.show()  # (at once: Qt would do it after the next painting)
         known = [numbers for numbers, _unit in self._pictures if numbers]
-        of_flux = flux_unit(*(numbers[FLUX] for numbers in known if FLUX in numbers))
+        of_flux = flux_unit(*(numbers[FLUX] for numbers in known if FLUX in numbers), *[SFU] * self.in_sfu)
         shown = self._shown = [
             key for key in (self._keys if self.all else self._first)
             if any(math.isfinite(numbers.get(key, math.nan)) for numbers in known)
@@ -365,6 +368,7 @@ class PanesBlock(QWidget):
         if self._numbers_due or page.layout_size == 1:
             return
         letters = [page.letter(pane) for pane in page.panes]
+        self._region_table.in_sfu = any(pane.flux_unit()[1] == SFU for pane in page.panes)
         for section, table, hint, of in (
             (self._region, self._region_table, self._region_hint, _of_region),
             (self._image, self._image_table, self._image_hint, _of_image),
@@ -450,7 +454,9 @@ class ImagesPage(QWidget):
         self.panes.setVisible(way == BESIDE)
         waits = "The other image waits" if others == 1 else f"The other {others} images wait"
         self.waiting.setText(f"{waits}: “{WAYS[BESIDE]}” shows {'both' if others == 1 else 'all'}")
-        self.waiting.setVisible(way == ALONE and others > 0)
+        # (that they wait as a composite, its own block says already)
+        told = pane is not None and pane.composite is not None and self._all_in_composite(pane)
+        self.waiting.setVisible(way == ALONE and others > 0 and not told)
         self.composites.setVisible(pane is not None and pane.composite is not None and (way != BESIDE or pane.composite_is_on()))
 
     def show_as(self, way):
@@ -461,12 +467,17 @@ class ImagesPage(QWidget):
         self.refresh()  # (it may not have come to it)
 
     @staticmethod
+    def _all_in_composite(pane):
+        """Whether the images of the page are all in the composite of ``pane``."""
+        there = {image.path for image in (*pane.composite.layers, *pane.composite.pictures)}
+        return {one.source_path() for one in pane.images_beside()} <= there
+
+    @staticmethod
     def _put_together(page, pane):
         """In one picture: the composite that waits, where it is of these images, or
         a new one of them."""
-        there = {image.path for image in (*pane.composite.layers, *pane.composite.pictures)} if pane.composite else set()
         waits = pane.composite is not None and not pane.composite_is_on()
-        if page.layout_size == 1 or waits and {one.source_path() for one in pane.images_beside()} <= there:
+        if page.layout_size == 1 or waits and ImagesPage._all_in_composite(pane):
             pane.show_composite(True)
         elif pane.shown_composite() is None or page.enlarged is None:
             pane.make_composite("page")
