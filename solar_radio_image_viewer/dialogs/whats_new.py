@@ -23,6 +23,7 @@ from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS
 from ..ui.tab_order import ReadingOrder
 from ..ui.widgets import ScrollPage, button_bar, key_caps, link_button, linked
 from ..ui.work_window import _KeepsItsSize
+from ..utils.saved_settings import saved
 from ..utils.update_checker import NOTES_PAGE
 from .news_pictures import WIDTH, Picture
 
@@ -126,7 +127,7 @@ def used_before():
     settings.setFallbacksEnabled(False)  # (those that a Mac has for every program are none)
     if not settings.contains(BEFORE):
         settings.setValue(BEFORE, bool(settings.allKeys()))
-    return settings.value(BEFORE, False, type=bool)
+    return saved(BEFORE, False, settings)
 
 
 def unread():
