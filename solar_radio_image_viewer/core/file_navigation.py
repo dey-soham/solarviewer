@@ -1241,7 +1241,9 @@ class FileNavigationMixin:
             self._say_of_step(why)
             return
         forward = kind in ("next", "last")
-        folder = self._folder_name()
+        folder, chosen = self._folder_name(), self.files_chosen()
+        if chosen:  # (the folder can have others)
+            folder += f", of those {how_chosen(chosen)}"
         if self._places_ahead(kind):
             why = (
                 f"No image {'after' if forward else 'before'} this one in {folder}: only "
