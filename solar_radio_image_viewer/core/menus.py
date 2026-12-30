@@ -74,7 +74,7 @@ from .last_change import deed
 from .places import COMMANDS, DIFFERENCES, LAYOUTS, MENUS, ON_THE_PICTURE, window_keys
 from .pointing import bring_up
 from .presets import AUTO_RANGES
-from .put_it import PutIt, is_of_another
+from .put_it import PutIt, is_of_another, would_take_marks_along
 from .radial_filter import MODES
 from .region_commands import REGION_NAMES, REGIONS, is_region_file
 from .session import SESSION
@@ -1046,7 +1046,9 @@ class MenusMixin:
         current tab (in a new one if that shows an image from a server or,
         with ``new_tab``, any image). One that the user has ``chosen`` does not
         take the place of an image of another instrument: it opens in a new
-        tab, with a line that puts it on that one or beside it. Every way of
+        tab, with a line that puts it on that one or beside it. What is marked on
+        the example does not go to an image of the user's own, nor the other way
+        round: that opens in a new tab, too. Every way of
         opening a file comes through here or ``open_paths``. Returns whether
         it loaded (None if the user cancelled), as ``open_image_path``."""
         kind, found = self._look_into(path)
@@ -1056,9 +1058,10 @@ class MenusMixin:
             tab = self.tab_widget.currentWidget()
             if tab is None or getattr(tab, "_is_remote_mode", False) or (new_tab and tab.imagename):
                 tab = self.add_new_tab(os.path.basename(found.rstrip("/")))
-        if chosen and is_of_another(tab, found):
+        another = chosen and is_of_another(tab, found)
+        if another or would_take_marks_along(tab, found):
             opened = self._open_in_own_tab(found, None, None)
-            if opened:
+            if opened and another:
                 new = self.tab_widget.currentWidget()
                 new.page.put_line = PutIt(new, tab)
             return opened

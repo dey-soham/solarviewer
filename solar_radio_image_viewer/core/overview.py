@@ -42,6 +42,7 @@ from ..processing.fits_io import image_stem
 from ..processing.image_meta import observation_time
 from ..ui.controls import Choice, Switch, show_state
 from ..ui.errors import IMAGE_NEEDED, NOT_ON_SERVER
+from ..ui.geometry import COVERED
 from ..ui.messages import say
 from ..ui.picture_grid import CAPTIONED, Headings, Marks, PictureGrid
 from ..ui.popups import note
@@ -408,6 +409,11 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._range_part.want(not count)
         self._tell_ranges()
         _fit_anew(self._foot)
+        self._pane.keep_foot_free()
+
+    def foot_height(self):
+        """How high the bar under the pictures is, 0 if there is none."""
+        return self._foot.sizeHint().height() if self._has_foot() else 0
 
     # ------------------------------------------------------- the images there are
     def _number(self, path):
@@ -1242,8 +1248,13 @@ class OverviewMixin:
         self._canvas_stack.setCurrentWidget(self._overview)
         self._overview.begin()
 
+    def keep_foot_free(self):
+        """What is said over the pictures stands above the buttons under them."""
+        self._canvas_stack.setProperty(COVERED, self._overview.foot_height() if self.overview_open() else 0)
+
     def _overview_came_or_went(self, _index):
         shown = self.overview_open()
+        self.keep_foot_free()
         if shown:
             self.noise_box.stop_moving()  # (there is no box in sight to be dragged)
         # (who gives the keys back to the image means the pictures, then)
