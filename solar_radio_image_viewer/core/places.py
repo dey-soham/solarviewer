@@ -170,7 +170,7 @@ COMMANDS = {
                                 "plot style axis axes tick label caption bigger text font size margins colorbar",
                                 ("title", "label", "labels", "font", "fonts", "axis", "axes", "colorbar")),
     "even out": Command("Image > Even out the fall-off with distance", (),
-                        "radial filter nrgf fnrgf corona coronagraph median flatten"),
+                        "radial filter nrgf fnrgf sigma corona coronagraph median flatten"),
     "subtract background": Command("Image > Even out the fall-off with distance > Subtract background", (),
                                    "f corona stray light lasco cor1 cor2 k corona"),
     # --------------------------------------------------------------- Measure
