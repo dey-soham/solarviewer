@@ -186,7 +186,7 @@ class MeasuringMixin:
     ``canvas``, ``card_can_come_back``, ``chosen_annotations``, ``content_changed``,
     ``copy_ruler``, ``current_image_data``, ``current_wcs``, ``cut_is_radial``, ``cut_through``,
     ``_data_in_axes``, ``_draw_profile_cut``, ``_draw_ruler``, ``end_tool``,
-    ``imagename``, ``keep_card_clear``, ``_log_distance``, ``_nav_axes``, ``page``,
+    ``homes_go_over``, ``imagename``, ``keep_card_clear``, ``_log_distance``, ``_nav_axes``, ``page``,
     ``_profile_cut``, ``_profile_method``, ``_profile_mode``, ``profile_panel``,
     ``_profile_start``, ``put_cut``, ``put_ruler``, ``refresh_profile``,
     ``_refresh_overlays``, ``refresh_tool_card``, ``_region_press_at``,
@@ -544,6 +544,7 @@ class MeasuringMixin:
         else:
             self._profile_cut = line
             self.content_changed.emit()  # (it is the line of a time-distance map, too)
+        self.homes_go_over()
         self._measured_image = self.imagename
         self.refresh_measurements()
         return till_now

@@ -207,6 +207,7 @@ class _Home(NamedTuple):
     place: object  # where on that
     here: object = None  # where that has put it on the image shown: if it is elsewhere, somebody moved it
     sun: object = None  # the pixel of the Sun's centre on that image, one in RA/Dec
+    of: object = None  # what it is the home of (held: a region deleted meanwhile keeps its id to itself)
 
 
 def _image_of(view):
@@ -524,18 +525,23 @@ class MarksMixin:
                 mark.leave(away)
             if solar or elsewhere[key]:
                 self._homes.update(
-                    (id(mark.of), home._replace(here=mark.place, sun=sun)) for mark, home in group if not mark.away
+                    (id(mark.of), home._replace(here=mark.place, sun=sun, of=mark.of)) for mark, home in group if not mark.away
                 )
             lost += gone
         return lost
 
     def homes_go_over(self):
-        """Copies have taken the place of what was marked (an undo): what is where
-        something with a home was has that."""
-        homes = {repr(home.here): home for home in self._homes.values()}
-        if homes:
-            there = {id(mark.of): homes.get(repr(mark.place)) for mark in self._all_marks()}
-            self._homes = {**self._homes, **{key: home for key, home in there.items() if home is not None}}
+        """Copies have taken the place of what was marked (an undo): each has the home of
+        one that was where it is, and is gone."""
+        homes, marks, left = dict(self._homes), self._all_marks(), {}
+        there = {id(mark.of) for mark in marks}
+        for key, home in homes.items():
+            if key not in there:
+                left.setdefault(repr(home.here), []).append(key)
+        for mark in marks if left else ():
+            if id(mark.of) not in homes and left.get(repr(mark.place)):
+                homes[id(mark.of)] = homes.pop(left[repr(mark.place)].pop(0))._replace(of=mark.of)
+        self._homes = homes
 
     def _those_back(self, waiting, onto):
         """The marks ``waiting`` go where they are on the image that ``onto`` is of,
@@ -560,9 +566,11 @@ class MarksMixin:
                 back.append(mark)
                 if kept:
                     sun = sun or _sun_on(onto)
-                    self._homes = {**self._homes, id(mark.of): home._replace(here=mark.place, sun=sun)}
+                    self._homes = {**self._homes, id(mark.of): home._replace(here=mark.place, sun=sun, of=mark.of)}
             except (KeyError, TypeError, ValueError) as e:  # (it says no time, or a session has it wrong)
                 logger.info("%s stays off the image: %s", mark.name, e)
+                if not mark.away:
+                    mark.leave({name: value for name, value in away.items() if name != "was"})
         return back
 
 

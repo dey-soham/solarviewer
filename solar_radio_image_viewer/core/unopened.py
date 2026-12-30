@@ -247,7 +247,7 @@ def _own_marks(stead):
     for name in MARKS:
         setattr(stead, name, copy.deepcopy(getattr(stead, name)))
     stead._homes = {
-        id(own.of): homes[id(its.of)] for own, its in zip(stead._all_marks(), marks) if id(its.of) in homes
+        id(own.of): homes[id(its.of)]._replace(of=own.of) for own, its in zip(stead._all_marks(), marks) if id(its.of) in homes
     }
     stead.selected_region = next((own for own, its in zip(stead.regions, regions) if its is chosen), None)
     stead._annot_undo, stead._annot_redo = [], []
