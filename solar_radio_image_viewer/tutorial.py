@@ -268,7 +268,7 @@ SECTIONS = (
         Heading("While images are written"),
         Para("{Time > Show new images as they are written} adds each new image of the folder, and shows it while the "
              "last one is on the picture."),
-    ), also="timeline light curve strip frequency frequencies slider movie animation animate step browse next previous file first last "
+    ), also="timeline light curve strip frequency frequencies slider animation animate step browse next previous file first last "
             "position funnel file filter file list pattern follow the folder live frames per second fps "
             "speed marked part series time axis", places=(
         "The strip", "Page Time > Curve in the strip", "Time > Previous image", "Time > Next image", "Time > First image",
