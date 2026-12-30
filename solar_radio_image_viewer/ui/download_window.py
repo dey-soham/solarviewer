@@ -67,7 +67,7 @@ from .messages import fault, not_opened, toast
 from .qt_exit import close_on_interrupt
 from .saving import no_writing_in, show_in_folder, told_path, why_not_written
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
-from .widgets import ScrollPage, discard, kicker, link_button
+from .widgets import ElidedLabel, ScrollPage, discard, kicker, link_button
 from .work_window import NAMES, WorkSide, WorkSides
 
 logger = logging.getLogger(__name__)
@@ -807,7 +807,7 @@ class DownloadSide(WorkSide):
         self.log_link.setVisible(self._log_file is not None)
         self.log_link.setToolTip(f"Open {told_path(self._log_path)}")
         self._begin()
-        self.progress_kicker.setText(f"Downloading {self.request_name()}")
+        self.progress_kicker.setFullText(f"Downloading {self.request_name()}")
         self.outcome_label.hide()
         self.together_label.hide()
         self._set_phase("running")
@@ -862,11 +862,10 @@ class DownloadSide(WorkSide):
         column.setContentsMargins(SPACE_XL, SPACE_XL, SPACE_XL, SPACE_L)
         column.setSpacing(SPACE_L)
         head = QHBoxLayout()
-        self.progress_kicker = kicker("")
+        self.progress_kicker = ElidedLabel(role="Heading", mode=Qt.ElideRight)
         self.elapsed_label = role_label(role="Caption")
         self.elapsed_label.setToolTip("How long it has taken so far, in minutes and seconds")
-        head.addWidget(self.progress_kicker)
-        head.addStretch(1)
+        head.addWidget(self.progress_kicker, 1)
         head.addWidget(self.elapsed_label)
         column.addLayout(head)
         said = QVBoxLayout()
@@ -890,6 +889,7 @@ class DownloadSide(WorkSide):
         log.addLayout(head)
         self.log_view = QuietText(6)
         self.log_view.setAccessibleName("Log, newest first")
+        self.log_view.setMinimumHeight(40)  # (two lines: in a small window all that is said above it has room)
         log.addWidget(self.log_view, 1)
         column.addLayout(log, 1)
         return page
@@ -1004,7 +1004,7 @@ class DownloadSide(WorkSide):
         self._here_key = None  # the folder has changed
         self._ended_form = self._form()
         self._set_phase("ended")
-        self.progress_kicker.setText(f"{self.request_name()}: {heading}")
+        self.progress_kicker.setFullText(f"{self.request_name()}: {heading}")
         set_tone(self.outcome_label, tone)
         together = self._together() if self.files else ""
         for label, text in ((self.outcome_label, said), (self.together_label, together)):
