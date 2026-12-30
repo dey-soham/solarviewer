@@ -526,13 +526,13 @@ def _joined(pieces):
 
 def spacecraft_spectra(
     mission, receivers, start, end, output_dir, whole_day=None, keep_raw=False,
-    progress=None, counts=None, should_stop=None,
+    progress=None, counts=None, coming=None, should_stop=None,
 ):
     """Download the receivers' day files for [start, end] (UTC) and write a
     dynamic spectrum per receiver, cut to the window. Returns the FITS
     paths; a receiver without data in the window gives none, and the
     reason is said through ``progress``. ``counts(fetched, read, total)``
-    follows the files."""
+    follows the files, ``coming(here, of)`` the bytes of one."""
     config = MISSIONS[mission]
     _say(progress, f"Asking the archive for {config['name']}'s files…")
     files = spacecraft_files(mission, receivers, start, end)
@@ -550,7 +550,7 @@ def spacecraft_spectra(
         with rdd.brings(raw, keep_raw, raw_paths):
             if not rdd.is_here(raw):
                 _say(progress, f"Downloading {os.path.basename(url)}")
-                rdd.fetch(url, raw, should_stop)
+                rdd.fetch(url, raw, should_stop, coming)
                 _say(progress, f"Downloaded {os.path.basename(url)}")
         fetched += 1
         if counts:
