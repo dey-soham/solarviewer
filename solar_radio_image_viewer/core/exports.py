@@ -11,6 +11,10 @@ Of a difference (core/difference.py) it is what is on screen, all its pixels.
 The dialogs start where something was saved last, or beside the file the user
 opened: a figure with a name that says when and at what frequency it was taken,
 an image with one made from that of its file.
+
+An image is written on a thread beside the window (ui/beside.py), which can be used
+meanwhile and may show another one by the end: what is to be known of it is asked
+for before that begins.
 """
 
 import logging
@@ -31,9 +35,12 @@ from ..processing.image_parts import cut_region, write_plane, write_shown
 from ..processing.maps import convert_unit
 from ..processing.region_files import casa_line
 from ..processing.stokes import get_available_stokes, product_title, unit_name, uses_rms
-from ..processing.temp_files import folder_beside, remove_abandoned, session_folder
+from ..processing.temp_files import folder_beside, remove_abandoned, session_folder, size_of
 from ..processing.workers import reason
-from ..ui.background import Cancelled, run_in_background, run_in_thread
+from ..tools.converted_view import copies_stay
+from ..ui.background import Cancelled, on_thread, run_in_background, run_in_thread, wait_for
+from ..ui.beside import Beside
+from ..ui.busy import asking
 from ..ui.errors import ask, say_image_needed, say_region_needed
 from ..ui.messages import NOT_SAVED, SAVING, THE_IMAGE, fault, toast
 from ..ui.product_names import product_name, product_words
@@ -48,6 +55,7 @@ from ..ui.saving import (
 )
 from ..ui.work_window import WorkWindow
 from ..utils.reasons import because, clause, lost
+from ..utils.sizes import progress_text
 from ..utils.whole_files import full_disk_told
 
 logger = logging.getLogger(__name__)
@@ -75,6 +83,17 @@ def figure_kinds(first):
 
 # What the sky frame or unit an image is converted to adds to its name
 CONVERTED = {"solar": "_hpc", "radec": "_radec", "k": "_TB", "jy": "_flux"}
+
+
+class Of(NamedTuple):
+    """The image that is saved, as it was when that began."""
+
+    name: str  # what the window calls it
+    files: tuple  # those that are read for it
+
+
+def _of(tab):
+    return Of(tab.shown_name(), tuple(filter(None, (tab.imagename, tab.source_path()))))
 
 
 class _Stopped(Exception):
@@ -107,9 +126,9 @@ def _discard(partial):
 def _put_in_place(parent, partial, path):
     """The finished export ``partial`` takes the place of what is at ``path``.
 
-    Renames only, on the GUI thread once the wait is over, so that no Cancel
-    can land between them. An old CASA image is deleted after that, which on
-    a slow disk takes a while."""
+    Renames only, once the wait is over, so that no Cancel can land between
+    them. An old CASA image is deleted after that, which on a slow disk takes a
+    while."""
     if not (os.path.isdir(partial) or os.path.isdir(path)):
         os.replace(partial, path)
         return
@@ -154,27 +173,34 @@ def _copy_image(source, partial, stop):
     shutil.copytree(source, partial, copy_function=copy)
 
 
-def _stoppable(parent, label, path, job, *args):
-    """``job(*args, partial, stop)`` writes the export of ``path`` on a thread,
-    then it goes in place, here. Cancel sets ``stop`` for it to end early. It
+def _stoppable(parent, label, path, job, source):
+    """``job(source, partial, stop)`` copies ``source`` on a thread, as the export
+    of ``path``, then it goes in place. Cancel sets ``stop`` for it to end early. It
     may run on for a while with nobody waiting, so it then removes what it
     wrote, unless it was done by the time Cancel came."""
+    same = path.lower().endswith(".gz") == source.lower().endswith(".gz")
+    whole = size_of(source) if same else 0  # (how much of it there is packed, or unpacked, nobody knows)
     partial = _partial(path)
     stop = threading.Event()
     ended = threading.Event()
 
     def run():
         try:
-            job(*args, partial, stop)
+            job(source, partial, stop)
         finally:
             ended.set()
             if stop.is_set():
                 _discard(partial)
 
+    def so_far():
+        done = min(size_of(partial), whole) if os.path.lexists(partial) else 0
+        words = progress_text(done, whole) if whole else ""
+        return label, 1000 * done // (whole or 1), 1000 if whole else 0, words  # (bytes are too many for a bar)
+
     still_writing = False
     try:
         with full_disk_told(path):
-            run_in_thread(parent, label, run)
+            wait_for(parent, label, on_thread(run), so_far=so_far)
             _put_in_place(parent, partial, path)
     except Cancelled:
         stop.set()
@@ -304,16 +330,16 @@ def _of_all(title, tab, alone):
     return title if alone or tab.plane_count < 2 else f"{title}: all {tab.plane_count:,} channels of the cube"
 
 
-def _export_failed(parent, tab, path, error, again):
-    """Say in the window ``parent`` that ``path``, of ``tab``'s image, could not be
-    saved (called while handling ``error``). ``again()`` saves it elsewhere."""
+def _export_failed(parent, of, path, error, again):
+    """Say in the window ``parent`` that ``path``, ``of`` an image, could not be
+    saved (called while handling ``error``). ``again()``, if it is there still, saves
+    it elsewhere."""
     logger.error(f"{path} could not be saved", exc_info=error)
-    read = [image for image in (tab.imagename, tab.source_path()) if image]
-    what, why, link = f"{_name(path)} could not be saved", reason(error), (ELSEWHERE, again)
-    away = next(filter(None, (lost(image, tab.shown_name()) for image in read)), "")
+    what, why, link = f"{_name(path)} could not be saved", reason(error), again and (ELSEWHERE, again)
+    away = next(filter(None, (lost(image, of.name) for image in of.files)), "")
     if away:
         why, link = away, None
-    elif isinstance(error, OSError) and error.filename not in read:  # (where it saves, not what it reads)
+    elif isinstance(error, OSError) and error.filename not in of.files:  # (where it saves, not what it reads)
         what, why = could_not_save(path, error)
     if isinstance(parent, WorkWindow):  # (one goes on from there)
         parent.fail(because(what, clause(why)), link)
@@ -365,7 +391,9 @@ class ExportsMixin:
         panes = {pane: place for pane, place in tab.page.places().items() if pane.current_image_data is not None}
         for pane in panes:
             pane.end_glide()
-            if pane._plot_pending() and not pane._plot_put_off():
+            stepped = pane._gamma_debounce_timer.isActive()  # (gamma's slider, by a key or a click beside its knob)
+            if stepped or pane._plot_pending() and not pane._plot_put_off():
+                pane._gamma_debounce_timer.stop()
                 pane.plot_from_controls()
         return panes
 
@@ -403,7 +431,8 @@ class ExportsMixin:
         filters = [f"{kind.name} ({' '.join(f'*{e}' for e in kind.extensions)})" for kind in kinds]
         start, proposed = os.path.join(save_folder(tab.source_folder()), name), os.path.splitext(name)[1]
         while True:
-            path, chosen = QFileDialog.getSaveFileName(parent, title, start, ";;".join([*filters, "All files (*)"]))
+            with asking():
+                path, chosen = QFileDialog.getSaveFileName(parent, title, start, ";;".join([*filters, "All files (*)"]))
             if not path:
                 return None, None
             remember_folder(path)
@@ -432,11 +461,30 @@ class ExportsMixin:
             elif not os.path.lexists(path) or (path == typed and not os.path.isdir(path)) or may_replace(parent, path):
                 return path, how
 
-    @contextmanager
+    def _save_beside(self, tab, path, again, what, write, *notes):
+        """``write()``, run on a thread, writes ``path`` of ``tab``'s image: say then that
+        this, ``what``, is saved, with the ``notes``, or that it is not and why. ``again()``
+        saves it elsewhere, as long as the image is there."""
+        of, name, release = _of(tab), _name(path), copies_stay()
+
+        def ended(future):
+            release()
+            there = self.tab_widget.currentWidget() is tab and _of(tab) == of
+            with self._saving_of(of, path, again if there else None):
+                future.result()
+                self._saved(what, path, *notes)
+
+        Beside(self, f"Saving {name}…", f"{name} is being saved", write, ended)
+
     def _saving(self, tab, path, again, parent=None):
         """While ``path``, of ``tab``'s image, is saved: say so, in the window
         ``parent`` that saves it, if that fails (``again()`` saves it elsewhere),
         or is stopped."""
+        return self._saving_of(_of(tab), path, again, parent)
+
+    @contextmanager
+    def _saving_of(self, of, path, again, parent=None):
+        """The same of an image that need not be on the screen any more (``Of``)."""
         try:
             yield
         except Cancelled:
@@ -445,7 +493,7 @@ class ExportsMixin:
             else:
                 self.statusBar().showMessage(NOT_SAVED, 8000)
         except Exception as e:
-            _export_failed(parent or self, tab, path, e, again)
+            _export_failed(parent or self, of, path, e, again)
 
     def _saved(self, what, path, *notes):
         """Say that ``what`` is saved, and what the user may not expect of it."""
@@ -561,28 +609,26 @@ class ExportsMixin:
         path = self._ask_where(tab, _of_all("Save image data as FITS", tab, alone), f"{name}.fits", FITS)
         if path is None:
             return
-        with self._saving(tab, path, self.export_as_fits):
-            self._write_fits(tab, path)
-            self._saved("FITS file", path, _all_planes(tab, alone))
+        self._save_beside(tab, path, self.export_as_fits, "FITS file", self._writes_fits(tab, path), _all_planes(tab, alone))
 
-    def _write_fits(self, tab, path):
-        """``tab``'s image as it is shown, all of it, as the FITS file ``path``."""
-        name = tab.shown_name()
+    def _writes_fits(self, tab, path):
+        """What writes ``tab``'s image as it is shown now, all of it, as the FITS file
+        ``path``."""
+        name, image = tab.shown_name(), tab.imagename
         if tab.compared is not None:
-            with _written(self, path) as partial:
-                tab.write_difference(partial)
-        elif is_casa_image(tab.imagename):
-            _casa_export(
-                self,
-                f"Saving {name} as FITS…",
-                "export_casa_image",
-                "fits_path",
-                path,
-                FITS_MODULE,
-                path=os.path.abspath(tab.imagename),
+            write_difference = tab.writes_difference()
+
+            def write():
+                with _written(self, path) as partial:
+                    write_difference(partial)
+
+            return write
+        if is_casa_image(image):
+            image = os.path.abspath(image)
+            return lambda: _casa_export(
+                self, f"Saving {name} as FITS…", "export_casa_image", "fits_path", path, FITS_MODULE, path=image
             )
-        else:
-            _stoppable(self, f"Copying {name}…", path, _copy_file, tab.imagename)
+        return lambda: _stoppable(self, f"Copying {name}…", path, _copy_file, image)
 
     def export_as_casa_image(self):
         """File > Save image data > CASA image…: the image in the unit it is
@@ -608,45 +654,30 @@ class ExportsMixin:
         note = ""
         if in_solar:
             note = "It is in RA/Dec: a CASA image cannot be in Solar XY."
-        saving = self._saving(tab, path, self.export_as_casa_image)
-        with saving, session_folder("export") as folder, tab.image_file() as shown:
-            source, label = shown, f"Saving {tab.shown_name()} as a CASA image"
-            converted = os.path.join(folder, "converted.fits")
-            if from_solar and in_solar:
-                _reproject(
-                    self,
-                    f"Reprojecting {tab.shown_name()} to RA/Dec (step 1 of 2)…",
-                    "convert_hpc_to_radec",
-                    source,
-                    converted,
-                )
-                source, label = converted, f"{label} (step 2 of 2)"
-            elif frame == "solar":
-                # The file is in RA/Dec: not there and back again
-                source = tab.source_path()
-                if unit is not None:
-                    run_in_background(
-                        self,
-                        f"Converting {tab.shown_name()} (step 1 of 2)…",
-                        convert_unit,
-                        source,
-                        converted,
-                        "K" if unit == "k" else "Jy/beam",
-                    )
+        name, of_its_file, shown_in = tab.shown_name(), tab.source_path(), tab.makes_file()
+
+        def write():
+            with session_folder("export") as folder:
+                source, label = shown_in(folder), f"Saving {name} as a CASA image"
+                converted = os.path.join(folder, "converted.fits")
+                if from_solar and in_solar:
+                    label_1 = f"Reprojecting {name} to RA/Dec (step 1 of 2)…"
+                    _reproject(self, label_1, "convert_hpc_to_radec", source, converted)
                     source, label = converted, f"{label} (step 2 of 2)"
-            if is_casa_image(source):
-                _stoppable(self, f"Copying {tab.shown_name()}…", path, _copy_image, source)
-            else:
-                _casa_export(
-                    self,
-                    f"{label}…",
-                    "importfits",
-                    "imagename",
-                    path,
-                    fitsimage=os.path.abspath(readable_image_path(source)),
-                    overwrite=True,
-                )
-            self._saved("CASA image", path, note, _all_planes(tab, alone))
+                elif frame == "solar":
+                    # The file is in RA/Dec: not there and back again
+                    source = of_its_file
+                    if unit is not None:
+                        label_1, to = f"Converting {name} (step 1 of 2)…", "K" if unit == "k" else "Jy/beam"
+                        run_in_background(self, label_1, convert_unit, source, converted, to)
+                        source, label = converted, f"{label} (step 2 of 2)"
+                if is_casa_image(source):
+                    _stoppable(self, f"Copying {name}…", path, _copy_image, source)
+                else:
+                    fits = os.path.abspath(readable_image_path(source))
+                    _casa_export(self, f"{label}…", "importfits", "imagename", path, fitsimage=fits, overwrite=True)
+
+        self._save_beside(tab, path, self.export_as_casa_image, "CASA image", write, note, _all_planes(tab, alone))
 
     def export_plane(self):
         """File > Save image data > This channel of the cube…: the one shown,
@@ -661,23 +692,22 @@ class ExportsMixin:
         path, how = self.ask_where_and_how(tab, "Save this channel of the cube", f"{name}.fits", FITS, CASA_IMAGE)
         if path is None:
             return
-        shown, label = tab.plane_shown(), f"Saving {_name(path)}"
+        label, image, number, own_name = f"Saving {_name(path)}", tab.imagename, tab.plane, tab.shown_name()
 
-        def write(to, label):
-            run_in_background(self, label, write_plane, tab.imagename, to, tab.plane, tab.shown_name())
-
-        with self._saving(tab, path, self.export_plane):
+        def write():
             if how is CASA_IMAGE:
                 with session_folder("export") as folder:
                     plane = os.path.join(folder, "plane.fits")
-                    write(plane, f"{label} (step 1 of 2)…")
-                    label = f"{label} (step 2 of 2)…"
-                    _casa_export(self, label, "importfits", "imagename", path, fitsimage=plane, overwrite=True)
+                    run_in_background(self, f"{label} (step 1 of 2)…", write_plane, image, plane, number, own_name)
+                    label_2 = f"{label} (step 2 of 2)…"
+                    _casa_export(self, label_2, "importfits", "imagename", path, fitsimage=plane, overwrite=True)
             else:
                 with _written(self, path) as partial:
-                    write(partial, f"{label}…")
-            stokes = " with all its Stokes planes" if _has_other_planes(tab) else ""
-            self._saved(how.name[:-1], path, f"It is {shown.label}{stokes}, not the whole cube.")
+                    run_in_background(self, f"{label}…", write_plane, image, partial, number, own_name)
+
+        stokes = " with all its Stokes planes" if _has_other_planes(tab) else ""
+        note = f"It is {tab.plane_shown().label}{stokes}, not the whole cube."
+        self._save_beside(tab, path, self.export_plane, how.name[:-1], write, note)
 
     def save_tb_map_as_fits(self):
         """File > Save image data > FITS in K…: the image in brightness
@@ -704,21 +734,17 @@ class ExportsMixin:
         path = self._ask_where(tab, title, f"{name}.fits", FITS)
         if path is None:
             return
-        with self._saving(tab, path, self.save_tb_map_as_fits):
-            if shown == "k":
-                self._write_fits(tab, path)
-            else:
+        if shown == "k":
+            write = self._writes_fits(tab, path)
+        else:
+            label, image = f"Converting {tab.shown_name()} to K…", tab.imagename
+            whole = tab.source_path() if alone else None  # (one factor for the planes of a cube)
+
+            def write():
                 with _written(self, path) as partial:
-                    run_in_background(
-                        self,
-                        f"Converting {tab.shown_name()} to K…",
-                        convert_unit,
-                        tab.imagename,
-                        partial,
-                        "K",
-                        tab.source_path() if alone else None,  # (one factor for the planes of a cube)
-                    )
-            self._saved("FITS file in K", path, _all_planes(tab, alone))
+                    run_in_background(self, label, convert_unit, image, partial, "K", whole)
+
+        self._save_beside(tab, path, self.save_tb_map_as_fits, "FITS file in K", write, _all_planes(tab, alone))
 
     def export_as_hpc_fits(self):
         """File > Save image data > FITS in Solar XY…: the Stokes product shown,
@@ -739,74 +765,64 @@ class ExportsMixin:
         if path is None:
             return
         # A ratio, or the angle, as it is on screen
-        threshold, sun_radius = tab._loaded_threshold, tab.sun_limit()
-        rms_box = tab.noise_box_in_full()
-        cube = tab.plane_count > 1 and not _one_plane(tab)
-        with self._saving(tab, path, self.export_as_hpc_fits):
-            with _written(self, path) as partial:
-                if tab._view_kind()[0] == "solar":
-                    run_in_background(
-                        self,
-                        f"Saving {_name(path)}…",
-                        write_shown,
-                        tab.imagename,
-                        partial,
-                        product,
-                        threshold,
-                        rms_box,
-                        sun_radius,
-                        tab.plane if cube else 0,
-                    )
-                elif tab.converted_to()[0] == "radec" and not uses_rms(product):
-                    # The file is in Solar X/Y: not there and back again (but for a
-                    # ratio, which counts in the noise of a box in what is shown)
-                    self._write_from_file(tab, partial, product)
-                else:
-                    _reproject(
-                        self,
-                        f"Reprojecting {tab.shown_name()} to Solar XY…",
-                        "convert_and_save_hpc",
-                        tab.imagename,
-                        partial,
-                        Stokes=product,
-                        thres=threshold,
-                        rms_box=rms_box,
-                        sun_radius_arcmin=sun_radius,
-                        plane=tab.plane if cube else None,
-                        original=tab.shown_name(),
-                    )
-            others = [
-                *(["channels of the cube"] if tab.plane_count > 1 else []),
-                *(["Stokes planes"] if _has_other_planes(tab) else []),
-            ]
-            shown = ", ".join(filter(None, [product_name(product), tab.plane_shown().label]))
-            self._saved(
-                "FITS file in Solar XY",
-                path,
-                f"It holds what is shown ({shown}), not the other {' and '.join(others)}." if others else "",
+        threshold, sun_radius, rms_box = tab._loaded_threshold, tab.sun_limit(), tab.noise_box_in_full()
+        cube, image, own_name = tab.plane_count > 1 and not _one_plane(tab), tab.imagename, tab.shown_name()
+        if tab._view_kind()[0] == "solar":
+            job = write_shown, product, threshold, rms_box, sun_radius, tab.plane if cube else 0
+
+            def write_in(partial):
+                function, *how = job
+                run_in_background(self, f"Saving {_name(path)}…", function, image, partial, *how)
+        elif tab.converted_to()[0] == "radec" and not uses_rms(product):
+            # The file is in Solar X/Y: not there and back again (but for a
+            # ratio, which counts in the noise of a box in what is shown)
+            write_in = self._writes_from_file(tab, product)
+        else:
+            more = dict(
+                Stokes=product,
+                thres=threshold,
+                rms_box=rms_box,
+                sun_radius_arcmin=sun_radius,
+                plane=tab.plane if cube else None,
+                original=own_name,
             )
 
-    def _write_from_file(self, tab, path, product):
-        """The ``product`` of the file ``tab`` shows a view of, in the unit it
-        is shown in, as the FITS file ``path``: its pixels are the file's."""
+            def write_in(partial):
+                _reproject(self, f"Reprojecting {own_name} to Solar XY…", "convert_and_save_hpc", image, partial, **more)
+
+        def write():
+            with _written(self, path) as partial:
+                write_in(partial)
+
+        others = [
+            *(["channels of the cube"] if tab.plane_count > 1 else []),
+            *(["Stokes planes"] if _has_other_planes(tab) else []),
+        ]
+        shown = ", ".join(filter(None, [product_name(product), tab.plane_shown().label]))
+        note = f"It holds what is shown ({shown}), not the other {' and '.join(others)}." if others else ""
+        self._save_beside(tab, path, self.export_as_hpc_fits, "FITS file in Solar XY", write, note)
+
+    def _writes_from_file(self, tab, product):
+        """What writes the ``product`` of the file ``tab`` shows a view of, in the unit it
+        is shown in now, to the FITS file it is given: its pixels are the file's."""
         source, unit = tab.source_path(), tab.converted_to()[1]
-        label = f"Saving {tab.shown_name()}"
-        job = write_shown, source, path, product, 0, (0, 1, 0, 1), 0, tab.plane
-        if unit is None:
-            run_in_background(self, f"{label}…", *job)
-            return
-        with session_folder("export") as folder:
-            plane = os.path.join(folder, "plane.fits")
-            run_in_background(self, f"{label} (step 1 of 2)…", *job[:2], plane, *job[3:])
-            run_in_background(
-                self,
-                f"{label} (step 2 of 2)…",
-                convert_unit,
-                plane,
-                path,
-                "K" if unit == "k" else "Jy/beam",
-                source if tab.plane_count > 1 else None,  # (one factor for the planes of a cube)
-            )
+        label, plane = f"Saving {tab.shown_name()}", tab.plane
+        whole = source if tab.plane_count > 1 else None  # (one factor for the planes of a cube)
+
+        def write_in(path):
+            def write_product(label, to):
+                run_in_background(self, label, write_shown, source, to, product, 0, (0, 1, 0, 1), 0, plane)
+
+            if unit is None:
+                write_product(f"{label}…", path)
+                return
+            with session_folder("export") as folder:
+                in_file = os.path.join(folder, "plane.fits")
+                write_product(f"{label} (step 1 of 2)…", in_file)
+                to = "K" if unit == "k" else "Jy/beam"
+                run_in_background(self, f"{label} (step 2 of 2)…", convert_unit, in_file, path, to, whole)
+
+        return write_in
 
     # ------------------------------------------------------------ the region
     def save_sub_image(self):
@@ -826,25 +842,17 @@ class ExportsMixin:
         path = self._ask_where(tab, "Save the part in the region", name, *kinds)
         if path is None:
             return
-        with self._saving(tab, path, self.save_sub_image):
-            with tab.image_file() as shown, _written(self, path) as partial:
-                if as_fits and named_as_fits(path):
-                    factor = getattr(tab, "_downsample", 1) or 1
-                    job = (
-                        cut_region,
-                        shown,
-                        partial,
-                        tab.roi_at_full_resolution(),
-                        None
-                        if _is_box(region)
-                        else (region.shape, tuple(v * factor for v in region.corners), region.angle),
-                    )
-                else:
-                    job = (write_sub_image, shown, partial, _casa_region(tab))
-                run_in_background(self, f"Saving {_name(path)}…", *job)
-            self._saved(
-                "Part in the region",
-                path,
-                "" if _is_box(region) else "Its pixels outside the region are blank.",
-                _all_planes(tab, alone),
-            )
+        shown_in = tab.makes_file()
+        if as_fits and named_as_fits(path):
+            factor = getattr(tab, "_downsample", 1) or 1
+            shape = None if _is_box(region) else (region.shape, tuple(v * factor for v in region.corners), region.angle)
+            function, where = cut_region, (tab.roi_at_full_resolution(), shape)
+        else:
+            function, where = write_sub_image, (_casa_region(tab),)
+
+        def write():
+            with session_folder("export") as folder, _written(self, path) as partial:
+                run_in_background(self, f"Saving {_name(path)}…", function, shown_in(folder), partial, *where)
+
+        blank = "" if _is_box(region) else "Its pixels outside the region are blank."
+        self._save_beside(tab, path, self.save_sub_image, "Part in the region", write, blank, _all_planes(tab, alone))

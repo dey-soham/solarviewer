@@ -135,10 +135,15 @@ class Words(NamedTuple):
     short: str = ""  # "minus 13:25:00.3 UTC", what stands behind the name of the image
     clocks: str = ""  # "13:25:05 − 13:25:00", the times for the header of a pane
 
+    @property
+    def title(self):
+        """What they differ in, one after another."""
+        return " · ".join(filter(None, [self.times, self.frequencies, self.planes, self.files]))
+
 
 def in_words(compared, decimals=0):
-    """The :class:`Words` of a :class:`Compared`: its ``clocks``, and the time in what is
-    ``short``, to so many ``decimals`` of a second, or to those that tell them apart."""
+    """The :class:`Words` of a :class:`Compared`: its times to so many ``decimals`` of a
+    second, or to those that tell them apart."""
     word, own, other = WORDS[compared.kind], compared.own, compared.other
     times = frequencies = planes = clocks = ""
     short = []
@@ -149,8 +154,9 @@ def in_words(compared, decimals=0):
         if not day and clock == clock_before:
             clock, clock_before = when, before
         clocks = f"{clock} {SIGNS[compared.kind]} {day}{clock_before}"
-        times = f"{own.time:%Y-%m-%d} {when} {word} {day}{before} UTC"
-        short.append(f"{day}{max(before, clock_before, key=len)} UTC")
+        when, before = max(when, clock, key=len), day + max(before, clock_before, key=len)
+        times = f"{own.time:%Y-%m-%d} {when} {word} {before} UTC"
+        short.append(f"{before} UTC")
     if own.frequency and other.frequency and own.frequency != other.frequency:
         number, _, unit = own.frequency.rpartition(" ")
         both = other.frequency.endswith(f" {unit}")

@@ -21,6 +21,7 @@ from ..utils.reasons import FULL, NO_FOLDER, NO_ROOM, NO_WRITING, NOT_ALLOWED, w
 from ..utils.saved_settings import saved
 from ..utils.whole_files import LEAST_FREE, whole_file
 from ..utils.words import told_path
+from .busy import asking
 from .errors import ask
 from .recent_files import ask_disk
 
@@ -108,7 +109,8 @@ def ask_save_path(parent, title, name, filters, *suffixes):
     folder, name = (name, "") if os.path.isdir(name) else os.path.split(name)
     name = os.path.join(save_folder(folder), name)
     while True:
-        path, chosen = QFileDialog.getSaveFileName(parent, title, name, filters)
+        with asking():
+            path, chosen = QFileDialog.getSaveFileName(parent, title, name, filters)
         if not path:
             return path, chosen
         remember_folder(path)

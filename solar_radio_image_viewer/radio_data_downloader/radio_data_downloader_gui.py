@@ -131,6 +131,7 @@ class DownloadWorker(QThread):
 
     progress = pyqtSignal(str)
     counts = pyqtSignal(int, int, int)  # fetched, written, total
+    coming = pyqtSignal(object, object)  # bytes of a file that are here, and of how many (more than an int can hold)
     done = pyqtSignal(list)
     error = pyqtSignal(str)
 
@@ -147,6 +148,7 @@ class DownloadWorker(QThread):
         hooks = dict(
             progress=self.progress.emit,
             counts=lambda *a: self.counts.emit(*a),
+            coming=lambda *a: self.coming.emit(*a),
             should_stop=lambda: self._cancelled,
         )
         try:
@@ -1044,6 +1046,7 @@ class RadioSide(DownloadSide):
         worker = DownloadWorker(params)
         worker.progress.connect(self.update_progress)
         worker.counts.connect(self.update_counts)
+        worker.coming.connect(self.update_coming)
         worker.done.connect(self.download_finished)
         worker.error.connect(self.download_error)
         return worker
