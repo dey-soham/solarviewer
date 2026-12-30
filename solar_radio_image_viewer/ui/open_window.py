@@ -1632,24 +1632,30 @@ class OpenWindow(QDialog):
         self._ask("complete", text, look, offer)
 
     def _paste(self):
-        """Go to the path that was copied, or open its file; of several files all."""
+        """Go to the path that was copied, or open its file; of several files all, with the
+        folders among them where folders are opened."""
         copied, several = self.disk.copied(), self.view.selectionMode() == self.view.ExtendedSelection
         if len(copied) > 1 and several:
             paths = [self.disk.typed(text, self.folder) for text in copied]
-            self._ask("path", copied, lambda: [path for path in paths if self.disk.what_is(path) == IMAGE], self._enter_all)
+            self._ask("path", (copied[0], paths), lambda: list(map(self.disk.what_is, paths)), self._enter_all)
         elif copied:
             self._enter_path(copied[0])
 
-    def _enter_all(self, copied, files):
-        """Those of the ``copied`` paths that are ``files``, and there, are opened. Without
-        any it is as if the first had been copied alone."""
-        if isinstance(files, Exception) or not files:
-            self._enter_path(copied[0])
+    def _enter_all(self, asked, kinds):
+        """Several paths were copied, which are of these ``kinds`` (what_is): those that are
+        there are opened. Without a file among them it is as if the first had been copied alone."""
+        first, paths = asked
+        if isinstance(kinds, Exception) or IMAGE not in kinds:
+            self._enter_path(first)
             return
-        self._take(files)
-        gone, parent = len(copied) - len(files), self.parentWidget()
-        if gone and parent is not None:
-            toast(parent, f"{gone:,} of the {len(copied):,} copied files {'is' if gone == 1 else 'are'} not there", tone="warning")
+        opened = (IMAGE, FOLDER) if self.opens == EVERYTHING else (IMAGE,)
+        self._take([path for path, kind in zip(paths, kinds) if kind in opened])
+        gone, folders, parent = kinds.count(""), kinds.count(FOLDER) if FOLDER not in opened else 0, self.parentWidget()
+        said = [f"{gone:,} of the {len(paths):,} copied files {'is' if gone == 1 else 'are'} not there"] if gone else []
+        if folders:
+            said.append(f"{counted(folders, 'folder')} left out")
+        if said and parent is not None:
+            toast(parent, " · ".join(said), tone="warning")
 
     def dragEnterEvent(self, event):
         if any(url.isLocalFile() for url in event.mimeData().urls()):

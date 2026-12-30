@@ -145,3 +145,8 @@ def lets_through(pattern):
 def how_chosen(pattern):
     """What the files are that the filter ``pattern`` lets through, in the words after their number."""
     return "chosen in All images" if OR in pattern else f"named {pattern}"
+
+
+def none_left(pattern):
+    """What is said where the filter ``pattern`` lets no image through."""
+    return "The images chosen are gone" if OR in pattern else f"No image is {how_chosen(pattern)}"
