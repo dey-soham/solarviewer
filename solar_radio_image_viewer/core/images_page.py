@@ -45,6 +45,7 @@ FOLLOW_TIPS = {
     "frames": "A step in one picture goes to the image nearest in time in the others",
     "range": "One range for all that show the same: what is equally bright looks equally bright",
 }
+NOBODY_FOLLOWS = "No two of the pictures follow each other now: “Link all” has them do so again"
 # What is drawn on all of the pictures at once: the pane's own switch for it, what it is called, what it does
 OVERLAYS = (
     ("beam", "Beam", "Draw the beam of every image that has one"),
@@ -340,11 +341,16 @@ class PanesBlock(QWidget):
         self.layout_row.setVisible(len(there) > 1)
 
     def refresh_following(self):
-        """What they follow each other on, and whether any goes its own way."""
+        """What they follow each other on, and whether any goes its own way. (Where all
+        but one do, no switch has anything to do.)"""
         page = self._page
+        linked = [pane for pane in page.panes if pane.linked]
+        nobody = len(linked) < 2 <= len(page.panes)
         for key, switch in self.switches.items():
             show_state(switch, page.sync.on[key])
-        self.all_button.setVisible(any(not pane.linked for pane in page.panes))
+            switch.setEnabled(not nobody)
+            switch.setToolTip(NOBODY_FOLLOWS if nobody else FOLLOW_TIPS[key])
+        self.all_button.setVisible(len(linked) < len(page.panes))
 
     def refresh_overlays(self):
         """An overlay is on here while every picture that can have it has it."""
@@ -451,7 +457,9 @@ class ImagesPage(QWidget):
         self.panes.setVisible(way == BESIDE)
         waits = "The other image waits" if others == 1 else f"The other {others} images wait"
         self.waiting.setText(f"{waits}: “{WAYS[BESIDE]}” shows {'both' if others == 1 else 'all'}")
-        self.waiting.setVisible(way == ALONE and others > 0)
+        # (that they wait as a composite, its own block says already)
+        told = pane is not None and pane.composite is not None and self._all_in_composite(pane)
+        self.waiting.setVisible(way == ALONE and others > 0 and not told)
         self.composites.setVisible(pane is not None and pane.composite is not None and (way != BESIDE or pane.composite_is_on()))
 
     def show_as(self, way):
@@ -462,12 +470,17 @@ class ImagesPage(QWidget):
         self.refresh()  # (it may not have come to it)
 
     @staticmethod
+    def _all_in_composite(pane):
+        """Whether the images of the page are all in the composite of ``pane``."""
+        there = {image.path for image in (*pane.composite.layers, *pane.composite.pictures)}
+        return {one.source_path() for one in pane.images_beside()} <= there
+
+    @staticmethod
     def _put_together(page, pane):
         """In one picture: the composite that waits, where it is of these images, or
         a new one of them."""
-        there = {image.path for image in (*pane.composite.layers, *pane.composite.pictures)} if pane.composite else set()
         waits = pane.composite is not None and not pane.composite_is_on()
-        if page.layout_size == 1 or waits and {one.source_path() for one in pane.images_beside()} <= there:
+        if page.layout_size == 1 or waits and ImagesPage._all_in_composite(pane):
             pane.show_composite(True)
         elif pane.shown_composite() is None or page.enlarged is None:
             pane.make_composite("page")

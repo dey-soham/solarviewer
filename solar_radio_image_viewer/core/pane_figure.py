@@ -37,6 +37,7 @@ class Shown(NamedTuple):
 
 
 AS_ON_SCREEN = Shown()
+SMALLEST_LETTERS = 6  # points: what is written on an image is made no smaller than that to have room there
 BEAM, DISK = "show_beam_checkbox", "show_solar_disk_checkbox"
 
 
@@ -239,6 +240,32 @@ def write_region_names(drawing, taken=()):
         else:
             name.set_position(axes.transData.inverted().transform(place))
             written.append((*place, place[0] + width, place[1] + height))
+
+
+def bring_in_labels(drawing):
+    """What the user has written on the image, where it goes beyond the edge of that because
+    the letters are larger there than on the screen: moved in until it is whole, and smaller if
+    it is longer than the image is wide. (Cut off, "Radio source" was "Radio sourc".) Once the
+    figure has its size, too."""
+    axes = drawing.image_plot.axes
+    axes.apply_aspect()
+    view, gap = axes.bbox, 1.5 / 72 * axes.figure.dpi
+
+    def way_in(low, high, first, last):
+        return max(first + gap - low, min(0, last - gap - high))  # (its beginning, where all of it has no room)
+
+    for text in axes.texts:
+        if not hasattr(text, "_annotation") or not text.get_text() or not text.get_visible():
+            continue
+        box = text.get_window_extent()
+        if box.x0 >= view.x0 and box.x1 <= view.x1 and box.y0 >= view.y0 and box.y1 <= view.y1:
+            continue
+        if box.width > view.width - 2 * gap:
+            text.set_fontsize(max(SMALLEST_LETTERS, text.get_fontsize() * (view.width - 2 * gap) / box.width))
+            box = text.get_window_extent()
+        x, y = axes.transData.transform(text.get_position())
+        x, y = x + way_in(box.x0, box.x1, view.x0, view.x1), y + way_in(box.y0, box.y1, view.y0, view.y1)
+        text.set_position(axes.transData.inverted().transform((x, y)))
 
 
 def _leave_out_of_view(axes):
