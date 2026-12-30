@@ -325,7 +325,7 @@ class TimePageMixin:
             button.setText(strip.when_in_short(place) if named and strip.has_name(place) else f"{word} {kind}")
         self._to_label.setText("to" if named else "·")
         self._zone_label.setVisible(named and strip.timed)
-        alone = count == 1 and line.place_on_screen() == 0  # (neither a first nor a last, and no curve)
+        alone = not count or count == 1 and line.place_on_screen() == 0  # (neither a first nor a last, and no curve)
         self._ends_line.setVisible(not alone)
 
         highest, word = track.highest, line.highest_word
